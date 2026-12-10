@@ -701,23 +701,21 @@ def stub_rpms(fixture):
     )
     wrapped = []
 
-    def build_rpm(archive, descriptor, target):
+    def written(rpm, text):
+        rpm.write_text(text)
+        return rpm
+
+    def prepare_rpm(archive, descriptor, work, out):
         wrapped.append(archive.name)
-        rpm = target / rpms.rpm_file(descriptor)
-        target.mkdir(parents=True, exist_ok=True)
-        rpm.write_text(archive.name)
-        return rpm
+        return lambda: written(out / rpms.rpm_file(descriptor), archive.name)
 
-    def build_tools(product, target):
-        version = (fixture.source / "tools/VERSION").read_text().strip()
-        rpm = target / f"{product}-tools-{version}-1.noarch.rpm"
-        target.mkdir(parents=True, exist_ok=True)
-        rpm.write_text("tools")
+    def prepare_tools(product, work, out):
+        rpm = out / rpms.tools_rpm_file(product)
         wrapped.append(rpm.name)
-        return rpm
+        return lambda: written(rpm, "tools")
 
-    fixture.stack.enter_context(mock.patch.object(rpms, "build_rpm", build_rpm))
-    fixture.stack.enter_context(mock.patch.object(rpms, "build_tools", build_tools))
+    fixture.stack.enter_context(mock.patch.object(rpms, "prepare_rpm", prepare_rpm))
+    fixture.stack.enter_context(mock.patch.object(rpms, "prepare_tools", prepare_tools))
     return wrapped
 
 

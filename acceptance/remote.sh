@@ -2008,22 +2008,56 @@ identity-build-upgrade)
     # administrator command then keeps both releases, and a fresh run of
     # <product> finishes $build. Only identity-old-build retires $old_build.
     prepare_release
-    log="$base/identity-interrupted.log"
-    # Job control: the install gets its own process group that does not
-    # ignore SIGINT (a plain background job would), and Ctrl+C reaches the
-    # whole group, as from a terminal.
-    set -m
-    as_product bash "$product/deploy.sh" install "${environment_option[@]}" > "$log" 2>&1 &
-    install_pid=$!
-    set +m
-    for _ in $(seq 1 600); do
-        if sudo -n grep -Fqs '"build": '"$build"',' "$state/metadata/identity.json"; then break; fi
-        sleep 0.2
-    done
-    kill -INT -- -"$install_pid" 2>/dev/null || true  # already finished: checked next
-    status=0; wait "$install_pid" || status=$?
-    cat "$log"
-    [[ $status == 130 ]] || { echo "FAIL: the interrupted install exited $status, not 130"; exit 1; }
+    # The runtime account runs <product> itself and sends Ctrl+C (SIGINT) to
+    # its process group: the ordinary command decides to install $build, and
+    # no sudo is between the signal and the command.
+    as_product env "${runtime_env[@]}" python3 - "$state/metadata/identity.json" "$build" \
+        "$product_name" "${environment_option[@]}" <<'INTERRUPTED_RUNTIME'
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+metadata, build, command = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3:]
+
+
+def published():
+    try:
+        return json.loads(metadata.read_text()).get("build") == build
+    except (OSError, ValueError):
+        return False  # Not there yet, or being replaced.
+
+
+# Output goes to an unnamed private file, removed when closed; it is shown
+# only after the database-password check (as install_checked).
+with tempfile.TemporaryFile("w+") as output:
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
+                               stderr=subprocess.STDOUT, universal_newlines=True, start_new_session=True)
+    deadline = time.monotonic() + 600
+    while not published() and process.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.1)
+    seen = published()
+    if process.poll() is None:
+        os.killpg(process.pid, signal.SIGINT)
+    status = process.wait(timeout=600)
+    output.seek(0)
+    text = output.read()
+credentials = [path.read_text().rstrip("\n") for path in Path(os.environ["PRODUCT_STATE"]).glob("*/credentials/*/password")
+               if path.is_file()]
+if any(value and value in text for value in credentials):
+    raise SystemExit("FAIL: runtime output contains a database password (content withheld)")
+sys.stdout.write(text)
+if not seen:
+    raise SystemExit(f"FAIL: build {build}'s descriptor was not published before the run "
+                     + ("ended" if status != 130 else "timed out"))
+if status != 130:
+    raise SystemExit(f"FAIL: the interrupted run exited {status}, not 130")
+print(f"PASS: {' '.join(command)} interrupted after build {build}'s descriptor was published")
+INTERRUPTED_RUNTIME
     as_product python3 - "$product" "$version" "$old_build" "$build" <<'SPLIT_STATUS'
 import json
 import subprocess
@@ -2037,16 +2071,22 @@ data = json.loads(result.stdout)
 if result.returncode != 1 or (row["version"], row["build"], row["recorded_version"], row["recorded_build"],
                               row["complete"]) != (version, int(completed), version, int(recorded), False):
     raise SystemExit("FAIL: not completed " + completed + " with " + recorded + " recorded: " + json.dumps(row))
-if (data["pending"] or {}).get("component") != "identity":
-    raise SystemExit("FAIL: no pending Identity install")
+pending = data["pending"] or {}
+if (pending.get("operation"), pending.get("component")) != ("install", "identity"):
+    raise SystemExit("FAIL: no pending Identity install: " + json.dumps(data["pending"]))
 print("PASS: build " + completed + " completed, build " + recorded + " recorded and pending")
 SPLIT_STATUS
-    # Build $build is not completed: the administrator command keeps both.
-    retire_release
+    # Build $build is not completed: the administrator command keeps both,
+    # because it read the unfinished install (not because it could not read).
+    output=$(retire_release 2>&1)
+    printf '%s\n' "$output"
+    grep -Fxq "[OK] ${old_release##*/} kept: an installation of identity is unfinished" <<< "$output" \
+        || { echo "FAIL: build $old_build was not kept for the unfinished install"; exit 1; }
     for kept in "$old_release" "$product"; do
         rpm -q "${kept##*/}" > /dev/null || { echo "FAIL: ${kept##*/} was removed"; exit 1; }
         sudo -n test -d "$kept" || { echo "FAIL: $kept was removed"; exit 1; }
     done
+    # A fresh run of the ordinary command finishes $build.
     runtime_completed "${environment_option[@]}"
     status_release
     healthy

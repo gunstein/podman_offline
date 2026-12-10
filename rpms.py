@@ -298,59 +298,76 @@ def build_rpm(archive, descriptor, out):
 
     descriptor is archive_descriptor(archive); returns the RPM's path.
     """
+    with tempfile.TemporaryDirectory(prefix="rpm-") as work:
+        return prepare_rpm(archive, descriptor, Path(work), out)()
+
+
+def prepare_rpm(archive, descriptor, work, out):
+    """Unpack and check the release in work; return what builds its RPM into out.
+
+    A release whose files do not match its checksums.sha256 stops here, before
+    built_or_reused claims its build.
+    """
     name = catalog.release_name(descriptor)
-    target = out / rpm_file(descriptor)
-    with tempfile.TemporaryDirectory(prefix="rpm-") as directory:
-        work = Path(directory)
-        release = unpack(archive, work / "tree")
-        if release.name != name:
-            raise RpmError(f"{archive.name}: top directory is not {name}")
-        check_release(release, descriptor)
-        normalize_modes(release)
-        text = SPEC.format(
-            name=name,
-            version=descriptor["version"],
-            rpm_version=rpm_version(descriptor["version"]),
-            build=descriptor["build"],
-            product=descriptor["product"],
-            component=descriptor["name"],
-            tree=release,
-            guard=GUARD.format(product=descriptor["product"]),
-        )
-        return rpmbuild(work, name + ".spec", text, target)
+    release = unpack(archive, work / "tree")
+    if release.name != name:
+        raise RpmError(f"{archive.name}: top directory is not {name}")
+    check_release(release, descriptor)
+    normalize_modes(release)
+    text = SPEC.format(
+        name=name,
+        version=descriptor["version"],
+        rpm_version=rpm_version(descriptor["version"]),
+        build=descriptor["build"],
+        product=descriptor["product"],
+        component=descriptor["name"],
+        tree=release,
+        guard=GUARD.format(product=descriptor["product"]),
+    )
+    return lambda: rpmbuild(work, name + ".spec", text, out / rpm_file(descriptor))
 
 
 def build_tools(product, out):
     """Build the tools RPM from TOOLS_FILES and tools/VERSION; return its path."""
+    with tempfile.TemporaryDirectory(prefix="rpm-") as work:
+        return prepare_tools(product, Path(work), out)()
+
+
+def tools_rpm_file(product):
+    """The tools RPM's file name; tools/VERSION must be one final version."""
     version = (ROOT / "tools/VERSION").read_text().strip()
     match = catalog.VERSION.fullmatch(version)
     if match is None or match.group(4) is not None:
         raise RpmError("tools/VERSION must hold one major.minor.patch version")
-    target = out / f"{product}-tools-{version}-1.noarch.rpm"
-    with tempfile.TemporaryDirectory(prefix="rpm-") as directory:
-        work = Path(directory)
-        tree = work / "tree"
-        libexec = tree / f"{product}-tools"
-        for installed, source in TOOLS_FILES.items():
-            (libexec / installed).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(str(ROOT / source), str(libexec / installed))
-        # admin.py and prepare-host.sh read the product name here.
-        (libexec / "bundle.yaml").write_text(yaml.safe_dump({"product": product}))
-        for command, script in (
-            (f"{product}-admin", "admin.py"),
-            (product, "runtime.py"),
-        ):
-            (tree / command).write_text(WRAPPER.format(product=product, script=script))
-            (tree / command).chmod(0o755)
-        (libexec / "scripts/prepare-host.sh").chmod(0o755)
-        normalize_modes(tree)
-        text = TOOLS_SPEC.format(
-            product=product,
-            version=version,
-            tree=tree,
-            guard=GUARD.format(product=product),
-        )
-        return rpmbuild(work, product + "-tools.spec", text, target)
+    return f"{product}-tools-{version}-1.noarch.rpm"
+
+
+def prepare_tools(product, work, out):
+    """Lay out the tools RPM's tree in work; return what builds it into out."""
+    version = (ROOT / "tools/VERSION").read_text().strip()
+    target = out / tools_rpm_file(product)
+    tree = work / "tree"
+    libexec = tree / f"{product}-tools"
+    for installed, source in TOOLS_FILES.items():
+        (libexec / installed).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(ROOT / source), str(libexec / installed))
+    # admin.py and prepare-host.sh read the product name here.
+    (libexec / "bundle.yaml").write_text(yaml.safe_dump({"product": product}))
+    for command, script in (
+        (f"{product}-admin", "admin.py"),
+        (product, "runtime.py"),
+    ):
+        (tree / command).write_text(WRAPPER.format(product=product, script=script))
+        (tree / command).chmod(0o755)
+    (libexec / "scripts/prepare-host.sh").chmod(0o755)
+    normalize_modes(tree)
+    text = TOOLS_SPEC.format(
+        product=product,
+        version=version,
+        tree=tree,
+        guard=GUARD.format(product=product),
+    )
+    return lambda: rpmbuild(work, product + "-tools.spec", text, target)
 
 
 # Beside each component RPM: bundle_content() of the archive it wraps.
@@ -432,37 +449,44 @@ def tools_content():
     return digest.hexdigest()
 
 
-def built_or_reused(rpm, content, what, build):
+def built_or_reused(rpm, content, what, prepare):
     """Build rpm, or reuse it when it wraps the same content; one build, one content.
 
-    content is recorded beside the RPM (BUNDLE_SUFFIX). The record is
-    published first and the RPM after it, each complete and with a hard link
-    that never replaces a file: the record claims the build for one content,
-    also against a concurrent run, and an interrupted run leaves a claim the
-    same content completes. Other or unknown content is refused: it would
-    give one build two contents. what says what to give instead; build(out)
-    builds the RPM into the private directory out.
+    content is recorded beside the RPM (BUNDLE_SUFFIX). An existing RPM with
+    its record of the same content is reused, reading only. Otherwise
+    prepare(work) checks the input in the private directory work and returns
+    the function that builds the RPM into it; only then is the record
+    published, and the RPM after it, each complete and with a hard link that
+    never replaces a file. The record claims the build for one content, also
+    against a concurrent run, and an interrupted run leaves a claim the same
+    content completes. Other or unknown content is refused: it would give one
+    build two contents. what says what to give instead.
     """
     record = Path(str(rpm) + BUNDLE_SUFFIX)
-    reused = rpm.exists()
+    if rpm.exists():
+        same_content(rpm, record, content, what)
+        log.info(f"[OK] {rpm.relative_to(ROOT)} (built before, same content)")
+        return rpm
     rpm.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(rpm.parent)) as out:
-        if not reused:
-            claim = Path(out) / record.name
-            claim.write_text(content + "\n", encoding="utf-8")
-            publish(claim, record)
-        if not record.is_file() or record.read_text(encoding="utf-8") != content + "\n":
-            raise RpmError(
-                f"{rpm.name} already exists with other content; one build has "
-                f"one content, so give {what} instead of rebuilding it"
-            )
-        if not reused:
-            publish(build(Path(out)), rpm)
-    log.info(
-        f"[OK] {rpm.relative_to(ROOT)}"
-        + (" (built before, same content)" if reused else "")
-    )
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(rpm.parent)) as work:
+        work = Path(work)
+        finish = prepare(work)  # An invalid input claims nothing.
+        claim = work / record.name
+        claim.write_text(content + "\n", encoding="utf-8")
+        publish(claim, record)
+        same_content(rpm, record, content, what)
+        publish(finish(), rpm)
+    log.info(f"[OK] {rpm.relative_to(ROOT)}")
     return rpm
+
+
+def same_content(rpm, record, content, what):
+    """Refuse rpm unless its published record names content."""
+    if not record.is_file() or record.read_text(encoding="utf-8") != content + "\n":
+        raise RpmError(
+            f"{rpm.name} already exists with other content; one build has "
+            f"one content, so give {what} instead of rebuilding it"
+        )
 
 
 def publish(source, target):
@@ -484,9 +508,15 @@ def current_archives():
             "No dist/current-bundles.txt; run ./build-bundle.sh --build <number> "
             "first, or name the archives to wrap"
         )
-    return [
+    archives = [
         DIST / line.strip() for line in listing.read_text().splitlines() if line.strip()
     ]
+    if not archives:
+        # A full build lists every catalog component; never deliver only tools.
+        raise RpmError(
+            "dist/current-bundles.txt lists no archives; build the bundles again"
+        )
+    return archives
 
 
 def build(archives=(), tools=False):
@@ -518,16 +548,15 @@ def build(archives=(), tools=False):
                 DIST / "rpm" / rpm_file(descriptor),
                 bundle_content(archive),
                 f"{descriptor['name']} a new build number",
-                lambda out, a=archive, d=descriptor: build_rpm(a, d, out),
+                lambda work, a=archive, d=descriptor: prepare_rpm(a, d, work, work),
             )
         )
-    version = (ROOT / "tools/VERSION").read_text().strip()
     built.append(
         built_or_reused(
-            DIST / "rpm" / f"{product}-tools-{version}-1.noarch.rpm",
+            DIST / "rpm" / tools_rpm_file(product),
             tools_content(),
             "tools a new tools/VERSION",
-            lambda out: build_tools(product, out),
+            lambda work: prepare_tools(product, work, work),
         )
     )
     write_delivery(built)
@@ -544,12 +573,16 @@ def write_delivery(rpms):
     """
     delivery = DIST / "delivery"
     shutil.rmtree(str(delivery), ignore_errors=True)
-    # Private to this run, so a concurrent run never removes it while filled.
+    # Private to this run (mkdtemp: 0700), so a concurrent run never removes
+    # it and nobody else reads it while it is filled; once complete it gets
+    # the mode a directory made by the caller would have.
     partial = Path(tempfile.mkdtemp(prefix=".delivery-", dir=str(DIST)))
-    partial.chmod(0o755)  # as an ordinary directory; mkdtemp gives 0700
+    umask = os.umask(0)
+    os.umask(umask)
     try:
         for rpm in rpms:
             shutil.copy2(str(rpm), str(partial / rpm.name))
+        partial.chmod(0o777 & ~umask)
         partial.rename(delivery)
     finally:
         shutil.rmtree(str(partial), ignore_errors=True)

@@ -445,7 +445,12 @@ starts from a clean checkout restores `dist/rpm/` first, the record of what
 each build contains. If `./build-rpms.sh` stopped (for example rpmbuild
 failed), run it again with the same archive: the same content completes the
 build. A new `./build-bundle.sh` run of the same build number is refused; its
-archive would have another build time, and so other content.
+archive would have another build time, and so other content. If
+`./build-bundle.sh` was interrupted after publishing an archive, that run
+completes its checksum (and signature) and still refuses the build number;
+wrap the archive or give a new `--build`. `dist/` must be on a file system
+with hard links (for example ext4 or XFS, not exFAT): a build is published
+with a link that never replaces an existing file.
 
 One invocation creates one bundle per catalog component and lists them in
 `dist/current-bundles.txt`; older archives in `dist/` are retained, for example

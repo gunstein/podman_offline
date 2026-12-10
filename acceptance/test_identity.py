@@ -316,34 +316,42 @@ class OldBuildTests(unittest.TestCase):
                 self.assertIn(failure, result.stdout + result.stderr)
 
 
-# A release's deploy.sh for InterruptedBuildTests: install publishes the
-# descriptor of build 42, then waits until Ctrl+C (exit 130, as deploy.sh);
-# status --json reports what $STATUS_FILE holds.
-FAKE_DEPLOY = r"""#!/bin/bash
-case $1 in
-install)
-    trap 'exit 130' INT
-    [[ $FAULT == never-published ]] || echo '{"build": 42, "name": "identity"}' > "$state/metadata/identity.json"
-    [[ $FAULT == finished ]] && exit 0
-    while :; do sleep 0.05; done;;
-status) cat "$STATUS_FILE"; exit 1;;
-esac
+# InterruptedBuildTests' fakes. myproduct publishes the descriptor of build
+# 42 (unless FAULT says otherwise), then works until Ctrl+C (exit 130). The
+# release's deploy.sh answers status --json with what $STATUS_FILE holds.
+FAKE_RUNTIME = r"""#!/bin/bash
+trap 'echo "ERROR: Interrupted"; exit 130' INT
+echo "[OK] runtime started"
+[[ $FAULT == password ]] && cat "$PRODUCT_STATE/identity/credentials/db/password"
+[[ $FAULT == finished ]] && exit 0
+[[ $FAULT == never-published ]] || echo '{"build": 42, "name": "identity"}' > "$state/metadata/identity.json"
+while :; do sleep 0.05; done
 """
+FAKE_DEPLOY = r"""#!/bin/bash
+[[ $1 == status ]] && { cat "$STATUS_FILE"; exit 1; }
+"""
+KEPT = "[OK] myproduct-identity-0.4.1-rc.2-41 kept: an installation of identity is unfinished"
 
 
 class InterruptedBuildTests(unittest.TestCase):
-    """identity-build-upgrade: build 42 interrupted after its descriptor."""
+    """identity-build-upgrade: myproduct interrupted after build 42's descriptor."""
 
-    def run_action(self, fault="", row=None, packages=None, pending="identity"):
+    def run_action(self, fault="", row=None, packages=None, pending=None, admin=KEPT):
         remote = Path(__file__).with_name("remote.sh").read_text()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "state/metadata").mkdir(parents=True)
+            (root / "state/identity/credentials/db").mkdir(parents=True)
+            (root / "state/identity/credentials/db/password").write_text("Secret-db-1\n")
             old = root / "releases/myproduct-identity-0.4.1-rc.2-41"
             new = root / "releases/myproduct-identity-0.4.1-rc.2-42"
             for release in (old, new):
                 release.mkdir(parents=True)
             (new / "deploy.sh").write_text(FAKE_DEPLOY)
+            runtime = root / "bin/myproduct"
+            runtime.parent.mkdir()
+            runtime.write_text(FAKE_RUNTIME)
+            runtime.chmod(0o755)
             status = {
                 "version": "0.4.1-rc.2",
                 "build": 41,
@@ -357,7 +365,8 @@ class InterruptedBuildTests(unittest.TestCase):
                 json.dumps(
                     {
                         "components": [status],
-                        "pending": pending and {"operation": "install", "component": pending},
+                        "pending": pending
+                        or {"operation": "install", "component": "identity"},
                     }
                 )
             )
@@ -367,14 +376,15 @@ class InterruptedBuildTests(unittest.TestCase):
             calls = root / "calls"
             script = (
                 "set -euo pipefail\n"
+                + "runtime_env=()\nenvironment_option=()\n"
                 + 'sudo() { [[ $1 == -n ]] && shift; "$@"; }\n'
                 + 'as_product() { "$@"; }\n'
                 + 'rpm() { [[ $1 == -q ]] && grep -Fxq "$2" "$base/db"; }\n'
+                + 'retire_release() { echo retire_release >> "$calls"; echo "$ADMIN"; }\n'
                 + "".join(
                     f'{name}() {{ echo {name} >> "$calls"; }}\n'
                     for name in (
                         "prepare_release",
-                        "retire_release",
                         "runtime_completed",
                         "status_release",
                         "healthy",
@@ -387,11 +397,14 @@ class InterruptedBuildTests(unittest.TestCase):
                 ["bash", "-c", script],
                 env=dict(
                     os.environ,
+                    PATH=str(runtime.parent) + os.pathsep + os.environ["PATH"],
                     calls=str(calls),
                     base=str(root),
                     state=str(root / "state"),
+                    PRODUCT_STATE=str(root / "state"),
                     STATUS_FILE=str(root / "status.json"),
                     FAULT=fault,
+                    ADMIN=admin,
                     product_name="myproduct",
                     bundle="identity",
                     version="0.4.1-rc.2",
@@ -410,8 +423,12 @@ class InterruptedBuildTests(unittest.TestCase):
             steps = calls.read_text().split() if calls.exists() else []
         return result, steps
 
-    def test_the_split_state_keeps_both_releases_then_resumes(self):
+    def test_myproduct_is_interrupted_and_both_releases_are_kept(self):
         result, steps = self.run_action()
+        self.assertIn("ERROR: Interrupted", result.stdout)
+        self.assertIn(
+            "PASS: myproduct interrupted after build 42's descriptor", result.stdout
+        )
         self.assertIn("PASS: build 41 completed, build 42 recorded", result.stdout)
         # The marker check after the resume fails here (no real install); the
         # order up to it is what this test covers.
@@ -421,9 +438,12 @@ class InterruptedBuildTests(unittest.TestCase):
 
     def test_a_missed_split_state_fails(self):
         cases: list[tuple[dict, str]] = [
-            ({"fault": "finished"}, "exited 0, not 130"),
+            ({"fault": "finished"}, "not published before the run ended"),
             ({"row": {"build": 42, "complete": True}}, "not completed 41 with 42"),
-            ({"pending": None}, "no pending Identity install"),
+            ({"pending": {"operation": "uninstall", "component": "identity"}},
+             "no pending Identity install"),
+            ({"admin": "WARNING: older releases kept (...): status failed"},
+             "build 41 was not kept for the unfinished install"),
             ({"packages": ["myproduct-identity-0.4.1-rc.2-42"]},
              "myproduct-identity-0.4.1-rc.2-41 was removed"),
         ]  # fmt: skip
@@ -433,6 +453,13 @@ class InterruptedBuildTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(failure, result.stdout + result.stderr)
                 self.assertNotIn("runtime_completed", steps)
+
+    def test_a_password_in_the_output_is_withheld(self):
+        result, steps = self.run_action(fault="password")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("contains a database password (content withheld)", result.stderr)
+        self.assertNotIn("Secret-db-1", result.stdout + result.stderr)
+        self.assertEqual(steps, ["prepare_release"])
 
 
 class IdentityRangeTests(unittest.TestCase):

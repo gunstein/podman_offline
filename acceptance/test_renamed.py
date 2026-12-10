@@ -20,7 +20,7 @@ import renamed_product
 import yaml
 from test_acceptance import runner, shell_code
 
-from deployment import catalog, environment
+from deployment import catalog, common, environment
 
 ROOT = Path(__file__).resolve().parent.parent
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
@@ -679,6 +679,25 @@ class ScenarioTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "Unexpected line"),
             ):
                 runner.bundle_versions("shop-orders-1.2.3-1-offline.tar.gz\n" + other + "\n", "shop")
+        # The product's grammar: an ID with inner hyphens, canonical numbers.
+        self.assertEqual(
+            runner.bundle_versions("myproduct-my--app-1.2.3-1-offline.tar.gz\n"),
+            {"my--app": "1.2.3"},
+        )
+        with self.assertRaisesRegex(RuntimeError, "Unexpected line"):
+            runner.bundle_versions("myproduct-app-01.2.3-1-offline.tar.gz\n")
+        for value in ("my--app", "a", "app-1", "-app", "app-", "App"):
+            with self.subTest(component=value):
+                self.assertEqual(
+                    bool(re.fullmatch(runner.COMPONENT_ID, value)),
+                    bool(common.ID.fullmatch(value)),
+                )
+        for value in ("1.2.3", "0.4.15", "1.2.1-rc.2", "1.2.1-rc.02", "01.2.3", "1.2"):
+            with self.subTest(version=value):
+                self.assertEqual(
+                    bool(re.fullmatch(runner.COMPONENT_VERSION, value)),
+                    bool(catalog.VERSION.fullmatch(value)),
+                )
         with self.assertRaisesRegex(RuntimeError, "listed twice"):
             runner.bundle_versions(listing + "myproduct-orders-1.2.4-1-offline.tar.gz\n")
 

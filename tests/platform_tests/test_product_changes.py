@@ -299,9 +299,8 @@ class ServiceChangeTests(ProductFixture):
         self.assertTrue(
             (self.source / "dist/myproduct-reports-1.0.0-1-offline.tar.gz").is_file()
         )
-        self.assertFalse(
-            (self.source / "build/bundle/myproduct-reports-1.0.0-1").exists()
-        )
+        # Every build's stage is private and removed.
+        self.assertEqual(list(bundle.STAGE.iterdir()), [])
 
     def test_missing_directory_fails_before_writes(self):
         self.add_reports()

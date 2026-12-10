@@ -267,10 +267,14 @@ that version as build 41 and to build 42 of the same version, each built the
 ordinary component-only way (`--build`, `--version`) from its own commit,
 whose short hash its `identity_version.txt` must name, and wrapped with
 `./build-rpms.sh <archive>`, without any config edit (backlog 88). The
-install of build 42 is first interrupted (Ctrl+C to its process group) once
-its descriptor is published: status must show build 41 completed and 42
-recorded with the install pending, and the administrator command run then
-must keep both releases; a fresh `<product>` run finishes 42, which must
+ordinary `<product>` command, run as the runtime account, is first
+interrupted (Ctrl+C to its process group) once build 42's descriptor is
+published; the run fails if the descriptor is never seen or the command ends
+first, and its output is printed only after a check that it holds no
+database password. Status must show build 41 completed and 42 recorded with
+an Identity install pending, and the administrator command run then must
+print `kept: an installation of identity is unfinished` for build 41 and
+keep both releases; a fresh `<product>` run finishes 42, which must
 report `<version> build 42` in status and marker. Another content under
 build 42 is refused by both `./build-rpms.sh` and `./build-bundle.sh`; the
 build 41 delivery is then reported as installed while its release is

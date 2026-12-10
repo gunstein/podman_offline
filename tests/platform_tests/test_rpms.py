@@ -228,10 +228,35 @@ class ReleaseRpmTests(ProductFixture):
         archive.unlink()
         with self.assertRaisesRegex(rpms.RpmError, "not a bundle archive"):
             rpms.build()
+        (self.source / "dist/current-bundles.txt").write_text("")
+        with self.assertRaisesRegex(rpms.RpmError, "lists no archives"):
+            rpms.build()
         (self.source / "dist/current-bundles.txt").unlink()
         with self.assertRaisesRegex(rpms.RpmError, "No dist/current-bundles.txt"):
             rpms.build()
         self.assertFalse((self.source / "dist/rpm").exists())
+
+    def test_an_archive_with_a_wrong_inner_checksum_claims_no_build(self):
+        """Its .sha256 matches, one checksums.sha256 line does not (review of 88)."""
+        archive = self.archive()
+        original = archive.read_bytes()
+        root = "cedar-worker-1.2.3-1"
+        with tempfile.TemporaryDirectory() as directory:
+            with tarfile.open(str(archive)) as tar:
+                tar.extractall(directory, filter="data")
+            listing = Path(directory, root, "checksums.sha256")
+            lines = listing.read_text().splitlines()
+            lines[0] = "0" * 64 + lines[0][64:]
+            listing.write_text("\n".join(lines) + "\n")
+            with tarfile.open(str(archive), "w:gz") as tar:
+                tar.add(str(Path(directory, root)), arcname=root)
+        bundle.write_checksum(archive)
+        with self.assertRaisesRegex(rpms.RpmError, "do not match checksums.sha256"):
+            rpms.build([archive])
+        self.assertEqual(list((self.source / "dist/rpm").glob("*.bundle.sha256")), [])
+        archive.write_bytes(original)
+        bundle.write_checksum(archive)
+        self.assertTrue(rpms.build([archive])[0].is_file())
 
     def test_main_reports_one_error_line(self):
         with mock.patch.object(rpms.shutil, "which", return_value=None):
@@ -255,18 +280,28 @@ class PublicationTests(unittest.TestCase):
         self.record = Path(str(self.rpm) + rpms.BUNDLE_SUFFIX)
         self.builds = []
 
-    def build(self, payload="rpm"):
-        def build(out):
-            self.builds.append(out)
-            path = out / self.rpm.name
-            path.write_text(payload)
-            return path
+    def prepare(self, payload="rpm", invalid=False, during=None):
+        """prepare(work) for built_or_reused; during runs while the RPM is built."""
 
-        return build
+        def prepare(work):
+            if invalid:
+                raise rpms.RpmError("files do not match checksums.sha256")
 
-    def publish(self, content, payload="rpm"):
+            def finish():
+                self.builds.append(work)
+                if during:
+                    during()
+                path = work / self.rpm.name
+                path.write_text(payload)
+                return path
+
+            return finish
+
+        return prepare
+
+    def publish(self, content, **options):
         return rpms.built_or_reused(
-            self.rpm, content, "worker a new build number", self.build(payload)
+            self.rpm, content, "worker a new build number", self.prepare(**options)
         )
 
     def test_a_new_build_publishes_its_record_and_rpm(self):
@@ -280,6 +315,22 @@ class PublicationTests(unittest.TestCase):
             sorted(p.name for p in self.rpm.parent.iterdir()),
             sorted([self.rpm.name, self.record.name]),
         )
+
+    def test_a_published_build_is_reused_reading_only(self):
+        self.publish("a")
+        self.rpm.parent.chmod(0o555)
+        self.addCleanup(self.rpm.parent.chmod, 0o755)
+        self.assertEqual(self.publish("a"), self.rpm)
+        with self.assertRaisesRegex(rpms.RpmError, "other content"):
+            self.publish("b")
+
+    def test_an_invalid_input_claims_nothing(self):
+        with self.assertRaisesRegex(rpms.RpmError, "checksums"):
+            self.publish("a", invalid=True)
+        self.assertFalse(self.record.exists())
+        # The valid input then builds under the same build number.
+        self.publish("b")
+        self.assertEqual(self.record.read_text(), "b\n")
 
     def test_a_build_claimed_for_other_content_is_refused_before_building(self):
         """Another run (concurrent or interrupted) published its record first."""
@@ -298,14 +349,8 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.rpm.read_text(), "rpm")
 
     def test_an_rpm_published_meanwhile_is_never_replaced(self):
-        def build(out):
-            # A concurrent run of the same content publishes first.
-            self.rpm.write_text("first")
-            path = out / self.rpm.name
-            path.write_text("second")
-            return path
-
-        rpms.built_or_reused(self.rpm, "a", "worker a new build number", build)
+        """A concurrent run of the same content publishes while this one builds."""
+        self.publish("a", payload="second", during=lambda: self.rpm.write_text("first"))
         self.assertEqual(self.rpm.read_text(), "first")
 
     def test_an_rpm_without_its_record_is_refused(self):
@@ -315,3 +360,27 @@ class PublicationTests(unittest.TestCase):
             self.publish("a")
         self.assertEqual(self.rpm.read_text(), "unknown")
         self.assertFalse(self.record.exists())
+
+    def test_the_delivery_is_private_until_complete_then_follows_the_umask(self):
+        self.publish("a")
+        copy2 = shutil.copy2
+        modes = []
+
+        def copy(source, target):
+            modes.append(os.stat(os.path.dirname(target)).st_mode & 0o777)
+            return copy2(source, target)
+
+        for umask, expected in ((0o077, 0o700), (0o022, 0o755)):
+            with self.subTest(umask=oct(umask)):
+                previous = os.umask(umask)
+                try:
+                    with mock.patch.object(rpms.shutil, "copy2", copy):
+                        rpms.write_delivery([self.rpm])
+                finally:
+                    os.umask(previous)
+                delivery = self.root / "dist/delivery"
+                self.assertEqual(delivery.stat().st_mode & 0o777, expected)
+                self.assertEqual(modes.pop(), 0o700)
+                self.assertEqual(
+                    sorted(p.name for p in delivery.iterdir()), [self.rpm.name]
+                )

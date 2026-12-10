@@ -37,6 +37,15 @@ RENAMED_PRODUCT = "shop"
 HARNESS_BUILD = 1
 
 
+# The product's grammar (deployment.common.ID and deployment.catalog.VERSION,
+# test_renamed checks they agree); the controller does not import the product.
+COMPONENT_ID = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+COMPONENT_VERSION = (
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(?:-[a-z]+\.(?:0|[1-9][0-9]*))?"
+)
+
+
 def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
     """Map each component to its built version, in the order bundle.py listed them.
 
@@ -48,11 +57,10 @@ def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
     """
     archive = re.compile(
         re.escape(product)
-        + r"-([a-z0-9]+(?:-[a-z0-9]+)*)-"
-        + r"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z]+\.[0-9]+)?)-"
+        + "-(" + COMPONENT_ID + ")-(" + COMPONENT_VERSION + ")-"
         + str(build)
         + r"-offline\.tar\.gz"
-    )
+    )  # fmt: skip
     versions = {}
     for line in filter(None, (line.strip() for line in listing.splitlines())):
         match = archive.fullmatch(line)

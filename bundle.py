@@ -324,28 +324,57 @@ def build_release(descriptor, git_hash, built_at, stage):
 
     DIST.mkdir(exist_ok=True)
     archive = DIST / f"{name}-offline.tar.gz"
-    # Written privately in dist/ and published complete with a hard link,
-    # which never replaces an archive another run published meanwhile; an
-    # interrupted write leaves no archive that blocks the next attempt.
+    # The archive and its .sha256 and .asc are written privately in dist/.
+    # The archive is published with a hard link, which never replaces one
+    # another run published meanwhile, and its files follow it; an
+    # interruption before the link leaves nothing, one after it leaves an
+    # archive whose files the next run completes (completed_publication).
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(DIST)) as private:
         partial = Path(private) / archive.name
         # gzip level 6 compresses about three times faster than tarfile's
         # default 9, for archives under 1 % larger (measured on 3 GB of binaries).
         with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
             tar.add(target, arcname=name, filter=owner_root)
+        write_checksum(partial)
+        sign(partial)
         try:
             os.link(str(partial), str(archive))
         except FileExistsError:
             raise BundleError(existing(archive)) from None
-
-    (DIST / f"{archive.name}.sha256").write_text(
-        f"{sha256(archive)}  {archive.name}\n",
-        encoding="utf-8",
-    )
-    sign(archive)
+        for suffix in (".sha256", ".asc"):
+            sidecar, published = (
+                Path(str(partial) + suffix),
+                Path(str(archive) + suffix),
+            )
+            if sidecar.exists():
+                os.replace(str(sidecar), str(published))
+            elif published.exists():
+                published.unlink()  # Never an earlier archive's signature.
 
     log.info(f"[OK] {archive}")
     return archive
+
+
+def write_checksum(archive):
+    """<archive>.sha256 beside it, naming it as sha256sum -c expects."""
+    Path(str(archive) + ".sha256").write_text(
+        f"{sha256(archive)}  {archive.name}\n", encoding="utf-8"
+    )
+
+
+def completed_publication(archive):
+    """Write the .sha256 and .asc an interrupted run left out after publishing archive.
+
+    The archive is published only complete (build_release), so its files can
+    be made from it. Returns whether anything was missing.
+    """
+    signature = Path(str(archive) + ".asc")
+    unsigned = os.environ.get(SIGNING_KEY, "").strip() and not signature.exists()
+    if Path(str(archive) + ".sha256").exists() and not unsigned:
+        return False
+    write_checksum(archive)
+    sign(archive)
+    return True
 
 
 def sign(archive):
@@ -435,7 +464,10 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     for descriptor in chosen:
         archive = DIST / f"{catalog.release_name(descriptor)}-offline.tar.gz"
         if archive.exists():
-            raise BundleError(existing(archive))
+            note = ""
+            if completed_publication(archive):
+                note = "; its interrupted publication was completed now"
+            raise BundleError(existing(archive) + note)
     guard = generated_secret_guard(guarded_directories())
     guard(ROOT, ["scripts", "quadlet"])
     # Local time, as date +"%Y-%m-%dT%T" in the offline environment.
@@ -455,9 +487,10 @@ def build(selected=(), build=None, versions=None, git_hash=None):
         return current
     # dist/ also keeps earlier archives, for example of a removed component that
     # is still installed somewhere; this list names only the current product.
-    (DIST / "current-bundles.txt").write_text(
-        "".join(path.name + "\n" for path in current), encoding="utf-8"
-    )
+    # Replaced whole, so ./build-rpms.sh never reads a partly written list.
+    partial = DIST / f".current-bundles.txt.{os.getpid()}"
+    partial.write_text("".join(path.name + "\n" for path in current), encoding="utf-8")
+    os.replace(str(partial), str(DIST / "current-bundles.txt"))
     return current
 
 
@@ -465,7 +498,7 @@ def existing(archive):
     """The refusal for an archive that is already published."""
     return (
         f"{archive.name} already exists: one build number has one content. "
-        "Give a new --build, or deliver the RPM already built from it"
+        f"Give a new --build, or wrap it: ./build-rpms.sh dist/{archive.name}"
     )
 
 

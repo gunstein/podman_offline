@@ -414,6 +414,7 @@ data: {image: ignored}
         with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
             bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(archive.read_text(), "first")
+        # The loser's checksum never names the winner's archive.
         self.assertEqual(sorted(p.name for p in bundle.DIST.iterdir()), [archive.name])
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
 
@@ -426,6 +427,41 @@ data: {image: ignored}
         self.assertTrue(
             (bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz").is_file()
         )
+
+    def test_an_interruption_after_publishing_is_completed_by_the_retry(self):
+        """The archive is published; its .sha256 is not yet (backlog 88)."""
+        archive = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
+        checksum = Path(str(archive) + ".sha256")
+        replace = bundle.os.replace
+
+        def interrupted(source, target):
+            if target == str(checksum):
+                raise KeyboardInterrupt
+            replace(source, target)
+
+        with mock.patch.object(bundle.os, "replace", side_effect=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                bundle.build(build=1, git_hash="abc1234")
+        self.assertTrue(archive.is_file())
+        self.assertFalse(checksum.exists())
+        before = archive.read_bytes()
+        with self.assertRaisesRegex(
+            bundle.BundleError,
+            "already exists.*build-rpms.sh dist/myproduct-app-1.2.3-1-offline.tar.gz; "
+            "its interrupted publication was completed now",
+        ):
+            bundle.build(build=1, git_hash="abc1234")
+        self.assertEqual(archive.read_bytes(), before)
+        self.assertEqual(
+            checksum.read_text(),
+            f"{hashlib.sha256(before).hexdigest()}  {archive.name}\n",
+        )
+        # Nothing more to complete: the plain refusal.
+        with self.assertRaises(bundle.BundleError) as refused:
+            bundle.build(build=1, git_hash="abc1234")
+        self.assertNotIn("completed now", str(refused.exception))
+        self.assertEqual(sorted(p.name for p in bundle.DIST.iterdir()),
+                         sorted([archive.name, checksum.name]))  # fmt: skip
 
     def test_main_success(self):
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
