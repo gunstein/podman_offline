@@ -263,14 +263,14 @@ sequenceDiagram
     C-->>B: descriptors in dependency order
     B->>R: manifest_images (catalog components only)
     B->>G: guard every catalog component's secrets
-    B->>FS: remove build/bundle
+    B->>FS: private stage build/bundle/run-*, removed afterwards
     loop each descriptor
         B->>BR: build_release(descriptor, git hash, build time)
         BR->>FS: copy deploy.sh, deployment/, own component, scripts, quadlet
         BR->>FS: write bundle.yaml (compiled descriptor), VERSION and <component>_version.txt
         BR->>H: podman pull --policy=always (registry images)
         BR->>H: podman save -m images.tar
-        BR->>FS: checksums.sha256, tar.gz + .sha256 in dist/<br/>and .asc when BUNDLE_SIGNING_KEY is set (gpg)
+        BR->>FS: checksums.sha256; tar.gz written privately, hard-linked into dist/<br/>(never replacing one), then .sha256 and .asc when BUNDLE_SIGNING_KEY is set (gpg)
     end
     B->>FS: dist/current-bundles.txt
 ```

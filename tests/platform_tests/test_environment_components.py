@@ -704,7 +704,6 @@ def stub_rpms(fixture):
     def build_rpm(archive, descriptor, target):
         wrapped.append(archive.name)
         rpm = target / rpms.rpm_file(descriptor)
-        rpms.refuse_existing(rpm, descriptor["name"])
         target.mkdir(parents=True, exist_ok=True)
         rpm.write_text(archive.name)
         return rpm
@@ -712,7 +711,6 @@ def stub_rpms(fixture):
     def build_tools(product, target):
         version = (fixture.source / "tools/VERSION").read_text().strip()
         rpm = target / f"{product}-tools-{version}-1.noarch.rpm"
-        rpms.refuse_existing(rpm, "tools")
         target.mkdir(parents=True, exist_ok=True)
         rpm.write_text("tools")
         wrapped.append(rpm.name)
@@ -889,4 +887,4 @@ class DeliveryTests(ProductFixture):
         with mock.patch.object(rpms.shutil, "copy2", copy), self.assertRaises(OSError):
             rpms.build()
         self.assertFalse((bundle.DIST / "delivery").exists())
-        self.assertFalse((bundle.DIST / ".delivery-partial").exists())
+        self.assertEqual(sorted(bundle.DIST.glob(".delivery-*")), [])

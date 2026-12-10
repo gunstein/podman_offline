@@ -345,7 +345,11 @@ class RetryTests(RetryFixture):
         self.assertFalse((common.STATE / "installed/app1").exists())
         self.assertFalse((common.STATE / "app1").exists())
         self.assertEqual(self.pending()["owners"], [])
-        events = self.attempt("uninstall", delete_data=True)
+        record = (common.STATE / "uninstalled/app1").read_text()
+        events = self.attempt("uninstall", delete_data=True, report_removed=True)
+        # The marker is gone; the record written before it names the delivery.
+        self.assertEqual(events[-1], ["removed"] + record.splitlines())
+        self.assertEqual(record.splitlines()[1], "1")
         self.assertNotIn(service("app1", "stop"), events)
         self.assertFalse(
             any(event[:3] == ["podman", "volume", "rm"] for event in events)

@@ -411,19 +411,41 @@ unreleased version; published release tags must remain immutable.
 ```
 
 A delivery is identified by component, version and build (backlog 88). The
-build number is required: a positive integer without leading zeros, given by
-the build job (for example its CI run number) and the same for every bundle of
-one invocation. A component's version is its `components/<id>/VERSION` unless
-`--version <component>=<version>` gives it (repeatable), for example
-`./build-bundle.sh --build 7 --version app1=1.3.0-rc.2`; versions are
-`X.Y.Z` or `X.Y.Z-<label>.<n>`, and a dependency range written with
-`@@COMPONENT_VERSION@@` follows the effective version. `--git-hash <hash>`
-(default: the checkout's short `HEAD`) goes into the bundle's
-`<component>_version.txt`, two lines: `<version>.<git hash>` and the build
-time. The archive is `dist/<product>-<component>-<version>-<build>-offline.tar.gz`;
-an existing archive is never replaced, so a rebuild needs a new build number.
-A published image tag is immutable: the archive and its RPM record the image
+build number is required: a positive integer without leading zeros, the same
+for every bundle of one invocation. A CI job gives its run number; without CI,
+choose the next number not yet used for that component version (`ls dist/rpm/`
+lists the builds already published). A component's version is its
+`components/<id>/VERSION` unless `--version <component>=<version>` gives it
+(repeatable). This repository has no other version source; the offline
+copy's build script passes the version it computes (MinVer with the
+component's tag prefix, `IDENTITY_VERSION` overriding Identity's) the same
+way. Versions are `X.Y.Z` or `X.Y.Z-<label>.<n>`, every number without
+leading zeros. The effective version is used twice: in each dependent's
+recorded dependency range (app1 built with `--version identity=1.4.0-rc.2`
+requires Identity `1.4.0-rc.2` up to `2.0.0`), and for
+`@@COMPONENT_VERSION@@` in the component's own image fields.
+`--git-hash <hash>` (default: the checkout's short `HEAD`) goes into the
+bundle's `<component>_version.txt`, two lines: `<version>.<git hash>` and
+the build time. The archive is
+`dist/<product>-<component>-<version>-<build>-offline.tar.gz`; an existing
+archive is never replaced, so a rebuild needs a new build number. A
+published image tag is immutable: the archive and its RPM record the image
 content of that build.
+
+A hotfix of one component, here Identity, built without CI:
+
+```sh
+ls dist/rpm/ | grep identity-1.2.1-rc.2-        # builds 41 and older exist
+./build-bundle.sh identity --build 42 --version identity=1.2.1-rc.2
+./build-rpms.sh dist/myproduct-identity-1.2.1-rc.2-42-offline.tar.gz
+```
+
+`dist/delivery/` then holds that release and the tools RPM. A build job that
+starts from a clean checkout restores `dist/rpm/` first, the record of what
+each build contains. If `./build-rpms.sh` stopped (for example rpmbuild
+failed), run it again with the same archive: the same content completes the
+build. A new `./build-bundle.sh` run of the same build number is refused; its
+archive would have another build time, and so other content.
 
 One invocation creates one bundle per catalog component and lists them in
 `dist/current-bundles.txt`; older archives in `dist/` are retained, for example

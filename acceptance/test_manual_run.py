@@ -238,6 +238,9 @@ class OutputCheckTests(unittest.TestCase):
         manual_run.check_runtime(repeat, VALUES, {}, BOTH)
         for output, expected, status, cause in (
             (RUNTIME, {}, BOTH, "other components were installed"),
+            # An unexpected reinstall of a prerelease is still an install.
+            ("[OK] help 0.4.14-rc.2 build 42 installed\n" + repeat, {}, BOTH,
+             "other components were installed"),
             (RUNTIME, {"help": "0.4.14"}, BOTH, "help 0.4.14 was not installed"),
             (RUNTIME.replace("Pending: none", "Pending: install help"), installed, BOTH,
              "pending work"),
@@ -415,6 +418,40 @@ class ScenarioTests(unittest.TestCase):
         run = mock.Mock()
         with self.assertRaisesRegex(ValueError, "does not document"):
             manual_run.run_step(run, "admin", VALUES, component="help")
+
+
+class ReleasePackageTests(unittest.TestCase):
+    """rpm-host-check's release_package: Name, Version and Release agree."""
+
+    def name(self, packages, build="1"):
+        function = REMOTE[REMOTE.index("release_package() {") :]
+        function = function[: function.index("\n}\n") + 3]
+        result = subprocess.run(
+            ["bash", "-c", "set -euo pipefail\n" + function
+             + 'rpm() { printf "%s" "$packages"; }\nrelease_package platform'],
+            env=dict(os.environ, packages=packages, product_name="myproduct", build=build),
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def test_the_package_of_the_expected_build(self):
+        self.assertEqual(
+            self.name("myproduct-platform-0.4.14-1 0.4.14 1 "),
+            "myproduct-platform-0.4.14-1",
+        )
+        self.assertEqual(
+            self.name("myproduct-platform-1.3.0-rc.2-42 1.3.0~rc.2 42 ", build="42"),
+            "myproduct-platform-1.3.0-rc.2-42",
+        )
+        for packages in (
+            "",
+            "myproduct-platform-0.4.14-2 0.4.14 2 ",  # another build
+            "myproduct-platform-0.4.14 0.4.14 1 ",  # the name without the build
+            "myproduct-platform-0.4.13-1 0.4.14 1 ",  # Name and Version disagree
+            "myproduct-platform-0.4.14-1 0.4.14 1 myproduct-platform-0.4.13-1 0.4.13 1 ",
+        ):
+            with self.subTest(packages=packages):
+                self.assertIsNone(self.name(packages))
 
 
 class HostCheckTests(unittest.TestCase):

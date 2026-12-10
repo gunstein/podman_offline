@@ -646,7 +646,6 @@ class ScenarioTests(unittest.TestCase):
 
     def test_bundle_versions_come_from_the_build_listing_in_order(self):
         listing = (
-            "+ podman save ...\n"
             "myproduct-gateway-0.4.9-1-offline.tar.gz\n"
             "myproduct-login-service-0.4.8-1-offline.tar.gz\n"
             "myproduct-orders-1.2.3-rc.2-1-offline.tar.gz\n"
@@ -660,7 +659,7 @@ class ScenarioTests(unittest.TestCase):
             ],
         )
         with self.assertRaisesRegex(RuntimeError, "No bundles listed"):
-            runner.bundle_versions("build failed\n")
+            runner.bundle_versions("\n")
         # The renamed product's archives carry its own product name.
         self.assertEqual(
             runner.bundle_versions("shop-orders-1.2.3-1-offline.tar.gz\n", "shop"),
@@ -672,12 +671,16 @@ class ScenarioTests(unittest.TestCase):
             "shop-orders-1.2.3-offline.tar.gz",  # no build
             "shop-orders-1.2.3-2-offline.tar.gz",  # another build
             "shop-orders-1.2-1-offline.tar.gz",  # no supported version
+            "truncated-entry",  # not an archive name
+            "build failed",
         ):
             with (
                 self.subTest(other=other),
-                self.assertRaisesRegex(RuntimeError, "Unexpected bundle"),
+                self.assertRaisesRegex(RuntimeError, "Unexpected line"),
             ):
-                runner.bundle_versions(listing + other + "\n", "shop")
+                runner.bundle_versions("shop-orders-1.2.3-1-offline.tar.gz\n" + other + "\n", "shop")
+        with self.assertRaisesRegex(RuntimeError, "listed twice"):
+            runner.bundle_versions(listing + "myproduct-orders-1.2.4-1-offline.tar.gz\n")
 
     def test_renamed_scenario_runs_under_the_generated_product_name(self):
         """The harness and the generator name the same product and service user."""
@@ -710,7 +713,7 @@ class ScenarioTests(unittest.TestCase):
         harness.ssh = mock.Mock(return_value=rpm + "\nshop-tools-0.3.2-1.noarch.rpm\n")
         (harness.folder / rpm).write_bytes(b"rpm")
         harness.meta["bundles_built"] = runner.bundle_versions(
-            "build noise\nshop-gateway-0.4.7-1-offline.tar.gz\n", "shop"
+            "shop-gateway-0.4.7-1-offline.tar.gz\n", "shop"
         )
         harness.transfer(bundle="gateway", tree="renamed")
         sources = [str(call.args[0][-2]) for call in harness.command.call_args_list]

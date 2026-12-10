@@ -44,23 +44,21 @@ class BundleTests(BundleFixture):
         bundle.build(build=1, git_hash="abc1234")
         path = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
         self.assertTrue(path.exists())
+        ((command,), options) = self.process.call_args
+        self.assertEqual(self.process.call_count, 1)
+        self.assertEqual(options, {"check": True})
         self.assertEqual(
-            self.process.call_args_list,
-            [
-                mock.call(
-                    [
-                        "podman",
-                        "save",
-                        "-m",
-                        "-o",
-                        str(bundle.STAGE / "myproduct-app-1.2.3-1/images/images.tar"),
-                        "localhost/app:1",
-                        "localhost/init:1",
-                    ],
-                    check=True,
-                ),
-            ],
+            command[:4] + command[5:],
+            ["podman", "save", "-m", "-o", "localhost/app:1", "localhost/init:1"],
         )
+        # This invocation's private stage, removed when the build is done.
+        saved = Path(command[4])
+        self.assertEqual(saved.parent.parent.parent.parent, bundle.STAGE)
+        self.assertEqual(
+            saved.relative_to(saved.parent.parent.parent).as_posix(),
+            "myproduct-app-1.2.3-1/images/images.tar",
+        )
+        self.assertEqual(list(bundle.STAGE.iterdir()), [])
         with tarfile.open(str(path)) as archive:
             prefix = "myproduct-app-1.2.3-1/"
             regular = {
@@ -404,6 +402,31 @@ data: {image: ignored}
         self.assertIn("ERROR:", self.errors.getvalue())
         self.assertFalse(bundle.DIST.exists())
 
+    def test_an_archive_published_meanwhile_is_never_replaced(self):
+        """A concurrent build of the same build number publishes first."""
+        archive = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
+
+        def save(arguments, **kwargs):
+            bundle.DIST.mkdir(exist_ok=True)
+            archive.write_text("first")
+
+        self.process.side_effect = save
+        with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
+            bundle.build(build=1, git_hash="abc1234")
+        self.assertEqual(archive.read_text(), "first")
+        self.assertEqual(sorted(p.name for p in bundle.DIST.iterdir()), [archive.name])
+        self.assertEqual(list(bundle.STAGE.iterdir()), [])
+
+    def test_an_interrupted_archive_write_leaves_nothing_that_blocks_a_retry(self):
+        with mock.patch.object(bundle, "owner_root", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                bundle.build(build=1, git_hash="abc1234")
+        self.assertEqual(list(bundle.DIST.iterdir()), [])
+        bundle.build(build=1, git_hash="abc1234")
+        self.assertTrue(
+            (bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz").is_file()
+        )
+
     def test_main_success(self):
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
 
@@ -696,7 +719,9 @@ data: {image: ignored}
             "components/app1/client.yaml",
             (REPO / "components/app1/client.yaml").read_text(),
         )
-        # Only app1 is built; Identity's version differs from its VERSION (1.1.0).
+        # Only app1 is built; Identity's version differs from its VERSION
+        # (1.1.0), which the build then never reads, so it may be missing.
+        (self.root / "components/identity/VERSION").unlink()
         (archive,) = bundle.build(
             ["app1"],
             build=7,

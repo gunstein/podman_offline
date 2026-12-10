@@ -474,6 +474,19 @@ def select(product, delivered_packages, packages):
                 "other content; one build has one content, so ask the supplier "
                 "for a new build"
             )
+    # Every delivered build that is installed, not only the newest one chosen
+    # below: a changed copy of an installed build is refused even beside a
+    # newer build.
+    installed = {identity(p) for p in packages}
+    for package in by_identity.values():
+        if identity(package) in installed and content(
+            "-qp", str(package.file)
+        ) != content("-q", package.name):
+            raise ToolError(
+                f"{package.file.name}: {package.name} {delivery(package)} is "
+                "installed with other content; one build has one content, so "
+                "ask the supplier for a new build"
+            )
     newest = {}
     for package in by_identity.values():
         current = newest.get(package.component)
@@ -486,13 +499,7 @@ def select(product, delivered_packages, packages):
             key=package_key,
             default=None,
         )
-        if identity(package) in {identity(p) for p in packages}:
-            if content("-qp", str(package.file)) != content("-q", package.name):
-                raise ToolError(
-                    f"{package.file.name}: {package.name} {delivery(package)} is "
-                    "installed with other content; one build has one content, so "
-                    "ask the supplier for a new build"
-                )
+        if identity(package) in installed:
             if run(["rpm", "-V", package.name], check=False).returncode != 0:
                 log.warning(
                     f"WARNING: installed {package.name} {delivery(package)} is "

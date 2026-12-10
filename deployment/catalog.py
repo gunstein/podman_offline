@@ -96,7 +96,9 @@ def check_product(value, where):
 
 # A component version (backlog 88): major.minor.patch, or a prerelease of it
 # such as 1.2.1-rc.2. tools/host.py has the same rule for the tools RPM.
-VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([a-z]+)\.([0-9]+))?")
+# Each number without leading zeros, so one version has one spelling.
+NUMBER = "(0|[1-9][0-9]*)"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
 # A build number: a positive decimal integer without leading zeros.
 BUILD = re.compile(r"[1-9][0-9]*")
 
@@ -960,14 +962,32 @@ def installed_delivery(state, name):
     marker = state / "installed" / name
     if not marker.is_file():
         return None
-    lines = marker.read_text(encoding="utf-8").splitlines()
+    return read_delivery(marker, "installed marker")
+
+
+def uninstalled_delivery(state, name):
+    """(version, build) an explicit uninstall removed, from its record, or None.
+
+    The record is written before the marker is removed, so a retry once the
+    marker is gone still knows what it removed. An empty record (one line)
+    names no delivery.
+    """
+    record = uninstalled_path(state, name)
+    if record.read_text(encoding="utf-8") == "\n":
+        return None
+    return read_delivery(record, "uninstall record")
+
+
+def read_delivery(path, what):
+    """(version, build) from the two lines of delivery_record; anything else is refused."""
+    lines = path.read_text(encoding="utf-8").splitlines()
     try:
         if len(lines) != 2:
             raise common.DeployError("two lines expected")
         version_number(lines[0])
-        return lines[0], build_number(lines[1], str(marker))
+        return lines[0], build_number(lines[1], str(path))
     except common.DeployError:
-        raise common.DeployError(f"Invalid installed marker {marker}") from None
+        raise common.DeployError(f"Invalid {what} {path}") from None
 
 
 def installed_version(state, name):

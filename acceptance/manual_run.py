@@ -355,7 +355,7 @@ def check_runtime(output, values, installed, status, asked=False):
         require(f"[OK] {component} {version} build {BUILD} installed" in printed,
                 f"{component} {version} was not installed")  # fmt: skip
     others = [line for line in printed
-              if re.fullmatch(r"\[OK\] [a-z0-9-]+ [0-9.]+ build [0-9]+ installed", line)
+              if re.fullmatch(r"\[OK\] [a-z0-9-]+ \S+ build [0-9]+ installed", line)
               and line.split()[1] not in installed]  # fmt: skip
     require(not others, "other components were installed: " + ", ".join(others))
     require("Pending: none" in printed, "status shows pending work")

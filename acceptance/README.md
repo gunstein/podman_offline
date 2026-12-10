@@ -261,15 +261,21 @@ same probe before generating `shop`, and validate renamed template references.
 
 `--identity-only` installs Identity built from the current code, with app1's
 dependency range built for an explicit Identity prerelease version
-(`./build-bundle.sh --build 1 --version identity=<next patch>-rc.2`), then
-upgrades Identity to that version as build 41 and to build 42 of the same
-version, each built the ordinary component-only way (`--build`, `--version`)
-and wrapped with `./build-rpms.sh <archive>`, without any config edit
-(backlog 88). Build 42 must report `<version> build 42` in status, journal and
-marker; another content under build 42 is refused by both `./build-rpms.sh`
-and `./build-bundle.sh`; the build 41 delivery is reported as installed while
-its release is present and, once retired, is refused as older than build 42
-(decision 6). Credential bytes,
+(`./build-bundle.sh --build 1 --version identity=<next patch>-rc.2`; the
+recorded range must be exactly that version's), then upgrades Identity to
+that version as build 41 and to build 42 of the same version, each built the
+ordinary component-only way (`--build`, `--version`) from its own commit,
+whose short hash its `identity_version.txt` must name, and wrapped with
+`./build-rpms.sh <archive>`, without any config edit (backlog 88). The
+install of build 42 is first interrupted (Ctrl+C to its process group) once
+its descriptor is published: status must show build 41 completed and 42
+recorded with the install pending, and the administrator command run then
+must keep both releases; a fresh `<product>` run finishes 42, which must
+report `<version> build 42` in status and marker. Another content under
+build 42 is refused by both `./build-rpms.sh` and `./build-bundle.sh`; the
+build 41 delivery is then reported as installed while its release is
+present, that run retires 41 and only 41, and delivered again it is refused
+as older than build 42 (decision 6). Credential bytes,
 config, database volumes, users, health, login and sibling checks remain
 required; after the upgrade it verifies the new installed image using
 `--database-check`.

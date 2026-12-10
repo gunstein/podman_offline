@@ -902,7 +902,6 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             "10-identity-markers",
             "10-identity-database",
             "10-identity-old-build",
-            "10-identity-retire",
             "10-identity-final-siblings",
             "10-database-auth",
             "10-uninstall-app1",

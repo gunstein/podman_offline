@@ -42,8 +42,9 @@ def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
 
     Each line of dist/current-bundles.txt is
     <product>-<id>-<version>-<build>-offline.tar.gz, with build the one this
-    harness gave (backlog 88). Other lines of the step's output are build
-    messages; an archive name of another form is an error, never skipped.
+    harness gave (backlog 88). The step prints that listing alone: every
+    other nonempty line, and a component listed twice, is an error, never
+    skipped.
     """
     archive = re.compile(
         re.escape(product)
@@ -53,12 +54,13 @@ def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
         + r"-offline\.tar\.gz"
     )
     versions = {}
-    for line in listing.splitlines():
-        match = archive.fullmatch(line.strip())
-        if match:
-            versions[match.group(1)] = match.group(2)
-        elif line.strip().endswith("-offline.tar.gz"):
-            raise RuntimeError("Unexpected bundle in the build list: " + line.strip())
+    for line in filter(None, (line.strip() for line in listing.splitlines())):
+        match = archive.fullmatch(line)
+        if not match:
+            raise RuntimeError("Unexpected line in the build list: " + line)
+        if match.group(1) in versions:
+            raise RuntimeError("Component listed twice in the build list: " + line)
+        versions[match.group(1)] = match.group(2)
     if not versions:
         raise RuntimeError("No bundles listed in dist/current-bundles.txt")
     return versions
@@ -743,7 +745,13 @@ class Run:
             self.step(
                 f"10-identity-install-{build}",
                 lambda b=build, a=install: self.guest(
-                    "PROD", a, version, bundle="identity", build=b
+                    "PROD",
+                    a,
+                    version,
+                    bundle="identity",
+                    build=b,
+                    # 42 keeps 41 while it is interrupted (identity-build-upgrade).
+                    **({"old_version": version, "old_build": 41} if b == 42 else {}),
                 ),
             )
             self.step(
@@ -773,18 +781,6 @@ class Run:
             lambda: self.guest(
                 "PROD",
                 "identity-old-build",
-                version,
-                old_version=version,
-                bundle="identity",
-                build=42,
-                old_build=41,
-            ),
-        )
-        self.step(
-            "10-identity-retire",
-            lambda: self.guest(
-                "PROD",
-                "identity-retire",
                 version,
                 old_version=version,
                 bundle="identity",

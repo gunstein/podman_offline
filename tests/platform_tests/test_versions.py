@@ -34,7 +34,11 @@ VALID = ["1.2.3", "0.4.15", "1.2.1-rc.2", "1.2.1-rc.10", "10.0.0-beta.0"]
 INVALID = [
     "1.2", "1.2.3.4", "1.2.3-rc", "1.2.3-rc.2.5", "1.2.3-RC.2", "1.2.3-rc2",
     "1.2.3+build.5", "1.2.3~rc.2", "v1.2.3", " 1.2.3", "",
+    # One version, one spelling: these would compare equal to 1.2.1-rc.2,
+    # 1.2.3 and 1.2.3 under another package name.
+    "1.2.1-rc.02", "01.2.3", "1.02.3", "1.2.03",
 ]  # fmt: skip
+INVALID_BUILDS = ["0", "042", "-1", "4.2", ""]
 
 
 def catalog_key(version, build):
@@ -51,7 +55,6 @@ class VersionOrderTests(unittest.TestCase):
             for older, newer in ORDER:
                 with self.subTest(parser=key.__name__, older=older, newer=newer):
                     self.assertLess(key(*older), key(*newer))
-                    self.assertEqual(key(*older), key(*older))
 
     def test_both_parsers_accept_and_refuse_the_same_versions(self):
         for version in VALID:
@@ -67,10 +70,14 @@ class VersionOrderTests(unittest.TestCase):
     def test_build_numbers_are_positive_whole_numbers(self):
         self.assertEqual(catalog.build_number("42", "--build"), 42)
         self.assertEqual(catalog.build_number(42, "build"), 42)
-        for value in ("0", "042", "-1", "4.2", "", None, True, 0):
+        self.assertTrue(host.BUILD.fullmatch("42"))
+        for value in INVALID_BUILDS + [None, True, 0]:
             with self.subTest(value=value):
                 with self.assertRaisesRegex(common.DeployError, "invalid build number"):
                     catalog.build_number(value, "--build")
+        for value in INVALID_BUILDS:
+            with self.subTest(host=value):
+                self.assertIsNone(host.BUILD.fullmatch(value))
 
     def test_a_dependency_range_uses_the_version_alone(self):
         self.assertEqual(

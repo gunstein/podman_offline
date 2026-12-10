@@ -2,8 +2,10 @@
 
 import contextlib
 import io
+import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,10 +84,9 @@ class IdentityHarnessTests(unittest.TestCase):
             "database-auth",
         ):
             self.assertLess(names.index(check), names.index("identity-old-build"))
-        self.assertLess(
-            names.index("identity-old-build"), names.index("identity-retire")
-        )
-        for action in ("identity-old-build", "identity-retire"):
+        # identity-old-build retires 41; no other step retires Identity.
+        self.assertNotIn("identity-retire", names)
+        for action in ("identity-build-upgrade", "identity-old-build"):
             (call,) = [c for c in calls if c.args[1] == action]
             self.assertEqual(
                 (call.args[2], call.kwargs["old_version"], call.kwargs["build"]),
@@ -116,7 +117,6 @@ class IdentityHarnessTests(unittest.TestCase):
                     self.harness.upgrade_identity()
                 actions = [call.args[1] for call in self.harness.guest.call_args_list]
                 self.assertNotIn("identity-old-build", actions)
-                self.assertNotIn("identity-retire", actions)
 
     def test_focused_identity_run_keeps_both_apps_and_skips_crash_matrix(self):
         self.harness.identity_only = True
@@ -227,7 +227,7 @@ class IdentityEvidenceTests(unittest.TestCase):
 class OldBuildTests(unittest.TestCase):
     """identity-old-build: decision 6 of backlog 88 on the lab host."""
 
-    def run_action(self, admin, marker="0.4.1-rc.2\n42\n", retired=True):
+    def run_action(self, admin, marker="0.4.1-rc.2\n42\n", retired=True, packages=None):
         """The real action, with the administrator command and sudo stubbed.
 
         admin is the stub's body for each call, in order: its output and status.
@@ -238,14 +238,20 @@ class OldBuildTests(unittest.TestCase):
             (root / "state/installed").mkdir(parents=True)
             (root / "state/installed/identity").write_text(marker)
             old = root / "releases/myproduct-identity-0.4.1-rc.2-41"
+            new = root / "releases/myproduct-identity-0.4.1-rc.2-42"
+            new.mkdir(parents=True)
             if not retired:
                 old.mkdir(parents=True)
+            if packages is None:
+                packages = [new.name] + ([] if retired else [old.name])
+            (root / "db").write_text("".join(name + "\n" for name in packages))
             calls = root / "calls"
             script = (
                 "set -euo pipefail\n"
                 + base.shell_code(remote, function="expect_refusal")
                 + 'sudo() { [[ $1 == -n ]] && shift; "$@"; }\n'
                 + 'as_product() { "$@"; }\n'
+                + 'rpm() { [[ $1 == -q ]] && grep -Fxq "$2" "$base/db"; }\n'
                 + 'myproduct-admin() { echo x >> "$calls"; case $(wc -l < "$calls") in\n'
                 + "".join(f"  {i}) {body};;\n" for i, body in enumerate(admin, 1))
                 + "esac; }\n"
@@ -265,6 +271,7 @@ class OldBuildTests(unittest.TestCase):
                     old_version="0.4.1-rc.2",
                     old_build="41",
                     old_release=str(old),
+                    product=str(new),
                     installed_marker="0.4.1-rc.2\n42",
                 ),
                 capture_output=True,
@@ -298,3 +305,165 @@ class OldBuildTests(unittest.TestCase):
                 result = self.run_action(admin, marker, retired)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(failure, result.stdout + result.stderr)
+        for packages, failure in (
+            (["myproduct-identity-0.4.1-rc.2-42", "myproduct-identity-0.4.1-rc.2-41"],
+             "0.4.1-rc.2-41 is still installed"),
+            ([], "build 42's release was removed"),
+        ):  # fmt: skip
+            with self.subTest(failure=failure):
+                result = self.run_action([installed, refused], packages=packages)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(failure, result.stdout + result.stderr)
+
+
+# A release's deploy.sh for InterruptedBuildTests: install publishes the
+# descriptor of build 42, then waits until Ctrl+C (exit 130, as deploy.sh);
+# status --json reports what $STATUS_FILE holds.
+FAKE_DEPLOY = r"""#!/bin/bash
+case $1 in
+install)
+    trap 'exit 130' INT
+    [[ $FAULT == never-published ]] || echo '{"build": 42, "name": "identity"}' > "$state/metadata/identity.json"
+    [[ $FAULT == finished ]] && exit 0
+    while :; do sleep 0.05; done;;
+status) cat "$STATUS_FILE"; exit 1;;
+esac
+"""
+
+
+class InterruptedBuildTests(unittest.TestCase):
+    """identity-build-upgrade: build 42 interrupted after its descriptor."""
+
+    def run_action(self, fault="", row=None, packages=None, pending="identity"):
+        remote = Path(__file__).with_name("remote.sh").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "state/metadata").mkdir(parents=True)
+            old = root / "releases/myproduct-identity-0.4.1-rc.2-41"
+            new = root / "releases/myproduct-identity-0.4.1-rc.2-42"
+            for release in (old, new):
+                release.mkdir(parents=True)
+            (new / "deploy.sh").write_text(FAKE_DEPLOY)
+            status = {
+                "version": "0.4.1-rc.2",
+                "build": 41,
+                "recorded_version": "0.4.1-rc.2",
+                "recorded_build": 42,
+                "complete": False,
+                "name": "identity",
+            }
+            status.update(row or {})
+            (root / "status.json").write_text(
+                json.dumps(
+                    {
+                        "components": [status],
+                        "pending": pending and {"operation": "install", "component": pending},
+                    }
+                )
+            )
+            (root / "db").write_text(
+                "".join(n + "\n" for n in (packages or [old.name, new.name]))
+            )
+            calls = root / "calls"
+            script = (
+                "set -euo pipefail\n"
+                + 'sudo() { [[ $1 == -n ]] && shift; "$@"; }\n'
+                + 'as_product() { "$@"; }\n'
+                + 'rpm() { [[ $1 == -q ]] && grep -Fxq "$2" "$base/db"; }\n'
+                + "".join(
+                    f'{name}() {{ echo {name} >> "$calls"; }}\n'
+                    for name in (
+                        "prepare_release",
+                        "retire_release",
+                        "runtime_completed",
+                        "status_release",
+                        "healthy",
+                        "expected_image",
+                    )
+                )
+                + base.shell_code(remote, action="identity-build-upgrade")
+            )
+            result = subprocess.run(
+                ["bash", "-c", script],
+                env=dict(
+                    os.environ,
+                    calls=str(calls),
+                    base=str(root),
+                    state=str(root / "state"),
+                    STATUS_FILE=str(root / "status.json"),
+                    FAULT=fault,
+                    product_name="myproduct",
+                    bundle="identity",
+                    version="0.4.1-rc.2",
+                    requested_version="0.4.1-rc.2",
+                    build="42",
+                    old_build="41",
+                    old_release=str(old),
+                    product=str(new),
+                    installed_marker="0.4.1-rc.2\n42",
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=200,
+            )
+            steps = calls.read_text().split() if calls.exists() else []
+        return result, steps
+
+    def test_the_split_state_keeps_both_releases_then_resumes(self):
+        result, steps = self.run_action()
+        self.assertIn("PASS: build 41 completed, build 42 recorded", result.stdout)
+        # The marker check after the resume fails here (no real install); the
+        # order up to it is what this test covers.
+        self.assertEqual(
+            steps[:3], ["prepare_release", "retire_release", "runtime_completed"]
+        )
+
+    def test_a_missed_split_state_fails(self):
+        cases: list[tuple[dict, str]] = [
+            ({"fault": "finished"}, "exited 0, not 130"),
+            ({"row": {"build": 42, "complete": True}}, "not completed 41 with 42"),
+            ({"pending": None}, "no pending Identity install"),
+            ({"packages": ["myproduct-identity-0.4.1-rc.2-42"]},
+             "myproduct-identity-0.4.1-rc.2-41 was removed"),
+        ]  # fmt: skip
+        for options, failure in cases:
+            with self.subTest(failure=failure):
+                result, steps = self.run_action(**options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(failure, result.stdout + result.stderr)
+                self.assertNotIn("runtime_completed", steps)
+
+
+class IdentityRangeTests(unittest.TestCase):
+    """The bundle step's check of app1's recorded Identity range (backlog 88)."""
+
+    def check(self, requirement, version="0.4.16-rc.2"):
+        code = base.shell_code(
+            Path(__file__).with_name("remote.sh").read_text(), heredoc="IDENTITY_RANGE"
+        )
+        descriptor = json.dumps({"requires": {"identity": requirement}})
+        return subprocess.run(
+            [sys.executable, "-", descriptor, version],
+            input=code,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_only_the_range_of_the_given_version_passes(self):
+        exact = self.check({"min": "0.4.16-rc.2", "before": "0.5.0"})
+        self.assertEqual(exact.returncode, 0, exact.stderr)
+        self.assertEqual(
+            self.check({"min": "1.4.0-rc.2", "before": "2.0.0"}, "1.4.0-rc.2").returncode,
+            0,
+        )
+        # The checkout's VERSION range also accepts the version: not enough.
+        for requirement in (
+            {"min": "0.4.15", "before": "0.5.0"},
+            {"min": "0.4.16-rc.2", "before": "1.0.0"},
+        ):
+            with self.subTest(requirement=requirement):
+                result = self.check(requirement)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("FAIL: app1's recorded Identity range", result.stderr)

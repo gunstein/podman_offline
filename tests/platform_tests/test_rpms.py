@@ -239,3 +239,79 @@ class ReleaseRpmTests(ProductFixture):
         self.assertIn("ERROR: rpmbuild is missing", self.stderr.getvalue())
         self.assertEqual(rpms.main([]), 0)
         self.assertIn("PASS: ./build-rpms.sh completed", self.stdout.getvalue())
+
+
+class PublicationTests(unittest.TestCase):
+    """dist/rpm/ publication: the record claims a build; nothing is replaced."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        patcher = mock.patch.multiple(rpms, ROOT=self.root, DIST=self.root / "dist")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.rpm = self.root / "dist/rpm/cedar-worker-1.2.3-1-1.2.3-1.noarch.rpm"
+        self.record = Path(str(self.rpm) + rpms.BUNDLE_SUFFIX)
+        self.builds = []
+
+    def build(self, payload="rpm"):
+        def build(out):
+            self.builds.append(out)
+            path = out / self.rpm.name
+            path.write_text(payload)
+            return path
+
+        return build
+
+    def publish(self, content, payload="rpm"):
+        return rpms.built_or_reused(
+            self.rpm, content, "worker a new build number", self.build(payload)
+        )
+
+    def test_a_new_build_publishes_its_record_and_rpm(self):
+        self.assertEqual(self.publish("a"), self.rpm)
+        self.assertEqual(self.record.read_text(), "a\n")
+        self.assertEqual(self.rpm.read_text(), "rpm")
+        self.assertEqual(self.publish("a"), self.rpm)
+        self.assertEqual(len(self.builds), 1)
+        # Private build directories are gone.
+        self.assertEqual(
+            sorted(p.name for p in self.rpm.parent.iterdir()),
+            sorted([self.rpm.name, self.record.name]),
+        )
+
+    def test_a_build_claimed_for_other_content_is_refused_before_building(self):
+        """Another run (concurrent or interrupted) published its record first."""
+        self.rpm.parent.mkdir(parents=True)
+        self.record.write_text("other\n")
+        with self.assertRaisesRegex(rpms.RpmError, "other content.*new build number"):
+            self.publish("a")
+        self.assertEqual(self.builds, [])
+        self.assertFalse(self.rpm.exists())
+        self.assertEqual(self.record.read_text(), "other\n")
+
+    def test_an_interrupted_claim_is_completed_by_the_same_content(self):
+        self.rpm.parent.mkdir(parents=True)
+        self.record.write_text("a\n")
+        self.publish("a")
+        self.assertEqual(self.rpm.read_text(), "rpm")
+
+    def test_an_rpm_published_meanwhile_is_never_replaced(self):
+        def build(out):
+            # A concurrent run of the same content publishes first.
+            self.rpm.write_text("first")
+            path = out / self.rpm.name
+            path.write_text("second")
+            return path
+
+        rpms.built_or_reused(self.rpm, "a", "worker a new build number", build)
+        self.assertEqual(self.rpm.read_text(), "first")
+
+    def test_an_rpm_without_its_record_is_refused(self):
+        self.rpm.parent.mkdir(parents=True)
+        self.rpm.write_text("unknown")
+        with self.assertRaisesRegex(rpms.RpmError, "other content"):
+            self.publish("a")
+        self.assertEqual(self.rpm.read_text(), "unknown")
+        self.assertFalse(self.record.exists())

@@ -862,7 +862,7 @@ class AdminSelectionTests(unittest.TestCase):
             self.package("", "0.2.0"),
             self.package("", "0.1.0"),
         ]
-        installed = [host.Package("cedar-tools", "0.1.0", 1, "", None)]
+        installed = [host.Package("cedar-tools", "0.0.9", 1, "", None)]
         with mock.patch.object(admin, "run") as run:
             install, reinstall = admin.select("cedar", delivery, installed)
         self.assertEqual(
@@ -887,6 +887,27 @@ class AdminSelectionTests(unittest.TestCase):
         with mock.patch.object(admin, "content", return_value=[]):
             install, _ = admin.select("cedar", [first, second], [])
         self.assertEqual(install, [first])
+
+    def test_a_changed_installed_build_is_refused_beside_a_newer_build(self):
+        """The changed copy of 41 is not the newest, but it is still checked."""
+        build_41 = self.package("worker", "1.2.1-rc.2", 41)
+        build_42 = self.package("worker", "1.2.1-rc.2", 42)
+        installed = [build_41._replace(file=None)]
+
+        def content(query, target):
+            return ["changed"] if target == str(build_41.file) else ["installed"]
+
+        with mock.patch.object(admin, "content", side_effect=content):
+            with self.assertRaisesRegex(
+                host.ToolError,
+                "cedar-worker-1.2.1-rc.2-41 1.2.1-rc.2 build 41 is installed with "
+                "other content",
+            ):
+                admin.select("cedar", [build_41, build_42], installed)
+        # The genuine 41 beside 42: 42 is installed.
+        with mock.patch.object(admin, "content", return_value=["same"]):
+            install, _ = admin.select("cedar", [build_41, build_42], installed)
+        self.assertEqual(install, [build_42])
 
     def test_an_older_build_is_installed_only_while_it_is_still_installed(self):
         """Product owner, 2026-12-10, decision 6."""

@@ -44,6 +44,28 @@ class SeedContentTests(unittest.TestCase):
             self.assertNotIn("private-row-value", str(failure.exception))
 
 
+class SeedReleaseTests(unittest.TestCase):
+    def test_the_release_is_named_by_the_two_line_marker(self):
+        release = guest_code("SEED_CONTENT")["installed_release"]
+        with tempfile.TemporaryDirectory() as directory:
+            state, root = Path(directory) / "state", Path(directory) / "root"
+            self.assertIsNone(release(state, root, "myproduct", "app1"))
+            (state / "installed").mkdir(parents=True)
+            marker = state / "installed/app1"
+            for text, name in (
+                ("0.4.13\n1\n", "myproduct-app1-0.4.13-1"),
+                ("1.3.0-rc.2\n42\n", "myproduct-app1-1.3.0-rc.2-42"),
+            ):
+                marker.write_text(text)
+                self.assertEqual(
+                    release(state, root, "myproduct", "app1"), root / "releases" / name
+                )
+            for text in ("0.4.13\n", "0.4.13", "0.4.13\n01\n", "0.4.13\n1\nx\n"):
+                marker.write_text(text)
+                with self.subTest(text=text), self.assertRaises(RuntimeError):
+                    release(state, root, "myproduct", "app1")
+
+
 class ReportLoginTests(unittest.TestCase):
     """MOUNTS demo: the login made by the rendered seed SQL file (backlog 77)."""
 

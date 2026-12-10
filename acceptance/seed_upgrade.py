@@ -51,19 +51,6 @@ def build_upgrade(source, version, revision, product):
             artifact = release / "dist" / (name + suffix)
             if suffix != ".asc" or artifact.exists():
                 shutil.copy2(str(artifact), str(source / "dist" / artifact.name))
-        images = (
-            source / "build/bundle" / (product + "-app1-" + version + "-1") / "images"
-        )
-        images.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(
-            str(
-                release
-                / "build/bundle"
-                / (product + "-app1-" + version + "-1")
-                / "images/images.txt"
-            ),
-            str(images / "images.txt"),
-        )
     print("PASS: isolated app1 SQL upgrade; source checkout unchanged")
 
 

@@ -38,7 +38,7 @@ deployment.
 import hashlib
 import json
 import logging
-import re
+import os
 import shutil
 import stat
 import subprocess
@@ -272,13 +272,6 @@ def normalize_modes(release):
         path.chmod(0o755 if executable else 0o644)
 
 
-def refuse_existing(target, what):
-    if target.exists():
-        raise RpmError(
-            f"{target.name} already exists; give {what} instead of rebuilding it"
-        )
-
-
 def rpmbuild(work, spec_name, text, target):
     """Build the spec text in work; copy the one RPM to target."""
     spec = work / spec_name
@@ -307,7 +300,6 @@ def build_rpm(archive, descriptor, out):
     """
     name = catalog.release_name(descriptor)
     target = out / rpm_file(descriptor)
-    refuse_existing(target, f"{descriptor['name']} a new build number")
     with tempfile.TemporaryDirectory(prefix="rpm-") as directory:
         work = Path(directory)
         release = unpack(archive, work / "tree")
@@ -331,10 +323,10 @@ def build_rpm(archive, descriptor, out):
 def build_tools(product, out):
     """Build the tools RPM from TOOLS_FILES and tools/VERSION; return its path."""
     version = (ROOT / "tools/VERSION").read_text().strip()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    match = catalog.VERSION.fullmatch(version)
+    if match is None or match.group(4) is not None:
         raise RpmError("tools/VERSION must hold one major.minor.patch version")
     target = out / f"{product}-tools-{version}-1.noarch.rpm"
-    refuse_existing(target, "tools a new tools/VERSION")
     with tempfile.TemporaryDirectory(prefix="rpm-") as directory:
         work = Path(directory)
         tree = work / "tree"
@@ -443,23 +435,45 @@ def tools_content():
 def built_or_reused(rpm, content, what, build):
     """Build rpm, or reuse it when it wraps the same content; one build, one content.
 
-    content is written beside a new RPM (BUNDLE_SUFFIX). An existing RPM with
-    other or unknown content is refused: rebuilding it would give one
-    build two contents. what says what to give instead.
+    content is recorded beside the RPM (BUNDLE_SUFFIX). The record is
+    published first and the RPM after it, each complete and with a hard link
+    that never replaces a file: the record claims the build for one content,
+    also against a concurrent run, and an interrupted run leaves a claim the
+    same content completes. Other or unknown content is refused: it would
+    give one build two contents. what says what to give instead; build(out)
+    builds the RPM into the private directory out.
     """
     record = Path(str(rpm) + BUNDLE_SUFFIX)
-    if rpm.exists():
+    reused = rpm.exists()
+    rpm.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(rpm.parent)) as out:
+        if not reused:
+            claim = Path(out) / record.name
+            claim.write_text(content + "\n", encoding="utf-8")
+            publish(claim, record)
         if not record.is_file() or record.read_text(encoding="utf-8") != content + "\n":
             raise RpmError(
                 f"{rpm.name} already exists with other content; one build has "
                 f"one content, so give {what} instead of rebuilding it"
             )
-        log.info(f"[OK] {rpm.relative_to(ROOT)} (built before, same content)")
-        return rpm
-    rpm = build()
-    record.write_text(content + "\n", encoding="utf-8")
-    log.info(f"[OK] {rpm.relative_to(ROOT)}")
+        if not reused:
+            publish(build(Path(out)), rpm)
+    log.info(
+        f"[OK] {rpm.relative_to(ROOT)}"
+        + (" (built before, same content)" if reused else "")
+    )
     return rpm
+
+
+def publish(source, target):
+    """Hard-link the complete file source as target; an existing target stays.
+
+    Used only where an existing target is the same content or is checked next.
+    """
+    try:
+        os.link(str(source), str(target))
+    except FileExistsError:
+        pass
 
 
 def current_archives():
@@ -504,7 +518,7 @@ def build(archives=(), tools=False):
                 DIST / "rpm" / rpm_file(descriptor),
                 bundle_content(archive),
                 f"{descriptor['name']} a new build number",
-                lambda a=archive, d=descriptor: build_rpm(a, d, DIST / "rpm"),
+                lambda out, a=archive, d=descriptor: build_rpm(a, d, out),
             )
         )
     version = (ROOT / "tools/VERSION").read_text().strip()
@@ -513,7 +527,7 @@ def build(archives=(), tools=False):
             DIST / "rpm" / f"{product}-tools-{version}-1.noarch.rpm",
             tools_content(),
             "tools a new tools/VERSION",
-            lambda: build_tools(product, DIST / "rpm"),
+            lambda out: build_tools(product, out),
         )
     )
     write_delivery(built)
@@ -528,11 +542,12 @@ def write_delivery(rpms):
     every RPM ever built. It is filled beside it and renamed when complete,
     so a failed copy never leaves a smaller delivery that looks intended.
     """
-    delivery, partial = DIST / "delivery", DIST / ".delivery-partial"
+    delivery = DIST / "delivery"
     shutil.rmtree(str(delivery), ignore_errors=True)
-    shutil.rmtree(str(partial), ignore_errors=True)
+    # Private to this run, so a concurrent run never removes it while filled.
+    partial = Path(tempfile.mkdtemp(prefix=".delivery-", dir=str(DIST)))
+    partial.chmod(0o755)  # as an ordinary directory; mkdtemp gives 0700
     try:
-        partial.mkdir(parents=True)
         for rpm in rpms:
             shutil.copy2(str(rpm), str(partial / rpm.name))
         partial.rename(delivery)

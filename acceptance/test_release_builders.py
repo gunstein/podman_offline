@@ -37,8 +37,12 @@ HELP_BUILD = base.shell_code(
 
 
 class ReleaseBuilderTests(unittest.TestCase):
-    def build(self, kind, version="9.9.9", build="1"):
-        """Run HELP_BUILD for one kind; return (release tree, podman builds)."""
+    def build(self, kind, version="9.9.9", build="1", heads=("c0ffee1", "c0ffee1")):
+        """Run HELP_BUILD for one kind; return (release tree, podman builds).
+
+        heads: what git rev-parse answers, first to the build, then to the check.
+        """
+        answers = iter(heads)
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         source = directory / "source"
         renamed_product.copy_tracked_files(ROOT, source)
@@ -54,7 +58,7 @@ class ReleaseBuilderTests(unittest.TestCase):
             elif args[:1] == ["git"] and "commit" in args:
                 commits.append(args)
             elif args[:1] == ["git"] and args[3:] == ["rev-parse", "--short", "HEAD"]:
-                return subprocess.CompletedProcess(args, 0, "c0ffee1\n", "")
+                return subprocess.CompletedProcess(args, 0, next(answers) + "\n", "")
             elif args[:2] == ["podman", "build"]:
                 context = Path(args[-1])
                 code = "".join(
@@ -115,6 +119,10 @@ class ReleaseBuilderTests(unittest.TestCase):
         )
         self.assertFalse(any("@@" in image for image in images))
         return images
+
+    def test_a_stamp_of_another_commit_stops_the_build(self):
+        with self.assertRaisesRegex(SystemExit, "names 9.9.9.c0ffee1, not 9.9.9.badbad1"):
+            self.build("identity", build="41", heads=("c0ffee1", "badbad1"))
 
     def test_help_and_identity_builders_tag_the_new_image_and_build_one_bundle(self):
         for kind, build, image, marker in (

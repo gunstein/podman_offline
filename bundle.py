@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -90,16 +91,20 @@ def manifest_images(manifests=None, versions=None):
 
     Directories under components/ that the catalog does not list are never read.
     Image variables are resolved, so pull, build and bundle see the same names;
-    versions as for resolved_manifests.
+    versions as for resolved_manifests. A production build gives the versions
+    of every catalog component it already resolved, which name them.
     """
     documents = []
     if manifests:
         paths = sorted(manifests.glob("*.yaml"))
     else:
-        try:
-            names = catalog.source_descriptors(ROOT)
-        except common.DeployError as error:
-            raise BundleError(str(error)) from None
+        if versions is not None:
+            names = list(versions)
+        else:
+            try:
+                names = catalog.source_descriptors(ROOT)
+            except common.DeployError as error:
+                raise BundleError(str(error)) from None
         paths = [
             path
             for name in names
@@ -215,12 +220,15 @@ def guarded_directories():
     return [ROOT] + [ROOT / "components" / name for name in names]
 
 
-def build_release(descriptor, git_hash, built_at):
-    """Package one compiled component descriptor with its build number set."""
+def build_release(descriptor, git_hash, built_at, stage):
+    """Package one compiled component descriptor with its build number set.
+
+    stage is this invocation's private directory under STAGE.
+    """
     component = str(descriptor["name"])
     version = descriptor["version"]
     name = catalog.release_name(descriptor)
-    target = STAGE / name
+    target = stage / name
 
     directory = ROOT / "components" / component
     # One resolution for the image list and the shipped manifests.
@@ -316,11 +324,19 @@ def build_release(descriptor, git_hash, built_at):
 
     DIST.mkdir(exist_ok=True)
     archive = DIST / f"{name}-offline.tar.gz"
-
-    # gzip level 6 compresses about three times faster than tarfile's default
-    # 9, for archives under 1 % larger (measured on 3 GB of binaries).
-    with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
-        tar.add(target, arcname=name, filter=owner_root)
+    # Written privately in dist/ and published complete with a hard link,
+    # which never replaces an archive another run published meanwhile; an
+    # interrupted write leaves no archive that blocks the next attempt.
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(DIST)) as private:
+        partial = Path(private) / archive.name
+        # gzip level 6 compresses about three times faster than tarfile's
+        # default 9, for archives under 1 % larger (measured on 3 GB of binaries).
+        with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
+            tar.add(target, arcname=name, filter=owner_root)
+        try:
+            os.link(str(partial), str(archive))
+        except FileExistsError:
+            raise BundleError(existing(archive)) from None
 
     (DIST / f"{archive.name}.sha256").write_text(
         f"{sha256(archive)}  {archive.name}\n",
@@ -419,16 +435,18 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     for descriptor in chosen:
         archive = DIST / f"{catalog.release_name(descriptor)}-offline.tar.gz"
         if archive.exists():
-            raise BundleError(
-                f"{archive.name} already exists: one build number has one content. "
-                "Give a new --build, or deliver the RPM already built from it"
-            )
+            raise BundleError(existing(archive))
     guard = generated_secret_guard(guarded_directories())
     guard(ROOT, ["scripts", "quadlet"])
-    shutil.rmtree(STAGE, ignore_errors=True)
     # Local time, as date +"%Y-%m-%dT%T" in the offline environment.
     built_at = time.strftime("%Y-%m-%dT%H:%M:%S")
-    current = [build_release(descriptor, git_hash, built_at) for descriptor in chosen]
+    STAGE.mkdir(parents=True, exist_ok=True)
+    # Private to this invocation, so concurrent builds never share a tree.
+    with tempfile.TemporaryDirectory(prefix="run-", dir=str(STAGE)) as stage:
+        current = [
+            build_release(descriptor, git_hash, built_at, Path(stage))
+            for descriptor in chosen
+        ]
     if selected:
         log.info(
             "[OK] wrap them as RPMs with: ./build-rpms.sh "
@@ -441,6 +459,14 @@ def build(selected=(), build=None, versions=None, git_hash=None):
         "".join(path.name + "\n" for path in current), encoding="utf-8"
     )
     return current
+
+
+def existing(archive):
+    """The refusal for an archive that is already published."""
+    return (
+        f"{archive.name} already exists: one build number has one content. "
+        "Give a new --build, or deliver the RPM already built from it"
+    )
 
 
 def version_option(value):

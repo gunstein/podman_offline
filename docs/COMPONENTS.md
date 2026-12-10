@@ -123,7 +123,8 @@ Each component must contain `components/<id>/VERSION` with one
 is not accepted in `bundles.yaml`. `./build-bundle.sh --version
 <component>=<version>` replaces it for one build, for example a prerelease
 `1.3.0-rc.2`; accepted versions are `X.Y.Z` and `X.Y.Z-<label>.<n>` (a
-lowercase label, a number without leading zeros), ordered as `rc.2 < rc.10 <
+lowercase label; no number with a leading zero, so one version has one
+spelling), ordered as `rc.2 < rc.10 <
 1.3.0`. Every build also has a required build number (`--build`), so the
 delivery identity is component, version and build, and builds are ordered by
 version, then build (backlog 88). Components released together keep the same

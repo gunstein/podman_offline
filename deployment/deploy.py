@@ -1630,9 +1630,12 @@ def uninstall(component=None, delete_data=False):
     removed = catalog.installed_delivery(common.STATE, component)
     # Before the marker goes: the runtime command must not install the
     # component again (backlog 85). A retry finds the pending record; once
-    # the marker is gone it keeps the record written with the delivery.
+    # the marker is gone, the record written with the delivery says what
+    # this uninstall removed.
     record = catalog.uninstalled_path(common.STATE, component)
-    if removed is not None or not record.is_file():
+    if removed is None and record.is_file():
+        removed = catalog.uninstalled_delivery(common.STATE, component)
+    else:
         write_install_record(
             record, catalog.delivery_record(*removed) if removed else "\n"
         )

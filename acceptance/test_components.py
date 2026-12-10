@@ -114,7 +114,20 @@ class ComponentHarnessTests(unittest.TestCase):
             (source / "components/app1/VERSION").write_text("0.2.0\n")
             build = source / "build-bundle.sh"
             build.write_text(
-                '#!/usr/bin/env bash\n# Create only the three scoped upgrade artifacts for the test.\nset -euo pipefail\ntest "$*" = "app1 --build 1"\nversion=$(cat components/app1/VERSION)\nfor bundle in app1 app2 help; do\n    mkdir -p dist "build/bundle/myproduct-$bundle-$version-1/images"\n    archive="myproduct-$bundle-$version-1-offline.tar.gz"\n    printf fixture > "dist/$archive"\n    (cd dist && sha256sum "$archive" > "$archive.sha256")\n    printf \'localhost/upgrade-fixture:1\\n\' > "build/bundle/myproduct-$bundle-$version-1/images/images.txt"\ndone\n'
+                "#!/usr/bin/env bash\n"
+                "# Create only the three scoped upgrade archives for the test.\n"
+                "set -euo pipefail\n"
+                'test "$*" = "app1 --build 1"\n'
+                "version=$(cat components/app1/VERSION)\n"
+                "stage=$(mktemp -d)\n"
+                "for bundle in app1 app2 help; do\n"
+                '    release="myproduct-$bundle-$version-1"\n'
+                '    mkdir -p dist "$stage/$release/images"\n'
+                "    printf 'localhost/upgrade-fixture:1\\n' > \"$stage/$release/images/images.txt\"\n"
+                '    tar -czf "dist/$release-offline.tar.gz" -C "$stage" "$release"\n'
+                '    (cd dist && sha256sum "$release-offline.tar.gz" > "$release-offline.tar.gz.sha256")\n'
+                "done\n"
+                'rm -rf "$stage"\n'
                 + (
                     "printf damaged >> dist/myproduct-app1-0.2.1-1-offline.tar.gz\n"
                     if corrupt
@@ -152,7 +165,9 @@ class ComponentHarnessTests(unittest.TestCase):
                 .decode()
                 .strip()
             )
-            code = base.shell_code(REMOTE, action="upgrade-bundle")
+            code = base.shell_code(REMOTE, function="release_file") + base.shell_code(
+                REMOTE, action="upgrade-bundle"
+            )
             result = subprocess.run(
                 ["bash", "-se"],
                 input="set -euo pipefail\nproduct_name=myproduct\nsrc="
