@@ -12,6 +12,14 @@ import yaml
 from deployment import common
 
 from helpers.bundle_fixture import BundleFixture
+from helpers.catalog_fixture import REPO
+
+
+def member(tar, name):
+    """The bytes of one regular file in an archive."""
+    stream = tar.extractfile(name)
+    assert stream is not None, name
+    return stream.read()
 
 
 class BundleTests(BundleFixture):
@@ -19,9 +27,9 @@ class BundleTests(BundleFixture):
         source = Path(__file__).resolve().parents[2] / "scripts"
         for name in ("prepare-host.sh",):
             (bundle.ROOT / "scripts" / name).write_bytes((source / name).read_bytes())
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-offline.tar.gz")
+            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
         ) as archive:
             checksums = self.archive_bytes(archive, "checksums.sha256").decode()
             for name in ("prepare-host.sh",):
@@ -33,8 +41,8 @@ class BundleTests(BundleFixture):
                 )
 
     def test_build_contents_modes_ownership_and_all_checksums(self):
-        bundle.build()
-        path = bundle.DIST / "myproduct-app-1.2.3-offline.tar.gz"
+        bundle.build(build=1, git_hash="abc1234")
+        path = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
         self.assertTrue(path.exists())
         self.assertEqual(
             self.process.call_args_list,
@@ -45,7 +53,7 @@ class BundleTests(BundleFixture):
                         "save",
                         "-m",
                         "-o",
-                        str(bundle.STAGE / "myproduct-app-1.2.3/images/images.tar"),
+                        str(bundle.STAGE / "myproduct-app-1.2.3-1/images/images.tar"),
                         "localhost/app:1",
                         "localhost/init:1",
                     ],
@@ -54,7 +62,7 @@ class BundleTests(BundleFixture):
             ],
         )
         with tarfile.open(str(path)) as archive:
-            prefix = "myproduct-app-1.2.3/"
+            prefix = "myproduct-app-1.2.3-1/"
             regular = {
                 m.name[len(prefix) :] for m in archive.getmembers() if m.isfile()
             }
@@ -80,8 +88,15 @@ class BundleTests(BundleFixture):
                     "images/images.txt",
                     "components/app/manifests/app.yaml",
                     "checksums.sha256",
+                    "app_version.txt",
                 },
             )
+            # Backlog 88: version and Git hash, then the build time as date +%Y-%m-%dT%T.
+            version_line, built_at = (
+                self.archive_bytes(archive, "app_version.txt").decode().splitlines()
+            )
+            self.assertEqual(version_line, "1.2.3.abc1234")
+            self.assertRegex(built_at, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
             self.assertEqual(
                 self.archive_bytes(archive, "images/images.txt"),
                 b"localhost/app:1\nlocalhost/init:1\n",
@@ -118,14 +133,14 @@ class BundleTests(BundleFixture):
             self.write("deployment/" + path.name, path.read_text())
         self.write("deployment/__pycache__/cached.cpython-312.pyc", "bytecode excluded")
         self.write("deployment/stray.pyo", "bytecode excluded")
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-offline.tar.gz")
+            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
         ) as archive:
             names = {member.name for member in archive.getmembers()}
             for path in source.glob("*.py"):
-                self.assertIn("myproduct-app-1.2.3/deployment/" + path.name, names)
-            self.assertNotIn("myproduct-app-1.2.3/deploy.py", names)
+                self.assertIn("myproduct-app-1.2.3-1/deployment/" + path.name, names)
+            self.assertNotIn("myproduct-app-1.2.3-1/deploy.py", names)
             self.assertFalse(
                 any(
                     "__pycache__" in name or name.endswith((".pyc", ".pyo"))
@@ -141,7 +156,7 @@ class BundleTests(BundleFixture):
         private = self.write("components/app/private/token", "private-fixture")
         (self.root / "deployment/alias.py").symlink_to(private)
         with self.assertRaisesRegex(bundle.BundleError, "generated secret"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.process.assert_not_called()
 
     def test_external_secret_source_and_directory_alias_are_private_without_generation(
@@ -157,7 +172,7 @@ class BundleTests(BundleFixture):
             )
             alias.symlink_to(source, target_is_directory=source.is_dir())
             with self.assertRaisesRegex(bundle.BundleError, "secret|without symlinks"):
-                bundle.build()
+                bundle.build(build=1, git_hash="abc1234")
             self.process.assert_not_called()
             alias.unlink()
 
@@ -176,14 +191,14 @@ class BundleTests(BundleFixture):
         self.write("components/app/files/public", "public-fixture")
         (self.root / "components/app/files/alias").symlink_to(private)
         with self.assertRaisesRegex(bundle.BundleError, "secret|without symlinks"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.process.assert_not_called()
 
     def test_optional_files_tree_is_included(self):
         self.write("components/app/files/templates/nested/example.txt", "example\n")
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-offline.tar.gz")
+            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
         ) as archive:
             self.assertEqual(
                 self.archive_bytes(
@@ -208,7 +223,7 @@ class BundleTests(BundleFixture):
                     "components/app/files/private/token", "synthetic-private-value"
                 )
                 with self.assertRaisesRegex(bundle.BundleError, "generated secret"):
-                    bundle.build()
+                    bundle.build(build=1, git_hash="abc1234")
                 self.process.assert_not_called()
                 self.assertFalse(bundle.DIST.exists())
                 (self.root / config).unlink()
@@ -228,7 +243,7 @@ class BundleTests(BundleFixture):
                 with self.assertRaisesRegex(
                     bundle.BundleError, "generated secret|without symlinks"
                 ):
-                    bundle.build()
+                    bundle.build(build=1, git_hash="abc1234")
                 self.process.assert_not_called()
                 self.assertFalse(bundle.DIST.exists())
                 alias.unlink()
@@ -258,7 +273,7 @@ class BundleTests(BundleFixture):
         alias = self.root / "components/app/files/alias"
         alias.symlink_to(key.parent, target_is_directory=True)
         with self.assertRaisesRegex(bundle.BundleError, "credentials|without symlinks"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.assertFalse(bundle.DIST.exists())
         self.process.assert_not_called()
 
@@ -312,7 +327,7 @@ data: {image: ignored}
                 with self.assertRaisesRegex(
                     bundle.BundleError, "bad.yaml: unsupported resource kind"
                 ):
-                    bundle.build()
+                    bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(old.read_text(), "previous build")
         self.process.assert_not_called()
         self.assertFalse(bundle.DIST.exists())
@@ -324,7 +339,7 @@ data: {image: ignored}
             "kind: Pod\nspec:\n  initContainers:\n  - image: team/app:1\n",
         )
         with self.assertRaisesRegex(bundle.BundleError, "team/app:1.*fully qualified"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(old.read_text(), "previous build")
         self.process.assert_not_called()
         self.assertFalse(bundle.DIST.exists())
@@ -346,7 +361,9 @@ data: {image: ignored}
                 )
                 with self.assertRaises(bundle.BundleError):
                     bundle.manifest_images()
-                self.assertEqual(bundle.main([]), 1)
+                self.assertEqual(
+                    bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1
+                )
                 self.assertIn("ERROR:", self.errors.getvalue())
                 self.assertNotIn("Traceback", self.errors.getvalue())
         self.process.assert_not_called()
@@ -356,15 +373,15 @@ data: {image: ignored}
             "components/app/manifests/app.yaml", "---\nkind: ConfigMap\n"
         )
         with self.assertRaisesRegex(bundle.BundleError, "No images"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         manifest.unlink()
         with self.assertRaisesRegex(common.DeployError, "at least one"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.process.assert_not_called()
 
     def test_invalid_yaml_returns_error_without_podman(self):
         self.write("components/app/manifests/app.yaml", "spec: [")
-        self.assertEqual(bundle.main([]), 1)
+        self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
         self.assertIn("ERROR:", self.errors.getvalue())
         self.assertNotIn("Traceback", self.errors.getvalue())
         self.process.assert_not_called()
@@ -375,7 +392,7 @@ data: {image: ignored}
             "spec:\n  containers:\n  - image: localhost/first:1\n"
             "    image: localhost/second:1\n",
         )
-        self.assertEqual(bundle.main([]), 1)
+        self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
         self.assertIn("line 4", self.errors.getvalue())
         self.assertNotIn("Traceback", self.errors.getvalue())
         self.process.assert_not_called()
@@ -383,12 +400,12 @@ data: {image: ignored}
 
     def test_failed_save_returns_one_without_final_bundle(self):
         self.process.side_effect = subprocess.CalledProcessError(1, "podman save")
-        self.assertEqual(bundle.main([]), 1)
+        self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
         self.assertIn("ERROR:", self.errors.getvalue())
         self.assertFalse(bundle.DIST.exists())
 
     def test_main_success(self):
-        self.assertEqual(bundle.main([]), 0)
+        self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
 
     def test_registry_pulls_are_sorted_and_localhost_names_are_preserved(self):
         """Pull each remote name once, including localhost:port, and never build."""
@@ -422,7 +439,7 @@ data: {image: ignored}
             "components/app/manifests/remote.yaml",
             "kind: Pod\nspec: {containers: [{image: 'registry.example.test/app:2'}]}\n",
         )
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(
             self.process.call_args_list[0][0][0],
             [
@@ -441,7 +458,7 @@ data: {image: ignored}
             ],
         )
         with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-offline.tar.gz")
+            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
         ) as archive:
             self.assertIn(
                 b"registry.example.test/app:2\n",
@@ -474,7 +491,7 @@ data: {image: ignored}
             output=b"private-auth-token",
             stderr=b"private-auth-token",
         )
-        self.assertEqual(bundle.main([]), 1)
+        self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
         self.process.assert_called_once()
         self.assertIn("registry.example.test/app:2", self.errors.getvalue())
         self.assertIn("podman login registry.example.test", self.errors.getvalue())
@@ -519,7 +536,7 @@ data: {image: ignored}
     def test_component_bundles_include_only_selected_components_and_images(self):
         """Build three independent archives with matching platform versions and no local state."""
         self.write_component_catalog()
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         for name, components in (
             ("platform", ("platform",)),
             ("identity", ("identity",)),
@@ -539,7 +556,7 @@ data: {image: ignored}
                                 name, "1.2.3"
                             )
                         )
-                        + "-offline.tar.gz"
+                        + "-1-offline.tar.gz"
                     )
                 )
             ) as archive:
@@ -548,7 +565,7 @@ data: {image: ignored}
                     + name
                     + "-"
                     + ({"platform": "1.0.0", "identity": "1.1.0"}.get(name, "1.2.3"))
-                    + "/"
+                    + "-1/"
                 )
                 members = {
                     member.name[len(prefix) :] for member in archive.getmembers()
@@ -623,22 +640,22 @@ data: {image: ignored}
         self.assertEqual(
             (bundle.DIST / "current-bundles.txt").read_text().splitlines(),
             [
-                "myproduct-platform-1.0.0-offline.tar.gz",
-                "myproduct-identity-1.1.0-offline.tar.gz",
-                "myproduct-app1-1.2.3-offline.tar.gz",
-                "myproduct-app2-1.2.3-offline.tar.gz",
-                "myproduct-help-1.2.3-offline.tar.gz",
+                "myproduct-platform-1.0.0-1-offline.tar.gz",
+                "myproduct-identity-1.1.0-1-offline.tar.gz",
+                "myproduct-app1-1.2.3-1-offline.tar.gz",
+                "myproduct-app2-1.2.3-1-offline.tar.gz",
+                "myproduct-help-1.2.3-1-offline.tar.gz",
             ],
         )
 
     def test_selected_components_build_only_those_bundles(self):
         """A partial build validates the catalog but writes only the named bundles."""
         self.write_component_catalog()
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         current = (bundle.DIST / "current-bundles.txt").read_text()
         self.write("components/app1/VERSION", "1.2.4\n")
         self.process.reset_mock()
-        bundle.build(["app1"])
+        bundle.build(["app1"], build=1, git_hash="abc1234")
         saved = [
             call[0][0]
             for call in self.process.call_args_list
@@ -646,19 +663,103 @@ data: {image: ignored}
         ]
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0][-1], "localhost/app1:1")
-        self.assertTrue((bundle.DIST / "myproduct-app1-1.2.4-offline.tar.gz").is_file())
+        self.assertTrue(
+            (bundle.DIST / "myproduct-app1-1.2.4-1-offline.tar.gz").is_file()
+        )
         for name in ("app2", "help"):
             self.assertFalse(
-                (bundle.DIST / ("myproduct-" + name + "-1.2.4-offline.tar.gz")).exists()
+                (
+                    bundle.DIST / ("myproduct-" + name + "-1.2.4-1-offline.tar.gz")
+                ).exists()
             )
         # The complete product list is written only by a full build.
         self.assertEqual((bundle.DIST / "current-bundles.txt").read_text(), current)
 
+    def test_a_component_version_is_given_per_component(self):
+        """Backlog 88: --version sets a version, a dependency's range and its tag."""
+        self.write_component_catalog()
+        self.write(
+            "components/app1/manifests/pod.yaml",
+            yaml.safe_dump(
+                {
+                    "kind": "Pod",
+                    "spec": {
+                        "containers": [
+                            {"image": "localhost/app1:@@COMPONENT_VERSION@@"}
+                        ]
+                    },
+                }
+            ),
+        )
+        # A client registration makes app1 require Identity.
+        self.write(
+            "components/app1/client.yaml",
+            (REPO / "components/app1/client.yaml").read_text(),
+        )
+        # Only app1 is built; Identity's version differs from its VERSION (1.1.0).
+        (archive,) = bundle.build(
+            ["app1"],
+            build=7,
+            versions={"app1": "1.3.0-rc.2", "identity": "1.4.0"},
+            git_hash="a1b2c3d",
+        )
+        self.assertEqual(archive.name, "myproduct-app1-1.3.0-rc.2-7-offline.tar.gz")
+        saved = [c[0][0] for c in self.process.call_args_list if "save" in c[0][0]]
+        self.assertEqual(saved[0][-1], "localhost/app1:1.3.0-rc.2")
+        root = "myproduct-app1-1.3.0-rc.2-7/"
+        with tarfile.open(str(archive)) as tar:
+            descriptor = yaml.safe_load(member(tar, root + "bundle.yaml"))
+            manifest = member(tar, root + "components/app1/manifests/pod.yaml").decode()
+            stamp = member(tar, root + "app1_version.txt").decode()
+        self.assertEqual(
+            (descriptor["version"], descriptor["build"]), ("1.3.0-rc.2", 7)
+        )
+        self.assertEqual(
+            descriptor["requires"]["identity"], {"min": "1.4.0", "before": "2.0.0"}
+        )
+        # Without --version, a dependency keeps its VERSION file.
+        self.assertEqual(
+            descriptor["requires"]["platform"], {"min": "1.0.0", "before": "2.0.0"}
+        )
+        self.assertIn("localhost/app1:1.3.0-rc.2", manifest)
+        self.assertEqual(stamp.splitlines()[0], "1.3.0-rc.2.a1b2c3d")
+
+    def test_the_git_hash_comes_from_the_checkout_or_the_option(self):
+        self.write_component_catalog()
+        failed = subprocess.CompletedProcess([], 128, "", "not a git repository")
+        self.process.side_effect = lambda args, **kwargs: failed
+        with self.assertRaisesRegex(
+            bundle.BundleError, "Cannot read the Git hash .*--git-hash <hash>"
+        ):
+            bundle.build(["help"], build=1)
+        self.assertFalse(bundle.DIST.exists())
+        with self.assertRaisesRegex(bundle.BundleError, "Invalid Git hash 'HEAD'"):
+            bundle.build(["help"], build=1, git_hash="HEAD")
+        found = subprocess.CompletedProcess([], 0, "f00dcaf\n", "")
+
+        def git_or_save(args, **kwargs):
+            return found if args[0] == "git" else self.save(args, **kwargs)
+
+        self.process.side_effect = git_or_save
+        (archive,) = bundle.build(["help"], build=1)
+        with tarfile.open(str(archive)) as tar:
+            stamp = member(tar, "myproduct-help-1.2.3-1/help_version.txt")
+        self.assertTrue(stamp.startswith(b"1.2.3.f00dcaf\n"))
+        # One build number is built once.
+        with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
+            bundle.build(["help"], build=1)
+        for bad in ("0", "01", "1.0", "x"):
+            with self.subTest(build=bad):
+                with self.assertRaisesRegex(bundle.BundleError, "invalid build number"):
+                    bundle.build(["help"], build=bad, git_hash="abc1234")
+
     def test_archives_use_gzip_level_6(self):
         """Level 9 is about three times slower for under 1 % smaller archives."""
         self.write_component_catalog()
-        bundle.build(["help"])
-        header = (bundle.DIST / "myproduct-help-1.2.3-offline.tar.gz").read_bytes()[:10]
+        bundle.build(["help"], build=1, git_hash="abc1234")
+        header = (bundle.DIST / "myproduct-help-1.2.3-1-offline.tar.gz").read_bytes()[
+            :10
+        ]
         # XFL is 2 for level 9, 4 for level 1 and 0 for the levels in between.
         self.assertEqual(header[:2], b"\x1f\x8b")
         self.assertEqual(header[8], 0)
@@ -666,7 +767,7 @@ data: {image: ignored}
     def test_unknown_selected_component_builds_nothing(self):
         self.write_component_catalog()
         with self.assertRaisesRegex(bundle.BundleError, "Unknown component reports"):
-            bundle.build(["app1", "reports"])
+            bundle.build(["app1", "reports"], build=1, git_hash="abc1234")
         self.process.assert_not_called()
         self.assertFalse(bundle.DIST.exists())
 

@@ -235,10 +235,14 @@ sequenceDiagram
 ### `./build-bundle.sh` in the source checkout
 
 This is the catalog path. `catalog.source_descriptors()` reads each
-`components/<id>/VERSION`, validates its numeric version and compiles dependency
-ranges into bundle metadata. Installed metadata keeps this version independently
+`components/<id>/VERSION`, or the version `--version <component>=<version>`
+gives, validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependency
+ranges into bundle metadata. `bundle.build()` adds the required `--build`
+number to every descriptor and writes `<component>_version.txt` with
+`<version>.<git hash>` and the build time; the delivery identity is component,
+version and build (backlog 88). Installed metadata keeps this version independently
 of the source files. Component names as arguments
-(`./build-bundle.sh app1`) build only those releases after the same catalog
+(`./build-bundle.sh --build 7 app1`) build only those releases after the same catalog
 validation and do not rewrite `dist/current-bundles.txt`. Without
 `bundles.yaml`, `bundle.build()` refuses to build.
 
@@ -254,16 +258,16 @@ sequenceDiagram
     participant H as Podman
     participant FS as build/ and dist/
 
-    Dev->>B: ./build-bundle.sh
+    Dev->>B: ./build-bundle.sh --build <n>
     B->>C: source_descriptors (bundles.yaml, versions, role files)
     C-->>B: descriptors in dependency order
     B->>R: manifest_images (catalog components only)
     B->>G: guard every catalog component's secrets
     B->>FS: remove build/bundle
     loop each descriptor
-        B->>BR: build_release(version, descriptor)
+        B->>BR: build_release(descriptor, git hash, build time)
         BR->>FS: copy deploy.sh, deployment/, own component, scripts, quadlet
-        BR->>FS: write bundle.yaml (compiled descriptor) and VERSION
+        BR->>FS: write bundle.yaml (compiled descriptor), VERSION and <component>_version.txt
         BR->>H: podman pull --policy=always (registry images)
         BR->>H: podman save -m images.tar
         BR->>FS: checksums.sha256, tar.gz + .sha256 in dist/<br/>and .asc when BUNDLE_SIGNING_KEY is set (gpg)
@@ -286,14 +290,16 @@ declared secrets/credential files, stay out of archives.
 
 Each release reaches the target as an RPM (backlog 69, phase 1 unsigned) that
 installs the bundle unchanged at
-`/var/lib/<product>/releases/<product>-<component>-<version>`; the version is
-part of the package name, so versions install side by side. The RPM database
+`/var/lib/<product>/releases/<product>-<component>-<version>-<build>`; version
+and build are part of the package name, so builds install side by side, and
+they are ordered by version, then build (RPM Version with `~` for a
+prerelease, RPM Release the build). The RPM database
 owns the tree: fapolicyd trusts its files through `rpmdb`, `rpm -V` detects a
 changed file, and the package's only scriptlet is an erase guard that refuses
 removal unless the administrator command has just authorized exactly that
 package. The administrator command decides on a root-only copy of the
 delivered RPMs (newest per component, never older than installed, one content
-per version), installs them in one offline dnf transaction, runs each newest
+per build), installs them in one offline dnf transaction, runs each newest
 release once as the runtime account (trust check) and removes a release only
 once a newer one of its component is completed (`deploy.sh status --json` as
 the account). Phase 2 adds signatures checked against the product's own key.

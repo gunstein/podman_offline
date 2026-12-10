@@ -7,7 +7,6 @@ never computed with the selection under test.
 """
 
 import base64
-import collections
 import contextlib
 import copy
 import io
@@ -31,7 +30,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import host  # pyright: ignore[reportMissingImports] - tools/ above
 import runtime  # pyright: ignore[reportMissingImports] - tools/ above
 
-Package = collections.namedtuple("Package", "version")
+
+def package(descriptor, path):
+    """The installed package of a built release, as tools/host.py reads it."""
+    return host.Package(
+        path.name,
+        descriptor["version"],
+        descriptor["build"],
+        descriptor["name"],
+        None,
+    )
 
 
 def api_pod(name):
@@ -201,7 +209,7 @@ class TargetEffectTests(ProductFixture):
             (lib / "myproduct/state").symlink_to(common.STATE)
         found = {
             name: (
-                Package(catalog.load_bundle_descriptor(path)["version"]),
+                package(catalog.load_bundle_descriptor(path), path),
                 path,
                 yaml.safe_load((path / "bundle.yaml").read_text()),
             )
@@ -661,7 +669,7 @@ class TargetDependencyTests(ProductFixture):
             record = catalog.uninstalled_path(common.STATE, "manual")
             with contextlib.redirect_stdout(io.StringIO()):
                 deploy.uninstall()
-            self.assertEqual(record.read_text(), "1.0.0\n")
+            self.assertEqual(record.read_text(), "1.0.0\n1\n")
             self.install(releases["manual"], environment_name="small")
             self.assertFalse(record.exists())
 
@@ -693,10 +701,10 @@ def stub_rpms(fixture):
     )
     wrapped = []
 
-    def build_rpm(archive, product, component, version, target):
+    def build_rpm(archive, descriptor, target):
         wrapped.append(archive.name)
-        rpm = target / f"{product}-{component}-{version}-{version}-1.noarch.rpm"
-        rpms.refuse_existing(rpm, component)
+        rpm = target / rpms.rpm_file(descriptor)
+        rpms.refuse_existing(rpm, descriptor["name"])
         target.mkdir(parents=True, exist_ok=True)
         rpm.write_text(archive.name)
         return rpm
@@ -716,7 +724,7 @@ def stub_rpms(fixture):
 
 
 class DeliveryTests(ProductFixture):
-    """dist/delivery/ holds exactly one run's RPMs; one version has one content."""
+    """dist/delivery/ holds exactly one run's RPMs; one build has one content."""
 
     def setUp(self):
         super().setUp()
@@ -728,6 +736,15 @@ class DeliveryTests(ProductFixture):
         product["ledger"]["files"] = {"checksums.sha256": "first\n"}
         self.write_product(product)
         self.wrapped = stub_rpms(self)
+        # One build time, so a rebuild differs only by what a test changes:
+        # the time in <component>_version.txt is content too.
+        self.stack.enter_context(
+            mock.patch.object(
+                bundle,
+                "time",
+                mock.Mock(strftime=mock.Mock(return_value="2026-12-10T12:00:00")),
+            )
+        )
         self.tools = (
             "myproduct-tools-" + (self.source / "tools/VERSION").read_text().strip()
         )
@@ -735,42 +752,58 @@ class DeliveryTests(ProductFixture):
     def delivered(self):
         return sorted(path.name for path in (bundle.DIST / "delivery").iterdir())
 
+    def archive(self, component, version="1.0.0"):
+        return bundle.DIST / f"myproduct-{component}-{version}-1-offline.tar.gz"
+
+    def rebuild(self, component):
+        """Build one bundle again under build 1, as a builder who removed it would."""
+        archive = self.archive(component)
+        archive.unlink()
+        Path(str(archive) + ".sha256").unlink()
+        bundle.build([component], build=1, git_hash="abc1234")
+
     def test_a_delivery_holds_exactly_its_components(self):
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         rpms.build()
         self.assertEqual(
             self.delivered(),
             [
-                "myproduct-accounts-1.0.0-1.0.0-1.noarch.rpm",
-                "myproduct-ledger-1.0.0-1.0.0-1.noarch.rpm",
-                "myproduct-reports-1.0.0-1.0.0-1.noarch.rpm",
+                "myproduct-accounts-1.0.0-1-1.0.0-1.noarch.rpm",
+                "myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm",
+                "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm",
                 self.tools + "-1.noarch.rpm",
             ],
         )
         # A customer without ledger: the same RPMs, reused, without ledger.
         self.wrapped.clear()
-        bundle.build()  # A rebuild changes the archive bytes, not the content.
-        rpms.build(["accounts", "reports"])
+        rpms.build([self.archive("accounts"), self.archive("reports")])
         self.assertEqual(self.wrapped, [])
         self.assertEqual(
             self.delivered(),
             [
-                "myproduct-accounts-1.0.0-1.0.0-1.noarch.rpm",
-                "myproduct-reports-1.0.0-1.0.0-1.noarch.rpm",
+                "myproduct-accounts-1.0.0-1-1.0.0-1.noarch.rpm",
+                "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm",
                 self.tools + "-1.noarch.rpm",
             ],
         )
         self.assertTrue(
-            (bundle.DIST / "rpm/myproduct-ledger-1.0.0-1.0.0-1.noarch.rpm").is_file()
+            (bundle.DIST / "rpm/myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm").is_file()
         )
         # A dependency's new version keeps the earlier dependent RPM.
         (self.source / "components/accounts/VERSION").write_text("1.1.0\n")
-        bundle.build()
-        rpms.build(["accounts", "reports"])
-        self.assertIn("myproduct-reports-1.0.0-1.0.0-1.noarch.rpm", self.delivered())
+        bundle.build(["accounts"], build=1, git_hash="abc1234")
+        rpms.build([self.archive("accounts", "1.1.0"), self.archive("reports")])
+        self.assertEqual(
+            self.delivered(),
+            [
+                "myproduct-accounts-1.1.0-1-1.1.0-1.noarch.rpm",
+                "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm",
+                self.tools + "-1.noarch.rpm",
+            ],
+        )
 
-    def test_other_content_under_one_version_is_refused(self):
-        bundle.build()
+    def test_other_content_under_one_build_is_refused(self):
+        bundle.build(build=1, git_hash="abc1234")
         rpms.build()
         for label, change, refused in (
             (
@@ -792,19 +825,19 @@ class DeliveryTests(ProductFixture):
         ):
             with self.subTest(label):
                 change()
-                bundle.build()
+                self.rebuild(refused)
                 with self.assertRaisesRegex(
                     rpms.RpmError,
-                    f"myproduct-{refused}-1.0.0-1.0.0-1.noarch.rpm already exists "
-                    f"with other content; one version has one content, so give "
-                    f"{refused} a new VERSION",
+                    f"myproduct-{refused}-1.0.0-1-1.0.0-1.noarch.rpm already exists "
+                    f"with other content; one build has one content, so give "
+                    f"{refused} a new build number",
                 ):
-                    rpms.build([refused])
+                    rpms.build([self.archive(refused)])
                 self.assertFalse((bundle.DIST / "delivery").exists())
 
     def test_the_releases_own_runtime_files_are_its_content(self):
         """deploy.sh's code, scripts and Quadlet policy ship in every release."""
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         rpms.build()
         for relative, old, new in (
             ("components/ledger/files/checksums.sha256", "first", "second"),
@@ -815,16 +848,17 @@ class DeliveryTests(ProductFixture):
             with self.subTest(relative):
                 original = (self.source / relative).read_text()
                 self.replace_text(relative, old, new, count=1)
-                bundle.build()
+                self.rebuild("ledger")
                 with self.assertRaisesRegex(
                     rpms.RpmError,
-                    "myproduct-ledger-1.0.0-1.0.0-1.noarch.rpm already exists "
+                    "myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm already exists "
                     "with other content",
                 ):
-                    rpms.build(["ledger"])
+                    rpms.build([self.archive("ledger")])
                 (self.source / relative).write_text(original)
-                bundle.build()
-                rpms.build(["ledger"])  # The same content again: reused.
+                self.rebuild("ledger")
+                # The same content again: reused.
+                rpms.build([self.archive("ledger")])
 
     def replace_text(self, relative, old, new, count=-1):
         path = self.source / relative
@@ -833,17 +867,17 @@ class DeliveryTests(ProductFixture):
         path.write_text(text.replace(old, new, count))
 
     def test_tools_changed_without_a_new_version_are_refused(self):
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         rpms.build()
         runtime_file = self.source / "tools/runtime.py"
         runtime_file.write_text(runtime_file.read_text() + "\n# changed\n")
         with self.assertRaisesRegex(
             rpms.RpmError, "tools-.* already exists with other content"
         ):
-            rpms.build(["accounts"])
+            rpms.build([self.archive("accounts")])
 
     def test_a_failed_copy_leaves_no_delivery(self):
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         copies = []
 
         def copy(source, target):

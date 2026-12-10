@@ -1,8 +1,10 @@
 """The lab's release builders on the real product, with only git and Podman stubbed (backlog 78).
 
 The help, identity and platform upgrade builders in remote.sh (HELP_BUILD) edit
-a checkout of the product and build one bundle. They change VERSION, never a
-manifest: help and identity tag their image @@COMPONENT_VERSION@@ (backlog 63). These tests run that code on a
+a checkout of the product, commit the change and build one bundle with the
+ordinary component-only build (--build, --version; backlog 88). They never
+change a manifest: help and identity tag their image @@COMPONENT_VERSION@@
+(backlog 63). These tests run that code on a
 copy of the files Git tracks, so a builder that no longer fits the product's
 manifests, catalog or bundle format fails here instead of in the lab.
 """
@@ -35,12 +37,13 @@ HELP_BUILD = base.shell_code(
 
 
 class ReleaseBuilderTests(unittest.TestCase):
-    def build(self, kind, version="9.9.9"):
+    def build(self, kind, version="9.9.9", build="1"):
         """Run HELP_BUILD for one kind; return (release tree, podman builds)."""
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         source = directory / "source"
         renamed_product.copy_tracked_files(ROOT, source)
         builds = []
+        commits = []
 
         def command(args, **kwargs):
             args = list(map(str, args))
@@ -48,6 +51,10 @@ class ReleaseBuilderTests(unittest.TestCase):
                 shutil.copytree(source, Path(args[-1]))
             elif args[:1] == ["git"] and args[3:5] == ["checkout", "-q"]:
                 pass  # The copy is already the tested revision.
+            elif args[:1] == ["git"] and "commit" in args:
+                commits.append(args)
+            elif args[:1] == ["git"] and args[3:] == ["rev-parse", "--short", "HEAD"]:
+                return subprocess.CompletedProcess(args, 0, "c0ffee1\n", "")
             elif args[:2] == ["podman", "build"]:
                 context = Path(args[-1])
                 code = "".join(
@@ -73,22 +80,35 @@ class ReleaseBuilderTests(unittest.TestCase):
             mock.patch.dict(
                 os.environ,
                 HELP_RELEASE_VERSION=version,
+                RELEASE_BUILD=build,
                 RELEASE_KIND=kind,
+                RELEASE_DIST=str(source / "dist"),
+                RELEASE_ACTION=kind + "-upgrade-bundle",
                 SOURCE_REVISION="f" * 40,
             ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             exec(compile(HELP_BUILD, "HELP_BUILD", "exec"), {})  # noqa: S102 - repository action under test
+        self.assertEqual(len(commits), 1)  # Each build has its own Git hash.
         product = catalog.product_name(source)
-        archive = source / "dist" / f"{product}-{kind}-{version}-offline.tar.gz"
+        name = f"{product}-{kind}-{version}-{build}"
+        archive = source / "dist" / f"{name}-offline.tar.gz"
         with tarfile.open(str(archive)) as tar:
             tar.extractall(str(directory / "release"), filter="data")
-        return directory / "release" / f"{product}-{kind}-{version}", builds
+        release = directory / "release" / name
+        self.assertEqual(
+            (release / f"{kind}_version.txt").read_text().splitlines()[0],
+            f"{version}.c0ffee1",
+        )
+        return release, builds
 
-    def check_release(self, release, kind, version):
+    def check_release(self, release, kind, version, build=1):
         """The built release is a valid bundle whose images match its manifests."""
         descriptor = catalog.load_bundle_descriptor(release)
-        self.assertEqual((descriptor["name"], descriptor["version"]), (kind, version))
+        self.assertEqual(
+            (descriptor["name"], descriptor["version"], descriptor["build"]),
+            (kind, version, build),
+        )
         images = (release / "images/images.txt").read_text().split()
         self.assertEqual(
             images, bundle.manifest_images(release / "components" / kind / "manifests")
@@ -97,13 +117,25 @@ class ReleaseBuilderTests(unittest.TestCase):
         return images
 
     def test_help_and_identity_builders_tag_the_new_image_and_build_one_bundle(self):
-        for kind, image, marker in (
-            ("help", "localhost/demo-help:", "<p>help-release-9.9.9</p>"),
-            ("identity", "localhost/demo-identity:", 'release = "9.9.9"'),
+        for kind, build, image, marker in (
+            ("help", "1", "localhost/demo-help:", "<p>help-release-9.9.9</p>"),
+            # Backlog 88: each Identity build serves its own payload.
+            (
+                "identity",
+                "41",
+                "localhost/demo-identity:",
+                'release = "9.9.9 build 41"',
+            ),
+            (
+                "identity",
+                "42",
+                "localhost/demo-identity:",
+                'release = "9.9.9 build 42"',
+            ),
         ):
-            with self.subTest(kind=kind):
-                release, builds = self.build(kind)
-                images = self.check_release(release, kind, "9.9.9")
+            with self.subTest(kind=kind, build=build):
+                release, builds = self.build(kind, build=build)
+                images = self.check_release(release, kind, "9.9.9", int(build))
                 self.assertIn(image + "9.9.9", images)
                 self.assertEqual(len(builds), 1)
                 arguments, code = builds[0]
@@ -168,30 +200,21 @@ class ExpectedImageTests(unittest.TestCase):
 
 
 class ReleaseRpmDeliveryTests(unittest.TestCase):
-    """release-rpm: an upgrade's own delivery directory, not dist/rpm (backlog 85)."""
+    """release-rpm: an upgrade's own delivery directory, not dist/rpm (backlog 85).
 
-    def run_release_rpm(self, tools_in_dist, build_status=0, earlier=False):
-        """The real release-rpm shell code on a tree with tools/VERSION 0.3.6.
+    ./build-rpms.sh <archive> stands in (backlog 88): it writes dist/delivery/
+    with the archive's release RPM and this tree's tools RPM, or exits with
+    build_status (rpms.py refusing other content).
+    """
 
-        ./build-rpms.sh stands in: --tools adds this tree's tools RPM when it is
-        missing, or exits with build_status (rpms.py refusing other content).
-        """
+    def run_release_rpm(
+        self, version="0.3.2", build="1", build_status=0, earlier=False, extra=False
+    ):
         tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        rpm = tree / "dist/rpm"
-        rpm.mkdir(parents=True)
+        (tree / "dist/rpm").mkdir(parents=True)
         (tree / "tools").mkdir()
         (tree / "tools/VERSION").write_text("0.3.6\n")
-        # What earlier ./build-rpms.sh runs leave: RPMs of other versions and
-        # their content records beside the RPM this step wraps.
-        names = [
-            "myproduct-help-0.3.1-0.3.1-1.noarch.rpm",
-            "myproduct-help-0.3.2-0.3.2-1.noarch.rpm",
-            "myproduct-platform-0.4.3-0.4.3-1.noarch.rpm",
-        ] + [f"myproduct-tools-{version}-1.noarch.rpm" for version in tools_in_dist]
-        for name in names:
-            (rpm / name).write_text(name)
-            (rpm / (name + ".bundle.sha256")).write_text("0" * 64 + "\n")
-        archive = "myproduct-help-0.3.2-offline.tar.gz"
+        archive = f"myproduct-help-{version}-{build}-offline.tar.gz"
         (tree / "dist" / archive).write_text("bundle")
         subprocess.run(
             "sha256sum " + archive + " > " + archive + ".sha256",
@@ -199,14 +222,19 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
             cwd=str(tree / "dist"),
             check=True,
         )
+        delivery = tree / f"dist/release-help-{version}-{build}"
         if earlier:  # A delivery an earlier run of this step left.
-            (tree / "dist/release-help-0.3.2").mkdir()
-            (tree / "dist/release-help-0.3.2/old.noarch.rpm").write_text("old")
+            delivery.mkdir()
+            (delivery / "old.noarch.rpm").write_text("old")
+        rpm_version = version.replace("-", "~")
         (tree / "build-rpms.sh").write_text(
             "#!/bin/sh\nset -e\n"
-            '[ "$1" = --tools ] || exit 9\n'
+            f'[ "$1" = dist/{archive} ] && [ $# = 1 ] || exit 9\n'
             f"[ {build_status} = 0 ] || exit {build_status}\n"
-            "touch dist/rpm/myproduct-tools-$(cat tools/VERSION)-1.noarch.rpm\n"
+            "rm -rf dist/delivery && mkdir dist/delivery\n"
+            f"touch dist/delivery/myproduct-help-{version}-{build}-{rpm_version}-{build}.noarch.rpm\n"
+            "touch dist/delivery/myproduct-tools-$(cat tools/VERSION)-1.noarch.rpm\n"
+            + ("touch dist/delivery/other.noarch.rpm\n" if extra else "")
         )
         (tree / "build-rpms.sh").chmod(0o755)
         binaries = tree / "bin"
@@ -227,7 +255,8 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
                 PATH=str(binaries) + os.pathsep + os.environ["PATH"],
                 product_name="myproduct",
                 bundle="help",
-                requested_version="0.3.2",
+                requested_version=version,
+                build=build,
                 src=str(tree),
                 renamed=str(tree / "absent"),
             ),
@@ -235,32 +264,36 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        return result, tree / "dist/release-help-0.3.2"
+        return result, delivery
 
     def test_the_delivery_holds_only_the_release_and_the_trees_tools(self):
-        for label, tools in (
-            ("an older tools RPM beside", ["0.3.5", "0.3.6"]),
-            ("only an older tools RPM", ["0.3.5"]),
+        for version, build, rpm in (
+            ("0.3.2", "1", "myproduct-help-0.3.2-1-0.3.2-1.noarch.rpm"),
+            # A prerelease: RPM Version spells it with ~, Release is the build.
+            (
+                "0.3.3-rc.2",
+                "42",
+                "myproduct-help-0.3.3-rc.2-42-0.3.3~rc.2-42.noarch.rpm",
+            ),
         ):
-            with self.subTest(label):
-                result, delivery = self.run_release_rpm(tools)
+            with self.subTest(version=version, build=build):
+                result, delivery = self.run_release_rpm(version, build, earlier=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
                     sorted(path.name for path in delivery.iterdir()),
-                    [
-                        "myproduct-help-0.3.2-0.3.2-1.noarch.rpm",
-                        "myproduct-tools-0.3.6-1.noarch.rpm",
-                    ],
+                    [rpm, "myproduct-tools-0.3.6-1.noarch.rpm"],
                 )
 
-    def test_tools_with_other_content_under_their_version_stop_the_step(self):
+    def test_a_refused_or_unexpected_delivery_stops_the_step(self):
         for earlier in (False, True):
             with self.subTest(earlier=earlier):
-                result, delivery = self.run_release_rpm(
-                    ["0.3.6"], build_status=1, earlier=earlier
-                )
+                result, delivery = self.run_release_rpm(build_status=1, earlier=earlier)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(delivery.exists())
+        result, delivery = self.run_release_rpm(extra=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL: unexpected dist/delivery", result.stderr)
+        self.assertFalse(delivery.exists())
 
 
 if __name__ == "__main__":

@@ -227,7 +227,7 @@ class RetryTests(RetryFixture):
                             )
                         events = self.attempt()
                         self.assertIn(service("identity"), events)
-                        self.assertEqual(marker.read_bytes(), b"1.2.0\n")
+                        self.assertEqual(marker.read_bytes(), b"1.2.0\n1\n")
                         self.assertEqual(
                             json.loads(metadata.read_text()),
                             descriptor,

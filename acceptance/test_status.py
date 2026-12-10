@@ -23,8 +23,10 @@ class StatusProbeTests(unittest.TestCase):
             "components": [
                 {
                     "name": "a-worker",
-                    "version": "4.5.6",
-                    "recorded_version": "4.5.6",
+                    "version": "4.5.6-rc.2",
+                    "build": 42,
+                    "recorded_version": "4.5.6-rc.2",
+                    "recorded_build": 42,
                     "unit": "cedar-a-worker.service",
                     "complete": True,
                     "state": "active",
@@ -41,7 +43,9 @@ class StatusProbeTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(
                 mock.patch.object(
-                    sys, "argv", ["probe", "/release", "cedar", "a-worker", "4.5.6"]
+                    sys,
+                    "argv",
+                    ["probe", "/release", "cedar", "a-worker", "4.5.6-rc.2", "42"],
                 )
             )
             process = stack.enter_context(
@@ -62,7 +66,8 @@ class StatusProbeTests(unittest.TestCase):
     def test_status_command_and_public_projection(self):
         output = self.run_probe()
         self.assertIn("PASS: installed component status", output)
-        self.assertIn('"version": "4.5.6"', output)
+        self.assertIn('"build": 42', output)
+        self.assertIn('"version": "4.5.6-rc.2"', output)
         self.assertNotIn("Private", output)
 
     def test_wrong_version_product_pending_and_incomplete_states_fail(self):
@@ -70,7 +75,12 @@ class StatusProbeTests(unittest.TestCase):
         cases = []
         for key, value in (
             ("version", "1.0.0"),
+            ("version", "4.5.6"),
+            ("version", "4.5.6-rc"),
+            ("build", 41),  # Another build of the transferred version.
+            ("build", "42"),
             ("recorded_version", "9.0.0"),
+            ("recorded_build", 41),
             ("complete", False),
             ("state", "failed"),
             ("unit", "another-a-worker.service"),

@@ -744,18 +744,25 @@ def check_version_requirement(component, version, requirement, dependent):
 
 
 def check_not_downgrade(descriptor):
-    """Every install renders the component again; only a downgrade is refused."""
+    """Every install renders the component again; only a downgrade is refused.
+
+    Version first, then build number (backlog 88): an older build of the
+    installed version is a downgrade too.
+    """
     component = descriptor["name"]
-    installed = catalog.installed_version(common.STATE, component)
+    installed = catalog.installed_delivery(common.STATE, component)
     if installed is None:
         return
-    if catalog.version_number(descriptor["version"]) < catalog.version_number(
-        installed
+    requested = (descriptor["version"], descriptor["build"])
+    if (catalog.version_number(requested[0]), requested[1]) < (
+        catalog.version_number(installed[0]),
+        installed[1],
     ):
         # The harness parses "<Component> downgrade refused" (acceptance/remote.sh).
         raise common.DeployError(
             f"{component.title()} downgrade refused: requested "
-            f"{descriptor['version']}, installed {installed}"
+            f"{catalog.delivery_text(*requested)}, installed "
+            f"{catalog.delivery_text(*installed)}"
         )
 
 
@@ -1024,7 +1031,7 @@ def environment_effect(descriptor, env_overrides, known):
 
 
 def write_installed_marker(descriptor, effect, environment_name=None):
-    """Publish the completed version before acknowledging the install attempt.
+    """Publish the completed version and build before acknowledging the install attempt.
 
     effect (environment_effect) and the environment's name (None without
     one) are recorded just before it (catalog.environment_record_path). An
@@ -1035,7 +1042,8 @@ def write_installed_marker(descriptor, effect, environment_name=None):
         json.dumps(dict(effect, environment=environment_name), sort_keys=True) + "\n",
     )
     write_install_record(
-        common.STATE / "installed" / descriptor["name"], descriptor["version"] + "\n"
+        common.STATE / "installed" / descriptor["name"],
+        catalog.delivery_record(descriptor["version"], descriptor["build"]),
     )
     record = catalog.uninstalled_path(common.STATE, descriptor["name"])
     if record.is_file():
@@ -1085,10 +1093,10 @@ def apply_component_install(
         )
     )
     load_and_verify_images(archive, rendered)
-    registrations.begin_install(name, descriptor["product"], descriptor["version"])
+    registrations.begin_install(name, descriptor)
     write_installed_metadata(descriptor)
     changed, pending = registrations.apply_registration_updates(
-        name, descriptor["product"], descriptor["version"], updates, removals, owners
+        name, descriptor, updates, removals, owners
     )
     write_component_units_and_imports(rendered, network, network_text)
     write_changed_owner_imports(components, changed, imports, known)
@@ -1335,14 +1343,15 @@ def check_installed_without_environment(product, name):
 def environment_applied(descriptor, env_overrides, installed, records):
     """Whether the completed install of this release has this environment's effect.
 
-    The same version, the same descriptor in the environment (its API roles)
+    The same version and build, the same descriptor in the environment (its API roles)
     and the same recorded environment_effect (its overrides, and the secret
     line Identity uses for it); anything else needs an install. records are
     environment_records(), so only a valid record can count as applied.
     """
     name = descriptor["name"]
     if (
-        catalog.installed_version(common.STATE, name) != descriptor["version"]
+        catalog.installed_delivery(common.STATE, name)
+        != (descriptor["version"], descriptor["build"])
         or installed.get(name) != descriptor
         or name not in records
     ):
@@ -1518,8 +1527,8 @@ def uninstall_plan(component, delete_data, installed, product):
 def uninstall(component=None, delete_data=False):
     """Resume one scoped uninstall from validated metadata, even after removing its YAML.
 
-    Returns the installed version that was removed, which can differ from this
-    bundle's version (the journal records both).
+    Returns the installed (version, build) that was removed, which can differ
+    from this bundle's (the journal records both).
     """
     production_environment()
     descriptor = bundle_descriptor()
@@ -1618,13 +1627,15 @@ def uninstall(component=None, delete_data=False):
                 raise common.DeployError(f"Cannot check volume {name} before deletion")
         if (common.STATE / component).exists():
             shutil.rmtree(common.STATE / component)
-    removed = catalog.installed_version(common.STATE, component)
+    removed = catalog.installed_delivery(common.STATE, component)
     # Before the marker goes: the runtime command must not install the
     # component again (backlog 85). A retry finds the pending record; once
-    # the marker is gone it keeps the record written with the version.
+    # the marker is gone it keeps the record written with the delivery.
     record = catalog.uninstalled_path(common.STATE, component)
     if removed is not None or not record.is_file():
-        write_install_record(record, (removed or "") + "\n")
+        write_install_record(
+            record, catalog.delivery_record(*removed) if removed else "\n"
+        )
     # Marker first: metadata without a marker is an unfinished install, never the reverse.
     for path in (
         marker,

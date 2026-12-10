@@ -44,7 +44,7 @@ class ComponentHarnessTests(unittest.TestCase):
         self.harness = base.runner.Run("components", "unused")
         self.harness.meta["version"] = "0.3.0"
         self.harness.meta["platform_version"] = "0.3.0"
-        self.harness.meta["identity_version"] = "0.4.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.4.0"}
         for name in (
             "readiness",
             "reset",
@@ -114,9 +114,9 @@ class ComponentHarnessTests(unittest.TestCase):
             (source / "components/app1/VERSION").write_text("0.2.0\n")
             build = source / "build-bundle.sh"
             build.write_text(
-                '#!/usr/bin/env bash\n# Create only the three scoped upgrade artifacts for the test.\nset -euo pipefail\nversion=$(cat components/app1/VERSION)\nfor bundle in app1 app2 help; do\n    mkdir -p dist "build/bundle/myproduct-$bundle-$version/images"\n    archive="myproduct-$bundle-$version-offline.tar.gz"\n    printf fixture > "dist/$archive"\n    (cd dist && sha256sum "$archive" > "$archive.sha256")\n    printf \'localhost/upgrade-fixture:1\\n\' > "build/bundle/myproduct-$bundle-$version/images/images.txt"\ndone\n'
+                '#!/usr/bin/env bash\n# Create only the three scoped upgrade artifacts for the test.\nset -euo pipefail\ntest "$*" = "app1 --build 1"\nversion=$(cat components/app1/VERSION)\nfor bundle in app1 app2 help; do\n    mkdir -p dist "build/bundle/myproduct-$bundle-$version-1/images"\n    archive="myproduct-$bundle-$version-1-offline.tar.gz"\n    printf fixture > "dist/$archive"\n    (cd dist && sha256sum "$archive" > "$archive.sha256")\n    printf \'localhost/upgrade-fixture:1\\n\' > "build/bundle/myproduct-$bundle-$version-1/images/images.txt"\ndone\n'
                 + (
-                    "printf damaged >> dist/myproduct-app1-0.2.1-offline.tar.gz\n"
+                    "printf damaged >> dist/myproduct-app1-0.2.1-1-offline.tar.gz\n"
                     if corrupt
                     else ""
                 )
@@ -192,7 +192,7 @@ class ComponentHarnessTests(unittest.TestCase):
         """Accept three scoped artifacts without requiring the obsolete monolithic filename."""
         result = self.run_upgrade_build()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("myproduct-app1-0.2.1-offline.tar.gz: OK", result.stdout)
+        self.assertIn("myproduct-app1-0.2.1-1-offline.tar.gz: OK", result.stdout)
         self.assertIn("localhost/upgrade-fixture:1", result.stdout)
 
     def test_upgrade_build_bad_checksum_stops_before_image_list(self):
@@ -237,11 +237,12 @@ class ComponentHarnessTests(unittest.TestCase):
         self.assertEqual(actions[-1], "help-siblings-after")
         self.harness.persistent_state.assert_called_once_with("after")
         build = base.shell_code(REMOTE, action="help-upgrade-bundle")
-        self.assertIn("catalog.source_descriptors(release)[kind]", build)
-        self.assertIn('bundle.build_release(descriptor["version"], descriptor)', build)
+        # The ordinary component-only build (backlog 88).
+        self.assertIn(
+            "bundle.build([kind], build=build, versions={kind: version})", build
+        )
         self.assertIn('"localhost/demo-help:" + version', build)
         self.assertIn('"<p>help-release-" + version', build)
-        self.assertNotIn("./build-bundle.sh", build)
 
     def test_platform_upgrade_checks_siblings_e2e_and_downgrade_before_retirement(self):
         """New platform changes deliberately while siblings remain; old platform refuses before writes."""
@@ -334,8 +335,9 @@ class ComponentHarnessTests(unittest.TestCase):
         self.harness.guest = types.MethodType(base.runner.Run.guest, self.harness)
         self.harness.guest("PROD", "install", bundle="app2")
         header = self.harness.ssh.call_args.args[1].splitlines()[0]
-        # The product name under test follows the bundle as the last argument.
-        self.assertTrue(header.endswith(" app2 myproduct"), header)
+        # The product name under test follows the bundle; then the build
+        # numbers (backlog 88): none given for the release, old build 1.
+        self.assertTrue(header.endswith(" app2 myproduct '' 1"), header)
 
 
 class ComponentObservationTests(unittest.TestCase):
@@ -588,7 +590,7 @@ class ComponentObservationTests(unittest.TestCase):
             # The installation root: state/, config/ and protected releases/.
             code["HOME"] = home / "state"
             contents = {
-                "state/installed/platform": "0.4.3",
+                "state/installed/platform": "0.4.3\n1\n",
                 "state/platform/config.yaml": "retained",
                 "config/containers/systemd/myproduct-platform.yaml": "retained",
                 "config/containers/systemd/myproduct-platform.kube": "retained",
@@ -597,7 +599,7 @@ class ComponentObservationTests(unittest.TestCase):
                 path = home / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(value)
-            package = home / "releases/myproduct-platform-0.4.3/deployment"
+            package = home / "releases/myproduct-platform-0.4.3-1/deployment"
             files = [
                 package / "__main__.py",
                 package / "common.py",
@@ -609,7 +611,7 @@ class ComponentObservationTests(unittest.TestCase):
             # Backlog 69: the delivered RPM's inventory is the expectation;
             # its deployment/ files must be trusted through rpmdb.
             deliveries = home / "deliveries"
-            rpm = deliveries / "rpm-platform-0.4.3/myproduct-platform-0.4.3-0.4.3-1.noarch.rpm"
+            rpm = deliveries / "rpm-platform-0.4.3-1/myproduct-platform-0.4.3-1-0.4.3-1.noarch.rpm"
             rpm.parent.mkdir(parents=True)
             rpm.write_bytes(b"rpm")
             dump = [str(path) + " 123 1700000000 " + "a" * 64 + " 0100644 root root 0 0 0 X"
@@ -656,7 +658,7 @@ class ComponentObservationTests(unittest.TestCase):
             ):
                 self.assertEqual(code["observe"]()["trust"], sorted(rows))
                 # An older installed release of the same component is trusted too.
-                older = rows + [rows[0].replace("0.4.3", "0.4.2")]
+                older = rows + [rows[0].replace("0.4.3-1", "0.4.2-1")]
                 trust = older
                 self.assertEqual(code["observe"]()["trust"], sorted(older))
                 first = rows[0]

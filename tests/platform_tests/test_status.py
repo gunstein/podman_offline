@@ -64,16 +64,16 @@ class StatusTests(ProductFixture):
         code, text = response
         return subprocess.CompletedProcess(args, code, text, "PrivateBusDiagnostic")
 
-    def installed(self, name, version, marker=True):
+    def installed(self, name, version, marker=True, build=1):
         descriptor = copy.deepcopy(self.descriptors[name])
-        descriptor["version"] = version
+        descriptor.update(version=version, build=build)
         path = catalog.metadata_path(common.STATE, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(descriptor))
         if marker:
             path = common.STATE / "installed" / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(version + "\n")
+            path.write_text(catalog.delivery_record(version, build))
         return descriptor
 
     def invoke(self, json_output=True) -> Tuple[int, Any]:  # noqa: FA100 - Python 3.6
@@ -118,7 +118,9 @@ class StatusTests(ProductFixture):
                 {
                     "name": "a-worker",
                     "version": "4.5.6",
+                    "build": 1,
                     "recorded_version": "4.5.6",
+                    "recorded_build": 1,
                     "unit": "cedar-a-worker.service",
                     "complete": True,
                     "state": "active",
@@ -126,7 +128,9 @@ class StatusTests(ProductFixture):
                 {
                     "name": "z-hub",
                     "version": "2.3.4",
+                    "build": 1,
                     "recorded_version": "2.3.4",
+                    "recorded_build": 1,
                     "unit": "cedar-z-hub.service",
                     "complete": True,
                     "state": "active",
@@ -142,8 +146,9 @@ class StatusTests(ProductFixture):
         )
         code, text = self.invoke(json_output=False)
         self.assertEqual(code, 0)
-        self.assertIn("z-hub 2.3.4 cedar-z-hub.service active installed", text)
-        self.assertIn("a-worker 4.5.6 cedar-a-worker.service active installed", text)
+        self.assertIn("COMPONENT VERSION BUILD UNIT STATE INSTALLATION", text)
+        self.assertIn("z-hub 2.3.4 1 cedar-z-hub.service active installed", text)
+        self.assertIn("a-worker 4.5.6 1 cedar-a-worker.service active installed", text)
         self.assertIn("Product: cedar\nPending: none", text)
         self.assertNotIn("DoNotReadOrDisplay", text)
 
@@ -160,7 +165,7 @@ class StatusTests(ProductFixture):
         self.assertEqual(code, 1)
         self.assertIsNone(report["components"][0]["version"])
         self.assertFalse(report["components"][0]["complete"])
-        self.assertIn("incomplete (recorded 2.3.4)", self.invoke(False)[1])
+        self.assertIn("incomplete (recorded 2.3.4 build 1)", self.invoke(False)[1])
         self.installed("z-hub", "2.3.4")
         self.assertEqual(self.invoke()[0], 0)
 
@@ -180,6 +185,7 @@ class StatusTests(ProductFixture):
             "component": "a-worker",
             "product": "cedar",
             "version": "1.0.0",
+            "build": 1,
             "owners": ["z-hub"],
         }
         registrations.save_pending(pending)
@@ -246,6 +252,7 @@ class StatusTests(ProductFixture):
                 "component": "a-worker",
                 "product": "another",
                 "version": "1.0.0",
+                "build": 1,
                 "owners": ["z-hub"],
             }
         )
@@ -358,7 +365,9 @@ class StatusLifecycleTests(ProductFixture):
             events = []
         return result.stdout, events
 
-    def report(self, complete, version="1.0.0", recorded="1.0.0"):
+    def report(
+        self, complete, version="1.0.0", recorded="1.0.0", build=1, recorded_build=1
+    ):
         before = snapshot(common.STATE)
         output, events = self.attempt("status", expected=0 if complete else 1)
         self.assertEqual(snapshot(common.STATE), before)
@@ -372,7 +381,9 @@ class StatusLifecycleTests(ProductFixture):
                 {
                     "name": "worker",
                     "version": version,
+                    "build": build,
                     "recorded_version": recorded,
+                    "recorded_build": recorded_build,
                     "unit": "cedar-worker.service",
                     "state": "active",
                     "complete": complete,
@@ -432,10 +443,11 @@ class StatusLifecycleTests(ProductFixture):
                     "component": "worker",
                     "product": "cedar",
                     "version": "1.0.0",
+                    "build": 1,
                     "owners": [],
                 }
                 marker_event = ["before-marker", pending]
-                clear_event = ["before-clear", pending, "1.0.0"]
+                clear_event = ["before-clear", pending, "1.0.0\n1"]
                 self.assertLess(
                     events.index(
                         [
@@ -474,3 +486,28 @@ class StatusLifecycleTests(ProductFixture):
         self.assertFalse(any(event[0] == "systemctl" for event in events))
         self.assertEqual(self.output.read_bytes(), before)
         self.report(True, version="1.0.1", recorded="1.0.1")
+
+    def test_a_new_build_of_the_same_version_is_installed_after_an_interruption(self):
+        """Backlog 88: build 2 of 1.0.0 replaces build 1; build 1 is then a downgrade.
+
+        The attempt stops after build 2's descriptor is recorded and before its
+        completion marker: completed build 1, recorded build 2, incomplete.
+        """
+        path = self.release / "bundle.yaml"
+        descriptor = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump(dict(descriptor, build=2)))
+        self.config.write_text(yaml.safe_dump({"MESSAGE": "build-2"}))
+        self.attempt("install", expected=1, record_failure="installed/worker")
+        self.assertEqual(self.marker.read_text(), "1.0.0\n1\n")
+        self.report(False, build=1, recorded_build=2)
+        self.attempt("install")
+        self.assertEqual(self.marker.read_text(), "1.0.0\n2\n")
+        self.report(True, build=2, recorded_build=2)
+        self.assertIn("build-2", self.output.read_text())
+        # The earlier build of the same version is refused before any host command.
+        before = self.output.read_bytes()
+        path.write_text(yaml.safe_dump(dict(descriptor, build=1)))
+        _, events = self.attempt("install", expected=1)
+        self.assertFalse(any(event[0] == "systemctl" for event in events))
+        self.assertEqual(self.output.read_bytes(), before)
+        self.report(True, build=2, recorded_build=2)

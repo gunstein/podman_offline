@@ -38,18 +38,16 @@ def unit_state(unit):
     return state
 
 
-def marker_version(name):
-    """Reject symlinked/nonregular markers and validate the completed version."""
+def marker_delivery(name):
+    """Reject symlinked/nonregular markers; (version, build) completed, or (None, None)."""
     marker = common.STATE / "installed" / name
     if marker.is_symlink() or (marker.exists() and not marker.is_file()):
         raise common.DeployError(f"Invalid installed marker {marker}")
     try:
-        version = catalog.installed_version(common.STATE, name)
-        if version is not None:
-            catalog.version_number(version)
+        delivery = catalog.installed_delivery(common.STATE, name)
     except (OSError, UnicodeError, common.DeployError):
         raise common.DeployError(f"Invalid installed marker {marker}") from None
-    return version
+    return delivery or (None, None)
 
 
 def collect():
@@ -71,17 +69,21 @@ def collect():
         pending = {key: pending[key] for key in ("operation", "component", "owners")}
     components = []
     for name in catalog.dependency_order(descriptors):
-        version = marker_version(name)
-        recorded = descriptors[name]["version"]
+        # Completed (the marker) and recorded (the installed descriptor, written
+        # first) can differ during an install: build 41 completed, 42 recorded.
+        version, build = marker_delivery(name)
+        recorded = descriptors[name]
         components.append(
             {
                 "name": name,
                 "version": version,
-                "recorded_version": recorded,
+                "build": build,
+                "recorded_version": recorded["version"],
+                "recorded_build": recorded["build"],
                 "unit": catalog.unit_name(name) + ".service",
                 "complete": (
                     version is not None
-                    and version == recorded
+                    and (version, build) == (recorded["version"], recorded["build"])
                     and not (pending is not None and pending["component"] == name)
                 ),
             }
@@ -105,15 +107,19 @@ def status(json_output=False):
     if json_output:
         print(json.dumps(report, sort_keys=True))
     else:
-        print("COMPONENT VERSION UNIT STATE INSTALLATION")
+        print("COMPONENT VERSION BUILD UNIT STATE INSTALLATION")
         for component in report["components"]:
+            recorded = catalog.delivery_text(
+                component["recorded_version"], component["recorded_build"]
+            )
             detail = (
                 "installed"
                 if component["complete"]
-                else ("incomplete (recorded " + component["recorded_version"] + ")")
+                else f"incomplete (recorded {recorded})"
             )
             print(
                 f"{component['name']} {component['version'] or '-'} "
+                f"{component['build'] or '-'} "
                 f"{component['unit']} {component['state']} {detail}"
             )
         if not report["components"]:

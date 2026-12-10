@@ -208,7 +208,7 @@ class ConfigTests(ConfigFixture):
             self.assertNotIn("secret-invalid", str(failure.exception))
             self.assertFalse((common.STATE / "app1/config.yaml").exists())
 
-        self.write("home/installed/platform", "1.0.0\n")
+        self.write("home/installed/platform", "1.0.0\n1\n")
         (common.STATE / "platform/config.yaml").unlink()
         with self.assertRaisesRegex(
             common.DeployError, "platform/config.yaml; restore the installed platform"

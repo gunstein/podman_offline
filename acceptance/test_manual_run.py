@@ -164,26 +164,26 @@ class DriverTests(unittest.TestCase):
 
 ADMIN_FIRST = """[OK] preflight
 [OK] myproduct-tools 0.3.1 is installed
-[OK] installed myproduct-help-0.4.13
-[OK] installed myproduct-platform-0.4.14
-[OK] myproduct-ops can run myproduct-help-0.4.13
-[OK] myproduct-ops can run myproduct-platform-0.4.14
+[OK] installed myproduct-help-0.4.13-1
+[OK] installed myproduct-platform-0.4.14-1
+[OK] myproduct-ops can run myproduct-help-0.4.13-1
+[OK] myproduct-ops can run myproduct-platform-0.4.14-1
 [OK] next: log in as myproduct-ops (at the console, or ssh myproduct-ops@<server>) and run myproduct
 PASS: myproduct-admin completed
 """
 ADMIN_REPEAT = """[OK] preflight
-[OK] myproduct-help-0.4.13 0.4.13 is installed
-[OK] myproduct-platform-0.4.14 0.4.14 is installed
+[OK] myproduct-help-0.4.13-1 0.4.13 build 1 is installed
+[OK] myproduct-platform-0.4.14-1 0.4.14 build 1 is installed
 PASS: myproduct-admin completed
 """
-STATUS = """COMPONENT VERSION UNIT STATE INSTALLATION
-platform 0.4.14 myproduct-platform.service active installed
-help 0.4.13 myproduct-help.service active installed
+STATUS = """COMPONENT VERSION BUILD UNIT STATE INSTALLATION
+platform 0.4.14 1 myproduct-platform.service active installed
+help 0.4.13 1 myproduct-help.service active installed
 Product: myproduct
 Pending: none
 """
 RUNTIME = (
-    "[OK] platform 0.4.14 installed\n[OK] help 0.4.13 installed\n"
+    "[OK] platform 0.4.14 build 1 installed\n[OK] help 0.4.13 build 1 installed\n"
     + STATUS
     + "PASS: myproduct completed\n"
 )
@@ -200,11 +200,11 @@ class OutputCheckTests(unittest.TestCase):
         both = {"platform": "0.4.14", "help": "0.4.13"}
         manual_run.check_admin_first(ADMIN_FIRST, VALUES, both)
         for output, cause in (
-            (ADMIN_FIRST.replace("[OK] installed myproduct-help-0.4.13\n", ""), "help was not installed"),
+            (ADMIN_FIRST.replace("[OK] installed myproduct-help-0.4.13-1\n", ""), "help was not installed"),
             (ADMIN_FIRST.replace("can run myproduct-platform", "cannot run myproduct-platform"),
              "cannot run platform"),
             (ADMIN_FIRST.replace(" and run myproduct", ""), "next line differs"),
-            (ADMIN_FIRST.replace("installed myproduct-help-0.4.13", "installed myproduct-help-0.4.12"),
+            (ADMIN_FIRST.replace("installed myproduct-help-0.4.13-1", "installed myproduct-help-0.4.12-1"),
              "help was not installed"),
             (ADMIN_FIRST.replace("PASS: myproduct-admin completed\n", ""), "no PASS line"),
         ):  # fmt: skip
@@ -218,10 +218,10 @@ class OutputCheckTests(unittest.TestCase):
         both = {"platform": "0.4.14", "help": "0.4.13"}
         manual_run.check_admin_repeat(ADMIN_REPEAT, VALUES, both)
         for output, cause in (
-            (ADMIN_REPEAT + "[OK] installed myproduct-help-0.4.14\n", "installed or removed"),
-            (ADMIN_REPEAT.replace("myproduct-help-0.4.13 0.4.13 is installed", "x"),
+            (ADMIN_REPEAT + "[OK] installed myproduct-help-0.4.14-1\n", "installed or removed"),
+            (ADMIN_REPEAT.replace("myproduct-help-0.4.13-1 0.4.13 build 1 is installed", "x"),
              "help 0.4.13 is not reported"),
-            (ADMIN_REPEAT.replace("myproduct-help-0.4.13 0.4.13", "myproduct-help-0.4.12 0.4.12"),
+            (ADMIN_REPEAT.replace("myproduct-help-0.4.13-1 0.4.13", "myproduct-help-0.4.12-1 0.4.12"),
              "help 0.4.13 is not reported"),
         ):  # fmt: skip
             with self.subTest(cause=cause):
@@ -243,11 +243,11 @@ class OutputCheckTests(unittest.TestCase):
              "pending work"),
             (asked, installed, BOTH, "prompts were not as expected"),
             # The status table must show exactly the expected rows, active and installed.
-            (RUNTIME.replace("platform 0.4.14 myproduct-platform.service active installed\n", ""),
+            (RUNTIME.replace("platform 0.4.14 1 myproduct-platform.service active installed\n", ""),
              installed, BOTH, "status rows"),
-            (RUNTIME.replace("help 0.4.13 myproduct-help.service active", "help 0.4.13 myproduct-help.service failed"),
+            (RUNTIME.replace("help 0.4.13 1 myproduct-help.service active", "help 0.4.13 1 myproduct-help.service failed"),
              installed, BOTH, "status rows"),
-            (RUNTIME.replace("help 0.4.13 myproduct-help.service", "help 0.4.12 myproduct-help.service"),
+            (RUNTIME.replace("help 0.4.13 1 myproduct-help.service", "help 0.4.12 1 myproduct-help.service"),
              installed, BOTH, "status rows"),
             (RUNTIME.replace("Product: myproduct", "Product: oak"), installed, BOTH, "another product"),
             (RUNTIME, installed, dict(BOTH, app1="0.1.0"), "status rows"),
@@ -291,14 +291,14 @@ class OutputCheckTests(unittest.TestCase):
 
     def test_upgrade_retire_tools_and_journal(self):
         upgrade = (
-            "[OK] installed myproduct-help-0.4.14\n"
-            "[OK] myproduct-help-0.4.13 kept: help 0.4.13 is the installed version\n"
+            "[OK] installed myproduct-help-0.4.14-1\n"
+            "[OK] myproduct-help-0.4.13-1 kept: help 0.4.13 build 1 is the installed version\n"
         )
         manual_run.check_admin_upgrade(upgrade, VALUES, "0.4.14", "0.4.13")
         self.assertIn("was not kept", self.fails(
             manual_run.check_admin_upgrade, upgrade.replace(" kept:", " x:"), VALUES, "0.4.14", "0.4.13"))  # fmt: skip
         retire = (
-            "[OK] removed myproduct-help-0.4.13, which myproduct-ops no longer uses\n"
+            "[OK] removed myproduct-help-0.4.13-1, which myproduct-ops no longer uses\n"
         )
         manual_run.check_admin_retire(retire, VALUES, "0.4.13")
         self.assertIn(
@@ -375,7 +375,7 @@ class ScenarioTests(unittest.TestCase):
         old = (ROOT / "components/help/VERSION").read_text().strip().split(".")
         new = ".".join(old[:2] + [str(int(old[2]) + 1)])
         actions["08-transfer-rpms"]()
-        run.transfer_rpms.assert_called_with("dist/release-help-" + new)
+        run.transfer_rpms.assert_called_with("dist/release-help-" + new + "-1")
         self.assertIn("06-fapolicyd-p2", names)
         manual = [name for name in names if "-manual-" in name]
         # Each ordinary manual step runs, including the stops and the repair.
@@ -466,6 +466,8 @@ class HostCheckTests(unittest.TestCase):
                     erase_authorization=str(root / "erase-authorization"),
                     requested_version="0.4.14",
                     old_version="0.4.13",
+                    build="1",
+                    old_build="1",
                     prod_host="prod.lab.test",
                     prod_ip="192.0.2.10",
                     port="8443",
@@ -490,18 +492,18 @@ class HostCheckTests(unittest.TestCase):
 
     def test_retire_check(self):
         after = [
-            "myproduct-help-0.4.14",
-            "myproduct-platform-0.4.14",
+            "myproduct-help-0.4.14-1",
+            "myproduct-platform-0.4.14-1",
             "myproduct-tools",
         ]
         result = self.run_action("rpm-retire-check", after)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.expect("rpm-retire-check", [
-            ('echo myproduct-help-0.4.13 >> "$root/db"', "myproduct-help-0.4.13 is still installed"),
-            ('mkdir -p "$release_root/myproduct-help-0.4.13"', "is left"),
+            ('echo myproduct-help-0.4.13-1 >> "$root/db"', "myproduct-help-0.4.13-1 is still installed"),
+            ('mkdir -p "$release_root/myproduct-help-0.4.13-1"', "is left"),
             ('touch "$erase_authorization"', "the erase authorization is left"),
-            ('touch "$root/guard-open"', "sudo -n rpm -e myproduct-help-0.4.14 succeeded"),
-            ('echo myproduct-platform-0.4.14 > "$root/damaged"', "a remaining package is damaged"),
+            ('touch "$root/guard-open"', "sudo -n rpm -e myproduct-help-0.4.14-1 succeeded"),
+            ('echo myproduct-platform-0.4.14-1 > "$root/damaged"', "a remaining package is damaged"),
         ], after)  # fmt: skip
 
     def test_restart_checks_read_every_line(self):
@@ -537,11 +539,11 @@ class HostCheckTests(unittest.TestCase):
         ])  # fmt: skip
 
     def test_interrupted_check(self):
-        old = 'state="$root/state"; mkdir -p "$state/installed"; echo 0.4.13 > "$state/installed/help"'
+        old = 'state="$root/state"; mkdir -p "$state/installed"; printf "0.4.13\\n1\\n" > "$state/installed/help"'
         result = self.run_action("rpm-interrupted-check", setup=old)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.expect("rpm-interrupted-check", [
-            (old.replace("0.4.13", "0.4.14"), "help is completed at 0.4.14, not left at 0.4.13"),
+            (old.replace("0.4.13", "0.4.14"), "help is completed at 0.4.14 build 1, not left at 0.4.13 build 1"),
         ])  # fmt: skip
 
     def test_nothing_changed_after_the_preflight_stop(self):

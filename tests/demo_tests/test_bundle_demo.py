@@ -26,16 +26,16 @@ class DemoBundleTests(BundleFixture):
         shutil.copytree(repo / "components/platform", self.root / "components/platform")
         copy_image_variables(self.root)
         self.write("components/platform/VERSION", "1.2.4\n")
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         image = "docker.io/library/nginx:1.28-alpine"
         self.assertEqual(
             self.process.call_args_list[0].args[0],
             ["podman", "pull", "--policy=always", image],
         )
         self.assertEqual(self.process.call_args_list[1].args[0][-1], image)
-        path = bundle.DIST / "myproduct-platform-1.2.4-offline.tar.gz"
+        path = bundle.DIST / "myproduct-platform-1.2.4-1-offline.tar.gz"
         with tarfile.open(str(path)) as archive:
-            prefix = "myproduct-platform-1.2.4/"
+            prefix = "myproduct-platform-1.2.4-1/"
             images = archive.extractfile(prefix + "images/images.txt")
             assert images is not None
             with images:
@@ -66,12 +66,12 @@ class DemoBundleTests(BundleFixture):
         for name in ("route.conf", "client.yaml"):
             (self.root / "components/app1" / name).unlink()
         self.write("components/app1/VERSION", "1.2.3\n")
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         image = "localhost/demo-todo-backend:0.2.2"
         with tarfile.open(
-            str(bundle.DIST / "myproduct-app1-1.2.3-offline.tar.gz")
+            str(bundle.DIST / "myproduct-app1-1.2.3-1-offline.tar.gz")
         ) as archive:
-            prefix = "myproduct-app1-1.2.3/"
+            prefix = "myproduct-app1-1.2.3-1/"
             image_list = archive.extractfile(prefix + "images/images.txt")
             assert image_list is not None
             with image_list:

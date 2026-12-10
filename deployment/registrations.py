@@ -529,32 +529,36 @@ def registration_changes(updates, owners, state=None, removals=()):
     return changed - {None}
 
 
-def begin_install(component, product, version):
+def begin_install(component, descriptor):
     """Keep the attempt pending until its completion marker is durably written.
 
     Even with no registration owners, a reinstall can change deployed files
     while its old version marker and running service still look successful.
-    The record names the version whose files this attempt publishes; a
-    rendering release that resumes another version's attempt takes it over.
+    The record names the version and build whose files this attempt
+    publishes; a rendering release that resumes another delivery's attempt
+    takes it over.
     """
+    product = descriptor["product"]
+    delivery = {"version": descriptor["version"], "build": descriptor["build"]}
     pending = check_pending("install", component, product)
-    if pending is not None and pending["version"] != version:
-        pending = dict(pending, version=version)
+    if pending is not None and any(pending[k] != v for k, v in delivery.items()):
+        pending = dict(pending, **delivery)
         save_pending(pending)
     if pending is None:
         pending = {
             "operation": "install",
             "component": component,
             "product": product,
-            "version": version,
             "owners": [],
+            **delivery,
         }
         save_pending(pending)
     return pending
 
 
-def apply_registration_updates(component, product, version, updates, removals, owners):
+def apply_registration_updates(component, descriptor, updates, removals, owners):
     """Record unfinished owners durably before writing or deleting registrations."""
+    product = descriptor["product"]
     pending = check_pending("install", component, product)
     changed = registration_changes(updates, owners, removals=removals) | set(
         pending["owners"] if pending else []
@@ -564,7 +568,8 @@ def apply_registration_updates(component, product, version, updates, removals, o
             "operation": "install",
             "component": component,
             "product": product,
-            "version": version,
+            "version": descriptor["version"],
+            "build": descriptor["build"],
             "owners": sorted(changed),
         }
         save_pending(pending)
@@ -602,8 +607,11 @@ def load_pending():
         elif operation != "install":
             raise ValueError("operation")
         else:
-            keys.add("version")
-            catalog.version_number(state["version"])
+            keys.update(("version", "build"))
+            catalog.version_number(state.get("version"))
+            if not isinstance(state.get("build"), int):
+                raise TypeError("build")
+            catalog.build_number(state["build"], "build")
         component = state.get("component")
         if (
             set(state) != keys
@@ -652,7 +660,7 @@ def check_pending(operation, component, product, delete_data=False):
 
     product is the bundle's product; another product's bundle never resumes or
     clears the record, even with the same component ID. An install record
-    names the version that last published files; every retry renders again.
+    names the version and build that last published files; every retry renders again.
     """
     state = load_pending()
     if state is None:

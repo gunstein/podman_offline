@@ -1,15 +1,21 @@
-"""Build the offline bundles: dist/<product>-<component>-<version>-offline.tar.gz (+ .sha256).
+"""Build the offline bundles: dist/<product>-<component>-<version>-<build>-offline.tar.gz (+ .sha256).
 
-<product> is bundles.yaml's product name.
+<product> is bundles.yaml's product name. <version> is the component version
+(--version, else components/<id>/VERSION) and <build> the build number
+(--build); one product, component, version and build is one delivery, so an
+existing archive is never replaced (backlog 88).
 """
 
+import argparse
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 import yaml
@@ -60,15 +66,18 @@ def owner_root(info):
     return info
 
 
-def resolved_manifests(paths):
+def resolved_manifests(paths, versions=None):
     """{path: documents} with image variables resolved (render.load_manifest).
 
     The component is the directory above manifests/ (components/<id>/manifests).
+    versions: {component: version} of a production build, for
+    @@COMPONENT_VERSION@@; a component not in it uses its VERSION file.
     """
     result = {}
     try:
         for path in paths:
-            documents = rendering.load_manifest(path)
+            component = path.parent.parent.name
+            documents = rendering.load_manifest(path, (versions or {}).get(component))
             rendering.pod_specs(documents, str(path))  # Kinds, named by file.
             result[path] = documents
     except common.DeployError as error:
@@ -76,11 +85,12 @@ def resolved_manifests(paths):
     return result
 
 
-def manifest_images(manifests=None):
+def manifest_images(manifests=None, versions=None):
     """Find images in the given manifests, or in every catalog component.
 
     Directories under components/ that the catalog does not list are never read.
-    Image variables are resolved, so pull, build and bundle see the same names.
+    Image variables are resolved, so pull, build and bundle see the same names;
+    versions as for resolved_manifests.
     """
     documents = []
     if manifests:
@@ -97,7 +107,7 @@ def manifest_images(manifests=None):
                 (ROOT / "components" / name / "manifests").glob("*.yaml")
             )
         ]
-    for path_documents in resolved_manifests(paths).values():
+    for path_documents in resolved_manifests(paths, versions).values():
         documents.extend(path_documents)
     try:
         return rendering.find_images(documents)
@@ -205,15 +215,18 @@ def guarded_directories():
     return [ROOT] + [ROOT / "components" / name for name in names]
 
 
-def build_release(version, descriptor):
-    """Package one compiled component descriptor."""
+def build_release(descriptor, git_hash, built_at):
+    """Package one compiled component descriptor with its build number set."""
     component = str(descriptor["name"])
-    name = f"{descriptor['product']}-{component}-{version}"
+    version = descriptor["version"]
+    name = catalog.release_name(descriptor)
     target = STAGE / name
 
     directory = ROOT / "components" / component
     # One resolution for the image list and the shipped manifests.
-    manifests = resolved_manifests(sorted((directory / "manifests").glob("*.yaml")))
+    manifests = resolved_manifests(
+        sorted((directory / "manifests").glob("*.yaml")), {component: version}
+    )
     try:
         images = rendering.find_images(
             [doc for documents in manifests.values() for doc in documents]
@@ -229,6 +242,11 @@ def build_release(version, descriptor):
     shutil.copytree(ROOT / "deployment", target / "deployment", ignore=guard)
     # Informational copy of the descriptor's version for operators.
     (target / "VERSION").write_text(version + "\n", encoding="utf-8")
+    # Traceability in the offline environment's format (backlog 88): the
+    # version and Git hash, then the build time as date +"%Y-%m-%dT%T".
+    (target / f"{component}_version.txt").write_text(
+        f"{version}.{git_hash}\n{built_at}\n", encoding="utf-8"
+    )
 
     destination = target / "components" / component
     destination.mkdir(parents=True)
@@ -346,47 +364,129 @@ def sign(archive):
     return signature
 
 
-def build(selected=()):
-    """Build one bundle per catalog component.
+def checkout_hash():
+    """The short Git hash of the checkout's HEAD, when --git-hash is not given."""
+    try:
+        result = subprocess.run(  # noqa: UP022 - Python 3.6 lacks capture_output
+            ["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,  # noqa: UP021 - text= needs Python 3.7
+            check=False,
+        )
+    except OSError:
+        result = None
+    if result is None or result.returncode != 0:
+        raise BundleError(
+            f"Cannot read the Git hash of {ROOT}; give it with --git-hash <hash>"
+        )
+    return result.stdout.strip()
 
-    selected names catalog components to build; the whole catalog is still
-    validated. A partial build leaves dist/current-bundles.txt unchanged,
-    because that list names the complete current product.
+
+def build(selected=(), build=None, versions=None, git_hash=None):
+    """Build one bundle per selected catalog component, all of them by default.
+
+    build is the build number of every bundle built (required); versions
+    gives {component: version} for any catalog component, built or a
+    dependency, and every other one uses its VERSION file; git_hash defaults
+    to the checkout's HEAD. The whole catalog is still validated. A partial
+    build leaves dist/current-bundles.txt unchanged, because that list names
+    the complete current product; it returns the archives it wrote.
     """
     if not (ROOT / "bundles.yaml").exists():
         raise BundleError(f"Missing {ROOT / 'bundles.yaml'}")
+    try:
+        build = catalog.build_number(build, "--build")
+    except common.DeployError as error:
+        raise BundleError(str(error)) from None
     # Validate the whole catalog and its selected images before any output.
-    descriptors = catalog.source_descriptors(ROOT)
+    descriptors = catalog.source_descriptors(ROOT, versions=versions)
     unknown = sorted(set(selected) - set(descriptors))
     if unknown:
         raise BundleError(
             "Unknown component " + ", ".join(unknown) + "; see bundles.yaml"
         )
-    manifest_images()
-    guard = generated_secret_guard(guarded_directories())
-    guard(ROOT, ["scripts", "quadlet"])
-    shutil.rmtree(STAGE, ignore_errors=True)
-    current = [
-        build_release(descriptor["version"], descriptor)
+    effective = {name: d["version"] for name, d in descriptors.items()}
+    manifest_images(versions=effective)
+    git_hash = git_hash or checkout_hash()
+    if not re.fullmatch(r"[0-9a-f]{4,40}", git_hash):
+        raise BundleError(f"Invalid Git hash {git_hash!r}: use lowercase hex digits")
+    chosen = [
+        dict(descriptor, build=build)
         for name, descriptor in descriptors.items()
         if not selected or name in selected
     ]
+    for descriptor in chosen:
+        archive = DIST / f"{catalog.release_name(descriptor)}-offline.tar.gz"
+        if archive.exists():
+            raise BundleError(
+                f"{archive.name} already exists: one build number has one content. "
+                "Give a new --build, or deliver the RPM already built from it"
+            )
+    guard = generated_secret_guard(guarded_directories())
+    guard(ROOT, ["scripts", "quadlet"])
+    shutil.rmtree(STAGE, ignore_errors=True)
+    # Local time, as date +"%Y-%m-%dT%T" in the offline environment.
+    built_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+    current = [build_release(descriptor, git_hash, built_at) for descriptor in chosen]
     if selected:
-        return
+        log.info(
+            "[OK] wrap them as RPMs with: ./build-rpms.sh "
+            + " ".join(str(path.relative_to(ROOT)) for path in current)
+        )
+        return current
     # dist/ also keeps earlier archives, for example of a removed component that
     # is still installed somewhere; this list names only the current product.
     (DIST / "current-bundles.txt").write_text(
         "".join(path.name + "\n" for path in current), encoding="utf-8"
     )
+    return current
+
+
+def version_option(value):
+    """--version <component>=<version>: the effective version of one component."""
+    component, separator, version = value.partition("=")
+    if not separator or not component or not version:
+        raise argparse.ArgumentTypeError(
+            f"expected <component>=<version>, got {value!r}"
+        )
+    return component, version
+
+
+USAGE = (
+    "./build-bundle.sh [<component> ...] --build <number> "
+    "[--version <component>=<version> ...] [--git-hash <hash>] [--verbose]"
+)
 
 
 def parser():
-    """./build-bundle.sh [--verbose] [<component> ...] (backlog 73)."""
+    """./build-bundle.sh (backlog 73 conventions, backlog 88 options)."""
     result = arguments.Parser(
         prog="./build-bundle.sh",
-        usage="./build-bundle.sh [<component> ...] [--verbose]",
+        usage=USAGE,
         description="Build offline bundles; without components, every catalog component.",
         allow_abbrev=False,
+    )
+    result.add_argument(
+        "--build",
+        required=True,
+        metavar="<number>",
+        help="the build number of these bundles: CI's run number, or the next "
+        "unused number",
+    )
+    result.add_argument(
+        "--version",
+        type=version_option,
+        action="append",
+        default=[],
+        metavar="<component>=<version>",
+        help="a component's version instead of its VERSION file; give it for "
+        "the built components and their dependencies",
+    )
+    result.add_argument(
+        "--git-hash",
+        metavar="<hash>",
+        help="the Git hash in <component>_version.txt (default: the checkout's HEAD)",
     )
     result.add_argument(
         "--verbose",
@@ -402,17 +502,23 @@ def main(command_line=None):
     """Build the bundle and return an exit code without traceback for expected errors.
 
     command_line is the argument list (default: sys.argv[1:]): optional
-    component names and --verbose. Usage errors exit 2 and --help 0.
+    component names and the options of USAGE. Usage errors exit 2 and --help 0.
     """
+    command = parser()
     try:
         args = arguments.parse(
-            parser(), sys.argv[1:] if command_line is None else command_line
+            command,
+            sys.argv[1:] if command_line is None else command_line,
+            flags=("--build", "--git-hash"),
         )
+        versions = dict(args.version)
+        if len(versions) != len(args.version):
+            command.error("--version names a component more than once")
     except arguments.UsageError as error:
         return error.code
     output.configure(verbose=args.verbose)
     try:
-        build(args.components)
+        build(args.components, args.build, versions, args.git_hash)
     except (
         OSError,
         BundleError,

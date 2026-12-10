@@ -310,7 +310,7 @@ class RegistryTests(unittest.TestCase):
                 server.running = False
             elif args[0] == "date":
                 return "2026-10-13T10:00:00Z\n", ""
-            elif args == ["python3", "bundle.py"]:
+            elif args == registry.BUNDLE:
                 assert cwd is not None and env is not None
                 image = yaml.safe_load((cwd / registry.MANIFEST).read_text())[
                     "spec"
@@ -366,7 +366,7 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(certificate.exists())
         self.assertIn(["bash", "dev/build-images.sh"], calls)
         self.assertIn(["bash", "dev/pull-images.sh"], calls)
-        self.assertEqual(calls.count(["python3", "bundle.py"]), 3)
+        self.assertEqual(calls.count(registry.BUNDLE), 3)
         self.assertNotIn(["podman", "build"], [args[:2] for args in calls])
         self.assertIn("zero builds", self.out.getvalue())
 

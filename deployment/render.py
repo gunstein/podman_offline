@@ -88,21 +88,23 @@ def image_variables(root):
     return data
 
 
-def load_manifest(path):
+def load_manifest(path, version=None):
     """A component manifest with its image fields resolved (backlog 63).
 
     Every reader of component manifests uses this before anything else reads
     them, so pull, build, dev, validate and the bundle see the same images.
     The manifest's place, <root>/components/<id>/manifests/, gives the
     component's VERSION and config.defaults.yaml and the root's
-    config/images.yaml.
+    config/images.yaml. version is the component's version for
+    @@COMPONENT_VERSION@@ when a production build gives it (backlog 88);
+    without it, the component's VERSION file.
     """
     component = path.parent.parent
     variables = image_variables(component.parent.parent)
-    return resolve_images(load_yaml_all(path), variables, component, path)
+    return resolve_images(load_yaml_all(path), variables, component, path, version)
 
 
-def resolve_images(documents, variables, component, path):
+def resolve_images(documents, variables, component, path, version=None):
     """Replace @@NAME@@ and @@$NAME@@ in each container image; refuse image variables elsewhere."""
     defaults = component / "config.defaults.yaml"
     settings = load_yaml(defaults) if defaults.is_file() else None
@@ -141,7 +143,7 @@ def resolve_images(documents, variables, component, path):
                     # Build time (backlog 86): the building process's variable.
                     return templates.environment_value(field[1:], where)
                 if field == "COMPONENT_VERSION":
-                    return component_version(component, where)
+                    return version or component_version(component, where)
                 if field not in variables:
                     raise common.DeployError(
                         f"{where}: image uses @@{field}@@, which is not in "

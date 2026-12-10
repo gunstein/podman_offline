@@ -15,9 +15,15 @@ old_version=${11:-}
 bundle=${12:-app1}
 # product: in the bundles.yaml under test; it names the installation root.
 product_name=${13:-myproduct}
+# Backlog 88: the build numbers of requested_version and old_version. The
+# harness builds every release as build 1 except Identity's builds 41 and 42.
+requested_build=${14:-}
+old_build=${15:-1}
 # Any component ID; the bundle's own descriptor decides what it may do.
 [[ $bundle =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || exit 2
 [[ $product_name =~ ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || exit 2
+[[ -z $requested_build || $requested_build =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ $old_build =~ ^[1-9][0-9]*$ ]] || exit 2
 # The runtime login account deliberately differs from the product name and has
 # an ordinary home and shell (backlog 64); product files live under the root.
 service_user="${product_name:0:27}-ops"
@@ -36,10 +42,16 @@ src="$base/src"
 # The renamed product generated from $src by acceptance/renamed_product.py.
 renamed="$base/renamed"
 version=$requested_version
-if [[ -z $version && -f $base/version-$bundle ]]; then version=$(cat "$base/version-$bundle"); fi
+build=${requested_build:-1}
+# publish-release records "<version> <build>" for the steps that follow.
+if [[ -z $version && -f $base/version-$bundle ]]; then read -r version build < "$base/version-$bundle"; fi
 release_root="$install_root/releases"
 erase_authorization="/run/$product_name/erase-authorization"
-product="$release_root/$product_name-$bundle-${version:-RELEASE}"
+product="$release_root/$product_name-$bundle-${version:-RELEASE}-$build"
+# The release delivered with old_version (app-retire, platform-downgrade).
+old_release="$release_root/$product_name-$bundle-$old_version-$old_build"
+# This release's two-line installed marker (backlog 88), as $(cat) reads it.
+installed_marker="$version"$'\n'"$build"
 private="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman-offline-$run"
 # Run commands as the runtime account from its login home with the right
 # runtime and the documented production Podman settings (docs/PRODUCTION-INSTALL.md).
@@ -95,7 +107,7 @@ status_retry_source() {
 }
 # Query the actual CLI after install; expected version comes from transferred release.
 status_release() {
-    as_product python3 - "$product" "$product_name" "$bundle" "$version" <<'STATUS_REPORT'
+    as_product python3 - "$product" "$product_name" "$bundle" "$version" "$build" <<'STATUS_REPORT'
 import json
 from pathlib import Path
 import re
@@ -104,7 +116,7 @@ import sys
 
 
 def main():
-    release, product, selected, version = sys.argv[1:]
+    release, product, selected, version, build = sys.argv[1:]
     result = subprocess.run(
         ["bash", str(Path(release) / "deploy.sh"), "status", "--json"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
@@ -121,14 +133,15 @@ def main():
         name = row["name"]
         if (not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", name)
                 or name in seen or row["unit"] != product + "-" + name + ".service"
-                or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", row["version"])
-                or row["recorded_version"] != row["version"]
+                or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?", row["version"])
+                or type(row["build"]) is not int or row["build"] < 1
+                or (row["recorded_version"], row["recorded_build"]) != (row["version"], row["build"])
                 or row["complete"] is not True or row["state"] != "active"):
             raise ValueError("incomplete or inactive status")
         seen.add(name)
-    if not any(row["name"] == selected and row["version"] == version for row in rows):
+    if not any(row["name"] == selected and (row["version"], row["build"]) == (version, int(build)) for row in rows):
         raise ValueError("installed version differs from transferred release")
-    public = [{key: row[key] for key in ("name", "version", "unit", "state")} for row in rows]
+    public = [{key: row[key] for key in ("name", "version", "build", "unit", "state")} for row in rows]
     print("PASS: installed component status " + json.dumps(public, sort_keys=True))
 
 
@@ -153,7 +166,7 @@ def main():
     for path in sorted((home / "installed").glob("*")):
         if (
             not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", path.name)
-            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", path.read_text().strip())
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?\n[1-9][0-9]*\n", path.read_text())
             or not (home / "metadata" / (path.name + ".json")).is_file()
         ):
             raise SystemExit("FAIL: invalid installed component marker")
@@ -177,13 +190,13 @@ tools_installed() {
 }
 prepare_release() {
     tools_installed
-    sudo -n "$product_name-admin" "$base/rpm-$bundle-$version" \
+    sudo -n "$product_name-admin" "$base/rpm-$bundle-$version-$build" \
         --user "$service_user" --port "$port" </dev/null
     test -d "$product"
 }
 # The administrator command removes a release once a newer one is completed.
 retire_release() {
-    sudo -n "$product_name-admin" "$base/rpm-$bundle-$version" </dev/null
+    sudo -n "$product_name-admin" "$base/rpm-$bundle-$version-$build" </dev/null
 }
 # ./deploy.sh validate must pass for this release before it is installed (backlog 23).
 validate_release() {
@@ -1650,9 +1663,10 @@ WHOAMI_API
 renamed-bundle-list) cat "$renamed/dist/current-bundles.txt";;
 renamed-bundle)
     cd "$renamed"
-    ./build-bundle.sh
+    # The generated tree is no Git checkout: its builds record $src's hash.
+    ./build-bundle.sh --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)"
     while IFS= read -r name; do
-        [[ $name =~ ^"$product_name"-(gateway|login-service|orders|inventory|manual)-[0-9]+\.[0-9]+\.[0-9]+-offline\.tar\.gz$ ]]
+        [[ $name =~ ^"$product_name"-(gateway|login-service|orders|inventory|manual)-[0-9]+\.[0-9]+\.[0-9]+-1-offline\.tar\.gz$ ]]
         (cd dist && sha256sum -c "$name.sha256")
     done < dist/current-bundles.txt
     test "$(wc -l < dist/current-bundles.txt)" = 5
@@ -1681,7 +1695,8 @@ REMOVE_MANUAL
     SMOKE_HELP=0 SMOKE_PASSWORD_DIR="$renamed/build/dev/login-service/credentials/users" APP_BASE_PATH=/orders \
         "$src/.venv-smoke/bin/python" dev/smoke-test.py
     ./dev/dev.sh down
-    ./build-bundle.sh
+    # Build 1 of each version is already built: the next product build is 2.
+    ./build-bundle.sh --build 2 --git-hash "$(git -C "$src" rev-parse --short HEAD)"
     test "$(wc -l < dist/current-bundles.txt)" = 4
     if grep -q manual dist/current-bundles.txt; then echo 'FAIL: manual still in the product' >&2; exit 1; fi
     ls dist/"$product_name"-manual-*-offline.tar.gz
@@ -1709,8 +1724,8 @@ major, minor, patch = pathlib.Path("components/inventory/VERSION").read_text().s
 pathlib.Path("components/inventory/VERSION").write_text(f"{major}.{minor}.{int(patch) + 1}\n")
 DROP_REGISTRATIONS
     rm components/inventory/route.conf components/inventory/client.yaml
-    ./build-bundle.sh inventory >&2
-    name="$product_name-inventory-$(cat components/inventory/VERSION)-offline.tar.gz"
+    ./build-bundle.sh inventory --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)" >&2
+    name="$product_name-inventory-$(cat components/inventory/VERSION)-1-offline.tar.gz"
     (cd dist && sha256sum -c "$name.sha256" >&2)
     echo "$name"
     ;;
@@ -1720,7 +1735,7 @@ renamed-registrations-removed)
     sudo -n test -f "$state/routes/orders.conf"
     sudo -n test -f "$state/clients/orders/client.json"
     sudo -n test ! -e "$state/pending-operation.json"
-    test "$(sudo -n cat "$state/installed/inventory")" = "$version"
+    test "$(sudo -n cat "$state/installed/inventory")" = "$installed_marker"
     as_product podman volume exists inventory-data
     http=$(as_product curl --noproxy '*' --cacert "$state/PKI/private/ca.crt" \
         --resolve "$prod_host:$port:$prod_ip" --silent --show-error --max-time 5 \
@@ -1796,7 +1811,27 @@ bundle)
     cd "$src"
     output=$(git status --porcelain)
     test -z "$output"
-    ./build-bundle.sh
+    # Backlog 88: as a CI build gives it, Identity's version differs from its
+    # checkout VERSION (the next patch's rc.2). Its image is tagged
+    # @@COMPONENT_VERSION@@, so the build tags the dev image the same way.
+    checkout_identity=$(cat components/identity/VERSION)
+    identity_version=$(python3 -c 'import sys; major, minor, patch = sys.argv[1].split("."); print(f"{major}.{minor}.{int(patch) + 1}-rc.2")' "$checkout_identity")
+    podman tag "localhost/demo-identity:$checkout_identity" "localhost/demo-identity:$identity_version"
+    ./build-bundle.sh --build 1 --version "identity=$identity_version"
+    # app1 was built with that version: its recorded range accepts it.
+    python3 -B - "build/bundle/$product_name-app1-$(cat components/app1/VERSION)-1/bundle.yaml" "$identity_version" <<'IDENTITY_RANGE'
+import sys
+import yaml
+from deployment import catalog
+
+path, version = sys.argv[1:]
+with open(path) as stream:
+    requirement = yaml.safe_load(stream)["requires"]["identity"]
+key = catalog.version_number
+if not key(requirement["min"]) <= key(version) < key(requirement["before"]):
+    raise SystemExit("FAIL: app1's recorded Identity range does not accept " + version)
+print("PASS: app1 requires Identity " + requirement["min"] + " up to " + requirement["before"] + "; accepts " + version)
+IDENTITY_RANGE
     cd dist
     sha256sum -c ./*.sha256
     cd ..
@@ -1809,23 +1844,33 @@ upgrade-bundle)
     [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
     # VERSION and the reference SQL change only inside the isolated build checkout.
     python3 acceptance/seed_upgrade.py "$src" "$requested_version" "$revision" "$product_name"
-    (cd dist && sha256sum -c "$product_name-app1-$requested_version-offline.tar.gz.sha256")
-    cat "build/bundle/$product_name-app1-$requested_version/images/images.txt"
+    (cd dist && sha256sum -c "$product_name-app1-$requested_version-1-offline.tar.gz.sha256")
+    cat "build/bundle/$product_name-app1-$requested_version-1/images/images.txt"
     ;;
-help-upgrade-bundle|platform-upgrade-bundle|identity-upgrade-bundle|app3-upgrade-bundle)
+help-upgrade-bundle|platform-upgrade-bundle|identity-upgrade-bundle|app3-upgrade-bundle|identity-other-content)
     cd "$src"
-    [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-    export HELP_RELEASE_VERSION="$requested_version" RELEASE_KIND="$bundle" SOURCE_REVISION="$revision"
+    [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
+    # identity-other-content: Identity with another payload under a build
+    # number already built, into a separate dist/ (a clean build job).
+    release_dist="$src/dist"
+    kind=$bundle
+    if [[ $action == identity-other-content ]]; then
+        release_dist=$(mktemp -d)
+        kind=identity
+    fi
+    export HELP_RELEASE_VERSION="$requested_version" RELEASE_BUILD="$build" RELEASE_KIND="$kind" \
+        SOURCE_REVISION="$revision" RELEASE_DIST="$release_dist" RELEASE_ACTION="$action"
     python3 - <<'HELP_BUILD'
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 import bundle
 import yaml
-from deployment import catalog
 
 version = os.environ["HELP_RELEASE_VERSION"]
+build = os.environ["RELEASE_BUILD"]
 source = Path.cwd()
 with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
     release = Path(directory) / "release"
@@ -1833,9 +1878,9 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
     # The tested revision, not HEAD: the Identity scenario commits an older baseline on top.
     subprocess.run(["git", "-C", str(release), "checkout", "-q", "--detach", os.environ["SOURCE_REVISION"]], check=True)
     kind = os.environ["RELEASE_KIND"]
-    # Help and Identity tag their image @@COMPONENT_VERSION@@, so besides
-    # VERSION only the files changed below differ.
-    (release / "components" / kind / "VERSION").write_text(version + "\n")
+    # Help and Identity tag their image @@COMPONENT_VERSION@@, so besides the
+    # version (given as ./build-bundle.sh --version gives it) only the files
+    # changed below differ.
     if kind == "help":
         content = release / "apps/help/index.html"
         if "</body>" not in content.read_text():
@@ -1844,11 +1889,16 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
         subprocess.run(["podman", "build", "-t", "localhost/demo-help:" + version,
                         "-f", str(release / "apps/help/Containerfile"), str(release / "apps/help")], check=True)
     elif kind == "identity":
+        # Backlog 88: each build's own payload, observable through the running
+        # service; builds of one version share the image tag.
+        payload = version + " build " + build
+        if os.environ["RELEASE_ACTION"] == "identity-other-content":
+            payload += " other"
         program = release / "apps/identity/Program.cs"
         marker = 'new { status = "ok" }'
         if program.read_text().count(marker) != 1:
             raise SystemExit("FAIL: expected one Identity health marker")
-        program.write_text(program.read_text().replace(marker, 'new { status = "ok", release = "' + version + '" }'))
+        program.write_text(program.read_text().replace(marker, 'new { status = "ok", release = "' + payload + '" }'))
         subprocess.run(["podman", "build", "-t", "localhost/demo-identity:" + version,
                         "-f", str(release / "apps/identity/Containerfile"), str(release / "apps/identity")], check=True)
     elif kind == "app3":
@@ -1865,31 +1915,82 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
         document = yaml.safe_load(defaults.read_text())
         document["MOUNTS"]["backend"]["/etc/app3-lab/variables.conf"] = "lab-variables.conf"
         defaults.write_text(yaml.safe_dump(document, sort_keys=False))
+    # Committed, so each build has its own Git hash, which the build reads.
+    subprocess.run(["git", "-C", str(release), "-c", "user.name=acceptance", "-c", "user.email=acceptance@example.invalid",
+                    "commit", "-q", "--allow-empty", "-am", "acceptance " + kind + " " + version + " build " + build], check=True)
     bundle.ROOT = release
     bundle.STAGE = source / "build/help-upgrade"
-    bundle.DIST = source / "dist"
-    # Compile the release's own catalog entry, exactly as build-bundle.sh would.
-    descriptor = catalog.source_descriptors(release)[kind]
-    bundle.build_release(descriptor["version"], descriptor)
+    bundle.DIST = release / "dist"
+    # The ordinary component-only build: ./build-bundle.sh <kind> --build <n> --version <kind>=<version>.
+    (archive,) = bundle.build([kind], build=build, versions={kind: version})
+    target = Path(os.environ["RELEASE_DIST"])
+    target.mkdir(exist_ok=True)
+    for path in (archive, Path(str(archive) + ".sha256")):
+        shutil.copy2(str(path), str(target / path.name))
 
 HELP_BUILD
-    (cd dist && sha256sum -c "$product_name-$bundle-$requested_version-offline.tar.gz.sha256")
-    cat "build/help-upgrade/$product_name-$bundle-$requested_version/images/images.txt"
+    (cd "$release_dist" && sha256sum -c "$product_name-$kind-$requested_version-$build-offline.tar.gz.sha256")
+    stamp=$(tar -xzOf "$release_dist/$product_name-$kind-$requested_version-$build-offline.tar.gz" \
+        "$product_name-$kind-$requested_version-$build/${kind}_version.txt")
+    [[ $stamp =~ ^"$requested_version".[0-9a-f]{4,40}$'\n'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$ ]] \
+        || { echo "FAIL: unexpected ${kind}_version.txt"; exit 1; }
+    printf '%s\n' "$stamp"
+    if [[ $action == identity-other-content ]]; then
+        # dist/rpm/ is the publication record: other content under build
+        # $build of Identity $requested_version is refused.
+        expect_refusal ./build-rpms.sh "$release_dist/$product_name-identity-$requested_version-$build-offline.tar.gz"
+        grep -Fq "already exists with other content; one build has one content" <<< "$refusal_output"
+        # The bundle step refuses the same build number in its own dist/.
+        expect_refusal ./build-bundle.sh identity --build "$build" --version "identity=$requested_version"
+        grep -Fq "already exists: one build number has one content" <<< "$refusal_output"
+        rm -rf -- "$release_dist"
+        echo "PASS: other content under Identity $requested_version build $build refused"
+    else
+        cat "build/help-upgrade/$product_name-$kind-$requested_version-$build/images/images.txt"
+    fi
     ;;
 help-upgrade|platform-upgrade|identity-upgrade)
     prepare_release
     validate_release
     install_checked
     healthy
-    if [[ $bundle == help ]]; then test "$(as_product cat "$state/installed/help")" = "$requested_version"; fi
+    if [[ $bundle == help ]]; then test "$(as_product cat "$state/installed/help")" = "$installed_marker"; fi
     # Help and Identity tag their image @@COMPONENT_VERSION@@; healthy has
     # checked that the running container uses the installed YAML's image.
     if [[ $bundle == help || $bundle == identity ]]; then
         expected_image "localhost/demo-$bundle:$requested_version"
     fi
     ;;
+identity-build-upgrade)
+    # Backlog 88: a new build of the installed Identity version through the
+    # ordinary flow: <product>-admin, then <product>.
+    prepare_release
+    runtime_completed "${environment_option[@]}"
+    status_release
+    healthy
+    expected_image "localhost/demo-identity:$requested_version"
+    test "$(as_product cat "$state/installed/identity")" = "$installed_marker"
+    echo "PASS: Identity $requested_version build $build installed by $product_name"
+    ;;
+identity-old-build)
+    # Decision 6 (backlog 88): build $old_build of the installed version is
+    # "already installed" while its package is installed; that run retires
+    # it, and delivered again it is refused as older. Neither time does it
+    # become the installed build.
+    old_rpms="$base/rpm-$bundle-$old_version-$old_build"
+    output=$(sudo -n "$product_name-admin" "$old_rpms" </dev/null 2>&1)
+    printf '%s\n' "$output"
+    grep -Fq "$product_name-$bundle-$old_version-$old_build $old_version build $old_build is installed" <<< "$output" \
+        || { echo "FAIL: build $old_build was not reported as installed"; exit 1; }
+    sudo -n test ! -e "$old_release" || { echo "FAIL: $old_release was not retired"; exit 1; }
+    expect_refusal sudo -n "$product_name-admin" "$old_rpms"
+    grep -Fq "is older than the installed $bundle $version build $build" <<< "$refusal_output" \
+        || { echo "FAIL: build $old_build was not refused as older"; exit 1; }
+    test "$(as_product cat "$state/installed/$bundle")" = "$installed_marker"
+    echo "PASS: build $old_build installed-then-refused; $bundle stays at $version build $build"
+    ;;
 identity-before|identity-after)
-    as_product python3 - "$action" "$requested_version" <<'IDENTITY_STATE'
+    as_product python3 - "$action" "$requested_version" "$build" <<'IDENTITY_STATE'
 import hashlib
 import json
 import os
@@ -1937,18 +2038,19 @@ def main():
             json.dump(state, stream)
     else:
         before = json.loads(snapshot.read_text())
-        version = sys.argv[2]
+        version, build = sys.argv[2:]
         image = "localhost/demo-identity:" + version
         if state["files"] != before["files"] or state["volumes"] != before["volumes"]:
             raise RuntimeError("Identity credentials, config or data volumes changed")
-        if (Path(os.environ["PRODUCT_STATE"]) / "installed/identity").read_text().strip() != version:
+        if (Path(os.environ["PRODUCT_STATE"]) / "installed/identity").read_text() != version + "\n" + build + "\n":
             raise RuntimeError("Identity version marker missing")
         image_id = command(["podman", "image", "inspect", "--format", "{{.Id}}", image]).strip().replace("sha256:", "")
         if state["image_name"] != image or state["image"] == before["image"] or state["image"] != image_id:
             raise RuntimeError("Rebuilt Identity image is not actually running")
         result = command(["podman", "exec", "identity-server-app", "bash", "-c",
                           'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /identity/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n" >&3; cat <&3'])
-        if '"release":"' + version + '"' not in result:
+        # Each build's own payload (help-upgrade-bundle): "<version> build <n>".
+        if '"release":"' + version + " build " + build + '"' not in result:
             raise RuntimeError("New Identity application content is not observable")
     print("PASS: " + sys.argv[1] + "; credential/data/image evidence verified; private values withheld")
 
@@ -1969,7 +2071,7 @@ help-without-identity)
     echo 'PASS: platform/help are healthy without Identity installed or DNS-resolvable'
     ;;
 platform-before|platform-after|platform-downgrade)
-    as_product python3 - "$action" "$state/platform-lifecycle.json" "$product" "$release_root/$product_name-platform-$old_version" <<'PLATFORM_LIFECYCLE'
+    as_product python3 - "$action" "$state/platform-lifecycle.json" "$product" "$old_release" <<'PLATFORM_LIFECYCLE'
 import hashlib
 import json
 import os
@@ -2004,7 +2106,7 @@ def observe():
         if state["Status"] != "running" or state["Health"]["Status"] != "healthy" or type(state["Pid"]) is not int or state["Pid"] <= 1 or not isinstance(state["StartedAt"], str) or not state["StartedAt"] or type(rows[0]["RestartCount"]) is not int or rows[0]["RestartCount"] < 0:
             raise SystemExit("FAIL: platform is not healthy")
         containers[name] = {"Pid": state["Pid"], "StartedAt": state["StartedAt"], "RestartCount": rows[0]["RestartCount"]}
-    return {"files": files, "containers": containers, "version": (root / "installed/platform").read_text().strip()}
+    return {"files": files, "containers": containers, "version": (root / "installed/platform").read_text().splitlines()[0]}
 
 
 def main():
@@ -2050,7 +2152,6 @@ help-content)
     echo 'PASS: new help content served via verified HTTPS'
     ;;
 app-retire|help-retire|platform-retire|identity-retire)
-    old_release="$release_root/$product_name-$bundle-$old_version"
     retire_release
     sudo -n test ! -e "$old_release"
     echo "PASS: old $bundle release and its own trust retired after verification"
@@ -2113,7 +2214,6 @@ HELP_ALONE
     ;;
 upgrade)
     prepare_release
-    old_release="$release_root/$product_name-$bundle-$old_version"
     if [[ $bundle == app1 ]]; then
         # Backlog 85: the neutral app1 release deployed with a target
         # environment file that overrides its marker; later installs of this
@@ -2168,14 +2268,14 @@ HASHES
 publish-release)
     # The transferred RPM becomes this bundle's current version; the install
     # step installs it with the administrator command.
-    rpm_files=("$base/rpm-$bundle-$requested_version/"*.noarch.rpm)
+    rpm_files=("$base/rpm-$bundle-$requested_version-$build/"*.noarch.rpm)
     [[ ${#rpm_files[@]} == 1 && -f ${rpm_files[0]} ]]
-    printf '%s\n' "$requested_version" > "$base/version-$bundle"
+    printf '%s %s\n' "$requested_version" "$build" > "$base/version-$bundle"
     cat "$base/version-$bundle"
     ;;
 registry-offline)
     # acceptance/registry_test.py RELEASE: the one-component fixture's bundle root.
-    release=myproduct-registry-0.0.0
+    release=myproduct-registry-0.0.0-1
     cd "$base/registry"
     sha256sum -c "$release-offline.tar.gz.sha256"
     # Even an unprivileged checksum reader cannot open untrusted Python under
@@ -3093,9 +3193,9 @@ def observe():
     # installed version with its size and digest, trusted through rpmdb.
     expected = set()
     for component in components:
-        version = pathlib.Path(HOME, "installed", component).read_text().strip()
-        name = PRODUCT + "-" + component + "-" + version
-        rpms = sorted(pathlib.Path(os.environ["DELIVERIES"], "rpm-" + component + "-" + version).glob(name + "-*.noarch.rpm"))
+        version, build = pathlib.Path(HOME, "installed", component).read_text().split()
+        name = PRODUCT + "-" + component + "-" + version + "-" + build
+        rpms = sorted(pathlib.Path(os.environ["DELIVERIES"], "rpm-" + component + "-" + version + "-" + build).glob(name + "-*.noarch.rpm"))
         if len(rpms) != 1:
             raise SystemExit("FAIL: no delivered RPM for sibling " + name)
         package = str(pathlib.Path(os.environ["PRODUCT_ROOT"]) / "releases" / name / "deployment") + "/"
@@ -3200,9 +3300,10 @@ rpms)
     # bundles just built. DEV is the build machine and may install rpm-build.
     command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
     cd "$src"
-    ./build-rpms.sh platform help
+    help=$(cat components/help/VERSION) platform=$(cat components/platform/VERSION)
+    ./build-rpms.sh "dist/$product_name-platform-$platform-1-offline.tar.gz" "dist/$product_name-help-$help-1-offline.tar.gz"
     # The delivery (backlog 85): exactly these two release RPMs and the tools.
-    test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$(cat components/help/VERSION)-$(cat components/help/VERSION)-1.noarch.rpm $product_name-platform-$(cat components/platform/VERSION)-$(cat components/platform/VERSION)-1.noarch.rpm $product_name-tools-$(cat tools/VERSION)-1.noarch.rpm "
+    test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$help-1-$help-1.noarch.rpm $product_name-platform-$platform-1-$platform-1.noarch.rpm $product_name-tools-$(cat tools/VERSION)-1.noarch.rpm "
     ls -l dist/delivery
     ;;
 admin-baseline) lab_host_baseline;;
@@ -3229,28 +3330,26 @@ admin-erase-guard)
 release-rpm)
     # Backlog 69: the RPM of one built bundle, beside the others in dist/rpm,
     # and the tools RPM of the same tree, as a supplier would deliver them:
-    # dist/release-<bundle>-<version>/ holds exactly those two (backlog 85;
-    # dist/rpm also keeps earlier RPMs and their .bundle.sha256 records).
+    # dist/release-<bundle>-<version>-<build>/ holds exactly those two
+    # (backlog 85; dist/rpm also keeps earlier RPMs and their .bundle.sha256
+    # records). ./build-rpms.sh wraps exactly this archive (backlog 88), or
+    # reuses its RPM, and refuses other content under the same build.
     command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
-    archive="$product_name-$bundle-$requested_version-offline.tar.gz"
+    archive="$product_name-$bundle-$requested_version-$build-offline.tar.gz"
     tree=$src
     if [[ -f $renamed/dist/$archive ]]; then tree=$renamed; fi
     cd "$tree"
     (cd dist && sha256sum -c "$archive.sha256")
-    rpm_file="dist/rpm/$product_name-$bundle-$requested_version-$requested_version-1.noarch.rpm"
-    if [[ ! -f $rpm_file ]]; then
-        python3 -B -c 'import sys; from pathlib import Path; import rpms
-rpms.build_rpm(Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], Path("dist/rpm"))' \
-            "dist/$archive" "$product_name" "$bundle" "$requested_version"
-    fi
     # No earlier delivery of this release survives a failed step.
-    delivery="dist/release-$bundle-$requested_version"
+    delivery="dist/release-$bundle-$requested_version-$build"
     rm -rf "$delivery"
-    # This tree's tools: built, or reused only with the same content (rpms.py
-    # refuses other content under one tools VERSION); dist/rpm keeps others.
-    ./build-rpms.sh --tools
-    tools="dist/rpm/$product_name-tools-$(cat tools/VERSION)-1.noarch.rpm"
-    [[ -f $tools ]] || { echo "FAIL: missing $tools" >&2; exit 1; }
+    ./build-rpms.sh "dist/$archive"
+    rpm_version=${requested_version//-/\~}
+    rpm_file="dist/delivery/$product_name-$bundle-$requested_version-$build-$rpm_version-$build.noarch.rpm"
+    tools="dist/delivery/$product_name-tools-$(cat tools/VERSION)-1.noarch.rpm"
+    delivered=(dist/delivery/*)
+    [[ -f $rpm_file && -f $tools && ${#delivered[@]} == 2 ]] \
+        || { echo "FAIL: unexpected dist/delivery for $archive" >&2; exit 1; }
     mkdir -p "$delivery"
     cp "$rpm_file" "$tools" "$delivery/"
     ls "$delivery"
@@ -3348,8 +3447,8 @@ rpm-interrupted-check)
     # The closed terminal left the upgrade unfinished: help still completed at
     # the old version.
     marker=$(sudo -n cat "$state/installed/help")
-    [[ $marker == "$old_version" ]] \
-        || { echo "FAIL: help is completed at $marker, not left at $old_version"; exit 1; }
+    [[ $marker == "$old_version"$'\n'"$old_build" ]] \
+        || { echo "FAIL: help is completed at ${marker//$'\n'/ build }, not left at $old_version build $old_build"; exit 1; }
     echo "PASS: the interrupted upgrade left help at $old_version"
     ;;
 rpm-before-upgrade)
@@ -3374,7 +3473,7 @@ rpm-upgrade-check)
     ;;
 rpm-retire-check)
     # Decision 3: the older release is gone with its tree; the guard stays closed.
-    old="$product_name-help-$old_version" new="$product_name-help-$requested_version"
+    old="$product_name-help-$old_version-$old_build" new="$product_name-help-$requested_version-$build"
     if rpm -q "$old" >/dev/null 2>&1; then echo "FAIL: $old is still installed"; exit 1; fi
     sudo -n test ! -e "$release_root/$old" || { echo "FAIL: $release_root/$old is left"; exit 1; }
     sudo -n test ! -e "$erase_authorization" || { echo "FAIL: the erase authorization is left"; exit 1; }

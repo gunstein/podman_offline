@@ -203,7 +203,7 @@ def run_step(
     stop, 129 for a deliberate interruption). component runs the documented
     `myproduct <component>` form of a runtime step for that component. fill
     replaces the block's own placeholders the manual tells the operator to
-    replace (step 9: <component> and <version>); each must be in the block.
+    replace (step 9: <component>, <version> and <build>); each must be in the block.
     """
     line = command(step, values)
     if component is not None:
@@ -274,6 +274,16 @@ def check_preflight_stop(output, account):
     require("[OK] installed" not in output, "a package was installed before the stop")
 
 
+# Every release of this scenario is build 1 (backlog 88): its package and
+# release directory are <product>-<component>-<version>-1, and the commands
+# print "<version> build 1".
+BUILD = "1"
+
+
+def release(values, component, version):
+    return f"{values['product']}-{component}-{version}-{BUILD}"
+
+
 def check_admin_first(output, values, versions):
     """First admin run: preflight, each release installed and runnable, the next line.
 
@@ -282,7 +292,7 @@ def check_admin_first(output, values, versions):
     printed = lines(output)
     require("[OK] preflight" in printed, "no preflight line")
     for component, version in versions.items():
-        name = f"{values['product']}-{component}-{version}"
+        name = release(values, component, version)
         require(f"[OK] installed {name}" in printed, f"{component} was not installed")
         require(f"[OK] {values['account']} can run {name}" in printed,
                 f"{values['account']} cannot run {component}")  # fmt: skip
@@ -301,8 +311,8 @@ def check_admin_repeat(output, values, versions):
             "a repeat installed or removed a package")  # fmt: skip
     for component, version in versions.items():
         require(
-            f"[OK] {values['product']}-{component}-{version} {version} is installed"
-            in printed,
+            f"[OK] {release(values, component, version)} {version} build {BUILD} "
+            "is installed" in printed,
             f"{component} {version} is not reported as installed",
         )
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
@@ -342,21 +352,22 @@ def check_runtime(output, values, installed, status, asked=False):
     """
     printed = lines(output)
     for component, version in installed.items():
-        require(f"[OK] {component} {version} installed" in printed,
+        require(f"[OK] {component} {version} build {BUILD} installed" in printed,
                 f"{component} {version} was not installed")  # fmt: skip
     others = [line for line in printed
-              if re.fullmatch(r"\[OK\] [a-z0-9-]+ [0-9.]+ installed", line)
+              if re.fullmatch(r"\[OK\] [a-z0-9-]+ [0-9.]+ build [0-9]+ installed", line)
               and line.split()[1] not in installed]  # fmt: skip
     require(not others, "other components were installed: " + ", ".join(others))
     require("Pending: none" in printed, "status shows pending work")
-    header = "COMPONENT VERSION UNIT STATE INSTALLATION"
+    header = "COMPONENT VERSION BUILD UNIT STATE INSTALLATION"
     require(header in printed, "no status table")
     rows = printed[printed.index(header) + 1 :]
     product = f"Product: {values['product']}"
     require(product in rows, "the status table names no or another product")
     rows = rows[: rows.index(product)]
     expected = sorted(
-        f"{component} {version} {values['product']}-{component}.service active installed"
+        f"{component} {version} {BUILD} {values['product']}-{component}.service "
+        "active installed"
         for component, version in status.items()
     )
     require(sorted(rows) == expected, "status rows: " + "; ".join(rows))
@@ -367,19 +378,19 @@ def check_runtime(output, values, installed, status, asked=False):
 def check_admin_upgrade(output, values, new, old):
     printed = lines(output)
     require(
-        f"[OK] installed {values['product']}-help-{new}" in printed,
+        f"[OK] installed {release(values, 'help', new)}" in printed,
         f"help {new} was not installed",
     )
     require(
-        f"[OK] {values['product']}-help-{old} kept: help {old} is the installed version"
-        in printed,
+        f"[OK] {release(values, 'help', old)} kept: help {old} build {BUILD} is the "
+        "installed version" in printed,
         f"help {old} was not kept as the installed version",
     )
 
 
 def check_admin_retire(output, values, old):
     require(
-        f"[OK] removed {values['product']}-help-{old}, which {values['account']} no longer uses"
+        f"[OK] removed {release(values, 'help', old)}, which {values['account']} no longer uses"
         in lines(output),
         f"help {old} was not removed",
     )
@@ -613,7 +624,8 @@ def execute(run, strict=False):
         lambda: run.guest("DEV", "help-upgrade-bundle", new, bundle="help"),
     )
     run.step("08-help-rpm", lambda: run.guest("DEV", "release-rpm", new, bundle="help"))
-    run.step("08-transfer-rpms", lambda: run.transfer_rpms("dist/release-help-" + new))
+    run.step("08-transfer-rpms",
+             lambda: run.transfer_rpms("dist/release-help-" + new + "-" + BUILD))  # fmt: skip
     admin(
         "09-manual-admin-upgrade",
         lambda out: check_admin_upgrade(out, values, new, old),
@@ -659,7 +671,7 @@ def execute(run, strict=False):
     runtime("09-manual-uninstall",
             lambda out: require("[OK] Uninstalled help; shared network retained; "
                                 "data preserved" in lines(out), "help was not uninstalled"),
-            step="uninstall", fill={"<component>": "help", "<version>": new})  # fmt: skip
+            step="uninstall", fill={"<component>": "help", "<version>": new, "<build>": BUILD})  # fmt: skip
     stopped = (f"help was uninstalled but is in components: of /var/lib/{product}/state/"
                f"prod1.yaml; remove it there, or run {product} --environment prod1 help "
                "to install it again")  # fmt: skip

@@ -8,13 +8,14 @@ import copy
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import bundle
 import rpms
-from deployment import catalog
 
 from helpers.product_fixture import WORKER, ProductFixture
 
@@ -49,12 +50,15 @@ class ReleaseRpmTests(ProductFixture):
 
         self.process.side_effect = command
 
+    def archive(self, version="1.2.3", build=1):
+        return self.source / "dist" / f"cedar-worker-{version}-{build}-offline.tar.gz"
+
     def test_one_side_by_side_package_with_the_unchanged_release(self):
-        rpm = rpms.build(["worker"])[0]
-        self.assertEqual(rpm.name, "cedar-worker-1.2.3-1.2.3-1.noarch.rpm")
+        rpm = rpms.build([self.archive()])[0]
+        self.assertEqual(rpm.name, "cedar-worker-1.2.3-1-1.2.3-1.noarch.rpm")
         self.assertEqual(
             rpm_query(rpm, "--queryformat", "%{NAME} %{VERSION} %{RELEASE} %{ARCH}"),
-            "cedar-worker-1.2.3 1.2.3 1 noarch",
+            "cedar-worker-1.2.3-1 1.2.3 1 noarch",
         )
         # zstd level 3, whatever the build machine's default is.
         self.assertEqual(
@@ -63,7 +67,7 @@ class ReleaseRpmTests(ProductFixture):
         )
         # No generated dependencies; nothing owned outside the release tree.
         self.assertNotIn("python", rpm_query(rpm, "--requires"))
-        root = "/var/lib/cedar/releases/cedar-worker-1.2.3"
+        root = "/var/lib/cedar/releases/cedar-worker-1.2.3-1"
         listing = rpm_query(
             rpm, "--queryformat", "[%{FILEMODES:perms} %{FILEUSERNAME} %{FILENAMES}\n]"
         )
@@ -74,6 +78,59 @@ class ReleaseRpmTests(ProductFixture):
         self.assertEqual(paths[root + "/bundle.yaml"], ["-rw-r--r--", "root"])
         self.assertIn(root + "/components/worker/files/notes.txt", paths)
         self.assertIn(root + "/checksums.sha256", paths)
+        self.assertIn(root + "/worker_version.txt", paths)
+
+    def test_two_builds_of_a_prerelease_are_two_packages(self):
+        """Backlog 88: the build in Name, Release and tree; Version with "~"."""
+        versions = {"worker": "1.2.1-rc.2"}
+        for build in (41, 42):
+            bundle.build(["worker"], build=build, versions=versions, git_hash="abc1234")
+        # The exact archive given, with both builds present in dist/.
+        rpm_41, _ = rpms.build([self.archive("1.2.1-rc.2", 41)])
+        rpm_42, _ = rpms.build([self.archive("1.2.1-rc.2", 42)])
+        self.assertEqual(
+            rpm_42.name, "cedar-worker-1.2.1-rc.2-42-1.2.1~rc.2-42.noarch.rpm"
+        )
+        query = "%{NAME} %{VERSION} %{RELEASE} %{FILENAMES}"
+        self.assertEqual(
+            rpm_query(rpm_42, "--queryformat", query),
+            "cedar-worker-1.2.1-rc.2-42 1.2.1~rc.2 42 "
+            "/var/lib/cedar/releases/cedar-worker-1.2.1-rc.2-42",
+        )
+        self.assertEqual(
+            rpm_query(rpm_41, "--queryformat", "%{NAME} %{RELEASE}"),
+            "cedar-worker-1.2.1-rc.2-41 41",
+        )
+        self.assertEqual(
+            sorted(p.name for p in (self.source / "dist/delivery").iterdir()),
+            sorted(
+                [rpm_42.name, "cedar-tools-" + self.tools_version() + "-1.noarch.rpm"]
+            ),
+        )
+
+    def tools_version(self):
+        return (self.source / "tools/VERSION").read_text().strip()
+
+    def test_an_archive_must_carry_its_own_name(self):
+        archive = self.archive()
+        for name in (
+            "cedar-worker-1.2.3-2-offline.tar.gz",
+            "cedar-worker-1.2.3.tar.gz",
+        ):
+            with self.subTest(name=name):
+                renamed = archive.with_name(name)
+                shutil.copyfile(str(archive), str(renamed))
+                shutil.copyfile(str(archive) + ".sha256", str(renamed) + ".sha256")
+                (Path(str(renamed) + ".sha256")).write_text(
+                    rpms.sha256(renamed) + "  " + name + "\n"
+                )
+                with self.assertRaisesRegex(
+                    rpms.RpmError, "missing from the bundle|not a bundle"
+                ):
+                    rpms.build([renamed])
+        with self.assertRaisesRegex(rpms.RpmError, "given more than once"):
+            rpms.build([archive, archive])
+        self.assertFalse((self.source / "dist/rpm").exists())
 
     def guard(self, rpm, remaining, authorization=None, keep=None):
         """Run the package's %preun with a temporary /run/cedar.
@@ -103,8 +160,8 @@ class ReleaseRpmTests(ProductFixture):
             return result
 
     def test_erase_needs_a_live_authorization_for_exactly_this_package(self):
-        rpm = rpms.build(["worker"])[0]
-        name = "cedar-worker-1.2.3-1.2.3-1"
+        rpm = rpms.build([self.archive()])[0]
+        name = "cedar-worker-1.2.3-1-1.2.3-1"
         started = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
         live = f"{name} {os.getpid()} {started}\n"
         refused = self.guard(rpm, 0)
@@ -114,7 +171,7 @@ class ReleaseRpmTests(ProductFixture):
         dead = subprocess.Popen(["true"])
         dead.wait()
         for authorization in (
-            live.replace(name, "cedar-worker-1.2.4-1.2.4-1"),
+            live.replace(name, "cedar-worker-1.2.3-2-1.2.3-2"),
             f"{name}\n",
             f"{name} {dead.pid} {started}\n",
             f"{name} {os.getpid()} {int(started) + 1}\n",
@@ -128,37 +185,52 @@ class ReleaseRpmTests(ProductFixture):
         # An upgrade or reinstall leaves an instance: no authorization needed.
         self.assertEqual(self.guard(rpm, 1).returncode, 0)
 
-    def test_a_version_is_built_once(self):
-        """The same content is reused; other content under one version is refused."""
-        rpm = rpms.build(["worker"])[0]
+    def test_a_build_is_built_once(self):
+        """The same content is reused; other content under one build is refused."""
+        rpm = rpms.build([self.archive()])[0]
         before = rpm.read_bytes()
-        self.assertEqual(rpms.build(["worker"])[0], rpm)
+        self.assertEqual(rpms.build([self.archive()])[0], rpm)
         self.assertEqual(rpm.read_bytes(), before)
         self.assertEqual(
             sorted(p.name for p in (self.source / "dist/delivery").iterdir()),
-            sorted([rpm.name, rpms.build(["worker"])[1].name]),
+            sorted([rpm.name, rpms.build([self.archive()])[1].name]),
         )
+        # The bundle step refuses to replace the archive of a build.
+        with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
+            bundle.build(["worker"], build=1, git_hash="abc1234")
+        # Without it (a clean bundle step), dist/rpm/ still refuses other
+        # content; the same build time, so only the changed file differs.
+        with tarfile.open(str(self.archive())) as tar:
+            version_file = tar.extractfile("cedar-worker-1.2.3-1/worker_version.txt")
+            assert version_file is not None
+            built_at = version_file.read().decode().splitlines()[1]
+        fixed = mock.Mock(strftime=mock.Mock(return_value=built_at))
+
+        def rebuild():
+            for path in self.archive().parent.glob("cedar-worker-1.2.3-1-offline*"):
+                path.unlink()
+            with mock.patch.object(bundle, "time", fixed):
+                bundle.build(["worker"], build=1, git_hash="abc1234")
+
+        rebuild()
+        self.assertEqual(rpms.build([self.archive()])[0], rpm)
         (self.source / "components/worker/files/notes.txt").write_text("changed\n")
-        self.build_and_unpack()
-        with self.assertRaisesRegex(rpms.RpmError, "already exists.*new VERSION"):
-            rpms.build(["worker"])
+        rebuild()
+        with self.assertRaisesRegex(rpms.RpmError, "already exists.*new build number"):
+            rpms.build([self.archive()])
         self.assertEqual(rpm.read_bytes(), before)
 
     def test_a_changed_or_missing_bundle_is_refused_before_rpmbuild(self):
-        descriptor = catalog.source_descriptors(self.source)["worker"]
-        archive = (
-            self.source
-            / "dist"
-            / ("cedar-worker-" + descriptor["version"] + "-offline.tar.gz")
-        )
+        archive = self.archive()
         archive.write_bytes(archive.read_bytes() + b"tampered")
         with self.assertRaisesRegex(rpms.RpmError, "does not match its .sha256"):
             rpms.build()
         archive.unlink()
-        with self.assertRaisesRegex(rpms.RpmError, "run ./build-bundle.sh worker"):
+        with self.assertRaisesRegex(rpms.RpmError, "not a bundle archive"):
             rpms.build()
-        with self.assertRaisesRegex(rpms.RpmError, "Unknown component reports"):
-            rpms.build(["reports"])
+        (self.source / "dist/current-bundles.txt").unlink()
+        with self.assertRaisesRegex(rpms.RpmError, "No dist/current-bundles.txt"):
+            rpms.build()
         self.assertFalse((self.source / "dist/rpm").exists())
 
     def test_main_reports_one_error_line(self):

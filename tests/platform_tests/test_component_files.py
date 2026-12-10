@@ -332,7 +332,7 @@ class ComponentFileTests(ProductFixture):
             )
         )
         with self.assertRaisesRegex(bundle.BundleError, "secret"):
-            bundle.build()
+            bundle.build(build=2, git_hash="abc1234")
 
     def test_sensitive_dev_seed_is_external_and_not_needed_in_production(self):
         self.product()

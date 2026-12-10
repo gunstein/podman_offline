@@ -142,16 +142,18 @@ def parser():
 
 
 def audit_subject(command, args):
-    """Name the command, component and executing bundle's version; never config.
+    """Name the command, component and executing bundle's delivery; never config.
 
-    The bundle version is labelled as such: an uninstall may run from another
-    release's bundle than the installed one (run() adds what it removed).
+    The bundle's version and build are labelled as such: an uninstall may run
+    from another release's bundle than the installed one (run() adds what it
+    removed).
     """
     subject = command
     try:
         descriptor = deploy.bundle_descriptor()
         name = getattr(args, "component", None) or descriptor["name"]
-        subject += f" {name} (bundle {descriptor['version']})"
+        delivery = catalog.delivery_text(descriptor["version"], descriptor["build"])
+        subject += f" {name} (bundle {delivery})"
     except (OSError, common.DeployError, yaml.YAMLError):
         if getattr(args, "component", None):
             subject += " " + args.component
@@ -188,7 +190,7 @@ def run(args):
         elif args.command == "uninstall":
             removed = deploy.uninstall(args.component, args.delete_data)
             if removed:
-                note = f"; removed installed version {removed}"
+                note = f"; removed installed {catalog.delivery_text(*removed)}"
         elif args.command == "install":
             deploy.install(args.environment)
         elif args.command == "validate":

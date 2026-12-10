@@ -67,8 +67,11 @@ missing and who fixes it, so you can also start and let it tell you.
   packages.
 - **The delivery** from the supplier, on a medium or copied to the server:
   - `myproduct-tools-<version>-1.noarch.rpm` (the commands),
-  - one `myproduct-<component>-<version>-<version>-1.noarch.rpm` per component
-    that this server needs (not necessarily every component of the product),
+  - one `myproduct-<component>-<version>-<build>-<version>-<build>.noarch.rpm`
+    per component that this server needs (not necessarily every component of
+    the product); `<build>` is the supplier's build number of that version, and
+    in a prerelease version the second `-` is written `~`, for example
+    `myproduct-app1-1.3.0-rc.2-7-1.3.0~rc.2-7.noarch.rpm`,
   - if the supplier made one for this server, an **environment file**, for
     example `prod1.yaml`: which components this server runs and a few of
     their settings for this server (step 6),
@@ -267,7 +270,7 @@ IP address the server listens on [192.0.2.10]:
 
 The public address is what users type in the browser; it must match the web
 certificate. Press Enter to accept a suggestion. **Expected:** the
-installation of each component, with `[OK] <component> <version> installed`,
+installation of each component, with `[OK] <component> <version> build <build> installed`,
 then a status table in which every component is `active` and `installed`,
 `Pending: none`, and finally `PASS: myproduct completed`. The first
 installation takes a few minutes.
@@ -293,12 +296,12 @@ A delivery never removes a component: it keeps running. **Server, runtime
 user.** With an environment file, first delete the component's line under
 `components:` in `/var/lib/myproduct/state/prod1.yaml` (and its part under
 `overrides:`). Then, with the component's newest release (`ls
-/var/lib/myproduct/releases` lists them), replacing `<component>` and
-`<version>`:
+/var/lib/myproduct/releases` lists them), replacing `<component>`,
+`<version>` and `<build>`:
 
 <!-- operator: uninstall -->
 ```sh
-cd /var/lib/myproduct/releases/myproduct-<component>-<version>
+cd /var/lib/myproduct/releases/myproduct-<component>-<version>-<build>
 ./deploy.sh uninstall
 ```
 
@@ -328,8 +331,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
-| `... is older than the installed ...` | supplier | Deliver the current version or a newer one. |
-| `... is installed with other content ...` | supplier | Deliver a new version; one version always has one content. |
+| `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
+| `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
 | `... already exist with other content; nothing was copied` (step 4) | credential provider | Confirm which file is right. If the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`. |

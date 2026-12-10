@@ -32,22 +32,33 @@ WHOAMI_INJECTED = {
     "restored": "none: public variant and the environment's CA restored",
 }
 RENAMED_PRODUCT = "shop"
+# The build number of every release this harness builds (backlog 88), except
+# Identity's builds 41 and 42 (upgrade_identity).
+HARNESS_BUILD = 1
 
 
-def bundle_versions(listing, product=DEMO_PRODUCT):
+def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
     """Map each component to its built version, in the order bundle.py listed them.
 
-    Each line of dist/current-bundles.txt is <product>-<id>-<version>-offline.tar.gz.
+    Each line of dist/current-bundles.txt is
+    <product>-<id>-<version>-<build>-offline.tar.gz, with build the one this
+    harness gave (backlog 88). Other lines of the step's output are build
+    messages; an archive name of another form is an error, never skipped.
     """
     archive = re.compile(
         re.escape(product)
-        + r"-([a-z0-9]+(?:-[a-z0-9]+)*)-([0-9]+\.[0-9]+\.[0-9]+)-offline\.tar\.gz"
+        + r"-([a-z0-9]+(?:-[a-z0-9]+)*)-"
+        + r"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z]+\.[0-9]+)?)-"
+        + str(build)
+        + r"-offline\.tar\.gz"
     )
     versions = {}
     for line in listing.splitlines():
         match = archive.fullmatch(line.strip())
         if match:
             versions[match.group(1)] = match.group(2)
+        elif line.strip().endswith("-offline.tar.gz"):
+            raise RuntimeError("Unexpected bundle in the build list: " + line.strip())
     if not versions:
         raise RuntimeError("No bundles listed in dist/current-bundles.txt")
     return versions
@@ -207,9 +218,21 @@ class Run:
         return RENAMED_PRODUCT if self.renamed_product else DEMO_PRODUCT
 
     def guest(
-        self, role, action, version="", log_stdout=True, old_version="", bundle="app1"
+        self,
+        role,
+        action,
+        version="",
+        log_stdout=True,
+        old_version="",
+        bundle="app1",
+        build=None,
+        old_build=HARNESS_BUILD,
     ):
-        """Run a fixed VM step over SSH with this run's parameters."""
+        """Run a fixed VM step over SSH with this run's parameters.
+
+        build is version's build number (None: build 1, or what
+        publish-release recorded); old_build is old_version's.
+        """
         args = [
             action,
             self.id,
@@ -224,6 +247,8 @@ class Run:
             old_version,
             bundle,
             self.product,
+            "" if build is None else str(build),
+            str(old_build),
         ]
         script = (ROOT / "acceptance/remote.sh").read_text()
         script = script.replace(
@@ -282,7 +307,6 @@ class Run:
             clean=clean,
             version=(ROOT / "components/app1/VERSION").read_text().strip(),
             platform_version=(ROOT / "components/platform/VERSION").read_text().strip(),
-            identity_version=(ROOT / "components/identity/VERSION").read_text().strip(),
             first_app=self.first_app,
             status_retry=self.status_retry,
             whoami=self.whoami,
@@ -386,11 +410,13 @@ class Run:
         self.command(SCP + [source, self.host("DEV") + ":" + base + "/source.bundle"])
         self.guest("DEV", "clone")
 
-    def transfer(self, version=None, bundle="app1", tree="src", publish=True):
+    def transfer(
+        self, version=None, bundle="app1", tree="src", publish=True, build=HARNESS_BUILD
+    ):
         """Transfer the chosen bundle's release RPM through the controller; record SHA256."""
         base = "podman-offline-acceptance/" + self.id
         version = version or self.meta["bundles_built"][bundle]
-        archive = self.product + "-" + bundle + "-" + version + "-offline.tar.gz"
+        release = f"{self.product}-{bundle}-{version}-{build}"
         self.ssh("PROD", "mkdir -p " + shlex.quote(base))
         # Demo provisioning is not in product bundles (backlog 25, F10).
         self.command(
@@ -414,10 +440,11 @@ class Run:
         )
         # Backlog 69: the release RPM of this bundle, built on DEV, in its own
         # delivery directory, and the tools RPM of the same tree.
-        self.guest("DEV", "release-rpm", version, bundle=bundle)
-        rpm = archive[: -len("-offline.tar.gz")] + "-" + version + "-1.noarch.rpm"
+        self.guest("DEV", "release-rpm", version, bundle=bundle, build=build)
+        # RPM Version spells a prerelease with ~; Release is the build.
+        rpm = f"{release}-{version.replace('-', '~')}-{build}.noarch.rpm"
         # release-rpm's directory holds this RPM and the tree's own tools RPM.
-        source = base + "/" + tree + "/dist/release-" + bundle + "-" + version
+        source = f"{base}/{tree}/dist/release-{bundle}-{version}-{build}"
         tools = [
             name
             for name in self.ssh("DEV", "cd " + shlex.quote(source) + " && ls").split()
@@ -427,7 +454,7 @@ class Run:
             re.escape(self.product) + r"-tools-[0-9.]+-1\.noarch\.rpm", tools[0]
         ):
             raise RuntimeError("Unexpected tools RPM on DEV: " + repr(tools))
-        delivery = base + "/rpm-" + bundle + "-" + version
+        delivery = f"{base}/rpm-{bundle}-{version}-{build}"
         self.ssh(
             "PROD",
             "mkdir -p " + shlex.quote(delivery) + " " + shlex.quote(base + "/tools"),
@@ -449,7 +476,7 @@ class Run:
         self.meta.setdefault("rpms_sha256", {})[rpm] = digest.hexdigest()
         self.write("rpm_sha256=" + digest.hexdigest() + "\n")
         if publish:
-            self.guest("PROD", "publish-release", version, bundle=bundle)
+            self.guest("PROD", "publish-release", version, bundle=bundle, build=build)
 
     def record_bundles(self, action):
         """Read the components and versions the last build produced on DEV."""
@@ -484,7 +511,7 @@ class Run:
         folder.mkdir(mode=0o700)
         self.ssh("PROD", "mkdir -p " + shlex.quote(base + "/registry"))
         # acceptance/registry_test.py RELEASE: the one-component fixture bundle.
-        archive = "myproduct-registry-0.0.0-offline.tar.gz"
+        archive = "myproduct-registry-0.0.0-1-offline.tar.gz"
         for suffix in ("", ".sha256"):
             local = folder / (archive + suffix)
             self.command(
@@ -674,11 +701,19 @@ class Run:
         )
 
     def upgrade_identity(self):
-        """Transfer only a rebuilt Identity image/bundle; verify runtime, data and siblings."""
-        parts = self.meta["identity_version"].split(".")
-        parts[-1] = str(int(parts[-1]) + 1)
-        version = ".".join(parts)
-        self.meta["identity_upgrade_release"] = version
+        """Backlog 88: Identity builds 41 and 42 of the installed version.
+
+        The baseline Identity is build 1 of a version the build gave with
+        --version (the bundle step). Builds 41 and 42 of that same version
+        have their own payload and Git hash; 41 is installed with deploy.sh,
+        42 through the ordinary flow (<product>-admin, then <product>).
+        Identity's data, credentials and siblings (app1's delivery and
+        containers among them) stay unchanged; other content under build 42
+        is refused; build 41 delivered again is "already installed" until it
+        is retired, then refused.
+        """
+        version = self.meta["bundles_built"]["identity"]
+        self.meta["identity_builds"] = {"version": version, "builds": [41, 42]}
         self.step(
             "10-identity-siblings-before",
             lambda: self.guest("PROD", "identity-siblings-before", bundle="identity"),
@@ -687,39 +722,74 @@ class Run:
             "10-identity-before",
             lambda: self.guest("PROD", "identity-before", bundle="identity"),
         )
+        for build, install in (
+            (41, "identity-upgrade"),
+            (42, "identity-build-upgrade"),
+        ):
+            self.step(
+                f"10-identity-build-{build}",
+                lambda b=build: self.guest(
+                    "DEV",
+                    "identity-upgrade-bundle",
+                    version,
+                    bundle="identity",
+                    build=b,
+                ),
+            )
+            self.step(
+                f"10-identity-transfer-{build}",
+                lambda b=build: self.transfer(version, bundle="identity", build=b),
+            )
+            self.step(
+                f"10-identity-install-{build}",
+                lambda b=build, a=install: self.guest(
+                    "PROD", a, version, bundle="identity", build=b
+                ),
+            )
+            self.step(
+                f"10-identity-image-data-{build}",
+                lambda b=build: self.guest(
+                    "PROD", "identity-after", version, bundle="identity", build=b
+                ),
+            )
+            self.step(
+                f"10-identity-siblings-after-{build}",
+                lambda: self.guest(
+                    "PROD", "identity-siblings-after", bundle="identity"
+                ),
+            )
         self.step(
-            "10-identity-build",
+            "10-identity-other-content",
             lambda: self.guest(
-                "DEV", "identity-upgrade-bundle", version, bundle="identity"
+                "DEV", "identity-other-content", version, bundle="identity", build=42
             ),
-        )
-        self.step(
-            "10-identity-transfer", lambda: self.transfer(version, bundle="identity")
-        )
-        self.step(
-            "10-identity-install",
-            lambda: self.guest("PROD", "identity-upgrade", version, bundle="identity"),
-        )
-        self.step(
-            "10-identity-image-data",
-            lambda: self.guest("PROD", "identity-after", version, bundle="identity"),
-        )
-        self.step(
-            "10-identity-siblings-after",
-            lambda: self.guest("PROD", "identity-siblings-after", bundle="identity"),
         )
         self.step("10-identity-persistent", lambda: self.persistent_state("after"))
         self.step("10-identity-e2e", lambda: self.guest("DEV", "prod-e2e"))
         self.step("10-identity-markers", lambda: self.guest("DEV", "markers-check"))
         self.step("10-identity-database", lambda: self.guest("PROD", "database-auth"))
         self.step(
+            "10-identity-old-build",
+            lambda: self.guest(
+                "PROD",
+                "identity-old-build",
+                version,
+                old_version=version,
+                bundle="identity",
+                build=42,
+                old_build=41,
+            ),
+        )
+        self.step(
             "10-identity-retire",
             lambda: self.guest(
                 "PROD",
                 "identity-retire",
                 version,
-                old_version=self.meta["identity_version"],
+                old_version=version,
                 bundle="identity",
+                build=42,
+                old_build=41,
             ),
         )
         self.step(

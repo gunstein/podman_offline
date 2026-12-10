@@ -37,7 +37,7 @@ RUN = subprocess.run
 ACCOUNT = pwd.struct_passwd(
     ("operator-a", "x", 1000, 1000, "", "/home/operator-a", "/bin/bash")
 )
-RELEASE = "/var/lib/cedar/releases/cedar-worker-1.2.3"
+RELEASE = "/var/lib/cedar/releases/cedar-worker-1.2.3-1"
 
 
 def real(arguments, stdin=None):
@@ -298,7 +298,7 @@ class AdminInstallTests(AdminFixture):
         )  # fmt: skip
         self.assertEqual(run[-2:], [RELEASE + "/deploy.sh", "--help"])
         self.assertIn(
-            "[OK] operator-a can run cedar-worker-1.2.3", self.stdout.getvalue()
+            "[OK] operator-a can run cedar-worker-1.2.3-1", self.stdout.getvalue()
         )
         # The line the production manual shows (test_manual).
         self.assertIn(
@@ -313,7 +313,8 @@ class AdminInstallTests(AdminFixture):
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
         self.assertEqual(len(self.host.transactions), 1)
         self.assertIn(
-            "[OK] cedar-worker-1.2.3 1.2.3 is installed", self.stdout.getvalue()
+            "[OK] cedar-worker-1.2.3-1 1.2.3 build 1 is installed",
+            self.stdout.getvalue(),
         )
         self.assertEqual(
             self.host.prepared[-1], ["--port", "8443", "--user", "operator-a"]
@@ -340,12 +341,12 @@ class AdminInstallTests(AdminFixture):
         self.process.side_effect = replace_after_copy
         self.first_install()
         self.assertIn(
-            "cedar-worker-1.2.3",
+            "cedar-worker-1.2.3-1",
             self.host.installed,
             "dnf did not install the original private-copy package",
         )
         self.assertEqual(
-            self.host.installed["cedar-worker-1.2.3"].read_bytes(), original
+            self.host.installed["cedar-worker-1.2.3-1"].read_bytes(), original
         )
         self.assertEqual(
             (self.delivery / self.release_rpm.name).read_bytes(),
@@ -443,24 +444,27 @@ class AdminInstallTests(AdminFixture):
 
     def test_same_version_with_other_content_is_refused(self):
         notes = self.source / "components/worker/files/notes.txt"
-        notes.write_text("changed without a new version\n")
+        notes.write_text("changed without a new build number\n")
+        # A build job without the earlier dist/: nothing on the build side sees it.
+        shutil.rmtree(str(self.source / "dist"))
         self.build_and_unpack()
-        archive = self.source / "dist/cedar-worker-1.2.3-offline.tar.gz"
-        other = rpms.build_rpm(archive, "cedar", "worker", "1.2.3", self.root / "other")
+        archive = self.source / "dist/cedar-worker-1.2.3-1-offline.tar.gz"
+        descriptor = rpms.archive_descriptor(archive, "cedar")
+        other = rpms.build_rpm(archive, descriptor, self.root / "other")
         self.host.install(other)
         self.assertEqual(
             self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
         )
         self.assertIn(
-            "cedar-worker-1.2.3 1.2.3 is installed with other content; one version has "
-            "one content",
+            "cedar-worker-1.2.3-1 1.2.3 build 1 is installed with other content; one "
+            "build has one content",
             self.stderr.getvalue(),
         )
         self.assertEqual(self.host.transactions, [])
 
     def test_a_damaged_identical_package_is_reinstalled(self):
         self.host.install(self.release_rpm)
-        self.host.damaged.add("cedar-worker-1.2.3")
+        self.host.damaged.add("cedar-worker-1.2.3-1")
         self.first_install()
         self.assertEqual(
             self.host.transactions, [("reinstall", [self.release_rpm.name])]
@@ -469,14 +473,15 @@ class AdminInstallTests(AdminFixture):
 
     def test_an_older_release_than_installed_is_refused(self):
         self.host.extra_installed.append(
-            "cedar-worker-1.3.0 1.3.0 /var/lib/cedar/releases/cedar-worker-1.3.0\n"
+            "cedar-worker-1.3.0-1 1.3.0 1 /var/lib/cedar/releases/cedar-worker-1.3.0-1\n"
         )
         self.assertEqual(
             self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
         )
         self.assertIn(
-            self.release_rpm.name + " is older than the installed worker 1.3.0; "
-            "deliver 1.3.0 or newer",
+            self.release_rpm.name
+            + " is older than the installed worker 1.3.0 build 1; "
+            "deliver 1.3.0 build 1 or newer",
             self.stderr.getvalue(),
         )
         self.assertEqual(self.host.transactions, [])
@@ -515,7 +520,7 @@ class AdminInstallTests(AdminFixture):
         )
 
 
-def report(completed, recorded=None, pending=None):
+def report(completed, recorded=None, pending=None, build=1, recorded_build=1):
     """deploy.sh status --json for the worker, as the runtime account would print it."""
     return {
         "product": "cedar",
@@ -523,7 +528,9 @@ def report(completed, recorded=None, pending=None):
             {
                 "name": "worker",
                 "version": completed,
+                "build": build if completed else None,
                 "recorded_version": recorded or completed or "1.2.3",
+                "recorded_build": recorded_build,
                 "unit": "cedar-worker.service",
                 "complete": completed is not None and pending is None,
                 "state": "unavailable",
@@ -542,7 +549,9 @@ class AdminRetirementTests(AdminFixture):
         self.first_install()
         (self.source / "components/worker/VERSION").write_text("1.3.0\n")
         self.build_and_unpack()
-        (self.newer_rpm,) = rpms.build(["worker"])
+        (self.newer_rpm, _) = rpms.build(
+            [self.source / "dist/cedar-worker-1.3.0-1-offline.tar.gz"]
+        )
         shutil.copyfile(str(self.newer_rpm), str(self.delivery / self.newer_rpm.name))
         self.record = self.host.run / "cedar/erase-authorization"
 
@@ -565,16 +574,16 @@ class AdminRetirementTests(AdminFixture):
         environment.write_text("components: [worker]\n")
         self.assertEqual(self.host.transactions[-1], ("install", [self.newer_rpm.name]))
         self.assertIn(
-            "[OK] cedar-worker-1.2.3 kept: worker 1.2.3 is the installed version",
+            "[OK] cedar-worker-1.2.3-1 kept: worker 1.2.3 build 1 is the installed version",
             self.stdout.getvalue(),
         )
         # The runtime account has installed 1.3.0; the next run removes 1.2.3.
         self.host.status = report("1.3.0")
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
-        self.assertEqual(self.removals(), [["cedar-worker-1.2.3"]])
-        self.assertEqual(self.installed(), ["cedar-tools", "cedar-worker-1.3.0"])
+        self.assertEqual(self.removals(), [["cedar-worker-1.2.3-1"]])
+        self.assertEqual(self.installed(), ["cedar-tools", "cedar-worker-1.3.0-1"])
         self.assertIn(
-            "[OK] removed cedar-worker-1.2.3, which operator-a no longer uses",
+            "[OK] removed cedar-worker-1.2.3-1, which operator-a no longer uses",
             self.stdout.getvalue(),
         )
         self.assertFalse(self.record.exists())
@@ -583,7 +592,7 @@ class AdminRetirementTests(AdminFixture):
         self.assertEqual(
             status[status.index("--") + 1 :],
             ["env", "-i", "HOME=/home/operator-a", "PATH=/usr/bin:/bin", "LANG=C.UTF-8",
-             "bash", "/var/lib/cedar/releases/cedar-worker-1.3.0/deploy.sh",
+             "bash", "/var/lib/cedar/releases/cedar-worker-1.3.0-1/deploy.sh",
              "status", "--json"],
         )  # fmt: skip
         # Nothing older is left: a repeat asks the account nothing.
@@ -596,15 +605,16 @@ class AdminRetirementTests(AdminFixture):
         for status, reason in (
             (report("1.3.0", pending="worker"), "an installation of worker is unfinished"),
             (report(None), "worker is not installed"),
-            (report("1.3.0", recorded="1.2.3"), "worker 1.2.3 is the installed version"),
-            (report("1.1.0"), "it is newer than the installed worker 1.1.0"),
+            (report("1.3.0", recorded="1.2.3"),
+             "worker 1.2.3 build 1 is the installed version"),
+            (report("1.1.0"), "it is newer than the installed worker 1.1.0 build 1"),
             ({"product": "cedar", "components": [], "pending": None}, "worker is not installed"),
         ):  # fmt: skip
             with self.subTest(reason=reason, status=status):
                 self.host.status = status
                 self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
                 self.assertIn(
-                    f"[OK] cedar-worker-1.2.3 kept: {reason}", self.stdout.getvalue()
+                    f"[OK] cedar-worker-1.2.3-1 kept: {reason}", self.stdout.getvalue()
                 )
                 self.assertEqual(self.removals(), [])
 
@@ -663,7 +673,7 @@ class AdminRetirementTests(AdminFixture):
                 self.host.status, self.host.status_exit = status, exit_status
                 self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
                 self.assertIn(
-                    "WARNING: older releases kept (cedar-worker-1.2.3): the installation "
+                    "WARNING: older releases kept (cedar-worker-1.2.3-1): the installation "
                     f"state of operator-a could not be read ({detail}); a later sudo "
                     "cedar-admin removes them once operator-a has run cedar",
                     self.stderr.getvalue(),
@@ -674,7 +684,7 @@ class AdminRetirementTests(AdminFixture):
         # The account's own state claims a version newer than any release.
         self.host.status = report("9.0.0")
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
-        self.assertEqual(self.installed(), ["cedar-tools", "cedar-worker-1.3.0"])
+        self.assertEqual(self.installed(), ["cedar-tools", "cedar-worker-1.3.0-1"])
 
     def test_the_guard_refuses_an_authorization_for_another_package(self):
         self.host.status = report("1.3.0")
@@ -683,39 +693,39 @@ class AdminRetirementTests(AdminFixture):
         def run(command, **kwargs):
             result = real_run(command, **kwargs)
             if command[:3] == ["rpm", "-q", "--queryformat"]:
-                result.stdout = "cedar-worker-1.3.0-1.3.0-1"
+                result.stdout = "cedar-worker-1.3.0-1-1.3.0-1"
             return result
 
         with mock.patch.object(admin, "run", side_effect=run):
             self.assertEqual(self.admin(self.delivery), 1)
         self.assertIn(
-            "ERROR: dnf remove cedar-worker-1.2.3 failed (exit 1): cedar: removing "
-            "cedar-worker-1.2.3 is refused; use: sudo cedar-admin",
+            "ERROR: dnf remove cedar-worker-1.2.3-1 failed (exit 1): cedar: removing "
+            "cedar-worker-1.2.3-1 is refused; use: sudo cedar-admin",
             self.stderr.getvalue(),
         )
-        self.assertIn("cedar-worker-1.2.3", self.installed())
+        self.assertIn("cedar-worker-1.2.3-1", self.installed())
         self.assertFalse(self.record.exists())
 
     def test_an_interrupted_removal_is_completed_by_a_repeat(self):
         self.host.status = report("1.3.0")
         self.host.remove_failure = "error: transaction interrupted\n"
         self.assertEqual(self.admin(self.delivery), 1)
-        self.assertIn("dnf remove cedar-worker-1.2.3 failed (exit 1): error: transaction "
+        self.assertIn("dnf remove cedar-worker-1.2.3-1 failed (exit 1): error: transaction "
                       "interrupted; run sudo cedar-admin again",
                       self.stderr.getvalue())  # fmt: skip
         self.assertFalse(self.record.exists())
-        self.assertIn("cedar-worker-1.2.3", self.installed())
+        self.assertIn("cedar-worker-1.2.3-1", self.installed())
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
-        self.assertEqual(self.installed(), ["cedar-tools", "cedar-worker-1.3.0"])
+        self.assertEqual(self.installed(), ["cedar-tools", "cedar-worker-1.3.0-1"])
 
     def test_files_left_in_the_release_tree_stop_the_command(self):
         self.host.status = report("1.3.0")
-        left = self.host.lib / "cedar/releases/cedar-worker-1.2.3"
+        left = self.host.lib / "cedar/releases/cedar-worker-1.2.3-1"
         left.mkdir(parents=True)
         (left / "unowned.txt").write_text("not from the package\n")
         self.assertEqual(self.admin(self.delivery), 1)
         self.assertIn(
-            f"ERROR: {left} is left after removing cedar-worker-1.2.3: no package owns "
+            f"ERROR: {left} is left after removing cedar-worker-1.2.3-1: no package owns "
             "its files. Ask the supplier before deleting anything",
             self.stderr.getvalue(),
         )
@@ -736,16 +746,16 @@ class AdminRetirementTests(AdminFixture):
         dead.wait()
         started = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
         self.record.parent.mkdir(parents=True)
-        self.record.write_text(f"cedar-worker-1.2.3-1.2.3-1 {dead.pid} {started}\n")
+        self.record.write_text(f"cedar-worker-1.2.3-1-1.2.3-1 {dead.pid} {started}\n")
         refused = self.host.remove(
-            ["cedar-worker-1.2.3"],
+            ["cedar-worker-1.2.3-1"],
             lambda stdout="", status=0, stderr="": subprocess.CompletedProcess(
                 [], status, stdout, stderr
             ),
         )
         self.assertEqual(refused.returncode, 1)
-        self.assertIn("removing cedar-worker-1.2.3 is refused", refused.stderr)
-        self.assertIn("cedar-worker-1.2.3", self.installed())
+        self.assertIn("removing cedar-worker-1.2.3-1 is refused", refused.stderr)
+        self.assertIn("cedar-worker-1.2.3-1", self.installed())
 
 
 class RunBoundedTests(unittest.TestCase):
@@ -814,41 +824,88 @@ class RunBoundedTests(unittest.TestCase):
 
 class AdminSelectionTests(unittest.TestCase):
     def test_packages_of_this_product_are_recognised_by_name_and_path(self):
-        for name, version, path, expected in (
-            ("cedar-tools", "0.1.0", "/usr/libexec/cedar-tools", ""),
-            ("cedar-worker-1.2.3", "1.2.3", RELEASE, "worker"),
-            ("cedar-x-worker-1.2.3", "1.2.3",
-             "/var/lib/cedar-x/releases/cedar-x-worker-1.2.3", None),
-            ("cedar-worker-1.2.3", "1.2.4", RELEASE, None),
-            ("cedar-worker-1.2.3", "1.2.3", "/opt/elsewhere", None),
-            ("cedarx-tools", "0.1.0", "/usr/libexec/cedarx-tools", None),
+        # A rpm -q QUERY line: name, Version, Release, first file (backlog 88).
+        prerelease = "/var/lib/cedar/releases/cedar-x-worker-1.2.1-rc.2-42"
+        for line, expected in (
+            ("cedar-tools 0.1.0 1 /usr/libexec/cedar-tools", ("", "0.1.0", 1)),
+            (f"cedar-worker-1.2.3-1 1.2.3 1 {RELEASE}", ("worker", "1.2.3", 1)),
+            # A hyphenated component and a prerelease written 1.2.1~rc.2.
+            (f"cedar-x-worker-1.2.1-rc.2-42 1.2.1~rc.2 42 {prerelease}",
+             ("x-worker", "1.2.1-rc.2", 42)),
+            (("cedar-x-worker-1.2.3-1 1.2.3 1 "
+              "/var/lib/cedar-x/releases/cedar-x-worker-1.2.3-1"), None),
+            (f"cedar-worker-1.2.3-1 1.2.4 1 {RELEASE}", None),
+            (f"cedar-worker-1.2.3-1 1.2.3 2 {RELEASE}", None),
+            (f"cedar-worker-1.2.3-01 1.2.3 01 {RELEASE[:-1]}01", None),
+            ("cedar-worker-1.2.3-1 1.2.3 1 /opt/elsewhere", None),
+            ("cedarx-tools 0.1.0 1 /usr/libexec/cedarx-tools", None),
         ):  # fmt: skip
-            with self.subTest(name=name, version=version):
+            with self.subTest(line=line):
+                package = host.package("cedar", line)
                 self.assertEqual(
-                    host.component_of("cedar", name, version, path), expected
+                    package and (package.component, package.version, package.build),
+                    expected,
                 )
 
-    def test_the_newest_delivered_version_of_each_component_is_chosen(self):
-        def package(component, version):
-            name = "cedar-tools" if not component else f"cedar-{component}-{version}"
-            return host.Package(name, version, component, Path(name + ".rpm"))
+    def package(self, component, version, build=1):
+        name = f"cedar-{component}-{version}-{build}" if component else "cedar-tools"
+        return host.Package(name, version, build, component, Path(name + ".rpm"))
 
+    def test_the_newest_delivered_build_of_each_component_is_chosen(self):
         delivery = [
-            package("worker", "1.2.3"),
-            package("worker", "1.10.0"),
-            package("worker", "1.9.0"),
-            package("", "0.2.0"),
-            package("", "0.1.0"),
+            self.package("worker", "1.2.3"),
+            self.package("worker", "1.10.0"),
+            self.package("worker", "1.9.0"),
+            self.package("worker", "1.10.0", 9),
+            self.package("worker", "1.10.0", 10),
+            self.package("worker", "1.10.0-rc.20", 99),
+            self.package("", "0.2.0"),
+            self.package("", "0.1.0"),
         ]
-        installed = [host.Package("cedar-tools", "0.1.0", "", None)]
+        installed = [host.Package("cedar-tools", "0.1.0", 1, "", None)]
         with mock.patch.object(admin, "run") as run:
             install, reinstall = admin.select("cedar", delivery, installed)
         self.assertEqual(
-            [(p.component, p.version) for p in install],
-            [("", "0.2.0"), ("worker", "1.10.0")],
+            [(p.component, p.version, p.build) for p in install],
+            [("", "0.2.0", 1), ("worker", "1.10.0", 10)],
         )
         self.assertEqual(reinstall, [])
-        run.assert_not_called()  # Nothing of the same name and version is installed.
+        run.assert_not_called()  # Nothing of the same name is installed.
+
+    def test_one_build_delivered_twice_with_other_content_is_refused(self):
+        first = self.package("worker", "1.2.1-rc.2", 42)
+        second = first._replace(file=Path("copy-of-" + first.file.name))
+        newer = self.package("worker", "1.2.1-rc.2", 43)
+        with mock.patch.object(admin, "content", side_effect=lambda q, f: f):
+            with self.assertRaisesRegex(
+                host.ToolError,
+                "cedar-worker-1.2.1-rc.2-42 with other content; one build has one "
+                "content",
+            ):
+                admin.select("cedar", [newer, first, second], [])
+        # The same content twice is one package.
+        with mock.patch.object(admin, "content", return_value=[]):
+            install, _ = admin.select("cedar", [first, second], [])
+        self.assertEqual(install, [first])
+
+    def test_an_older_build_is_installed_only_while_it_is_still_installed(self):
+        """Product owner, 2026-12-10, decision 6."""
+        build_41 = self.package("worker", "1.2.1-rc.2", 41)
+        build_42 = self.package("worker", "1.2.1-rc.2", 42)
+        installed = [build_42._replace(file=None), build_41._replace(file=None)]
+        with mock.patch.object(admin, "content", return_value=[]), mock.patch.object(
+            admin, "run", return_value=subprocess.CompletedProcess([], 0)
+        ):
+            self.assertEqual(admin.select("cedar", [build_41], installed), ([], []))
+            with self.assertRaisesRegex(
+                host.ToolError,
+                "older than the installed worker 1.2.1-rc.2 build 42; deliver "
+                "1.2.1-rc.2 build 42 or newer",
+            ):
+                admin.select("cedar", [build_41], installed[:1])
+            self.assertEqual(
+                admin.select("cedar", [build_42], installed[1:]), ([build_42], [])
+            )
 
 
 class AdminCredentialTests(AdminFixture):
@@ -960,9 +1017,11 @@ class ToolsRpmTests(ProductFixture):
         self.assertEqual(dump[libexec + "scripts/prepare-host.sh"][4], "0100755")
         self.assertEqual(dump[libexec + "admin.py"][4], "0100644")
         self.assertIn(libexec + "bundle.yaml", dump)
-        with self.assertRaisesRegex(
-            rpms.RpmError, r"give tools \(tools/VERSION\) a new VERSION"
-        ):
+        # The same content again is reused; other content needs a new tools/VERSION.
+        self.assertEqual(rpms.build(tools=True), [rpm])
+        admin_py = self.source / "tools/admin.py"
+        admin_py.write_text(admin_py.read_text() + "# changed\n")
+        with self.assertRaisesRegex(rpms.RpmError, "give tools a new tools/VERSION"):
             rpms.build(tools=True)
 
     def test_the_packaged_files_are_enough_to_run_the_command(self):
@@ -974,7 +1033,7 @@ class ToolsRpmTests(ProductFixture):
         (libexec / "bundle.yaml").write_text("product: cedar\n")
         for script, usage in (
             ("admin.py", "Usage: sudo cedar-admin <directory>"),
-            ("runtime.py", "Usage: cedar [<component>] [--public-origin <url>]"),
+            ("runtime.py", "Usage: cedar [--environment <environment>] [<component>]"),
         ):
             with self.subTest(script=script):
                 result = real(

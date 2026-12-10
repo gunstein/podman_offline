@@ -108,7 +108,7 @@ class RegistrationRemovalTests(ProductFixture):
                 self.assert_siblings_kept()
                 self.assertFalse((common.STATE / "pending-operation.json").exists())
                 self.assertEqual(
-                    (common.STATE / "installed/inventory").read_text(), "1.0.1\n"
+                    (common.STATE / "installed/inventory").read_text(), "1.0.1\n1\n"
                 )
 
     def test_repeating_the_same_release_changes_nothing_more(self):

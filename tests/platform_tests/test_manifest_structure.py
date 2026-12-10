@@ -112,7 +112,7 @@ class ManifestStructureTests(ProductFixture):
                 with self.assertRaisesRegex(common.DeployError, "is not allowed here"):
                     deploy.prepare()
                 with self.assertRaisesRegex(bundle.BundleError, "is not allowed here"):
-                    bundle.build()
+                    bundle.build(build=1, git_hash="abc1234")
                 self.assertEqual(self.commands(), [])
                 self.assertEqual(self.snapshot(), before)
 

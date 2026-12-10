@@ -134,7 +134,9 @@ class ComponentTests(ComponentFixture):
             "{}\n",
         )
         deploy.install()
-        self.assertEqual((common.STATE / "installed/platform").read_text(), "1.0.0\n")
+        self.assertEqual(
+            (common.STATE / "installed/platform").read_text(), "1.0.0\n1\n"
+        )
         self.assertTrue(catalog.component_paths("platform")[2].is_file())
         calls = [call[0][0] for call in self.process.call_args_list]
         self.assertNotIn(
@@ -146,7 +148,7 @@ class ComponentTests(ComponentFixture):
         descriptor = self.select("platform")
         (common.STATE / "installed/platform").unlink()
         deploy.check_not_downgrade(dict(descriptor, version="1.0.0"))
-        self.write("home/installed/platform", "1.2.3\n")
+        self.write("home/installed/platform", "1.2.3\n1\n")
         deploy.check_not_downgrade(dict(descriptor, version="1.2.3"))
         deploy.check_not_downgrade(dict(descriptor, version="1.10.0"))
         with self.assertRaisesRegex(common.DeployError, "downgrade refused"):
@@ -203,7 +205,7 @@ class ComponentTests(ComponentFixture):
                 catalog.metadata_path(common.STATE, "app1-tools"),
                 json.dumps(descriptor, sort_keys=True),
             ),
-            (common.STATE / "installed/app1-tools", "1.2.3\n"),
+            (common.STATE / "installed/app1-tools", "1.2.3\n1\n"),
         ):
             path.write_text(text, encoding="utf-8")
         before = {p: p.read_bytes() for p in common.STATE.rglob("*") if p.is_file()}
@@ -220,7 +222,7 @@ class ComponentTests(ComponentFixture):
     def test_platform_downgrade_fails_before_any_command_or_generated_file(self):
         """Reject an older app bundle's platform before touching private or runtime state."""
         self.select("platform")
-        self.write("home/installed/platform", "2.0.0\n")
+        self.write("home/installed/platform", "2.0.0\n1\n")
         self.write(
             "home/platform/config.yaml",
             "HTTPS_PORT: 8443\nPUBLIC_ORIGIN: https://example.test:8443\nSECRET_FILES:\n  platform-generated:\n  - path: generated\n    generate:\n    - token\n",
@@ -544,7 +546,7 @@ class ComponentTests(ComponentFixture):
                     (common.STATE / "app1/config.yaml").read_bytes(), app_config
                 )
                 self.assertEqual(
-                    (common.STATE / "installed/help").read_text(), "1.2.4\n"
+                    (common.STATE / "installed/help").read_text(), "1.2.4\n1\n"
                 )
 
     def test_newer_platform_preserves_sibling_state_in_both_app_orders(self):
@@ -597,7 +599,7 @@ class ComponentTests(ComponentFixture):
                     before,
                 )
                 self.assertEqual(
-                    (common.STATE / "installed/platform").read_text(), "1.1.0\n"
+                    (common.STATE / "installed/platform").read_text(), "1.1.0\n1\n"
                 )
                 restarts = [
                     call[0][0][-1]

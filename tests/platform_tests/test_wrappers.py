@@ -229,12 +229,12 @@ class WrapperTests(unittest.TestCase):
             self.assertTrue((source / "build/install.yaml").is_file())
             # This fixture has no database pods, so prepare needs no host commands.
             self.assertFalse(commands.exists())
-            run(source, "build-bundle.sh")
+            run(source, "build-bundle.sh", "--build", "1", "--git-hash", "abc1234")
             version = (source / "components/app1/VERSION").read_text().strip()
             extracted = root / "extracted"
             extracted.mkdir()
             bundle_path = (
-                source / "dist" / ("myproduct-app1-" + version + "-offline.tar.gz")
+                source / "dist" / ("myproduct-app1-" + version + "-1-offline.tar.gz")
             )
             # Generated here from our fixture, with no external tar members.
             # Keep the Python 3.6 API; newer Python warns about its default.
@@ -242,20 +242,22 @@ class WrapperTests(unittest.TestCase):
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", DeprecationWarning)
                     archive.extractall(str(extracted))
-            release = extracted / ("myproduct-app1-" + version)
+            release = extracted / ("myproduct-app1-" + version + "-1")
             platform_version = (
                 (source / "components/platform/VERSION").read_text().strip()
             )
             platform_tar = (
                 source
                 / "dist"
-                / ("myproduct-platform-" + platform_version + "-offline.tar.gz")
+                / ("myproduct-platform-" + platform_version + "-1-offline.tar.gz")
             )
             with tarfile.open(str(platform_tar)) as archive:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", DeprecationWarning)
                     archive.extractall(str(extracted))
-            platform_release = extracted / ("myproduct-platform-" + platform_version)
+            platform_release = extracted / (
+                "myproduct-platform-" + platform_version + "-1"
+            )
             # The operator guide is delivered inside every component release.
             self.assertEqual(
                 (platform_release / "docs/PRODUCTION-INSTALL.md").read_text(),
@@ -271,13 +273,15 @@ class WrapperTests(unittest.TestCase):
             identity_tar = (
                 source
                 / "dist"
-                / ("myproduct-identity-" + identity_version + "-offline.tar.gz")
+                / ("myproduct-identity-" + identity_version + "-1-offline.tar.gz")
             )
             with tarfile.open(str(identity_tar)) as archive:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", DeprecationWarning)
                     archive.extractall(str(extracted))
-            identity_release = extracted / ("myproduct-identity-" + identity_version)
+            identity_release = extracted / (
+                "myproduct-identity-" + identity_version + "-1"
+            )
             wrapper_bytes = (source / "deploy.sh").read_bytes()
             self.assertFalse(list(source.rglob("__pycache__")))
             self.assertFalse(list(source.rglob("*.pyc")))
@@ -309,7 +313,7 @@ class WrapperTests(unittest.TestCase):
             run(release, "deploy.sh", "install")
             self.assertEqual(config.read_bytes(), config_before)
             self.assertIn("fixture.test", (state / "platform/config.yaml").read_text())
-            self.assertEqual((state / "installed/app1").read_text().strip(), version)
+            self.assertEqual((state / "installed/app1").read_text(), version + "\n1\n")
             # Status works from any same-product release, without usable config.
             config.write_text("invalid: [\n")
             report = json.loads(
