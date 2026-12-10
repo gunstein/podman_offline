@@ -159,7 +159,10 @@ Build side:
 
 1. `catalog.source_descriptors` reads `components/<id>/VERSION` and derives
    every dependency range from it (`compatible_range`). The guide's contract
-   "Component versions" says no override exists.
+   "Component versions" says no override exists. A dependent's range is thus
+   computed from the dependency's version in the checkout: with `0.4.15` in
+   `components/identity/VERSION`, app1 records `min: 0.4.15, before: 0.5.0`
+   and refuses an Identity `1.2.1-rc.2` built by MinVer.
 2. `render.component_version` gives `@@COMPONENT_VERSION@@` from the same
    file, read separately from step 1 (validate, prepare, dev, pull/build
    helpers, `bundle.py`). An explicit version for the descriptor alone would
@@ -280,13 +283,16 @@ points. Implementation details not named there remain proposals.
   (`catalog` for releases, `host` for tools: the tools RPM does not ship
   `catalog.py`) and run one shared table of cases against both; that is
   easier to carry over than moving modules.
-- Build: resolve the effective component version once for the build and use
-  it for the descriptor, dependency ranges and `@@COMPONENT_VERSION@@`. The
-  build step takes version, build number and Git hash explicitly, once per
-  selected component (decision 2); the offline repository's existing script
-  passes the MinVer/`IDENTITY_VERSION` value. Without an explicit version the
-  build keeps reading `components/<id>/VERSION`, so `validate` and dev do not
-  change. `bundle.build_release` writes
+- Build: resolve the effective version of every catalog component once for
+  the build and use it for the descriptors, every dependent's dependency
+  ranges and `@@COMPONENT_VERSION@@`. The build step takes an explicit
+  version per component, for the built components and their dependencies
+  alike, and the build number and Git hash for the built components
+  (decision 2); the offline repository's existing script computes each
+  version the same way (MinVer with the component's tag prefix,
+  `IDENTITY_VERSION` overriding Identity's). A component without an
+  explicit version keeps `components/<id>/VERSION`, so `validate` and dev do
+  not change. `bundle.build_release` writes
   `<component>_version.txt` from the given values; its date is the date of
   the original build.
 - Hand-over to RPM: pass the exact archive the selected build produced to
@@ -332,14 +338,20 @@ take the smallest variant that keeps today's mechanisms.
    component version from the existing `.env`/MinVer script (including
    `IDENTITY_VERSION` for Identity). The implementation updates the guide's
    contract "Component versions", which forbids any override today.
-2. **Build arguments.** The existing scripts pass version, build number and
-   Git hash once per selected component to `./build-bundle.sh` (argparse
-   options). An explicit version is accepted only together with exactly one
-   component. The build number is always given (a positive decimal integer
+2. **Build arguments.** The existing scripts pass `./build-bundle.sh`
+   (argparse options) an explicit effective version per component, as
+   `<component>=<version>` (for example `--version identity=1.2.1-rc.2`,
+   repeatable, each component at most once, only catalog components). This
+   is the one mechanism for every component: the components being built and
+   the dependencies whose version enters their dependency ranges, so app1
+   built alone records a range that accepts the Identity version actually
+   delivered. A component without an explicit version uses
+   `components/<id>/VERSION`. Build number and Git hash apply only to the
+   components being built. The build instructions document where the
+   scripts get each version. The build number is always given (a positive decimal integer
    without leading zeros; CI passes its increasing run number, a developer
    or offline job gives the next unused number by hand); no counter service.
-   A full build without an explicit version reads each component's `VERSION`
-   and gives every built component the one build number. Without an explicit
+   A full build gives every built component the one build number. Without an explicit
    Git hash the build step uses the short hash of the checkout's `HEAD`
    (Git is needed only on the build side).
 3. **Prerelease formats.** The final version `X.Y.Z` and the prerelease
@@ -374,7 +386,10 @@ version-comparison tool is needed on the installation target.
 
 Product/unit tests: build output (`<component>_version.txt`, bundle and RPM
 names, `Release`, the effective version in the descriptor, ranges and image
-tags); the RPM step wrapping the exact archive of a component-only build with
+tags); app1 built alone with an explicit Identity version different from the
+checkout's `components/identity/VERSION` records a range that accepts that
+version, and a dependency without an explicit version keeps its checkout
+`VERSION`; an unknown or repeated component in `--version` is refused; the RPM step wrapping the exact archive of a component-only build with
 41 and 42 both present; the receiver's parsing of Name/Version/Release,
 including a hyphenated component ID; `admin.select` (newer build installed,
 same delivery kept or reinstalled after `rpm -V`, two conflicting candidates
@@ -396,7 +411,9 @@ refusal as older); in neither case may runtime activate it (decision 6).
 Real acceptance (the main test). Start from a complete build-aware product
 whose app1 delivery records a dependency range that includes Identity
 `1.2.1-rc.2` (dev/lab may start afresh before the first customer
-installation). Install Identity build 41 in that baseline, then deliver only
+installation). Build app1 through the ordinary production build with
+Identity's effective version different from the checkout's
+`components/identity/VERSION`, and verify app1's recorded range accepts it. Install Identity build 41 in that baseline, then deliver only
 Identity build 42 with the same component version and another Git hash
 through the ordinary flow (`<product>-admin`, then `<product>`). The harness
 transfers the exact artifacts produced by the ordinary build commands and
