@@ -60,8 +60,8 @@ Status: **open, not implemented** (requirement: product owner, 2026-12-10).
 The changes are to be carried over later to an older offline copy of this
 repository, so keep the diff small, keep version parsing and comparison
 where the project already has it, and add no target-host dependencies.
-The map of current assumptions below was made on `f4dfd69`; check it again
-before implementing.
+The map of current assumptions below was made on `f4dfd69` and reviewed on
+`ab86f85`; check it again before implementing.
 
 ### Need
 
@@ -124,7 +124,7 @@ the same combination is refused.
   order versions alike, also `rc.2`, `rc.10` and the final release; cover the
   MinVer formats the project actually uses.
 - Carry the build number all the way to the target. Two builds of the same
-  version must differ in package name or release path, in the choice of the
+  version must differ in package name and release path, in the choice of the
   newest delivery, in installation status and on retry; changing only the RPM
   file name is not enough. The operator must be able to see which build is
   installed.
@@ -141,12 +141,18 @@ the same combination is refused.
 
 ### Where the version alone identifies a delivery today (on `f4dfd69`)
 
+Checked again by an independent review on `ab86f85` (only `BACKLOG.md` and
+the guide changed since `f4dfd69`). The review kept the main design: a
+separate numeric build field, the component version alone for dependencies,
+and one RPM and release directory per build.
+
 Format. Only `major.minor.patch` is accepted anywhere, so `1.2.1-rc.2` is
 refused before any of the rest matters: `catalog.version_number` (build,
-descriptors, `bundle.yaml`, status markers, dependency ranges) and, in the
-tools RPM, `host.VERSION` and `host.version_key`. These are two parsers of the
-same rule; the tools RPM ships only `deployment/arguments.py` and
-`output.py`, not `catalog.py` (`rpms.TOOLS_FILES`).
+descriptors, `bundle.yaml`, status markers, dependency ranges;
+`compatible_range` unpacks exactly three parts) and, in the tools RPM,
+`host.VERSION` and `host.version_key`. These are two parsers of the same
+rule; the tools RPM ships only `deployment/arguments.py` and `output.py`, not
+`catalog.py` (`rpms.TOOLS_FILES`).
 
 Build side:
 
@@ -154,125 +160,233 @@ Build side:
    every dependency range from it (`compatible_range`). The guide's contract
    "Component versions" says no override exists.
 2. `render.component_version` gives `@@COMPONENT_VERSION@@` from the same
-   file (validate, prepare, dev, pull/build helpers, `bundle.py`).
-3. `bundle.build_release`: release directory and archive
+   file, read separately from step 1 (validate, prepare, dev, pull/build
+   helpers, `bundle.py`). An explicit version for the descriptor alone would
+   give a correctly named bundle with the wrong image tag.
+3. `bundle.build`/`build_release`: compiles the whole catalog even for one
+   component; release directory and archive
    `<product>-<component>-<version>[-offline.tar.gz]`, the informational root
-   `VERSION`, and `bundle.yaml`'s `version`. No `<component>_version.txt`.
-4. `rpms.build` and `build_rpm`: the archive is found by version; package
-   name `<product>-<component>-<version>`, `Version: <version>`, `Release: 1`,
-   file `<name>-<version>-1.noarch.rpm`, tree under
+   `VERSION`, and `bundle.yaml`'s `version`. No `<component>_version.txt`. A
+   component-only build leaves `dist/current-bundles.txt` unchanged on
+   purpose, and the archive and its `.sha256` are overwritten before any
+   publication check.
+4. `rpms.build` and `build_rpm` are a separate command: they read the catalog
+   again and construct the archive name from the source version, so they can
+   wrap another archive than the one just built. Package name
+   `<product>-<component>-<version>`, `Version: <version>`, `Release: 1`, file
+   `<name>-<version>-1.noarch.rpm`, tree under
    `/var/lib/<product>/releases/<name>`; `check_release` matches
    product/name/version.
 5. `rpms.built_or_reused` keys "one version, one content" on the RPM file
-   name; `bundle_content` hashes every release file. A
-   `<component>_version.txt` with a build date makes a rebuild of identical
-   content look different (decide below).
+   name and can only detect a conflict while the earlier RPM is still in
+   `dist/rpm/` of that build host. `bundle_content` hashes the release files
+   from `checksums.sha256` but normalizes the image archive (image IDs and
+   layers) and leaves out the dependency ranges in `requires`.
 
 Target side:
 
 6. `host.component_of` recognises a release by the name suffix
-   `-<version>`; `QUERY` and `Package` carry no `%{RELEASE}`;
-   `host.newest_releases` orders by version only.
+   `-<version>`, compared directly with `%{VERSION}`; `QUERY` and `Package`
+   carry no `%{RELEASE}`; `host.newest_releases` orders by version only.
 7. `admin.select`: newest per component, "older than installed" and "same
-   name and version with other content" are by version only. `keep_reason`
-   and `runtime_report` (retirement) compare and validate versions only.
-   `admin.remove` already authorizes the full N-V-R.
-8. `admin.install_packages` runs `dnf install`. With the build only in
-   `Release` and an unchanged package name, dnf treats build 42 as an upgrade
-   of build 41's package and removes build 41's tree in the same
-   transaction; that breaks "versions install side by side and the running
-   one keeps its release tree" (`rpms.py` docstring) and retirement. So the
-   build must be in the package name and release path, not only in `Release`.
+   name and version with other content" are by version only. Two incoming
+   RPMs with the same identity but other content: the loop keeps the first
+   before any content is compared (confirmed by calling `select` with two
+   candidates and no installed packages). An older package that is still
+   installed is reported as installed before the downgrade check.
+   `admin.content` compares the real file digests (also a version file and
+   `checksums.sha256`). `keep_reason` and `runtime_report` (retirement)
+   compare and validate versions only. `admin.remove` already authorizes the
+   full N-V-R.
+8. `admin.install_packages` runs `dnf install`. For an ordinary package with
+   the same Name, dnf replaces the installed one, removing build 41's tree in
+   the same transaction; the `%preun` guard only asks for authorization when
+   the last instance goes. That breaks "versions install side by side and the
+   running one keeps its release tree" (`rpms.py` docstring) and
+   administrator-controlled retirement. `installonlypkgs` would allow several
+   instances of one name, but removal and its after-check work by package
+   name today. A distinct Name and release directory per build is the
+   smaller change.
 9. `runtime.releases` picks the newest release by version;
    `runtime.complete` and the `versions` map compare versions only, so a
    completed 1.2.1-rc.2 build 41 reports build 42 as "[OK] ... is installed"
    and never installs it.
 10. `deploy`: the marker `state/installed/<id>` holds only the version;
     `check_not_downgrade` compares versions only; `environment_applied`
-    treats the same version as applied, so `--environment` would also skip
-    build 42.
+    compares the version, the whole descriptor and the recorded environment
+    effect, so it skips build 42 only if the descriptor does not differ.
 11. `registrations.begin_install` and `apply_registration_updates`: the
     pending record names the version whose files an attempt publishes; a
-    resumed attempt is taken over when the version differs, so an interrupted
-    build 42 and a build 41 release are indistinguishable there.
+    resumed attempt is taken over when the version differs. During an
+    install the completed build can be 41 while the recorded one is 42.
 12. `status`: `marker_version`, `status --json` (`version`,
-    `recorded_version`) and the `COMPONENT VERSION ...` table show no build.
+    `recorded_version`) and the `COMPONENT VERSION ...` table show no build;
+    completed and recorded builds must be shown separately, still from the
+    installed state.
 13. Dependency checks (`deploy.check_version_requirement`,
-    `runtime.compatible`) use component versions: keep, but they must accept
-    the prerelease format.
+    `runtime.compatible`) use component versions, both when app1 is
+    installed and when a new Identity is checked against an installed app1:
+    keep, but accept the prerelease format.
+14. Journal and uninstall: `cli` journal subjects name the bundle version a
+    command ran from (`deploy.sh ... (bundle <version>)`); `uninstall`
+    reports and records the removed installed version
+    (`deploy.uninstall`, the uninstall record). With two builds of one
+    version both are ambiguous.
+15. Paper manual: `docs/PRODUCTION-INSTALL.md` (remove a component) tells the
+    operator to pick a release directory by `<version>`;
+    `acceptance/manual_run.py` checks the exact status header.
 
-Tests and harness that assume it: `tests/platform_tests/test_rpms.py`,
+Demo catalog: app1 requires Identity `min: 0.4.15, before: 0.5.0`, so a
+delivery of only Identity `1.2.1-rc.2` to today's demo installation is
+refused, correctly. The runtime command runs `status` from the first
+component's own release, which reads every installed descriptor with an
+exact field list: an old release refuses a descriptor with a new `build`
+field.
+
+Acceptance harness: `acceptance.bundle_versions` silently ignores a
+`dist/current-bundles.txt` line it does not recognise (a name with
+`1.2.1-rc.2-42` drops Identity without an error); `transfer()` constructs the
+RPM name with `-1`; `remote.sh` skips the RPM build when the file name
+already exists; the Identity probe looks for the component version in the
+running program, which is the same in builds 41 and 42.
+
+Other tests that assume it: `tests/platform_tests/test_rpms.py`,
 `test_admin.py`, `test_status.py`, `test_retry.py`, `test_deploy.py`,
 `test_catalog.py`, `test_image_variables.py`, `test_suite_layout.py`;
 `acceptance/remote.sh` (parses "downgrade refused", builds upgraded
 releases), `acceptance/test_release_builders.py`, `seed_upgrade.py`.
 Documents: the guide's contracts "Component versions", "Image references"
 ("a release with changed images needs a new component `VERSION`"), "Host
-preparation" and "Catalog"; `docs/RPM-DELIVERY-PLAN.md`,
-`docs/PRODUCTION-INSTALL.md`, `docs/COMPONENTS.md`, `README.md`.
+preparation", "Catalog" and the paper-manual contract;
+`docs/RPM-DELIVERY-PLAN.md`, `docs/PRODUCTION-INSTALL.md`,
+`docs/COMPONENTS.md`, `README.md` (immutable published image tags).
 
 ### Proposed design (a proposal, not a decision)
 
 - One delivery identity: component, version, build. Store the build as its own
   field next to the version wherever the version is stored for a delivery
-  (descriptor, installed marker, pending record, status JSON) rather than
-  joining them into one string, so dependency ranges keep using the version.
-- One ordering key `(version key, build)`. The version key accepts
-  `X.Y.Z` and the prerelease forms in use (`X.Y.Z-<label>.<n>`, e.g. `rc.2`,
-  and MinVer's height form `X.Y.Z-alpha.0.<n>`; confirm which the offline
-  repository produces), numeric identifiers compared as numbers and a final
-  release after its prereleases. Refuse other forms instead of guessing.
-  Keep one parser per side (`catalog` for releases, `host` for tools) and run
-  one shared table of cases against both, or move the parser to a module the
-  tools RPM already ships.
-- RPM: name `<product>-<component>-<version>-<build>` and the same release
-  path; `Version:` the component version with `-` written as `~`
-  (`1.2.1~rc.2`, which RPM orders before `1.2.1`); `Release: <build>`. Python
-  decides ordering; because each build has its own package name RPM never
-  compares two builds, but its `rpm -q` order then agrees with Python's. Check
-  the order with `rpmdev-vercmp` on the target OS in a test.
-- Build input: the build step gives version, build number and Git hash
-  explicitly (argparse options of `./build-bundle.sh`, per component). CI maps
-  its run number to the build number; without CI a developer or offline job
-  gives the number by hand and must not reuse one with other content, which
-  `rpms.built_or_reused` and `admin.select` refuse. Without the options the
-  build keeps reading `components/<id>/VERSION`, so `validate` and dev do not
-  change.
-- `<component>_version.txt` is written by `bundle.build_release` from the
-  given values. Decide whether a rebuild of the same component, version,
-  build and Git hash at a later date is the "same content" (exclude the date
-  line from `bundle_content`) or must get a new build number.
+  (descriptor, installed marker, pending record, uninstall record, status
+  JSON) rather than joining them into one string, so dependency ranges keep
+  using the version. The build number is a positive decimal integer without
+  leading zeros.
+- One ordering key `(version key, build)`. The version key accepts `X.Y.Z`
+  and the prerelease forms actually delivered (decision 3), numeric
+  identifiers compared as numbers, a final release after its prereleases;
+  other forms are refused instead of guessed. Keep the two small parsers
+  (`catalog` for releases, `host` for tools: the tools RPM does not ship
+  `catalog.py`) and run one shared table of cases against both; that is
+  easier to carry over than moving modules.
+- Build: resolve the effective component version once for the build and use
+  it for the descriptor, dependency ranges and `@@COMPONENT_VERSION@@`. The
+  build step takes version, build number and Git hash explicitly, once per
+  selected component (argparse options of `./build-bundle.sh`); the offline
+  repository's existing script passes the MinVer/`IDENTITY_VERSION` value.
+  Without the options the build keeps reading `components/<id>/VERSION`, so
+  `validate` and dev do not change. `bundle.build_release` writes
+  `<component>_version.txt` from the given values; its date is the date of
+  the original build.
+- Hand-over to RPM: pass the exact archive the selected build produced to
+  RPM packaging; read version and build from its checked descriptor and
+  verify the archive name and checksum, instead of reconstructing the name
+  from the source version. A component-only build must work with builds 41
+  and 42 both present and an unchanged `current-bundles.txt`.
+- RPM: Name `<product>-<component>-<version>-<build>` and the same release
+  directory; `Version:` the component version with `-` written as `~`
+  (`1.2.1~rc.2`); `Release: <build>`. The receiver queries Name, Version and
+  Release for delivered and installed RPMs, converts the supported RPM
+  prerelease spelling back to the component version, and validates the exact
+  name suffix and owned path (also for a hyphenated component ID). The tools
+  package keeps its existing naming rule.
+- Publication: state where published artifacts are kept, so reuse of a build
+  number is detected also from a clean build job (decision 5). Refuse other
+  content for the same product, component, version and build before replacing
+  a published artifact, and before selecting among duplicate incoming RPMs.
+  Keep the existing image and dependency-range rules of the build
+  fingerprint. Retry and re-delivery use the same finished RPM; a
+  publication with changed bytes gets a new build number. (Ignoring the date
+  line only in `bundle_content` would decide differently on the build host
+  and on the target, where `admin.content` compares real file digests.)
+- Images: a new build may reuse an unchanged image. When image content
+  changes, the component may select a new explicit immutable image tag while
+  keeping its component version; `@@COMPONENT_VERSION@@` stays the component
+  version for both builds. No `@@BUILD_NUMBER@@`.
+- Lifecycle messages: journal lines name the executing delivery (version and
+  build); uninstall results name the removed delivery; the uninstall record
+  survives retry. The operator still runs the same admin and runtime
+  commands.
+- Tools: the first rollout of changed admin/runtime tools raises
+  `tools/VERSION` once; component rebuilds never raise it (`rpms.py`
+  contract).
 
 ### Decisions needed before implementation
 
-1. In this repository, does `components/<id>/VERSION` remain the version
-   source for dev and `validate` (with the build step's explicit version
-   overriding it for production), or is it removed? The current contract
-   "Component versions" forbids any override; whichever is chosen, update
-   that contract.
-2. Name and form of the build-step options and of the CI variable mapped to
-   the build number.
-3. The prerelease formats to accept (from the offline repository's MinVer
-   configuration).
-4. The rebuild question in the last bullet above.
+Recommendations from the review, not yet decided:
+
+1. Version source in this repository. Recommended: keep
+   `components/<id>/VERSION` for clean dev and `validate`; production builds
+   use the explicit value from the existing `.env`/MinVer script, including
+   `IDENTITY_VERSION`. Update the guide's contract "Component versions",
+   which forbids any override today.
+2. Build arguments and defaults. Recommended: the existing scripts pass
+   version, build number and Git hash once per selected component. Also
+   decide where hash and build number come from for today's argument-less
+   full build; `VERSION` alone gives neither.
+3. Prerelease formats. Recommended: the final version and the prerelease
+   forms actually delivered. The MinVer command in use passes `-i`, which
+   turns off the automatic height suffix; add `alpha.0.<n>` only if a real
+   tag, override or other build job produces it.
+4. Date and repeated builds. Recommended: the date is the original build's
+   date; retry and re-delivery reuse the same finished artifact; changed
+   bytes get a new build number. One rule on both sides.
+5. Where earlier published artifacts are kept, so number reuse is detected
+   from a clean build job.
+6. Delivering an older build whose RPM is still installed: an error, or
+   "already installed"? Either way runtime never activates the older build.
 
 ### Verification
 
-Product/unit tests: the ordering table above for Python (both parsers) and
-RPM; build output (`<component>_version.txt` content, bundle and RPM names,
-`Release`); `admin.select` (newer build installed, same delivery kept or
-reinstalled after `rpm -V`, older build refused, other content under the same
-build refused); runtime, `deploy` and `status` deciding by version and build;
-an interrupted build-42 install resumed; dependency ranges unchanged by a new
-build; `@@COMPONENT_VERSION@@` still the component version.
+Ordering: run the same cases against both Python parsers and RPM's EVR
+comparator on the build or lab host: build 9 against 10, `rc.2` against
+`rc.10`, final against prerelease, and the existing 0.x dependency upper
+bound. The order of `rpm -q` output is not evidence, and no
+version-comparison tool is needed on the installation target.
 
-Real acceptance (the main test): build and install Identity build 41, then
-deliver build 42 with the same component version and another Git hash through
-the ordinary installation flow (`<product>-admin`, then `<product>`). Check
-that build 42 is active, `status` shows build 42, the release holds the right
-`identity_version.txt`, and app1 keeps its installed delivery. Also: an
-interrupted build-42 install and its retry, the ordering table, and refusal
-of other content under the same build number.
+Product/unit tests: build output (`<component>_version.txt`, bundle and RPM
+names, `Release`, the effective version in the descriptor, ranges and image
+tags); the RPM step wrapping the exact archive of a component-only build with
+41 and 42 both present; the receiver's parsing of Name/Version/Release,
+including a hyphenated component ID; `admin.select` (newer build installed,
+same delivery kept or reinstalled after `rpm -V`, two conflicting candidates
+on a fresh host refused, a retained earlier build output with other content
+refused); runtime, `deploy` and `status` deciding by version and build;
+dependency ranges unchanged by a new build; `@@COMPONENT_VERSION@@` and an
+explicit registry image both used as written; source `validate` and
+`dev/dev.sh up` after the documented preparation with no production build
+inputs.
+
+Interruption: interrupt build 42 after its descriptor is recorded and before
+its completion marker. Expect completed build 41, recorded build 42 and
+incomplete status. Run admin and verify both trees remain. Retry from a
+fresh process, verify build 42 is complete, then run admin again and verify
+only build 41 is retired. Deliver build 41 both while its RPM is still
+installed and after retirement; in neither case may runtime activate it.
+
+Real acceptance (the main test). Start from a complete build-aware product
+whose app1 delivery records a dependency range that includes Identity
+`1.2.1-rc.2` (dev/lab may start afresh before the first customer
+installation). Install Identity build 41 in that baseline, then deliver only
+Identity build 42 with the same component version and another Git hash
+through the ordinary flow (`<product>-admin`, then `<product>`). The harness
+transfers the exact artifacts produced by the ordinary build commands and
+fails on any unrecognised entry in the bundle list. Builds 41 and 42 have
+independently observable payloads, and build 42 is verified through the
+running service, not only through the status marker or
+`identity_version.txt`. Record app1's installed delivery and container ID
+before the upgrade and verify both afterwards. Also check `status` shows
+build 42, the release holds the right `identity_version.txt`, the
+interruption case above, and refusal of other content under the same build
+number. Update the paper manual's release-directory example, its status
+header and the executable manual checks.
 
 ### Handover
 
