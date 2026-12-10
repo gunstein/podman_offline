@@ -68,6 +68,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | Gap | Owner |
 | --- | --- |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
+| A component version identifies a delivery: no build number, and only `major.minor.patch` (no `-rc.N`) is accepted, so a version cannot be delivered again with other content | [Backlog 88](../BACKLOG.md#88-several-builds-of-the-same-component-version) |
 | Target environments (backlog 85) are lab-verified on `443b571` (`--whoami`: the file on the target and the API registration through it; normal: the app1 upgrade with the `lab` file; `--rpm-manual`: the manual's environment, uninstall and `dist/delivery/` steps). `--whoami` steps `10-environment-plain`, `-records`, `-rotate` and `-pending` (lab-verified in `whoami-443b571`) cover option C's refusal, invalid environment records, another API secret line for the same version and a pending API with a changed file. Product tests only: an option C refusal triggered by a real upgrade, a rotated secret line with other bytes | Backlog 85 |
 | Demo apps connect to PostgreSQL as the image's superuser | Backlog 35 |
 | Demo containers run as container root without `securityContext` or resource limits | Backlog 36 |
