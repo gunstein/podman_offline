@@ -56,7 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 88. Several builds of the same component version
 
-Status: **open, not implemented** (requirement: product owner, 2026-12-10).
+Status: **open, not implemented; decisions recorded** (requirement and
+decisions: product owner, 2026-12-10).
 The changes are to be carried over later to an older offline copy of this
 repository, so keep the diff small, keep version parsing and comparison
 where the project already has it, and add no target-host dependencies.
@@ -261,7 +262,10 @@ preparation", "Catalog" and the paper-manual contract;
 `docs/RPM-DELIVERY-PLAN.md`, `docs/PRODUCTION-INSTALL.md`,
 `docs/COMPONENTS.md`, `README.md` (immutable published image tags).
 
-### Proposed design (a proposal, not a decision)
+### Design
+
+The main design was kept after review; the decisions below settle its open
+points. Implementation details not named there remain proposals.
 
 - One delivery identity: component, version, build. Store the build as its own
   field next to the version wherever the version is stored for a delivery
@@ -270,7 +274,7 @@ preparation", "Catalog" and the paper-manual contract;
   using the version. The build number is a positive decimal integer without
   leading zeros.
 - One ordering key `(version key, build)`. The version key accepts `X.Y.Z`
-  and the prerelease forms actually delivered (decision 3), numeric
+  and the prerelease forms decided in decision 3, numeric
   identifiers compared as numbers, a final release after its prereleases;
   other forms are refused instead of guessed. Keep the two small parsers
   (`catalog` for releases, `host` for tools: the tools RPM does not ship
@@ -279,10 +283,10 @@ preparation", "Catalog" and the paper-manual contract;
 - Build: resolve the effective component version once for the build and use
   it for the descriptor, dependency ranges and `@@COMPONENT_VERSION@@`. The
   build step takes version, build number and Git hash explicitly, once per
-  selected component (argparse options of `./build-bundle.sh`); the offline
-  repository's existing script passes the MinVer/`IDENTITY_VERSION` value.
-  Without the options the build keeps reading `components/<id>/VERSION`, so
-  `validate` and dev do not change. `bundle.build_release` writes
+  selected component (decision 2); the offline repository's existing script
+  passes the MinVer/`IDENTITY_VERSION` value. Without an explicit version the
+  build keeps reading `components/<id>/VERSION`, so `validate` and dev do not
+  change. `bundle.build_release` writes
   `<component>_version.txt` from the given values; its date is the date of
   the original build.
 - Hand-over to RPM: pass the exact archive the selected build produced to
@@ -297,8 +301,8 @@ preparation", "Catalog" and the paper-manual contract;
   prerelease spelling back to the component version, and validates the exact
   name suffix and owned path (also for a hyphenated component ID). The tools
   package keeps its existing naming rule.
-- Publication: state where published artifacts are kept, so reuse of a build
-  number is detected also from a clean build job (decision 5). Refuse other
+- Publication: published artifacts are kept where decision 5 says, so reuse
+  of a build number is detected also from a clean build job. Refuse other
   content for the same product, component, version and build before replacing
   a published artifact, and before selecting among duplicate incoming RPMs.
   Keep the existing image and dependency-range rules of the build
@@ -318,30 +322,47 @@ preparation", "Catalog" and the paper-manual contract;
   `tools/VERSION` once; component rebuilds never raise it (`rpms.py`
   contract).
 
-### Decisions needed before implementation
+### Decisions (product owner, 2026-12-10)
 
-Recommendations from the review, not yet decided:
+The product owner adopted the review's recommendations; decisions 5 and 6
+take the smallest variant that keeps today's mechanisms.
 
-1. Version source in this repository. Recommended: keep
-   `components/<id>/VERSION` for clean dev and `validate`; production builds
-   use the explicit value from the existing `.env`/MinVer script, including
-   `IDENTITY_VERSION`. Update the guide's contract "Component versions",
-   which forbids any override today.
-2. Build arguments and defaults. Recommended: the existing scripts pass
-   version, build number and Git hash once per selected component. Also
-   decide where hash and build number come from for today's argument-less
-   full build; `VERSION` alone gives neither.
-3. Prerelease formats. Recommended: the final version and the prerelease
-   forms actually delivered. The MinVer command in use passes `-i`, which
-   turns off the automatic height suffix; add `alpha.0.<n>` only if a real
-   tag, override or other build job produces it.
-4. Date and repeated builds. Recommended: the date is the original build's
-   date; retry and re-delivery reuse the same finished artifact; changed
-   bytes get a new build number. One rule on both sides.
-5. Where earlier published artifacts are kept, so number reuse is detected
-   from a clean build job.
-6. Delivering an older build whose RPM is still installed: an error, or
-   "already installed"? Either way runtime never activates the older build.
+1. **Version source.** `components/<id>/VERSION` stays in this repository
+   for clean dev and `validate`. A production build gets the explicit
+   component version from the existing `.env`/MinVer script (including
+   `IDENTITY_VERSION` for Identity). The implementation updates the guide's
+   contract "Component versions", which forbids any override today.
+2. **Build arguments.** The existing scripts pass version, build number and
+   Git hash once per selected component to `./build-bundle.sh` (argparse
+   options). An explicit version is accepted only together with exactly one
+   component. The build number is always given (a positive decimal integer
+   without leading zeros; CI passes its increasing run number, a developer
+   or offline job gives the next unused number by hand); no counter service.
+   A full build without an explicit version reads each component's `VERSION`
+   and gives every built component the one build number. Without an explicit
+   Git hash the build step uses the short hash of the checkout's `HEAD`
+   (Git is needed only on the build side).
+3. **Prerelease formats.** The final version `X.Y.Z` and the prerelease
+   forms actually delivered: `X.Y.Z-<label>.<n>` (for example `rc.2`). The
+   MinVer command in use passes `-i`, which turns off the automatic height
+   suffix, so `alpha.0.<n>` is not supported until a real tag, override or
+   other build job produces it. Any other form is refused.
+4. **Date and repeated builds.** The date line is the original build's date.
+   Retry and re-delivery reuse the same finished artifact; bytes that change
+   get a new build number. The same rule holds on the build host and the
+   target, so the date line is not excluded from any content comparison.
+5. **Where published artifacts are kept.** `dist/rpm/` stays the
+   publication record, as today: it keeps every RPM ever built with its
+   content record, and the RPM step refuses other content under an existing
+   name. A build job that starts from a clean checkout restores or keeps
+   `dist/rpm/` (for example on a persistent volume) before
+   `./build-rpms.sh`; without it, reuse of a build number is not detected on
+   the build side, only by `<product>-admin` against an installed package.
+   Document this in the build instructions.
+6. **Older build still installed.** Delivering an older build whose RPM is
+   still installed with the same content gives today's "already installed"
+   (`[OK] ... is installed`); after retirement it is refused as older than
+   installed. In neither case does the runtime command activate it.
 
 ### Verification
 
@@ -369,7 +390,8 @@ its completion marker. Expect completed build 41, recorded build 42 and
 incomplete status. Run admin and verify both trees remain. Retry from a
 fresh process, verify build 42 is complete, then run admin again and verify
 only build 41 is retired. Deliver build 41 both while its RPM is still
-installed and after retirement; in neither case may runtime activate it.
+installed (expect "already installed") and after retirement (expect a
+refusal as older); in neither case may runtime activate it (decision 6).
 
 Real acceptance (the main test). Start from a complete build-aware product
 whose app1 delivery records a dependency range that includes Identity
