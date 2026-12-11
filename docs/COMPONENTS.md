@@ -118,8 +118,9 @@ Uninstall refuses while an installed component still requires it.
 
 ### Versions and upgrades
 
-A component's source version is `components/<id>/VERSION`, one
-`major.minor.patch` version; `version_file` is not accepted in `bundles.yaml`.
+A component's source version is its optional `components/<id>/VERSION`, one
+version such as `1.2.3` or `1.2.1-rc.2`; `version_file` is not accepted in
+`bundles.yaml`.
 The file is needed only where the version is used (backlog 89): by a
 production build without `--version` for that component, and in dev only by
 `@@COMPONENT_VERSION@@`. A component whose images have explicit tags or come

@@ -56,18 +56,14 @@ class ImageHelperFixture(unittest.TestCase):
             IMAGE_COMMAND_LOG=str(self.log),
         )
 
-    def manifest(self, images, version: "str | None" = "1.0.0"):
-        """Write a one-component product whose Pod uses the requested image names.
-
-        version None writes no VERSION file (backlog 89).
-        """
+    def manifest(self, images):
+        """Write a one-component product whose Pod uses the requested image names."""
         (self.root / "bundles.yaml").write_text(
             "product: myproduct\ncomponents: [app]\n"
         )
         component = self.root / "components/app"
         (component / "manifests").mkdir(parents=True)
-        if version is not None:
-            (component / "VERSION").write_text(version + "\n")
+        (component / "VERSION").write_text("1.0.0\n")
         (component / "manifests/app.yaml").write_text(
             yaml.safe_dump(
                 {

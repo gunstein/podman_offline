@@ -281,6 +281,9 @@ class ImageVariableTests(ProductFixture):
                 if content != b"\xff\n":
                     self.assertNotIn(content.decode().strip(), message)
         version.unlink()
+        version.mkdir()
+        self.refused("components/web/VERSION is not a regular file")
+        version.rmdir()
         (self.source / "elsewhere").write_text("1.0.0\n")
         version.symlink_to(self.source / "elsewhere")
         self.refused("components/web/VERSION is a link")

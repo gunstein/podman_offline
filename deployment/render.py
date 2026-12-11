@@ -210,8 +210,10 @@ def component_version(component):
     shown = f"components/{component.name}/VERSION"
     if path.is_symlink():
         raise common.DeployError(f"{shown} is a link")
-    if not path.is_file():
+    if not path.exists():
         raise common.DeployError(f"{shown} is missing")
+    if not path.is_file():
+        raise common.DeployError(f"{shown} is not a regular file")
     try:
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):

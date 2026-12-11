@@ -61,7 +61,13 @@ Requirement and decisions D1–D3: product owner, 2026-12-11 (this item),
 including the stricter link rule and the two simplifications (removing
 `confined_file()` and `source_descriptors()`'s `env_overrides`). Product and
 acceptance-harness tests pass; no real Podman/systemd run yet. The code map
-was made on `7a0953b`.
+was made on `7a0953b`. Review of `087f080` fixed: `tools/host.py` stays
+byte for byte as published (its comment still names `catalog.VERSION`; a
+change would alter the tools RPM's content without a new `tools/VERSION`,
+backlog 88), and `dev/seed-db.sh` checks its component's directory
+(`catalog.component_directory`). `acceptance/database_test.py` and
+`bundle.manifest_images(<directory>)` read manifests they are given
+without the catalog; both are test and harness helpers.
 
 ### Need
 
@@ -108,7 +114,8 @@ the manifest and the container that need it. Components with and without
    `components/` or a parent is a symlink), must not be a symlink, and must
    have a `manifests/` that is not a symlink and holds a `*.yaml`; this is
    checked before any of the component's files is read, whether or not a
-   version is needed.
+   version is needed, by every command that reads a source component
+   (`load_catalog`, and `dev/seed-db.sh` for its one component).
 6. Dependencies are still derived from the catalog, and components are
    handled in dependency order (settings, validation, registrations).
 7. Dev computes no version-based compatibility ranges between components of
@@ -148,8 +155,8 @@ traceability (backlog 88); dev neither needs nor parses it.
 | Bundle, invalid `--version`; `VERSION` valid | refused, no fallback |
 | Bundle, no `--version`; `VERSION` missing, invalid or a symlink | refused before any output |
 
-A consumed `VERSION` must be a regular file and not a symlink. Today
-`confined_file` accepts a link that resolves inside the checkout; refusing
+A consumed `VERSION` must be a regular file and not a symlink. Before this
+item `confined_file` accepted a link that resolved inside the checkout; refusing
 every consumed link is intentional and simpler, because the component
 directory itself is then the confinement (requirement 5). The demo's
 `VERSION` files are regular files.

@@ -77,9 +77,11 @@ path `/` returns 404; use `/app1/`, `/app2/` or `/help/`.
 
 In `bundles.yaml`, `gateway: platform` and `identity: identity` name the
 receivers; the apps and help register with them through their `route.conf`,
-`client.yaml` and Identity's API secret line ([the catalog](docs/COMPONENTS.md#the-catalog-bundlesyaml)). Each component has its own
-`components/<id>/VERSION` containing `major.minor.patch` (dev needs it only
-for `@@COMPONENT_VERSION@@`; a build needs a version for every component).
+`client.yaml` and Identity's API secret line ([the catalog](docs/COMPONENTS.md#the-catalog-bundlesyaml)). Each demo component has
+its own `components/<id>/VERSION` (`1.2.3`, or a prerelease such as
+`1.2.1-rc.2`). The file is optional: dev needs it only for
+`@@COMPONENT_VERSION@@`, and a build needs a version for every component,
+from `--version` or this file.
 Every install renders
 the component again; an older version than the installed one is refused. All Pod, Secret, PVC and ConfigMap
 names must start with their component prefix; the renderer rejects other names

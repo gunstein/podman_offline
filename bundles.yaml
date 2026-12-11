@@ -1,7 +1,7 @@
 # The components of this product, in install order. Each is components/<id>/
-# and becomes one offline bundle; its version is its VERSION file
-# (major.minor.patch) unless ./build-bundle.sh --version gives it, and dev
-# reads the file only for @@COMPONENT_VERSION@@. Components not listed here
+# and becomes one offline bundle. Its version comes from ./build-bundle.sh
+# --version, else from its optional VERSION file (1.2.3 or a prerelease such
+# as 1.2.1-rc.2); dev reads the file only for @@COMPONENT_VERSION@@. Components not listed here
 # are not rendered, built, bundled or started.
 #
 # gateway:  the reverse proxy. Every other component reads PUBLIC_ORIGIN and
@@ -16,7 +16,7 @@
 # /var/lib/<product> and bootstrap file ~/.<product>/<product>.env of the
 # runtime account (prepare-host.sh --user), units <product>-<id>.service,
 # the shared network <product>, Quadlet files and the bundle archives
-# <product>-<id>-<version>-offline.tar.gz. Lowercase letters, digits and inner
+# <product>-<id>-<version>-<build>-offline.tar.gz. Lowercase letters, digits and inner
 # hyphens, a letter first, at most 32 characters.
 product: myproduct
 gateway: platform
