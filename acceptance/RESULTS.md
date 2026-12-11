@@ -54,6 +54,27 @@ from 13 to 19 steps: a second build of the same version (`build`,
 journal lines and markers that the steps print carry the build
 (`myproduct-<component>-<version>-<build>`, `<version> build <n>`).
 
+The steps these runs share with the previous batch ran unchanged and passed
+again; what each of them shows is described with the steps in
+[README.md](README.md). Limit (product owner, 2026-11-08): the per-container
+image check shows agreement between the installed YAML and the running
+container, not that the YAML names the intended image; only help and
+identity are compared with the scenario's own version.
+
+Not covered by the lab (product and harness tests only):
+
+- the interrupted owner-YAML rewrite retried in a new process
+  (`test_api_registrations.py`);
+- that `dev/seed-db.sh` delivers the right password (the demo's loopback
+  accepts any password);
+- build-host and target-host values in one bundle (no demo manifest uses
+  `@@$NAME@@`), and `@@@@` in `ConfigMap` or other manifest text;
+- an option C refusal triggered by a real upgrade, and a rotated secret line
+  whose bytes differ;
+- the Ctrl+C message of `deploy.sh` and `<product>-admin`. The lab now
+  observes it for `<product>` (`10-identity-install-42`, below); the other
+  interruptions close the terminal.
+
 ## Other scenarios
 
 | Scenario | Latest run | Steps | Result |
@@ -65,8 +86,10 @@ journal lines and markers that the steps print carry the build
 All on `01e4ded`, same OS and Podman as above. The `--host-setup` scenario
 was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
 `docs/PRODUCTION-INSTALL.md` as before (step counts unchanged); RPM names
-and status output carried the build (journal lines not inspected). These runs were not read step by step
-beyond the pass result, the build in names and the step counts.
+and status output carried the build. These runs were read only for the pass
+result, the build in names and status, and the step counts; their journal
+lines were not inspected. Not covered: mounting a medium, the restart after
+newer tools.
 
 ## Backlog 88 in these runs (`--identity-only`)
 
@@ -83,8 +106,10 @@ Identity `0.4.16-rc.2`, built on DEV:
    otherwise) and the step printed "PASS: myproduct interrupted after build
    42's descriptor was published". It hit the right moment on the first
    attempt; no timeout or "not published" failure.
-3. "PASS: build 41 completed, build 42 recorded and pending" (the step's own
-   PASS line; I did not read the status row separately).
+3. "PASS: build 41 completed, build 42 recorded and pending": the step
+   prints it only when status shows build 41 complete with build 42
+   recorded and a pending `install` of `identity` (the status row itself
+   was not read separately).
 4. `myproduct-admin` printed `[OK] myproduct-identity-0.4.16-rc.2-41 kept: an
    installation of identity is unfinished`; both releases stayed.
 5. A fresh `myproduct` finished build 42 ("identity 0.4.16-rc.2 build 42
@@ -101,9 +126,10 @@ Identity `0.4.16-rc.2`, built on DEV:
 
 Build host: `dist/` is on XFS (`/home`, `ol-home`), which supports the hard
 links `bundle.py` and `rpms.py` use to publish. Not covered by the lab: a
-file system without hard links (the product tests cover the refusal), a
 concurrent build of the same number, and the interruption at any other
-moment than after the descriptor.
+moment than after the descriptor. Not tested anywhere: a `dist/` without
+hard links; README names hard links as a prerequisite, and the product has
+no dedicated message for it.
 
 The protected-release and production-layout matrices and the RPM prototype
 have no run on the current code; their last runs are in the git history. The
