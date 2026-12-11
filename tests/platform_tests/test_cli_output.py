@@ -133,15 +133,25 @@ class ParserTests(DeployFixture):
             self.assertEqual(bundle.main(["--help"]), 0)
             self.assertTrue(
                 self.stdout.getvalue().startswith(
-                    "Usage: ./build-bundle.sh [<component> ...] [--verbose]"
+                    "Usage: ./build-bundle.sh [<component> ...] --build <number> "
+                    "[--version <component>=<version> ...] [--git-hash <hash>] "
+                    "[--verbose]"
                 )
             )
             # Bundles are environment-neutral (backlog 85): no --environment.
+            build_1 = ["--build", "1"]
             for refused in (
-                ["--verb"],
-                ["--verbose", "--verbose"],
-                ["--", "app1"],
-                ["--environment", "prod1"],
+                ["--verb"] + build_1,
+                ["--verbose", "--verbose"] + build_1,
+                ["--", "app1"] + build_1,
+                ["--environment", "prod1"] + build_1,
+                # Backlog 88: the build number is always given, once.
+                ["app1"],
+                build_1 + ["--build=2"],
+                build_1 + ["--git-hash", "a", "--git-hash", "b"],
+                build_1 + ["--version", "identity"],
+                build_1 + ["--version", "=1.2.3"],
+                build_1 + ["--version", "app1=1.0.0", "--version", "app1=1.0.1"],
             ):
                 with self.subTest(refused=refused):
                     self.stderr.truncate(0)
@@ -153,8 +163,16 @@ class ParserTests(DeployFixture):
                     self.assertNotIn("usage:", errors)
                     self.assertNotIn("error:", errors)
             build.assert_not_called()
-            self.assertEqual(bundle.main(["app1", "help", "--verbose"]), 0)
-            build.assert_called_once_with(["app1", "help"])
+            self.assertEqual(
+                bundle.main(
+                    ["app1", "help", "--verbose", "--build", "42", "--git-hash",
+                     "a1b2c3d", "--version", "identity=1.2.1-rc.2"]
+                ),
+                0,
+            )  # fmt: skip
+            build.assert_called_once_with(
+                ["app1", "help"], "42", {"identity": "1.2.1-rc.2"}, "a1b2c3d"
+            )
         self.assertTrue(output.log.isEnabledFor(logging.DEBUG))
         self.assertIn("PASS: ./build-bundle.sh completed", self.stdout.getvalue())
 
@@ -279,12 +297,12 @@ class AuditTests(ProductFixture):
         self.assertEqual(
             [line.split(": ", 1)[1] for line in lines],
             [
-                "init-config worker (bundle 1.0.0): started",
-                "init-config worker (bundle 1.0.0): completed",
-                "install worker (bundle 1.0.0): started",
-                "install worker (bundle 1.0.0): completed",
-                "uninstall other (bundle 1.0.0): started",
-                "uninstall other (bundle 1.0.0): failed (exit 1)",
+                "init-config worker (bundle 1.0.0 build 1): started",
+                "init-config worker (bundle 1.0.0 build 1): completed",
+                "install worker (bundle 1.0.0 build 1): started",
+                "install worker (bundle 1.0.0 build 1): completed",
+                "uninstall other (bundle 1.0.0 build 1): started",
+                "uninstall other (bundle 1.0.0 build 1): failed (exit 1)",
             ],
         )
         for line in lines:
@@ -309,7 +327,7 @@ class AuditTests(ProductFixture):
         )
         self.assertEqual(
             self.journal.lines()[-1].split(": ", 1)[1],
-            "install worker (bundle 1.0.0): failed (exit 130)",
+            "install worker (bundle 1.0.0 build 1): failed (exit 130)",
         )
 
     def test_uninstall_records_the_removed_installed_version(self):
@@ -325,10 +343,10 @@ class AuditTests(ProductFixture):
         self.assertEqual(
             [line.split(": ", 1)[1] for line in self.journal.lines()],
             [
-                "uninstall worker (bundle 1.0.0): started",
+                "uninstall worker (bundle 1.0.0 build 1): started",
                 (
-                    "uninstall worker (bundle 1.0.0): completed; "
-                    "removed installed version 1.1.0"
+                    "uninstall worker (bundle 1.0.0 build 1): completed; "
+                    "removed installed 1.1.0 build 1"
                 ),
             ],
         )

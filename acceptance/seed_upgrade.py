@@ -40,25 +40,17 @@ def build_upgrade(source, version, revision, product):
                 "Seed upgrade must change exactly app1 VERSION and reference SQL"
             )
         subprocess.run(
-            ["bash", "./build-bundle.sh", "app1"], cwd=str(release), check=True
+            ["bash", "./build-bundle.sh", "app1", "--build", "1"],
+            cwd=str(release),
+            check=True,
         )
-        name = product + "-app1-" + version + "-offline.tar.gz"
+        # Build 1 of the new version (backlog 88).
+        name = product + "-app1-" + version + "-1-offline.tar.gz"
         (source / "dist").mkdir(exist_ok=True)
         for suffix in ("", ".sha256", ".asc"):
             artifact = release / "dist" / (name + suffix)
             if suffix != ".asc" or artifact.exists():
                 shutil.copy2(str(artifact), str(source / "dist" / artifact.name))
-        images = source / "build/bundle" / (product + "-app1-" + version) / "images"
-        images.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(
-            str(
-                release
-                / "build/bundle"
-                / (product + "-app1-" + version)
-                / "images/images.txt"
-            ),
-            str(images / "images.txt"),
-        )
     print("PASS: isolated app1 SQL upgrade; source checkout unchanged")
 
 

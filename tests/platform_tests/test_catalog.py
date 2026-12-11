@@ -304,6 +304,27 @@ class CatalogTests(unittest.TestCase):
         )
         self.refuse("Missing component directory", {"alias": {}})
 
+    def test_an_explicit_version_replaces_the_checkout_version(self):
+        """Backlog 88: ./build-bundle.sh --version, for a dependency too."""
+        self.product(["base", "app"], gateway="base")
+        descriptors = catalog.source_descriptors(
+            self.root, versions={"base": "1.4.0-rc.2"}
+        )
+        self.assertEqual(descriptors["base"]["version"], "1.4.0-rc.2")
+        self.assertEqual(descriptors["app"]["version"], "1.0.0")  # its VERSION
+        self.assertEqual(
+            descriptors["app"]["requires"],
+            {"base": {"min": "1.4.0-rc.2", "before": "2.0.0"}},
+        )
+        for versions, pattern in (
+            ({"other": "1.0.0"}, "--version other: not a component of bundles.yaml"),
+            ({"base": "1.4"}, "use major.minor.patch"),
+            ({"base": "1.4.0-rc"}, "use major.minor.patch"),
+        ):
+            with self.subTest(versions=versions):
+                with self.assertRaisesRegex(common.DeployError, pattern):
+                    catalog.source_descriptors(self.root, versions=versions)
+
     def test_compiled_descriptor_has_versions_and_ranges(self):
         self.product(["base", "app"], gateway="base")
         (self.root / "components/base/VERSION").write_text("0.4.2\n")
@@ -314,6 +335,7 @@ class CatalogTests(unittest.TestCase):
                 "name": "app",
                 "product": "myproduct",
                 "version": "1.0.0",
+                "build": None,  # ./build-bundle.sh --build gives it
                 # The catalog names no Identity here (backlog 85: every
                 # descriptor names the catalog's, for target environments).
                 "identity": None,
@@ -326,6 +348,8 @@ class CatalogTests(unittest.TestCase):
                 "api_secrets": {},
             },
         )
+        # A bundle's descriptor carries its build.
+        descriptors = {n: dict(d, build=1) for n, d in descriptors.items()}
         for descriptor in descriptors.values():
             self.assertEqual(
                 catalog.check_descriptor(descriptor, "fixture"), descriptor
@@ -336,7 +360,9 @@ class CatalogTests(unittest.TestCase):
             catalog.check_descriptor(missing, "fixture")
         for change, pattern in (
             ({"components": ["app"]}, "expected exactly the fields"),
-            ({"version": "1.0"}, "three numeric parts"),
+            ({"version": "1.0"}, "use major.minor.patch"),
+            ({"build": "1"}, "build must be a number"),
+            ({"build": 0}, "invalid build number"),
             ({"requires": {"base": {"min": "1.0.0", "before": "1.0.0"}}}, "Empty"),
             ({"name": "my_app"}, "invalid component ID"),
             ({"product": "My App"}, "invalid product name"),
@@ -352,7 +378,7 @@ class CatalogTests(unittest.TestCase):
         home = self.root / "home"
         (home / "installed").mkdir(parents=True)
         (home / "metadata").mkdir()
-        (home / "installed/app").write_text("1.0.0\n")
+        (home / "installed/app").write_text("1.0.0\n1\n")
         with self.assertRaisesRegex(common.DeployError, "Missing installed metadata"):
             catalog.dependents({}, home, "base")
         (home / "installed/.install-temporary").write_text("partial")
@@ -361,6 +387,7 @@ class CatalogTests(unittest.TestCase):
             "name": "app",
             "product": "myproduct",
             "version": "1.0.0",
+            "build": 1,
             "identity": None,
             "requires": {"base": {"min": "1.0.0", "before": "2.0.0"}},
             "public_from": None,

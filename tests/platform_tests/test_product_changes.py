@@ -87,7 +87,7 @@ class ProductNameTests(ProductFixture):
         releases = self.build_and_unpack()
         self.assertEqual(
             (self.source / "dist/current-bundles.txt").read_text(),
-            "hubbabubba-worker-1.0.0-offline.tar.gz\n",
+            "hubbabubba-worker-1.0.0-1-offline.tar.gz\n",
         )
         shutil.rmtree(self.source)
         self.assertEqual(self.install(releases["worker"]), ["worker"])
@@ -283,25 +283,24 @@ class ServiceChangeTests(ProductFixture):
             text, routes = self.dev_output()
             self.assertIn("reports-web", text)
             self.assertIn("reports.conf", routes)
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         current = (self.source / "dist/current-bundles.txt").read_text().split()
-        self.assertIn("myproduct-reports-1.0.0-offline.tar.gz", current)
+        self.assertIn("myproduct-reports-1.0.0-1-offline.tar.gz", current)
 
         self.remove_reports()
         for _ in range(2):
             deploy.prepare()
             self.assertEqual(self.dev_output(), (before, routes_before))
         self.assertNotIn("reports", (common.BUILD / "install.yaml").read_text())
-        bundle.build()
+        bundle.build(build=2, git_hash="abc1234")
         current = (self.source / "dist/current-bundles.txt").read_text().split()
-        self.assertNotIn("myproduct-reports-1.0.0-offline.tar.gz", current)
+        self.assertNotIn("myproduct-reports-1.0.0-1-offline.tar.gz", current)
         # The earlier archive is retained for a target that still runs reports.
         self.assertTrue(
-            (self.source / "dist/myproduct-reports-1.0.0-offline.tar.gz").is_file()
+            (self.source / "dist/myproduct-reports-1.0.0-1-offline.tar.gz").is_file()
         )
-        self.assertFalse(
-            (self.source / "build/bundle/myproduct-reports-1.0.0").exists()
-        )
+        # Every build's stage is private and removed.
+        self.assertEqual(list(bundle.STAGE.iterdir()), [])
 
     def test_missing_directory_fails_before_writes(self):
         self.add_reports()
@@ -316,7 +315,7 @@ class ServiceChangeTests(ProductFixture):
         ):
             deploy.prepare()
         with self.assertRaisesRegex(common.DeployError, "Missing component directory"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.assertEqual((output.read_bytes(), output.stat().st_mtime_ns), before)
         self.process.assert_not_called()
 
@@ -329,7 +328,7 @@ class ServiceChangeTests(ProductFixture):
         self.assertNotIn("stray", (common.BUILD / "install.yaml").read_text())
         self.assertFalse((common.BUILD / "dev/stray").exists())
         self.assertNotIn("not-qualified-image", bundle.manifest_images())
-        bundle.build()
+        bundle.build(build=1, git_hash="abc1234")
         self.assertNotIn(
             "stray", (self.source / "dist/current-bundles.txt").read_text()
         )
@@ -343,7 +342,7 @@ class ServiceChangeTests(ProductFixture):
         self.use_root(self.source)
         self.remove_reports()
         deploy.prepare()
-        bundle.build()
+        bundle.build(build=2, git_hash="abc1234")
         # A new source checkout never prunes installed production state.
         for path in (
             "installed/reports",

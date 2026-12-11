@@ -211,6 +211,6 @@ class HostsPolicyTests(ProductFixture):
         with self.assertRaisesRegex(common.DeployError, "hostAliases"):
             deploy.prepare()
         with self.assertRaisesRegex(bundle.BundleError, "hostAliases"):
-            bundle.build()
+            bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(self.commands(), [])
         self.assertEqual(self.snapshot(), before)

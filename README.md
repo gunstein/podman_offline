@@ -23,12 +23,12 @@ metadata and complete add/remove examples. The shipped demo product is:
 
 | Bundle | Components | Dependencies | Public paths |
 | --- | --- | --- | --- |
-| `myproduct-platform-<v>-offline.tar.gz` | platform | none | HTTPS proxy and routing |
-| `myproduct-identity-<v>-offline.tar.gz` | identity | platform | `/identity/` |
-| `myproduct-app1-<v>-offline.tar.gz` | app1 | platform + identity | `/app1/` |
-| `myproduct-app2-<v>-offline.tar.gz` | app2 | platform + identity | `/app2/` |
-| `myproduct-app3-<v>-offline.tar.gz` | app3 (.NET/TypeScript whoami, backlog 71; not in the fixed acceptance matrix) | platform + identity | `/app3/` |
-| `myproduct-help-<v>-offline.tar.gz` | help | platform | `/help/` |
+| `myproduct-platform-<v>-<build>-offline.tar.gz` | platform | none | HTTPS proxy and routing |
+| `myproduct-identity-<v>-<build>-offline.tar.gz` | identity | platform | `/identity/` |
+| `myproduct-app1-<v>-<build>-offline.tar.gz` | app1 | platform + identity | `/app1/` |
+| `myproduct-app2-<v>-<build>-offline.tar.gz` | app2 | platform + identity | `/app2/` |
+| `myproduct-app3-<v>-<build>-offline.tar.gz` | app3 (.NET/TypeScript whoami, backlog 71; not in the fixed acceptance matrix) | platform + identity | `/app3/` |
+| `myproduct-help-<v>-<build>-offline.tar.gz` | help | platform | `/help/` |
 
 ### Product name
 
@@ -39,7 +39,7 @@ host then follows it:
 
 | What | Name |
 | --- | --- |
-| Bundle archives and release folders | `hubbabubba-<component>-<version>-offline.tar.gz` |
+| Bundle archives and release folders | `hubbabubba-<component>-<version>-<build>-offline.tar.gz` |
 | Installation root (state, Quadlets, storage, releases) | `/var/lib/hubbabubba` |
 | Bootstrap file in the runtime account's home | `~/.hubbabubba/hubbabubba.env` |
 | Component units and Quadlet files | `hubbabubba-<component>.service`, `.kube`, `.yaml` |
@@ -196,7 +196,7 @@ for container delivery is separate from packaging.
 account, with the installed release:
 
 ```sh
-bash /var/lib/myproduct/releases/myproduct-platform-<version>/deploy.sh init-config platform
+bash /var/lib/myproduct/releases/myproduct-platform-<version>-<build>/deploy.sh init-config platform
 ```
 
 Only components included in that bundle may be initialized. The command writes
@@ -380,13 +380,13 @@ Manifests are the only image list. The build reads containers/initContainers
 structurally, deduplicates and sorts full names. Every container must use
 `imagePullPolicy: Never`; short names are rejected. Registry addresses and
 shared versions may come from `config/images.yaml` and `@@COMPONENT_VERSION@@`
-from the component's `VERSION`, only in `image` fields and resolved at build
+from the component's version (`--version`, else its `VERSION`), only in `image` fields and resolved at build
 time ([image versions](docs/COMPONENTS.md#image-versions-configimagesyaml));
 a bundle contains only literal images.
 
 To change an image: edit `config/images.yaml` (or the component's `VERSION`),
 run `./dev/pull-images.sh` and `./dev/dev.sh up`. A release with other images
-is delivered with a new component `VERSION`.
+is delivered as a new build (`--build`) or a new component version.
 
 - `localhost/<name>:<tag>` is prepared locally before bundling. The demo build
   helper discovers `localhost/demo-<app>:<tag>` from manifests and builds
@@ -406,13 +406,55 @@ has been verified. Demo localhost tags may be rebuilt while developing an
 unreleased version; published release tags must remain immutable.
 
 ```sh
-./build-bundle.sh
+./build-bundle.sh --build 7
 (cd dist && sha256sum -c ./*.sha256)
 ```
 
+A delivery is identified by component, version and build (backlog 88). The
+build number is required: a positive integer without leading zeros, the same
+for every bundle of one invocation. A CI job gives its run number; without CI,
+choose the next number not yet used for that component version (`ls dist/rpm/`
+lists the builds already published). A component's version is its
+`components/<id>/VERSION` unless `--version <component>=<version>` gives it
+(repeatable). This repository has no other version source; the offline
+copy's build script passes the version it computes (MinVer with the
+component's tag prefix, `IDENTITY_VERSION` overriding Identity's) the same
+way. Versions are `X.Y.Z` or `X.Y.Z-<label>.<n>`, every number without
+leading zeros. The effective version is used twice: in each dependent's
+recorded dependency range (app1 built with `--version identity=1.4.0-rc.2`
+requires Identity `1.4.0-rc.2` up to `2.0.0`), and for
+`@@COMPONENT_VERSION@@` in the component's own image fields.
+`--git-hash <hash>` (default: the checkout's short `HEAD`) goes into the
+bundle's `<component>_version.txt`, two lines: `<version>.<git hash>` and
+the build time. The archive is
+`dist/<product>-<component>-<version>-<build>-offline.tar.gz`; an existing
+archive is never replaced, so a rebuild needs a new build number. A
+published image tag is immutable: the archive and its RPM record the image
+content of that build.
+
+A hotfix of one component, here Identity, built without CI:
+
+```sh
+ls dist/rpm/ | grep identity-1.2.1-rc.2-        # builds 41 and older exist
+./build-bundle.sh identity --build 42 --version identity=1.2.1-rc.2
+./build-rpms.sh dist/myproduct-identity-1.2.1-rc.2-42-offline.tar.gz
+```
+
+`dist/delivery/` then holds that release and the tools RPM. A build job that
+starts from a clean checkout restores `dist/rpm/` first, the record of what
+each build contains. If `./build-rpms.sh` stopped (for example rpmbuild
+failed), run it again with the same archive: the same content completes the
+build. A new `./build-bundle.sh` run of the same build number is refused; its
+archive would have another build time, and so other content. If
+`./build-bundle.sh` was interrupted after publishing an archive, that run
+completes its checksum (and signature) and still refuses the build number;
+wrap the archive or give a new `--build`. `dist/` must be on a file system
+with hard links (for example ext4 or XFS, not exFAT): a build is published
+with a link that never replaces an existing file.
+
 One invocation creates one bundle per catalog component and lists them in
 `dist/current-bundles.txt`; older archives in `dist/` are retained, for example
-for uninstalling a removed component. `./build-bundle.sh app1 help` builds only
+for uninstalling a removed component. `./build-bundle.sh --build 7 app1 help` builds only
 the named components, after validating the whole catalog, and leaves
 `dist/current-bundles.txt` unchanged. Bundles are environment-neutral: a
 target's environment file selects its components and overrides at
@@ -422,7 +464,7 @@ with app3's Identity registration). Only catalog components are scanned for
 images. Each bundle contains its component's `config.defaults.yaml`, only its
 component,
 `deploy.sh`/`deployment/`, scripts, Quadlet templates, the compiled `bundle.yaml`,
-an informational `VERSION` and its own
+an informational `VERSION`, `<component>_version.txt` and its own
 `images/images.tar` (standard docker-archive, `podman save -m`) and `images.txt`.
 Checksums cover all shipped files. Apps/dev/tests/acceptance and local
 config, passwords and keys are not shipped. Optional component `files/` is for
@@ -432,25 +474,30 @@ private files out of shipped directories and retain their declarations.
 
 ### Release RPMs (backlog 69, phase 1)
 
-After `./build-bundle.sh`, `./build-rpms.sh [<component> ...]` wraps each
-selected bundle in an unsigned RPM, `dist/rpm/<product>-<component>-<version>-<version>-1.noarch.rpm`,
-or reuses one that already wraps the same content, and writes `dist/delivery/`
+After `./build-bundle.sh`, `./build-rpms.sh [<archive> ...]` wraps each
+given archive (by default those of `dist/current-bundles.txt`) in an unsigned
+RPM, `dist/rpm/<product>-<component>-<version>-<build>-<rpm version>-<build>.noarch.rpm`
+(RPM Version is the version with a prerelease `-` written `~`, so `1.3.0-rc.2`
+sorts before `1.3.0`; RPM Release is the build), or reuses one that already wraps
+the same content, and writes `dist/delivery/`
 with exactly this run's RPMs and the tools RPM: deliver that directory, with all
 components or only those a customer needs ([deliveries](docs/COMPONENTS.md#deliveries)).
 It needs `rpmbuild` (package `rpm-build`) on the build machine. The RPM
 installs the release unchanged under
-`/var/lib/<product>/releases/<product>-<component>-<version>/`; the version
-is part of the package name, so versions install side by side. fapolicyd
+`/var/lib/<product>/releases/<product>-<component>-<version>-<build>/`; version
+and build are part of the package name, so builds install side by side, and a
+newer build of the same version is an upgrade (version first, then build). fapolicyd
 trusts the files through the RPM database. The payload is compressed with
 zstd level 3 (OL9's default level 19 takes minutes per release with images).
 The RPM has no generated
 dependencies and no scriptlet except the erase guard: a plain `dnf remove` or
 `rpm -e` is refused unless `/run/<product>/erase-authorization` names exactly
 that package (written by the administrator command for one removal, backlog
-69 WP4). A version
+69 WP4). A build
 has one content; an existing RPM of the same name is never replaced (it is
 reused while it wraps the same content), so a changed release needs a new
-`VERSION`.
+build number. `dist/rpm/` is that record (product owner, 2026-12-10): a build
+job that starts from a clean checkout keeps or restores it first.
 
 Every run also builds (or reuses) the tools RPM
 `dist/rpm/<product>-tools-<version>-1.noarch.rpm` (`--tools` alone builds only
@@ -556,7 +603,7 @@ never keeps an older signature.
 
 ```sh
 export BUNDLE_SIGNING_KEY=<fingerprint>
-./build-bundle.sh
+./build-bundle.sh --build 7
 gpg --export "$BUNDLE_SIGNING_KEY" > bundle-signing.gpg   # once; give it to operators
 ```
 
@@ -695,7 +742,7 @@ There is no migration, fallback or automatic rewrite of persistent config.
 ~/.myproduct/myproduct.env                  login home: bootstrap file only (0700/0600)
 
 /var/lib/myproduct/                         installation root, root-owned 0755
-├── releases/myproduct-<bundle>-<version>/  root-owned, one RPM-installed tree per release
+├── releases/myproduct-<bundle>-<version>-<build>/  root-owned, one RPM-installed tree per release
 ├── incoming/                               service user, 0700; delivered credentials
 ├── config/                                 service user, 0700; XDG_CONFIG_HOME
 │   └── containers/systemd/                 scoped .kube/.yaml + shared .network
@@ -797,12 +844,12 @@ After the usual signature/checksum verification and unpacking, run as the servic
 user (the release directories may be anywhere accessible):
 
 ```sh
-/var/lib/myproduct/releases/myproduct-sts-1.0.0/deploy.sh init-config sts
-/var/lib/myproduct/releases/myproduct-sts-1.0.0/deploy.sh validate
-/var/lib/myproduct/releases/myproduct-sts-1.0.0/deploy.sh install
+/var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh init-config sts
+/var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh validate
+/var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh install
 # A later verified/unpacked release, with the same persistent config:
-/var/lib/myproduct/releases/myproduct-sts-1.0.1/deploy.sh validate
-/var/lib/myproduct/releases/myproduct-sts-1.0.1/deploy.sh install
+/var/lib/myproduct/releases/myproduct-sts-1.0.1-1/deploy.sh validate
+/var/lib/myproduct/releases/myproduct-sts-1.0.1-1/deploy.sh install
 ```
 
 The app1 demo runs a read-only seed PVC in `seed-database` after
@@ -1125,7 +1172,7 @@ deploy and Podman do not infer a file's purpose from the name `session-key`.
 ```
 
 `--verbose` (before or after the command) also shows each host command as a
-`+ podman ...` line. `./build-bundle.sh [<component> ...] [--verbose]` works
+`+ podman ...` line. `./build-bundle.sh --build <n> [<component> ...] [--verbose]` works
 the same way. Exit codes: 0 success (also `--help`), 1 failure, 2 usage error.
 Usage errors print the command's `Usage:` line and an `ERROR:` line on stderr,
 for both commands; abbreviated or repeated options (anywhere on the line) and
@@ -1300,9 +1347,9 @@ state; none of it belongs to a release tree.
 The runtime account uninstalls a component with its installed release's own `deploy.sh`:
 
 ```sh
-bash /var/lib/myproduct/releases/myproduct-<component>-<version>/deploy.sh uninstall
+bash /var/lib/myproduct/releases/myproduct-<component>-<version>-<build>/deploy.sh uninstall
 # Destructive option: also delete this component's data/secret volumes and state.
-bash /var/lib/myproduct/releases/myproduct-<component>-<version>/deploy.sh uninstall --delete-data
+bash /var/lib/myproduct/releases/myproduct-<component>-<version>-<build>/deploy.sh uninstall --delete-data
 ```
 
 `uninstall [<component>] [--delete-data]` accepts only the bundle's own

@@ -412,7 +412,7 @@ class TargetEnvironmentTests(OverrideFixture):
         self.assertFalse((common.STATE / "pending-operation.json").exists())
         maps = config_maps(common.QUADLET_DIR / "myproduct-shop.yaml")
         self.assertEqual(maps["shop-main-env"]["Logging__Level"], "Warning")
-        self.assertEqual((common.STATE / "installed/shop").read_text(), "1.0.0\n")
+        self.assertEqual((common.STATE / "installed/shop").read_text(), "1.0.0\n1\n")
 
     def test_invalid_environments_change_nothing(self):
         self.place_environment("prod1", PROD1)

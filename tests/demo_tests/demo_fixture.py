@@ -34,7 +34,7 @@ DEMO_PUBLIC = catalog.public_settings(
 )
 
 
-def demo_descriptor(root, name, requirement=None, version=None):
+def demo_descriptor(root, name, requirement=None, version=None, build=1):
     """Compile one demo component like bundle.py, reading the fixture's files.
 
     The version comes from the fixture's version file. A fixture without
@@ -47,6 +47,7 @@ def demo_descriptor(root, name, requirement=None, version=None):
         "name": name,
         "product": "myproduct",
         "version": version or (directory / "VERSION").read_text().strip(),
+        "build": build,
         "identity": IDENTITY,
         "requires": {
             dependency: dict(requirement or COMPATIBLE)
@@ -80,12 +81,12 @@ def write_descriptor(root, name, requirement=None, **changes):
     return descriptor
 
 
-def mark_installed(root, home, name, version, requirement=None):
+def mark_installed(root, home, name, version, requirement=None, build=1):
     """Record a completed demo install: metadata first, then the version marker."""
-    descriptor = demo_descriptor(root, name, requirement, version)
+    descriptor = demo_descriptor(root, name, requirement, version, build)
     for path, text in (
         (catalog.metadata_path(home, name), json.dumps(descriptor, sort_keys=True)),
-        (home / "installed" / name, version + "\n"),
+        (home / "installed" / name, catalog.delivery_record(version, build)),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")

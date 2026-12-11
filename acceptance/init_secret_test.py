@@ -345,7 +345,9 @@ def run(probe_image=None):
                     played = False
                 # Real bundle builder, then remove the entire source checkout.
                 with phase("build and relocate bundle"):
-                    command([sys.executable, "-B", str(source / "bundle.py")])
+                    # Build 1; the copied source is not a Git checkout.
+                    command([sys.executable, "-B", str(source / "bundle.py"),
+                             "--build", "1", "--git-hash", "0000000"])  # fmt: skip
                     archive = next((source / "dist").glob("*-offline.tar.gz"))
                     release_parent = root / "relocated"
                     release_parent.mkdir()

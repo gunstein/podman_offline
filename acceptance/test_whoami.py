@@ -318,10 +318,11 @@ class EnvironmentStepTests(unittest.TestCase):
         compile(shell_code(REMOTE, heredoc="PENDING_INSTALL"), "pending", "exec")
 
     def test_the_installs_of_a_runtime_run_are_read_in_order(self):
+        # tools/runtime.py's lines: an unchanged component, then two installs.
         output = (
-            "[OK] platform 0.4.3 is installed with environment whoami\n"
-            "[OK] identity 0.4.3 installed\n"
-            "[OK] app3 0.1.0 installed\n"
+            "[OK] platform 0.4.3 build 1 is installed\n"
+            "[OK] identity 0.4.3-rc.2 build 42 installed\n"
+            "[OK] app3 0.1.0 build 1 installed\n"
             "PASS: myproduct completed\n"
         )
         self.assertEqual(
@@ -420,7 +421,7 @@ as_product() {
             shift
             if [[ $1 == *=* ]]; then level=${1#*=}; fi
             if [[ $level != "$(< "$W/installed")" || $FAULT == reinstall ]]; then
-                echo '[OK] app3 0.1.4 installed'
+                echo '[OK] app3 0.1.4 build 1 installed'
                 echo 1 >> "$W/starts"
                 printf %s "$level" > "$W/installed"
                 if [[ $FAULT == stale && $(< "$W/container") != none ]]; then :

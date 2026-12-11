@@ -208,8 +208,8 @@ class InitSecretHarnessTests(unittest.TestCase):
                     return types.SimpleNamespace(
                         returncode=0, stdout="systemd 252\n", stderr=""
                     )
-                if arguments[0].endswith("/deploy.sh") or arguments[-1].endswith(
-                    "/bundle.py"
+                if arguments[0].endswith("/deploy.sh") or (
+                    arguments[2:3] and arguments[2].endswith("/bundle.py")
                 ):
                     return real_command(arguments, allowed)
                 if arguments[:3] == ["podman", "kube", "play"] or arguments[:3] in (

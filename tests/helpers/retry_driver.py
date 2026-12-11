@@ -178,7 +178,12 @@ def main():
             sys.argv = ["deploy.sh", "status", "--json"]
             return importlib.import_module("deployment.cli").main()
         else:
-            state["uninstall"](delete_data=parameters.get("delete_data", False))
+            removed = state["uninstall"](
+                delete_data=parameters.get("delete_data", False)
+            )
+            if parameters.get("report_removed"):
+                # What deploy.sh uninstall names in its journal line.
+                record_event(["removed"] + [str(part) for part in removed or ()])
     except (common.DeployError, OSError, subprocess.CalledProcessError) as error:
         record_event(["error", type(error).__name__, str(error)])
         return 1

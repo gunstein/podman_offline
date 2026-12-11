@@ -18,10 +18,10 @@ scenarios build only the images, the smoke-test venv and the registry fixture:
 git rev-parse HEAD
 test -z "$(git status --porcelain)" && echo clean
 rev=$(git rev-parse --short HEAD)
+python3 acceptance/acceptance.py --run "identity-$rev" --identity-only run
 python3 acceptance/acceptance.py --run "whoami-$rev" --whoami run
 python3 acceptance/acceptance.py --run "normal-$rev" run
 python3 acceptance/acceptance.py --run "app2-$rev" --first-app app2 run
-python3 acceptance/acceptance.py --run "identity-$rev" --identity-only run
 python3 acceptance/acceptance.py --run "help-$rev" --help-only run
 python3 acceptance/acceptance.py --run "platform-help-$rev" --platform-help-only run
 python3 acceptance/acceptance.py --run "renamed-$rev" --renamed-product run
@@ -29,215 +29,107 @@ python3 acceptance/acceptance.py --run "renamed-$rev" --renamed-product run
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--whoami` | `whoami-443b571` | 61 | CLEAN PASS |
-| normal | `normal-443b571` | 119 | CLEAN PASS |
-| `--first-app app2` | `app2-443b571` | 112 | CLEAN PASS |
-| `--identity-only` | `identity-443b571` | 52 | CLEAN PASS |
-| `--help-only` | `help-443b571` | 46 | CLEAN PASS |
-| `--platform-help-only` | `platform-help-443b571` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-443b571` | 56 | CLEAN PASS |
+| `--identity-only` | `identity-01e4ded` | 58 | CLEAN PASS |
+| `--whoami` | `whoami-01e4ded` | 61 | CLEAN PASS |
+| normal | `normal-01e4ded` | 125 | CLEAN PASS |
+| `--first-app app2` | `app2-01e4ded` | 118 | CLEAN PASS |
+| `--help-only` | `help-01e4ded` | 46 | CLEAN PASS |
+| `--platform-help-only` | `platform-help-01e4ded` | 25 | CLEAN PASS |
+| `--renamed-product` | `renamed-01e4ded` | 56 | CLEAN PASS |
 
-All on `443b571` (`main`, 2026-11-15, one batch of ten runs with
-`--status-retry` and both `--rpm-manual` runs below), clean detached
-checkout, Oracle Linux Server 9.8 and Podman 5.8.2 on DEV and PROD, no
-failed or skipped step. Since the previous full batch (`3da4d97`, backlogs
-86 and 87) this commit adds backlog 75's rename of
-`deploy.install_component_plan` to `apply_component_install` (same
-signature and steps), the refusal of a YAML list or mapping key in
-`deployment/environment.py` (product tests only; every run reads its files
-through it), tools 0.3.7, whose runtime command reads the environment file
-as text (backlog 85 fix), and backlog 81's `dev/seed-db.sh`. The harness
-adds, besides stricter `03-dev-up` and `10-variables` checks, four `MOUNTS`
-steps in `--whoami` (61 steps; 57 before) and `03-dev-seed` in normal (119
-steps; 118 before); the other step counts are unchanged. In `03-dev-up` the
-expected refusal of `dev/demo-credentials.sh` without `DEV_PUBLIC_HOST`
-printed a Python traceback around the right message (a gap of the demo
-script, fixed after these runs; see backlog 86).
+All on `01e4ded` (branch `claude/gallant-maxwell-d0qru3`, backlog 88, one
+batch of ten runs with `--status-retry` and both `--rpm-manual` runs below),
+clean detached checkout, Oracle Linux Server 9.8 and Podman 5.8.2 (every
+run's `EVIDENCE.md`), no failed or skipped step. Local checks on the same
+checkout: `python3 tests/run.py all` 792 tests OK (38 skipped);
+`acceptance` unit tests 342 OK (1 skipped).
 
-Backlog 75 in these runs: every install and upgrade in every scenario went through
-`apply_component_install` (uninstall has its own flow, `deploy.uninstall`). `--whoami`'s `10-environment-rotate`
-(Identity's owner YAML rewritten for another API secret line, then app3)
-and `10-environment-pending` (an interrupted app3 install finished by a
-later run, then decided again after Identity) passed. The interrupted
-owner-YAML rewrite retried in a new process has product tests only
-(`test_api_registrations.py`).
+Step counts against the previous batch (`443b571`): `--identity-only` 52 to
+58, normal 119 to 125, `--first-app app2` 112 to 118, `--status-retry` 113
+to 119; all other counts unchanged. Every +6 is the Identity part, which grew
+from 13 to 19 steps: a second build of the same version (`build`,
+`transfer`, `install`, `image-data`, `siblings-after` for build 42) and
+`10-identity-other-content`; `10-identity-retire` became
+`10-identity-old-build`. In every scenario the RPM names, status rows,
+journal lines and markers that the steps print carry the build
+(`myproduct-<component>-<version>-<build>`, `<version> build <n>`).
 
-Backlog 81 in this run (`03-dev-seed`, after `03-dev-e2e`): after `dev up`,
-`./dev/seed-db.sh app1` with files under a path with a space inserted
-`('dev-seed', 'v1')` into app1's `demo_seed`, found by a separate query; the
-same `ON CONFLICT DO NOTHING` script run again left exactly one row. A
-script that inserted `dev-seed-partial` and failed on line 3 exited nonzero
-with the fixed message "the SQL failed at line 3", the command's output did
-not contain the script's marker, and `dev-seed-partial` was absent
-(rolled back). Container IDs and start times and the checksums of
-`build/dev`'s credentials were unchanged. This also confirms on the demo
-image that the `podman exec` user reads the password file and that psql
-reports `psql:<stdin>:N: ERROR:` for `--file=-`. Not covered by the lab:
-the demo's loopback accepts any password, so only the product test shows
-that the right password is delivered.
+The steps these runs share with the previous batch ran unchanged and passed
+again; what each of them shows is described with the steps in
+[README.md](README.md). Limit (product owner, 2026-11-08): the per-container
+image check shows agreement between the installed YAML and the running
+container, not that the YAML names the intended image; only help and
+identity are compared with the scenario's own version.
 
-Backlogs 86 and 87 in these runs:
+Not covered by the lab (product and harness tests only):
 
-- `03-dev-up` (normal and `--whoami`): the lab's
-  `config/dev.yaml` had `PUBLIC_ORIGIN: "https://@@$DEV_PUBLIC_HOST@@:8443"`.
-  Without the variable, `dev/demo-credentials.sh` stopped with "environment
-  variable DEV_PUBLIC_HOST is not set" before any certificate was issued.
-  With `exported-dev-host.test`, a name neither the example nor the
-  certificate script's default uses, the web certificate covered that name
-  and not `myproduct-proxy`; the pair was removed. With `myproduct-proxy`
-  exported for the dev run, `build/dev/platform/config.yaml` held the
-  resolved origin and the web certificate covered it.
-- `--whoami` `10-variables`: app3's overrides in the environment file got
-  `Lab__Level: '@@$APP3_LAB_LEVEL@@'` and escaped text
-  (`@@@@VERSION`, `@@@@secret:app3-api-secret/value@@@@`,
-  `@@@@$APP3_LAB_LEVEL@@@@`). Unexported, `myproduct --environment whoami`
-  stopped in its checks with nothing changed. With `Information`, then
-  `Debug`, it installed app3 each time; with `Debug` again, nothing, and
-  the fingerprint was unchanged. The running backend's
-  environment (`podman inspect`) had the value and
-  exactly `SELECT @@VERSION; @@secret:app3-api-secret/value@@
-  @@$APP3_LAB_LEVEL@@`. The file was then restored and app3 installed
-  without the lines; `10-variables-e2e` signed in again.
-- `--whoami` `10-mounts`: DEV built app3 0.1.4, which mounts
-  `/etc/app3-lab/variables.conf` into its backend with
-  `@@$APP3_LAB_MOUNT@@` and the same escaped text. Unexported,
-  `myproduct --environment whoami` stopped naming the `MOUNTS` line and
-  "environment variable APP3_LAB_MOUNT is not set", with nothing changed.
-  Exported, it installed `['app3']`, and the file read in the running
-  backend (`podman exec`) was exactly the rendered text with literal `@@`.
-  `10-mounts-e2e` and `10-check-environment` passed.
-- Every other scenario ran the changed rendering paths (settings,
-  `ENVIRONMENT`, `ConfigMap`, `MOUNTS`, image fields, the
-  unfilled-placeholder check, `init-config`) and, in `--renamed-product`,
-  the generator that now uses the product's template reader.
-
-Not covered by the lab (product and harness tests only): build-host and
-target-host values in one bundle (no demo manifest uses `@@$NAME@@`), and
-`@@@@` in `ConfigMap` or other manifest text (the demo's release files have
-none).
-
-Backlogs 84 and 85 in these runs:
-
-- `--whoami`: the bundles were built without an environment. The demo's
-  `config/whoami.yaml` (components platform, identity and app3, and
-  Identity's override with app3's API registration) was copied to PROD and
-  placed as the runtime account in the state directory
-  (`06-environment-file`, `06-whoami-environment`) before any install.
-  Every PROD install used `--environment whoami`. Then `whoami-api-registration`
-  found Identity's installed `api_secrets` naming app3. app3's own
-  generated secret, its registration (`state/apis/app3/value`) and the key
-  of Identity's installed `identity-apis` Secret were the same bytes.
-- normal and `--first-app app2`: the app1 upgrade was a neutral bundle.
-  Before its validate and install, `upgrade` placed a `lab` environment
-  file on PROD (components platform, identity, app1, app2 and help, and
-  app1's `DEMO_CONFIG_LAYER: environment-lab`), and every later install of
-  the run used `--environment lab`. After the upgrade, PROD's installed YAML
-  and the running app1 backend had `environment-lab`, app2 did not receive
-  the variable, the database held `release-v2`, and `10-persistent-after`
-  found config and credentials unchanged. Before it, and in the scenarios
-  without it, `healthy()` found the release default `defaults`.
-- In normal, `03-database-runtime` ran `environment_update_test.py`: dev's
-  `config/dev.yaml` `overrides` block reached a regular and an `always`
-  init container with their exact values.
-- `--whoami`, after the restore, app3 being Identity's API through the
-  file. Each step compared a fingerprint of every state and Quadlet file's
-  digest and each container's start time.
-  - `10-environment-plain`: `./deploy.sh install` and `myproduct app3`
-    without `--environment` were refused with option C's message, nothing
-    changed. The trigger was a named component, not an upgrade.
-  - `10-environment-records`: a damaged `app3.json` and a stray
-    `state/environment/app3` stopped `myproduct --environment whoami`,
-    `./deploy.sh install` and `myproduct app3`, nothing changed. Restored,
-    the environment command installed nothing.
-  - `10-environment-rotate`: with Identity's line on
-    `app3-api-secret/rotated` (a copy of `value`), the command installed
-    `['identity', 'app3']`. Identity's metadata, app3's record and
-    `identity-apis` followed the key, and the DEV e2e passed with
-    introspection.
-  - `10-environment-pending`: app3's install was stopped after its pending
-    record by an injected `daemon-reload` failure, and the file was changed
-    back. The command installed app3, Identity, then app3 again, no record
-    stayed pending, a repeat installed nothing, and the DEV e2e passed.
-    `10-check-environment` passed.
-
-Not covered by the lab: an option C refusal triggered by a real upgrade,
-and another secret line whose bytes differ (rotation needs both sides);
-both have product tests.
-
-As before, every scenario delivered its PROD releases as RPMs built on DEV and
-installed them with `sudo myproduct-admin <directory>` (which also prepared
-the host and retired older releases); the sibling checks found every
-`deployment/` file of each sibling's installed version trusted through
-`rpmdb` with the delivered RPM's size and digest, and every scenario's
-release-protection probe ran as the runtime account and counted only
-refusals. Every health step checked that each app container runs the image
-its installed YAML names (`podman inspect`, `ImageName` only), and the help
-and identity upgrades found the image tagged with their new `VERSION`.
-Limit (product owner, 2026-11-08): the per-container image check shows
-agreement between the installed YAML and the running container, not that the
-YAML names the intended image; only help and identity are compared with the
-scenario's own version. The runs also cover app3's trust chain through
-`MOUNTS` secret files (`07-whoami-chain-mounts`, backlog 80), app2's database
-password from a `MOUNTS` secret file with `POSTGRES_PASSWORD_FILE` in
-`ENVIRONMENT` (`07-database-auth`, backlogs 82 and 83), install stopping for a
-kept database volume without its password file and completing once it is
-back (`07-password-guard`), and the init Secret probe in
-`03-database-runtime`. The Ctrl+C message has local tests only (the lab's
-interruption closes the terminal). The harness defects found on the way to
-the earlier matrices are listed in
-[backlog 78](../BACKLOG.md#78-keep-the-acceptance-harness-in-step-with-the-product).
+- the interrupted owner-YAML rewrite retried in a new process
+  (`test_api_registrations.py`);
+- that `dev/seed-db.sh` delivers the right password (the demo's loopback
+  accepts any password);
+- build-host and target-host values in one bundle (no demo manifest uses
+  `@@$NAME@@`), and `@@@@` in `ConfigMap` or other manifest text;
+- an option C refusal triggered by a real upgrade, and a rotated secret line
+  whose bytes differ;
+- the Ctrl+C message of `deploy.sh` and `<product>-admin`. The lab now
+  observes it for `<product>` (`10-identity-install-42`, below); the other
+  interruptions close the terminal.
 
 ## Other scenarios
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--status-retry` | `status-retry-443b571` | 113 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-443b571` | 63 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-443b571` | 64 | CLEAN PASS |
+| `--status-retry` | `status-retry-01e4ded` | 119 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-01e4ded` | 63 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-01e4ded` | 64 | CLEAN PASS |
 
-Status/retry: on `443b571` (in the same batch), clean detached checkout,
-OS and Podman as the matrix, no failed or skipped step. A same-version failure stays pending
-with the old container active, a plain retry completes, and the restore
-leaves protected code unchanged.
-The `--host-setup` scenario (the `release.py` manual) was removed in backlog
-69 WP6; its last run is in the git history.
+All on `01e4ded`, same OS and Podman as above. The `--host-setup` scenario
+was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
+`docs/PRODUCTION-INSTALL.md` as before (step counts unchanged); RPM names
+and status output carried the build. These runs were read only for the pass
+result, the build in names and status, and the step counts; their journal
+lines were not inspected. Not covered: mounting a medium, the restart after
+newer tools.
 
-RPM manual (backlog 69 WP6): both on `443b571` (in the same batch as the
-matrix) with tools 0.3.7, P2 with `strict_fapolicyd: true`; in both, the
-manual steps `09-manual-runtime-environment`, `-uninstalled` and `-help` ran
-`myproduct --environment` and passed; same OS and Podman as the matrix;
-backlogs 86 and 87 added no manual command block. The five steps for backlog 85's manual steps 6, 7 and 9 are
-included. P1 is `clean-agent`, P2 the strict WP0 profile applied after the
-reset (`strict_fapolicyd: true`). In both runs every operator step ran the
-command block of `docs/PRODUCTION-INSTALL.md` literally (only its example
-values replaced), with the answers typed at the prompts and the runtime user
-logged in over real SSH without sudo: the tools with `dnf`; the admin command
-stopping in preflight with nothing changed while the account was missing,
-then installing and preparing the host, and an unchanged repeat; plain
-`dnf remove`/`rpm -e` refused; `myproduct` stopping on the missing web
-credentials, `--credentials` (kept on a repeat, a different file refused),
-then platform and help installed without new questions, a repeat restarting
-nothing and `myproduct help` restarting only help; credentials sent with
-`scp`, the warning of plain `myproduct` and `myproduct platform` taking them;
-a newer help delivered and the older one kept, `myproduct` interrupted once
-podman had loaded the new image and completed in a fresh login; the next
-admin run removing the older help and its tree with the guard still closed;
-with a tools module removed, the documented symptom, `rpm -q`, the documented
-reinstall and a working admin command; the journal lines for sharing; no
-FANOTIFY/AVC event. Backlog 85, with the manual's blocks:
-- the first delivery was `./build-rpms.sh platform help` with exactly those
-  two release RPMs and the tools RPM in `dist/delivery/`;
-- the help upgrade came from its own `dist/release-help-<version>/`;
-- `prod1.yaml` (`components: [platform, help]`) was copied with the
-  manual's `scp` line;
-- `myproduct --environment prod1` checked it in both releases ("fits
-  environment prod1");
-- `./deploy.sh uninstall` in help's release removed help with its data
-  kept;
-- the same environment command then stopped with help still listed;
-- `myproduct --environment prod1 help` installed it again.
+## Backlog 88 in these runs (`--identity-only`)
 
-Not covered: mounting a medium, the restart after newer tools.
+Identity `0.4.16-rc.2`, built on DEV:
+
+1. Build 41 from commit `513765a`, then build 42 of the same version from
+   commit `682452b` (`10-identity-build-41`, `-42`); each bundle's
+   `identity_version.txt` named its own commit's hash. Each was wrapped with
+   `./build-rpms.sh <archive>`, no config edit.
+2. Interruption (`10-identity-install-42`): plain `myproduct` ran as the
+   runtime account; SIGINT reached its process group only after build 42's
+   descriptor was published; the output was "ERROR: Interrupted; run the same
+   command again to continue", the exit code was 130 (the step fails
+   otherwise) and the step printed "PASS: myproduct interrupted after build
+   42's descriptor was published". It hit the right moment on the first
+   attempt; no timeout or "not published" failure.
+3. "PASS: build 41 completed, build 42 recorded and pending": the step
+   prints it only when status shows build 41 complete with build 42
+   recorded and a pending `install` of `identity` (the status row itself
+   was not read separately).
+4. `myproduct-admin` printed `[OK] myproduct-identity-0.4.16-rc.2-41 kept: an
+   installation of identity is unfinished`; both releases stayed.
+5. A fresh `myproduct` finished build 42 ("identity 0.4.16-rc.2 build 42
+   installed", `Pending: none`); status and the marker showed build 42.
+6. Other content under build 42 (`10-identity-other-content`) was refused by
+   `./build-rpms.sh` ("already exists with other content") and by
+   `./build-bundle.sh` ("one build number has one content").
+7. Delivery of build 41 (`10-identity-old-build`): `[OK] ... build 41 is
+   installed` while its release was there; that `myproduct-admin` run removed
+   build 41 and only it; delivered again it was refused ("older than the
+   installed identity 0.4.16-rc.2 build 42").
+8. The usual checks passed (credentials, config, database volumes, users,
+   health, login, sibling checks, `--database-check`).
+
+Build host: `dist/` is on XFS (`/home`, `ol-home`), which supports the hard
+links `bundle.py` and `rpms.py` use to publish. Not covered by the lab: a
+concurrent build of the same number, and the interruption at any other
+moment than after the descriptor. Not tested anywhere: a `dist/` without
+hard links; README names hard links as a prerequisite, and the product has
+no dedicated message for it.
 
 The protected-release and production-layout matrices and the RPM prototype
 have no run on the current code; their last runs are in the git history. The

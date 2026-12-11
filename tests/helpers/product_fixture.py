@@ -357,10 +357,10 @@ class ProductFixture(DeployFixture):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
 
-    def build_and_unpack(self):
+    def build_and_unpack(self, build=1, versions=None):
         """Build every catalog bundle, then unpack them where no source exists."""
         self.use_root(self.source)
-        bundle.build()
+        bundle.build(build=build, versions=versions, git_hash="abc1234")
         dist = self.source / "dist"
         current = (dist / "current-bundles.txt").read_text().split()
         self.releases.mkdir(exist_ok=True)

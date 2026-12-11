@@ -198,7 +198,7 @@ class RenamedProductTests(RenamedFixture):
             ],
         )
         self.assertFalse((common.STATE / "pending-operation.json").exists())
-        self.assertEqual((common.STATE / "installed/orders").read_text(), "1.0.0\n")
+        self.assertEqual((common.STATE / "installed/orders").read_text(), "1.0.0\n1\n")
 
     def test_pending_owner_work_finishes_with_a_release_that_drops_the_role(self):
         """Unfinished gateway work is completed even if the next release has no route."""
@@ -223,7 +223,7 @@ class RenamedProductTests(RenamedFixture):
             ["systemctl", "--user", "restart", "myproduct-gateway.service"], events
         )
         self.assertFalse((common.STATE / "pending-operation.json").exists())
-        self.assertEqual((common.STATE / "installed/manual").read_text(), "1.0.1\n")
+        self.assertEqual((common.STATE / "installed/manual").read_text(), "1.0.1\n1\n")
 
     def test_lost_password_with_existing_renamed_volume_is_refused(self):
         """The renamed database volume is inspected by its name before any write."""

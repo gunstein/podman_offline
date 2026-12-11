@@ -49,10 +49,13 @@ PUBLIC_KEYS = ("PUBLIC_ORIGIN", "HTTPS_PORT")
 # the gateway/identity names and the component files (derive_entries).
 # api_secrets is Identity's {API component: {"index": <n> in
 # ApiResources__<n>__ApiSecrets__0__Value, "secret": "<SECRET_FILES ID>/<key>"}}.
+# build is the delivery's build number (backlog 88): None in a source
+# descriptor, a positive integer in a bundle and in installed metadata.
 DESCRIPTOR_KEYS = (
     "name",
     "product",
     "version",
+    "build",
     "identity",
     "requires",
     "public_from",
@@ -91,18 +94,65 @@ def check_product(value, where):
         )
 
 
+# A component version (backlog 88): major.minor.patch, or a prerelease of it
+# such as 1.2.1-rc.2. tools/host.py has the same rule for the tools RPM.
+# Each number without leading zeros, so one version has one spelling.
+NUMBER = "(0|[1-9][0-9]*)"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
+# A build number: a positive decimal integer without leading zeros.
+BUILD = re.compile(r"[1-9][0-9]*")
+
+
 def version_number(value):
-    """Parse a three-part numeric version for deterministic comparisons."""
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+    """A component version's sort key; a prerelease sorts before its release.
+
+    rc.2 < rc.10 < the final version, as RPM orders 1.2.1~rc.2 (rpms.py).
+    """
+    match = VERSION.fullmatch(value) if isinstance(value, str) else None
+    if not match:
         raise common.DeployError(
-            "Versions must contain three numeric parts: major.minor.patch"
+            f"Invalid version {value!r}: use major.minor.patch, or a prerelease "
+            "such as 1.2.1-rc.2"
         )
-    return tuple(int(part) for part in value.split("."))
+    major, minor, patch, label, number = match.groups()
+    numbers = (int(major), int(minor), int(patch))
+    if label is None:
+        return numbers + (1, "", 0)
+    return numbers + (0, label, int(number))
+
+
+def build_number(value, where):
+    """Accept a build number: a positive integer, as given or as decimal text."""
+    if isinstance(value, str) and BUILD.fullmatch(value):
+        return int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    raise common.DeployError(
+        f"{where}: invalid build number {value!r}; use a positive whole number "
+        "without leading zeros"
+    )
+
+
+def delivery_text(version, build):
+    """How a delivery is named to the operator: 1.2.1-rc.2 build 42."""
+    return f"{version} build {build}"
+
+
+def release_name(descriptor):
+    """<product>-<component>-<version>-<build>: a delivery's archive, tree and RPM name."""
+    return "-".join(
+        [
+            descriptor["product"],
+            descriptor["name"],
+            descriptor["version"],
+            str(descriptor["build"]),
+        ]
+    )
 
 
 def compatible_range(version):
     """Declare a compatible major series, or minor series while the dependency is 0.x."""
-    major, minor, _ = version_number(version)
+    major, minor = version_number(version)[:2]
     upper = f"{major + 1}.0.0" if major else f"0.{minor + 1}.0"
     return {"min": version, "before": upper}
 
@@ -640,16 +690,33 @@ def component_directory(root, name):
     return directory
 
 
-def source_descriptors(root, env_overrides=None):
+def source_descriptors(root, env_overrides=None, versions=None):
     """Compile every catalog entry into a descriptor, checking its source files.
 
-    env_overrides: as for load_catalog.
+    env_overrides: as for load_catalog. versions: {component: version} given
+    to a production build (backlog 88); every other component's version is
+    its components/<id>/VERSION. Dependency ranges come from the same
+    versions. The build number is None here; bundle.py sets it.
     """
     catalog = load_catalog(root, env_overrides)
     product = catalog_document(root)[1]["product"]
+    given = dict(versions or {})
+    for name in sorted(set(given) - set(catalog)):
+        raise common.DeployError(
+            f"--version {name}: not a component of bundles.yaml; components: "
+            + ", ".join(catalog)
+        )
+    for name, version in given.items():
+        try:
+            version_number(version)
+        except common.DeployError as error:
+            raise common.DeployError(f"--version {name}: {error}") from None
     versions = {}
     for name, entry in catalog.items():
         component_directory(root, name)
+        if name in given:
+            versions[name] = given[name]
+            continue
         version_path = confined_file(
             root, "components/" + name + "/VERSION", "Component version"
         )
@@ -667,6 +734,7 @@ def source_descriptors(root, env_overrides=None):
             "name": name,
             "product": product,
             "version": versions[name],
+            "build": None,
             # The catalog's Identity: a target environment derives the API
             # roles from it (environment_descriptor).
             "identity": catalog_document(root)[1].get("identity"),
@@ -697,6 +765,9 @@ def check_descriptor(data, where):
         check_id(data["identity"], f"{where}: identity")
     check_product(data["product"], f"{where}: product")
     version_number(data["version"])
+    if isinstance(data["build"], str):
+        raise common.DeployError(f"{where}: build must be a number")
+    build_number(data["build"], f"{where}: build")
     requires = data["requires"]
     if not isinstance(requires, dict):
         raise common.DeployError(f"{where}: requires must be a map")
@@ -877,10 +948,52 @@ def uninstalled_components(state):
     return names
 
 
+def delivery_record(version, build):
+    """The text of an installed marker or uninstall record: version, then build."""
+    return f"{version}\n{build}\n"
+
+
+def installed_delivery(state, name):
+    """(version, build) of the completed install, or None while not installed.
+
+    The marker state/installed/<id> holds the version and the build number on
+    two lines (delivery_record); anything else is refused.
+    """
+    marker = state / "installed" / name
+    if not marker.is_file():
+        return None
+    return read_delivery(marker, "installed marker")
+
+
+def uninstalled_delivery(state, name):
+    """(version, build) an explicit uninstall removed, from its record, or None.
+
+    The record is written before the marker is removed, so a retry once the
+    marker is gone still knows what it removed. An empty record (one line)
+    names no delivery.
+    """
+    record = uninstalled_path(state, name)
+    if record.read_text(encoding="utf-8") == "\n":
+        return None
+    return read_delivery(record, "uninstall record")
+
+
+def read_delivery(path, what):
+    """(version, build) from the two lines of delivery_record; anything else is refused."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        if len(lines) != 2:
+            raise common.DeployError("two lines expected")
+        version_number(lines[0])
+        return lines[0], build_number(lines[1], str(path))
+    except common.DeployError:
+        raise common.DeployError(f"Invalid {what} {path}") from None
+
+
 def installed_version(state, name):
     """Return the completed install's version, or None while not installed."""
-    marker = state / "installed" / name
-    return marker.read_text().strip() if marker.is_file() else None
+    delivery = installed_delivery(state, name)
+    return delivery[0] if delivery else None
 
 
 def load_installed_metadata(state):

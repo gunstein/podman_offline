@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import subprocess
+import tarfile
 import tempfile
 import types
 import unittest
@@ -310,21 +311,32 @@ class RegistryTests(unittest.TestCase):
                 server.running = False
             elif args[0] == "date":
                 return "2026-10-13T10:00:00Z\n", ""
-            elif args == ["python3", "bundle.py"]:
+            elif args in (registry.BUNDLE, registry.FAILING_BUNDLE):
                 assert cwd is not None and env is not None
                 image = yaml.safe_load((cwd / registry.MANIFEST).read_text())[
                     "spec"
                 ]["containers"][0]["image"]
                 log = Path(env["REGISTRY_COMMAND_LOG"])
+                build = args[args.index("--build") + 1]
+                release = registry.RELEASE[: -len("-1")] + "-" + build
+                archive = cwd / "dist" / (release + "-offline.tar.gz")
+                if archive.exists():
+                    # bundle.py's guard: a build is published once.
+                    self.assertTrue(expected_failure)
+                    log.write_text("")
+                    return "", "ERROR: " + archive.name + " already exists\n"
                 if "/acceptance/missing:" in image or not server.running:
                     self.assertTrue(expected_failure)
                     log.write_text("pull\n")
                     return "", "ERROR: Cannot pull " + image + "; check podman login\n"
                 cache.add(image)
                 log.write_text("pull\nsave\n")
-                path = cwd / "build/bundle" / registry.RELEASE / "images"
-                path.mkdir(parents=True)
-                (path / "images.txt").write_text(image + "\n")
+                archive.parent.mkdir(exist_ok=True)
+                listing = (image + "\n").encode()
+                with tarfile.open(str(archive), "w:gz") as tar:
+                    info = tarfile.TarInfo(release + "/images/images.txt")
+                    info.size = len(listing)
+                    tar.addfile(info, io.BytesIO(listing))
             elif args == ["bash", "dev/pull-images.sh"]:
                 assert env is not None
                 Path(env["REGISTRY_COMMAND_LOG"]).write_text("pull\n")
@@ -366,7 +378,8 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(certificate.exists())
         self.assertIn(["bash", "dev/build-images.sh"], calls)
         self.assertIn(["bash", "dev/pull-images.sh"], calls)
-        self.assertEqual(calls.count(["python3", "bundle.py"]), 3)
+        self.assertEqual(calls.count(registry.BUNDLE), 1)
+        self.assertEqual(calls.count(registry.FAILING_BUNDLE), 2)
         self.assertNotIn(["podman", "build"], [args[:2] for args in calls])
         self.assertIn("zero builds", self.out.getvalue())
 

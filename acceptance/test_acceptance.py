@@ -623,7 +623,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         )
         (self.root / "tools").mkdir(exist_ok=True)
         (self.root / "tools/shop-tools-0.3.2-1.noarch.rpm").touch()
-        (self.root / "releases/shop-worker-1.2.3").mkdir(parents=True, exist_ok=True)
+        (self.root / "releases/shop-worker-1.2.3-1").mkdir(parents=True, exist_ok=True)
         stubs = (
             "rpm() { [[ $1 == -q ]] && return "
             + ("0" if tools_installed else "1")
@@ -632,9 +632,9 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             ' [[ $1 == shop-admin ]] && return "$admin_status"; return 0; }\n'
         )
         prefix = (
-            "set -eu\nproduct_name=shop\nbundle=worker\nversion=1.2.3\n"
+            "set -eu\nproduct_name=shop\nbundle=worker\nversion=1.2.3\nbuild=1\n"
             "service_user=shop-ops\nport=9443\nbase=" + shlex.quote(str(self.root))
-            + "\nproduct=" + shlex.quote(str(self.root / "releases/shop-worker-1.2.3"))
+            + "\nproduct=" + shlex.quote(str(self.root / "releases/shop-worker-1.2.3-1"))
             + "\ncalls=" + shlex.quote(str(self.root / "calls"))
             + "\nadmin_status=" + str(admin_status) + "\n"
         )  # fmt: skip
@@ -652,7 +652,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         """Backlog 69 WP6: the matrix installs each release RPM as the manual does."""
         result, calls = self.admin_calls("prepare_release")
         self.assertEqual(result.returncode, 0, result.stderr)
-        delivery = str(self.root / "rpm-worker-1.2.3")
+        delivery = str(self.root / "rpm-worker-1.2.3-1")
         self.assertEqual(
             calls,
             [
@@ -683,7 +683,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         """Confirm the upgrade order and reuse of the original passwords."""
         self.harness.meta["version"] = "0.1.0"
         self.harness.meta["platform_version"] = "0.1.0"
-        self.harness.meta["identity_version"] = "0.1.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.1.0"}
         self.harness.persistent_before = self.state_fixture()
         self.harness.guest = mock.Mock(return_value=json.dumps(self.state_fixture()))
         self.harness.transfer = mock.Mock()
@@ -711,7 +711,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         """Confirm a stop before e2e when the upgrade changes persistent state."""
         self.harness.meta["version"] = "0.1.0"
         self.harness.meta["platform_version"] = "0.1.0"
-        self.harness.meta["identity_version"] = "0.1.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.1.0"}
         self.harness.persistent_before = self.state_fixture()
         self.harness.guest = mock.Mock(return_value=json.dumps(self.state_fixture("b")))
         self.harness.transfer = mock.Mock()
@@ -727,7 +727,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         """Confirm that a failed upgrade stops later checks."""
         self.harness.meta["version"] = "0.1.0"
         self.harness.meta["platform_version"] = "0.1.0"
-        self.harness.meta["identity_version"] = "0.1.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.1.0"}
         self.harness.transfer = mock.Mock()
         self.harness.record_bundles = mock.Mock()
         self.harness.guest = mock.Mock(
@@ -817,7 +817,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         """Confirm that prod checks are repeated after reboot and upgrade."""
         self.harness.meta["version"] = "0.1.0"
         self.harness.meta["platform_version"] = "0.1.0"
-        self.harness.meta["identity_version"] = "0.1.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.1.0"}
         self.harness.readiness = mock.Mock()
         self.harness.reset = mock.Mock()
         self.harness.source = mock.Mock()
@@ -886,16 +886,22 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             "10-platform-final-siblings",
             "10-identity-siblings-before",
             "10-identity-before",
-            "10-identity-build",
-            "10-identity-transfer",
-            "10-identity-install",
-            "10-identity-image-data",
-            "10-identity-siblings-after",
+            "10-identity-build-41",
+            "10-identity-transfer-41",
+            "10-identity-install-41",
+            "10-identity-image-data-41",
+            "10-identity-siblings-after-41",
+            "10-identity-build-42",
+            "10-identity-transfer-42",
+            "10-identity-install-42",
+            "10-identity-image-data-42",
+            "10-identity-siblings-after-42",
+            "10-identity-other-content",
             "10-identity-persistent",
             "10-identity-e2e",
             "10-identity-markers",
             "10-identity-database",
-            "10-identity-retire",
+            "10-identity-old-build",
             "10-identity-final-siblings",
             "10-database-auth",
             "10-uninstall-app1",
@@ -1045,10 +1051,10 @@ done
                 elif failure == "missing-image":
                     del files["images/images.tar"]
                 files["checksums.sha256"] = checksums.encode()
-                archive = registry / "myproduct-registry-0.0.0-offline.tar.gz"
+                archive = registry / "myproduct-registry-0.0.0-1-offline.tar.gz"
                 with tarfile.open(str(archive), "w:gz") as output:
                     for name, value in files.items():
-                        member = tarfile.TarInfo("myproduct-registry-0.0.0/" + name)
+                        member = tarfile.TarInfo("myproduct-registry-0.0.0-1/" + name)
                         member.size = len(value)
                         output.addfile(member, io.BytesIO(value))
                 archive.with_name(archive.name + ".sha256").write_text(
@@ -1085,18 +1091,18 @@ as_product() {
                     )
                     self.assertTrue(
                         (
-                            registry / "myproduct-registry-0.0.0/images/images.tar"
+                            registry / "myproduct-registry-0.0.0-1/images/images.tar"
                         ).is_file()
                     )
                     self.assertFalse(
-                        (registry / "myproduct-registry-0.0.0/scripts").exists()
+                        (registry / "myproduct-registry-0.0.0-1/scripts").exists()
                     )
 
     def test_launcher_denial_stops_before_markers_hang_or_reboot(self):
         """Stop immediately at the first pre-reboot launcher audit failure."""
         self.harness.meta["version"] = "0.1.0"
         self.harness.meta["platform_version"] = "0.1.0"
-        self.harness.meta["identity_version"] = "0.1.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.1.0"}
         for name in (
             "readiness",
             "reset",
@@ -1154,7 +1160,7 @@ as_product() {
         self.harness.private.mkdir(mode=0o700)
         self.harness.meta["version"] = "0.1.0"
         self.harness.meta["platform_version"] = "0.1.0"
-        self.harness.meta["identity_version"] = "0.1.0"
+        self.harness.meta["bundles_built"] = {"identity": "0.1.0"}
         self.harness.cfg = {
             "SSH_USER": "operator",
             "PROD_IP": "192.0.2.2",

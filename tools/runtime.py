@@ -15,7 +15,7 @@ across releases):
 1. deploy.sh init-layout: the account's bootstrap file.
 2. deploy.sh status --json: what is installed and what is pending.
 3. A pending install is finished first and the status read again; then each
-   component not installed in its release's version, in order; a completed
+   component not installed in its release's version and build, in order; a completed
    one is skipped (with --environment, only when it already has the
    environment's effect, below). With <component>,
    only that one, also when it is complete, so a changed config.yaml takes
@@ -254,10 +254,14 @@ def environment_installs(state):
     return result
 
 
-def complete(report, name, version):
-    """Whether the status report has name's install completed in version."""
+def complete(report, name, package):
+    """Whether the status report has name's install completed in package's version and build."""
     item = {item["name"]: item for item in report["components"]}.get(name)
-    return bool(item and item["complete"] and item["version"] == version)
+    return bool(
+        item
+        and item["complete"]
+        and (item["version"], item["build"]) == (package.version, package.build)
+    )
 
 
 def check_no_pending_uninstall(report):
@@ -272,7 +276,7 @@ def check_no_pending_uninstall(report):
 
 
 def selected(
-    report, order, versions, component, product, removed, environment=None, say=True
+    report, order, packages, component, product, removed, environment=None, say=True
 ):
     """The components to install, in order: the named one, or the incomplete ones.
 
@@ -294,9 +298,9 @@ def selected(
                     f"[OK] {name} was uninstalled; run {product} {name} to install "
                     "it again"
                 )
-        elif complete(report, name, versions[name]) and not environment:
+        elif complete(report, name, packages[name]) and not environment:
             if say:
-                log.info(f"[OK] {name} {versions[name]} is installed")
+                log.info(f"[OK] {name} {host.delivery(packages[name])} is installed")
         else:
             targets.append(name)
     return targets
@@ -531,7 +535,7 @@ def install(product, args):
         # before init-layout writes the bootstrap file.
         for component in order:
             deployed(found[component][1], "check-environment", args.environment)
-    versions = {name: found[name][0].version for name in order}
+    packages = {name: found[name][0] for name in order}
     removed = uninstalled(host.LIB / product / "state")
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
@@ -547,7 +551,7 @@ def install(product, args):
         # drop what it gave a component; stop before the first change.
         recorded = environment_installs(host.LIB / product / "state")
         planned = selected(
-            report, order, versions, args.component, product, removed, say=False
+            report, order, packages, args.component, product, removed, say=False
         )
         for name in planned:
             if name in recorded:
@@ -581,7 +585,7 @@ def install(product, args):
         move_credentials(product, component)
         deployed(path, "install", *option)
         done.append(component)
-        log.info(f"[OK] {component} {package.version} installed")
+        log.info(f"[OK] {component} {host.delivery(package)} installed")
 
     # An unfinished install is finished first, then the status is read again,
     # so every component is then decided in order (Identity before its APIs),
@@ -595,7 +599,7 @@ def install(product, args):
         install_component(pending["component"])
         report = status_report(first)
     targets = selected(
-        report, order, versions, args.component, product, removed, args.environment
+        report, order, packages, args.component, product, removed, args.environment
     )
     for component in targets:
         package, path, _ = found[component]
@@ -603,11 +607,11 @@ def install(product, args):
         if (
             args.environment
             and not args.component
-            and complete(report, component, package.version)
+            and complete(report, component, package)
             and applied(path, args.environment)
         ):
             log.info(
-                f"[OK] {component} {package.version} is installed with environment "
+                f"[OK] {component} {host.delivery(package)} is installed with environment "
                 f"{args.environment}"
             )
             continue

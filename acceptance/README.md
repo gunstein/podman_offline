@@ -107,7 +107,8 @@ controller as the runtime user's laptop (`scp`), or as a declared substitute
 (the lab copies the delivery to a directory instead of mounting a medium,
 which the manual allows). A block runs literally; only the manual's example
 values are replaced, and a changed step ID or example table stops the run.
-The RPMs come from `./build-rpms.sh platform help`: its `dist/delivery/` must
+The RPMs come from `./build-rpms.sh` given the platform and help archives
+(build 1): its `dist/delivery/` must
 hold exactly those two release RPMs and the tools RPM, and `05-transfer-rpms`
 delivers that directory (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
@@ -258,8 +259,27 @@ pending lab commands. `database-runtime` now starts with a disposable direct
 `kube play` and Quadlet env/file/update probe. Renamed-product runs execute the
 same probe before generating `shop`, and validate renamed template references.
 
-`--identity-only` installs Identity built from the current code, then upgrades
-it to a newer build of the same code without any config edit. Credential bytes,
+`--identity-only` installs Identity built from the current code, with app1's
+dependency range built for an explicit Identity prerelease version
+(`./build-bundle.sh --build 1 --version identity=<next patch>-rc.2`; the
+recorded range must be exactly that version's), then upgrades Identity to
+that version as build 41 and to build 42 of the same version, each built the
+ordinary component-only way (`--build`, `--version`) from its own commit,
+whose short hash its `identity_version.txt` must name, and wrapped with
+`./build-rpms.sh <archive>`, without any config edit (backlog 88). The
+ordinary `<product>` command, run as the runtime account, is first
+interrupted (Ctrl+C to its process group) once build 42's descriptor is
+published; the run fails if the descriptor is never seen or the command ends
+first, and its output is printed only after a check that it holds no
+database password. Status must show build 41 completed and 42 recorded with
+an Identity install pending, and the administrator command run then must
+print `kept: an installation of identity is unfinished` for build 41 and
+keep both releases; a fresh `<product>` run finishes 42, which must
+report `<version> build 42` in status and marker. Another content under
+build 42 is refused by both `./build-rpms.sh` and `./build-bundle.sh`; the
+build 41 delivery is then reported as installed while its release is
+present, that run retires 41 and only 41, and delivered again it is refused
+as older than build 42 (decision 6). Credential bytes,
 config, database volumes, users, health, login and sibling checks remain
 required; after the upgrade it verifies the new installed image using
 `--database-check`.
@@ -284,7 +304,10 @@ copies it, with the tools RPM, to PROD; the install step then installs it with
 `sudo <product>-admin <directory> --user <account> --port <port>`, which
 also prepares the host on its first run and removes an older release once a
 newer one is completed. Bundle signatures are not used in phase 1; DEV builds
-unsigned bundles.
+unsigned bundles. Every release is build 1 (`HARNESS_BUILD` in
+`acceptance.py`, `remote.sh`'s default) except the Identity builds 41 and 42
+above, so release directories and RPMs are named
+`<product>-<component>-<version>-1`.
 
 ---
 

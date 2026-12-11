@@ -64,7 +64,7 @@ before, so targets never derive anything themselves.
 ### Product name
 
 `product:` names everything the installation creates: the bundle archives
-`<product>-<id>-<version>-offline.tar.gz`, the installation root
+`<product>-<id>-<version>-<build>-offline.tar.gz`, the installation root
 `/var/lib/<product>` with the bootstrap file `~/.<product>/<product>.env` of the
 explicitly chosen runtime account (backlog 64), the units `<product>-<id>.service` with their Quadlet
 files, and the shared network `<product>`. It is compiled into every
@@ -110,7 +110,9 @@ Manifests inside a component keep their file order.
 Each bundle records a version range for every dependency, computed from that
 dependency's version when the bundle is built: the same minor series while the
 version is 0.x (`0.4.2` gives `{min: 0.4.2, before: 0.5.0}`), otherwise the same
-major series. Install refuses a missing or incompatible dependency, and an
+major series. The dependency's version is its effective version for this
+build (`--version`, else its `VERSION`), so a prerelease such as
+`1.4.0-rc.2` gives `{min: 1.4.0-rc.2, before: 2.0.0}`. Install refuses a missing or incompatible dependency, and an
 upgrade that would break the recorded range of an installed dependent.
 Uninstall refuses while an installed component still requires it.
 
@@ -118,15 +120,23 @@ Uninstall refuses while an installed component still requires it.
 
 Each component must contain `components/<id>/VERSION` with one
 `major.minor.patch` version. This is its only source version; `version_file`
-is not accepted in `bundles.yaml`. Components released together keep the same
+is not accepted in `bundles.yaml`. `./build-bundle.sh --version
+<component>=<version>` replaces it for one build, for example a prerelease
+`1.3.0-rc.2`; accepted versions are `X.Y.Z` and `X.Y.Z-<label>.<n>` (a
+lowercase label; no number with a leading zero, so one version has one
+spelling), ordered as `rc.2 < rc.10 <
+1.3.0`. Every build also has a required build number (`--build`), so the
+delivery identity is component, version and build, and builds are ordered by
+version, then build (backlog 88). Components released together keep the same
 number in their separate files. Missing, invalid or escaping version files are
-refused before building. Each bundle retains an informational root `VERSION`;
+refused before building. Each bundle retains an informational root `VERSION`
+and `<component>_version.txt` (`<version>.<git hash>`, then the build time);
 installed metadata stores its compiled version, so existing installations need
 no migration.
 
 Every install renders and restarts the component again, also at the same
-version, so a changed `config.yaml` or a replaced credential takes effect by
-installing again. An older version than the installed one is refused
+version and build, so a changed `config.yaml` or a replaced credential takes effect by
+installing again. An older version or build than the installed one is refused
 (backlog 77 removed the earlier `upgrade:` choice).
 
 ### Public settings
@@ -212,7 +222,7 @@ redirect URIs, so they cannot be renamed:
 | `SECRET_TEMPLATES` | Refused in every config file; the platform's internal name for the Secrets it renders from `ENVIRONMENT` and `MOUNTS` |
 | `ENVIRONMENT`, `MOUNTS` | Each container's environment and mounted files; only in the release's `config.defaults.yaml`, never in the operator's `config.yaml` or a dev file |
 | `overrides` | Only in `config/dev.yaml` and a target environment file `/var/lib/<product>/state/<environment>.yaml`: per-component `ENVIRONMENT` overrides ([environment overrides](#environment-overrides-the-targets-environment-file)); never a setting |
-| `COMPONENT_VERSION` | Only in a container `image`: the component's `VERSION` ([image versions](#image-versions-configimagesyaml)) |
+| `COMPONENT_VERSION` | Only in a container `image`: the component's version (`--version`, else `VERSION`) ([image versions](#image-versions-configimagesyaml)) |
 | Any other name, e.g. `PUBLIC_MY_SETTING` | Only replaces `@@NAME@@` in its own component |
 
 A name in `config/images.yaml` is an image variable and cannot also be a
@@ -509,20 +519,24 @@ same command again.
 
 #### Deliveries
 
-`./build-rpms.sh [<component> ...]` builds the release RPMs (or reuses one
-that already wraps the same content) and writes `dist/delivery/` with
+`./build-rpms.sh [<archive> ...]` wraps exactly the bundle archives it is
+given (by default those of the last full `./build-bundle.sh`,
+`dist/current-bundles.txt`) as release RPMs (or reuses one that already wraps
+the same content) and writes `dist/delivery/` with
 exactly that run's RPMs and the tools RPM: the directory the supplier
 delivers, with all components or only those a customer needs.
-`dist/rpm/` keeps every RPM ever built and is never delivered. One version
+`dist/rpm/` keeps every RPM ever built, is the record of what each build
+contains (product owner, 2026-12-10; a build job that starts from a clean
+checkout keeps or restores it first) and is never delivered. One build
 has one content: an existing RPM is reused only while it wraps the
 component's current content, recorded beside it as `<rpm>.bundle.sha256`
 (every file of the release, including its own `deploy.sh`, `deployment/`,
 `scripts/` and `quadlet/`; its descriptor without the dependency version
 ranges a dependency's new version changes; and its images' IDs and layer
 digests from `images.tar`; for the tools RPM, its files). A change to the
-shared code therefore needs a new VERSION of every component delivered
-with it. Other content under the same version is refused with "give ... a new
-VERSION". A refused or failed run leaves no delivery directory.
+shared code therefore needs a new build of every component delivered
+with it. Other content under the same build is refused with "give ... a new
+build number"; the tools RPM needs a new `tools/VERSION`. A refused or failed run leaves no delivery directory.
 
 ### Files with secrets: `MOUNTS`
 
@@ -1130,8 +1144,9 @@ POSTGRES_VER: '17.11'
   Values are
   nonempty text: quote a value YAML would read as a number (`'17.11'`). A
   value may hold a registry host with port and path, not only a tag.
-- `@@COMPONENT_VERSION@@` is built in: the component's own `VERSION`, for an
-  image released together with its component.
+- `@@COMPONENT_VERSION@@` is built in: the component's version for this build
+  (`--version`, else its `VERSION`), for an image released together with its
+  component.
 - `@@$NAME@@` (an image field, or inside a `config/images.yaml` value) is the
   variable of the building process ([environment variables](#environment-variables-name)):
   the bundle ships the literal result.
@@ -1153,9 +1168,9 @@ POSTGRES_VER: '17.11'
 
 To change an image, edit `config/images.yaml` (or `VERSION` for a
 `@@COMPONENT_VERSION@@` image), then run `dev/pull-images.sh` and
-`dev/dev.sh up`. A release whose images changed is delivered with a new
-component `VERSION`: the publication refuses a changed archive for a version
-that already exists.
+`dev/dev.sh up`. A release whose images changed is delivered as a new build:
+the publication refuses a changed archive for a build that already exists, so
+a published image tag must stay immutable.
 
 ## Manifest resource kinds
 
@@ -1267,9 +1282,9 @@ components: [platform, identity, app1, app2, app3, help, reports]
 ```
 
 No Python or shell file changes. `./deploy.sh prepare` and `dev/dev.sh up` start
-it; `./build-bundle.sh` pulls the image, saves it in
-`dist/<product>-reports-<version>-offline.tar.gz` and lists it in
-`dist/current-bundles.txt`; `./build-bundle.sh reports` builds only that bundle
+it; `./build-bundle.sh --build <n>` pulls the image, saves it in
+`dist/<product>-reports-<version>-<build>-offline.tar.gz` and lists it in
+`dist/current-bundles.txt`; `./build-bundle.sh --build <n> reports` builds only that bundle
 and leaves the list unchanged. On the target: `./deploy.sh init-config reports`,
 prepare any credentials, then `./deploy.sh install` from that bundle. Installing
 it restarts `reports` and `platform`.
@@ -1282,7 +1297,7 @@ A worker without a gateway needs only the manifest and its ID in the list.
    This stops only what the last prepare rendered and keeps volumes.
 2. Remove its ID from the catalog list and `components/<id>/` (and identity's
    `ApiResources__<n>__ApiSecrets__0__Value` line if it was an API). A remaining reference fails before any write and names the declaration.
-3. `./deploy.sh validate`, `dev/dev.sh up` and `./build-bundle.sh`. The service is gone from
+3. `./deploy.sh validate`, `dev/dev.sh up` and `./build-bundle.sh --build <n>`. The service is gone from
    `build/install.yaml`, the dev route/client imports and
    `dist/current-bundles.txt`. Older archives stay in `dist/` for hosts that
    still run the service; `current-bundles.txt` names only the current product.

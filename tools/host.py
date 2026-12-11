@@ -28,14 +28,22 @@ ETC = Path("/etc")
 RELEASE_PATH = "/var/lib/{product}/releases/{name}"
 
 ID = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# A component version, as deployment.catalog.VERSION (backlog 88): 1.2.1 or
+# a prerelease such as 1.2.1-rc.2; the tools RPM does not ship catalog.py.
+# Each number without leading zeros, so one version has one spelling.
+NUMBER = "(0|[1-9][0-9]*)"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
+# A build number, as deployment.catalog.BUILD: the release RPM's Release.
+BUILD = re.compile(r"[1-9][0-9]*")
 # An environment file's name, state/<name>.yaml: deployment.common.PRODUCT's rule.
 ENVIRONMENT = re.compile(r"[a-z]([a-z0-9-]{0,30}[a-z0-9])?")
 
 # One RPM file or installed package of this product. component is "" for the
-# tools package; file is a private copy of a delivered RPM, or None.
-Package = namedtuple("Package", "name version component file")
-QUERY = "%{NAME} %{VERSION} %{FILENAMES}\n"
+# tools package; version is the component version (1.2.1-rc.2, written
+# 1.2.1~rc.2 in the RPM's Version) and build the RPM's Release as a number;
+# file is a private copy of a delivered RPM, or None.
+Package = namedtuple("Package", "name version build component file")
+QUERY = "%{NAME} %{VERSION} %{RELEASE} %{FILENAMES}\n"
 
 
 class ToolError(Exception):
@@ -70,7 +78,25 @@ def product_name():
 
 
 def version_key(version):
-    return tuple(int(part) for part in version.split("."))
+    """Sort key of a version, as deployment.catalog.version_number: rc.2 < rc.10 < final."""
+    match = VERSION.fullmatch(version)
+    if match is None:  # package() accepts only versions that match
+        raise ToolError(f"Invalid version {version!r}")
+    major, minor, patch, label, number = match.groups()
+    numbers = (int(major), int(minor), int(patch))
+    return numbers + ((1, "", 0) if label is None else (0, label, int(number)))
+
+
+def package_key(package):
+    """Version first, then build number (backlog 88)."""
+    return version_key(package.version), package.build
+
+
+def delivery(package):
+    """How a delivery is named to the operator: 1.2.1-rc.2 build 42; the tools by version."""
+    if not package.component:
+        return package.version
+    return f"{package.version} build {package.build}"
 
 
 def ask(question, default, option):
@@ -107,32 +133,35 @@ def prepared_account(product):
     return pwd.getpwuid(state.lstat().st_uid)
 
 
-def component_of(product, name, version, first_file):
-    """'' for the tools package, the component for a release, None otherwise."""
+def package(product, line, file=None):
+    """A Package from one QUERY line, or None when it is not this product's.
+
+    The tools package is <product>-tools. A release is
+    <product>-<component>-<version>-<build> (rpms.py) with Version the
+    component version ("~" for its prerelease "-"), Release the build and
+    its tree at RELEASE_PATH; anything else is not this product's release.
+    """
+    name, rpm_version, release, first_file = (line.split(" ", 3) + ["", "", ""])[:4]
+    version = rpm_version.replace("~", "-")
+    if not VERSION.fullmatch(version) or not BUILD.fullmatch(release):
+        return None
     if name == product + "-tools":
-        return ""
-    prefix, suffix = product + "-", "-" + version
-    if not (
-        VERSION.fullmatch(version) and name.startswith(prefix) and name.endswith(suffix)
-    ):
+        return Package(name, version, int(release), "", file)
+    prefix, suffix = product + "-", f"-{version}-{release}"
+    if not (name.startswith(prefix) and name.endswith(suffix)):
         return None
     component = name[len(prefix) : -len(suffix)]
     if ID.fullmatch(component) and first_file == RELEASE_PATH.format(
         product=product, name=name
     ):
-        return component
+        return Package(name, version, int(release), component, file)
     return None
 
 
 def installed(product):
     """This product's installed packages, from the RPM database."""
-    packages = []
-    for line in run(["rpm", "-qa", "--queryformat", QUERY]).stdout.splitlines():
-        name, version, first_file = (line.split(" ", 2) + ["", ""])[:3]
-        component = component_of(product, name, version, first_file)
-        if component is not None:
-            packages.append(Package(name, version, component, None))
-    return packages
+    lines = run(["rpm", "-qa", "--queryformat", QUERY]).stdout.splitlines()
+    return [p for p in (package(product, line) for line in lines) if p is not None]
 
 
 def newest_releases(packages):
@@ -141,8 +170,7 @@ def newest_releases(packages):
     for package in packages:
         current = newest.get(package.component)
         if package.component and (
-            current is None
-            or version_key(package.version) > version_key(current.version)
+            current is None or package_key(package) > package_key(current)
         ):
             newest[package.component] = package
     return newest

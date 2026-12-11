@@ -48,21 +48,26 @@ class FakeReleases:
     def __init__(self, lib):
         self.lib = lib
         self.rpm_lines = []
-        self.installed = {}  # component -> version completed
+        self.releases = {}  # release directory name -> (component, version, build)
+        self.installed = {}  # component -> (version, build) completed
         self.pending = None
         self.fail = set()  # components whose install fails
         self.check_fail = set()  # components whose check-environment fails
         self.changed = set()  # completed components whose environment changed
         self.calls = []
 
-    def add(self, component, version, descriptor=None):
-        name = f"cedar-{component}-{version}"
+    def add(self, component, version, descriptor=None, build=1):
+        name = f"cedar-{component}-{version}-{build}"
         release = self.lib / "cedar/releases" / name
         release.mkdir(parents=True)
         (release / "bundle.yaml").write_text(
             yaml.safe_dump(descriptor or DESCRIPTORS[component])
         )
-        self.rpm_lines.append(f"{name} {version} /var/lib/cedar/releases/{name}\n")
+        self.releases[name] = (component, version, build)
+        rpm_version = version.replace("-", "~")
+        self.rpm_lines.append(
+            f"{name} {rpm_version} {build} /var/lib/cedar/releases/{name}\n"
+        )
 
     def command(self, arguments, **kwargs):
         args = list(map(str, arguments))
@@ -76,8 +81,8 @@ class FakeReleases:
             return done("192.0.2.1 via 10.0.0.1 dev eth0 src 10.0.0.5 uid 1000\n")
         if args[0] != "bash" or not args[1].endswith("/deploy.sh"):
             raise AssertionError("Unexpected host command: " + str(args))
-        release = Path(args[1]).parent.name  # cedar-<component>-<version>
-        component, version = release[len("cedar-") :].rsplit("-", 1)
+        component, *delivery = self.releases[Path(args[1]).parent.name]
+        delivery = tuple(delivery)
         command = args[2:]
         self.calls.append((component, command))
         if command == ["status", "--json"]:
@@ -86,8 +91,13 @@ class FakeReleases:
                     {
                         "product": "cedar",
                         "components": [
-                            {"name": name, "version": done_version, "complete": True}
-                            for name, done_version in self.installed.items()
+                            {
+                                "name": name,
+                                "version": completed[0],
+                                "build": completed[1],
+                                "complete": True,
+                            }
+                            for name, completed in self.installed.items()
                             if not self.pending or self.pending["component"] != name
                         ],
                         "pending": self.pending,
@@ -99,7 +109,7 @@ class FakeReleases:
                 return done(status=1)
             if command[-1] == "--json":
                 applied = (
-                    self.installed.get(component) == version
+                    self.installed.get(component) == delivery
                     and component not in self.changed
                 )
                 return done(json.dumps({"applied": applied, "component": component}))
@@ -117,7 +127,7 @@ class FakeReleases:
             if component in self.fail:
                 self.pending = {"operation": "install", "component": component}
                 return done(status=1)
-            self.installed[component] = version
+            self.installed[component] = delivery
             self.changed.discard(component)
             # deploy.sh install removes the uninstall record (backlog 85).
             record = self.lib / "cedar/state/uninstalled" / component
@@ -249,7 +259,9 @@ class RuntimeTests(unittest.TestCase):
             self.releases.commands(), ["status --json", "init-layout", "status"]
         )
         for name in ("web", "api", "worker"):
-            self.assertIn(f"[OK] {name} 1.0.0 is installed", self.stdout.getvalue())
+            self.assertIn(
+                f"[OK] {name} 1.0.0 build 1 is installed", self.stdout.getvalue()
+            )
 
     def test_the_first_run_asks_with_suggestions(self):
         terminal = mock.Mock(isatty=mock.Mock(return_value=True))
@@ -305,7 +317,21 @@ class RuntimeTests(unittest.TestCase):
         self.releases.add("api", "1.1.0")
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
         self.assertEqual(self.releases.commands("api"), ["install"])
-        self.assertEqual(self.releases.installed["api"], "1.1.0")
+        self.assertEqual(self.releases.installed["api"], ("1.1.0", 1))
+
+    def test_a_new_build_of_the_same_version_is_an_upgrade(self):
+        """Backlog 88: Identity build 41, then build 42 of 1.2.1-rc.2."""
+        self.releases.add("api", "1.2.1-rc.2", build=41)
+        self.first_run()
+        self.assertEqual(self.releases.installed["api"], ("1.2.1-rc.2", 41))
+        self.releases.add("api", "1.2.1-rc.2", build=42)
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        self.assertEqual(self.releases.commands("api"), ["install"])
+        self.assertEqual(self.releases.installed["api"], ("1.2.1-rc.2", 42))
+        self.assertIn("api 1.2.1-rc.2 build 42 installed", self.stdout.getvalue())
+        # Complete now: a repeat installs nothing.
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        self.assertNotIn("install", self.releases.commands("api"))
 
     def test_an_uninstalled_component_stays_out_until_it_is_named(self):
         """Backlog 85: its release stays installed, but the runtime user removed it."""
@@ -315,7 +341,7 @@ class RuntimeTests(unittest.TestCase):
         # web's release and, like a release before backlog 85, never names it.
         record = self.root / "var-lib/cedar/state/uninstalled/worker"
         record.parent.mkdir(parents=True)
-        record.write_text("1.0.0\n")
+        record.write_text("1.0.0\n1\n")
         self.releases.calls.clear()
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
         self.assertNotIn("install", self.releases.commands("worker"))
@@ -327,7 +353,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
         self.assertNotIn("worker", self.releases.installed)
         self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
-        self.assertEqual(self.releases.installed["worker"], "1.0.0")
+        self.assertEqual(self.releases.installed["worker"], ("1.0.0", 1))
         self.assertFalse(record.exists())
 
     def test_an_unfinished_uninstall_is_never_installed_again(self):
@@ -628,7 +654,7 @@ class EnvironmentTests(RuntimeTests):
         self.releases.pending = None
         # With the environment it proceeds.
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
-        self.assertEqual(self.releases.installed["worker"], "1.1.0")
+        self.assertEqual(self.releases.installed["worker"], ("1.1.0", 1))
 
     def test_messages_name_the_command_with_its_environment(self):
         self.place("prod1", "components: [web, api]\n")
@@ -654,7 +680,8 @@ class EnvironmentTests(RuntimeTests):
             ["worker"],
         )
         self.assertIn(
-            "[OK] web 1.0.0 is installed with environment prod1", self.stdout.getvalue()
+            "[OK] web 1.0.0 build 1 is installed with environment prod1",
+            self.stdout.getvalue(),
         )
         # Asked at each component's turn, after the installs before it.
         self.assertEqual(
@@ -681,7 +708,7 @@ class EnvironmentTests(RuntimeTests):
         del self.releases.installed["worker"]
         record = self.lib / "cedar/state/uninstalled/worker"
         record.parent.mkdir()
-        record.write_text("1.0.0\n")
+        record.write_text("1.0.0\n1\n")
         self.assertEqual(self.environment_run(), 1)
         self.assertIn(
             "worker was uninstalled but is in components: of "

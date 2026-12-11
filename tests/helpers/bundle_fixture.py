@@ -78,7 +78,7 @@ class BundleFixture(unittest.TestCase):
         Path(args[4]).write_bytes(("stub images " + " ".join(args[5:])).encode("utf-8"))
 
     def archive_bytes(self, archive, name):
-        stream = archive.extractfile("myproduct-app-1.2.3/" + name)
+        stream = archive.extractfile("myproduct-app-1.2.3-1/" + name)
         self.assertIsNotNone(stream)
         assert stream is not None
         with stream:

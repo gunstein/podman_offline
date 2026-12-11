@@ -58,14 +58,14 @@ import yaml
 from host import (
     QUERY,
     RELEASE_PATH,
-    Package,
     ToolError,
     ask,
-    component_of,
     configured_port,
+    delivery,
     host_conf,
     installed,
     newest_releases,
+    package_key,
     prepared_account,
     product_name,
     run,
@@ -434,12 +434,11 @@ def delivered(product, directory, private):
         copy = private / entry
         copy_regular(directory / entry, copy)
         line = run(["rpm", "-qp", "--queryformat", QUERY, str(copy)]).stdout
-        name, version, first_file = (line.strip().split(" ", 2) + ["", ""])[:3]
-        component = component_of(product, name, version, first_file)
-        if component is None:
+        package = host.package(product, line.strip(), copy)
+        if package is None:
             log.warning(f"WARNING: {entry} is not a {product} package; ignored")
             continue
-        packages.append(Package(name, version, component, copy))
+        packages.append(package)
     return packages
 
 
@@ -449,43 +448,71 @@ def content(query, target):
     return [line.split(" ")[:2] + line.split(" ")[3:] for line in lines]
 
 
-def select(product, delivery, packages):
-    """Return (install, reinstall): newest delivered per component, checked.
+def select(product, delivered_packages, packages):
+    """Return (install, reinstall): newest delivered build per component, checked.
 
-    One version has one content: a package installed under the same name and
-    version must have the same files. An older version than installed is
-    refused, so a downgrade never reaches the runtime command.
+    One build has one content (backlog 88): two delivered files of one
+    package, or a delivered package installed under the same name, must have
+    the same files. A delivery older than the newest installed build of its
+    component is refused, so a downgrade never reaches the runtime command;
+    one that is itself still installed is reported as installed (product
+    owner, 2026-12-10), and the runtime command never activates it.
     """
-    newest = {}
-    for package in delivery:
-        current = newest.get(package.component)
-        if current is None or version_key(package.version) > version_key(
-            current.version
+
+    def identity(package):
+        # A release's name holds its version and build; the tools' does not.
+        return package.name, package.version, package.build
+
+    by_identity = {}
+    for package in delivered_packages:
+        first = by_identity.setdefault(identity(package), package)
+        if first is not package and content("-qp", str(first.file)) != content(
+            "-qp", str(package.file)
         ):
+            raise ToolError(
+                f"{first.file.name} and {package.file.name} are {package.name} with "
+                "other content; one build has one content, so ask the supplier "
+                "for a new build"
+            )
+    # Every delivered build that is installed, not only the newest one chosen
+    # below: a changed copy of an installed build is refused even beside a
+    # newer build.
+    installed = {identity(p) for p in packages}
+    for package in by_identity.values():
+        if identity(package) in installed and content(
+            "-qp", str(package.file)
+        ) != content("-q", package.name):
+            raise ToolError(
+                f"{package.file.name}: {package.name} {delivery(package)} is "
+                "installed with other content; one build has one content, so "
+                "ask the supplier for a new build"
+            )
+    newest = {}
+    for package in by_identity.values():
+        current = newest.get(package.component)
+        if current is None or package_key(package) > package_key(current):
             newest[package.component] = package
     install, reinstall = [], []
     for component, package in sorted(newest.items()):
-        versions = [p.version for p in packages if p.component == component]
-        latest = max(versions, key=version_key) if versions else None
-        if package.version in versions:
-            if content("-qp", str(package.file)) != content("-q", package.name):
-                raise ToolError(
-                    f"{package.file.name}: {package.name} {package.version} is installed "
-                    "with other content; one version has one content, so ask the "
-                    "supplier for a new version"
-                )
+        latest = max(
+            (p for p in packages if p.component == component),
+            key=package_key,
+            default=None,
+        )
+        if identity(package) in installed:
             if run(["rpm", "-V", package.name], check=False).returncode != 0:
                 log.warning(
-                    f"WARNING: installed {package.name} {package.version} is damaged "
-                    "(rpm -V); reinstalling it"
+                    f"WARNING: installed {package.name} {delivery(package)} is "
+                    "damaged (rpm -V); reinstalling it"
                 )
                 reinstall.append(package)
             else:
-                log.info(f"[OK] {package.name} {package.version} is installed")
-        elif latest and version_key(latest) > version_key(package.version):
+                log.info(f"[OK] {package.name} {delivery(package)} is installed")
+        elif latest and package_key(latest) > package_key(package):
             raise ToolError(
                 f"{package.file.name} is older than the installed "
-                f"{component or 'tools'} {latest}; deliver {latest} or newer"
+                f"{component or 'tools'} {delivery(latest)}; deliver "
+                f"{delivery(latest)} or newer"
             )
         else:
             install.append(package)
@@ -599,7 +626,10 @@ def check_trust(product, account, packages):
 
 
 def runtime_report(product, account, release):
-    """{component: (completed version, recorded version)} and the pending component.
+    """{component: (completed, recorded)} and the pending component.
+
+    completed is the (version, build) of the completed install or None;
+    recorded the (version, build) of the installed descriptor.
 
     From the release's own deploy.sh status --json as the account: it reads
     the installed markers, installed metadata and pending record (and refuses
@@ -619,18 +649,21 @@ def runtime_report(product, account, release):
             raise ValueError("another product or no component list")
         versions = {}
         for item in report["components"]:
-            name, completed, recorded = (
-                item["name"], item["version"], item["recorded_version"],
-            )  # fmt: skip
+            name = item["name"]
+            completed = (item["version"], item["build"])
+            recorded = (item["recorded_version"], item["recorded_build"])
             if not (
                 isinstance(name, str)
                 and host.ID.fullmatch(name)
                 and name not in versions
-                and (completed is None or host.VERSION.fullmatch(completed))
-                and host.VERSION.fullmatch(recorded)
+                and (completed == (None, None) or valid_delivery(completed))
+                and valid_delivery(recorded)
             ):
                 raise ValueError("invalid component")
-            versions[name] = (completed, recorded)
+            versions[name] = (
+                None if completed == (None, None) else completed,
+                recorded,
+            )
         pending = report["pending"]
         if pending is not None and not (
             isinstance(pending, dict)
@@ -654,19 +687,35 @@ def runtime_report(product, account, release):
     return versions, pending and pending["component"]
 
 
+def valid_delivery(value):
+    """A (version, build) pair from a status report: a version and a positive int."""
+    version, build = value
+    return (
+        isinstance(version, str)
+        and bool(host.VERSION.fullmatch(version))
+        and isinstance(build, int)
+        and not isinstance(build, bool)
+        and build > 0
+    )
+
+
 def keep_reason(package, versions, pending):
-    """Why an older release stays, or None when it may be removed (decision 3)."""
+    """Why an older release stays, or None when it may be removed (decision 3).
+
+    Deliveries are compared by version, then build (backlog 88).
+    """
     component = package.component
     if component == pending:
         return f"an installation of {component} is unfinished"
     completed, recorded = versions.get(component, (None, None))
     if completed is None:
         return f"{component} is not installed"
-    for version in (completed, recorded):
-        if package.version == version:
-            return f"{component} {version} is the installed version"
-        if version_key(package.version) > version_key(version):
-            return f"it is newer than the installed {component} {version}"
+    for version, build in (completed, recorded):
+        text = f"{version} build {build}"
+        if (package.version, package.build) == (version, build):
+            return f"{component} {text} is the installed version"
+        if package_key(package) > (version_key(version), build):
+            return f"it is newer than the installed {component} {text}"
     return None
 
 
@@ -743,7 +792,7 @@ def retire(product, account):
     newest = newest_releases(packages)
     older = sorted(
         (p for p in packages if p.component and p != newest[p.component]),
-        key=lambda p: (p.component, version_key(p.version)),
+        key=lambda p: (p.component, package_key(p)),
     )
     if not older:
         return

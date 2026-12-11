@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -19,9 +20,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "docker.io/library/busybox:1.37.0"
 SERVER = "docker.io/library/registry:3.0.0"
 # The fixture is a one-component catalog product; its bundle root and archive
-# name follow <product>-<component>-<version> (bundle.py).
+# name follow <product>-<component>-<version>-<build> (bundle.py).
 COMPONENT = "registry"
-RELEASE = "myproduct-" + COMPONENT + "-0.0.0"
+RELEASE = "myproduct-" + COMPONENT + "-0.0.0-1"
+# The fixture is not a Git checkout, so the build is given a hash. Build 1 is
+# the archive PROD installs; the expected pull failures use build 2, because
+# one build number is published once (backlog 88) and they publish nothing.
+BUNDLE = ["python3", "bundle.py", "--build", "1", "--git-hash", "0000000"]
+FAILING_BUNDLE = ["python3", "bundle.py", "--build", "2", "--git-hash", "0000000"]
 MANIFEST = Path("components", COMPONENT, "manifests", "app.yaml")
 # Distribution's HTTP handler emits Combined access records even with a JSON app logger.
 COMBINED_ACCESS = re.compile(
@@ -166,9 +172,7 @@ def negative_bundle(fixture, image, env, log, label):
     """Require a pull failure with the image/login hint and no save or build fallback."""
     write_manifest(fixture, image)
     log.write_text("")
-    _out, err = command(
-        ["python3", "bundle.py"], cwd=fixture, env=env, expected_failure=True
-    )
+    _out, err = command(FAILING_BUNDLE, cwd=fixture, env=env, expected_failure=True)
     if image not in err or "podman login" not in err or len(err.splitlines()) != 1:
         raise RuntimeError("Wrong diagnostic for the expected registry pull failure")
     check_operations(log, ["pull"])
@@ -324,12 +328,12 @@ def main(base, run):
         command(["bash", "dev/build-images.sh"], cwd=fixture, env=env)
         check_operations(log, [])
         since, _ = command(["date", "-u", "+%Y-%m-%dT%H:%M:%S.%NZ"])
-        command(["python3", "bundle.py"], cwd=fixture, env=env)
+        command(BUNDLE, cwd=fixture, env=env)
         check_operations(log, ["pull", "save"])
         registry_requests(container, since.strip())
-        image_names = (
-            fixture / "build/bundle" / RELEASE / "images/images.txt"
-        ).read_text()
+        with tarfile.open(str(fixture / "dist" / (RELEASE + "-offline.tar.gz"))) as tar:
+            member = tar.extractfile(RELEASE + "/images/images.txt")
+            image_names = member.read().decode() if member else ""
         if image_names != image + "\n" or not image_exists(image):
             raise RuntimeError("Registry name not preserved after download/save")
         log.write_text("")
