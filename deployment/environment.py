@@ -1,4 +1,4 @@
-"""ENVIRONMENT in config.defaults.yaml: each container's environment (backlog 77).
+"""ENVIRONMENT in config.defaults.yaml: each container's environment.
 
 ENVIRONMENT maps a container name to its variables. It ships with the release
 and is read only from the release's components/<id>/config.defaults.yaml;
@@ -24,8 +24,8 @@ A component uses only its own secrets: Secret IDs start with the component ID
 ApiResources__<n>__ApiSecrets__0__Value line, which names an API component's
 secret; the platform delivers that value in <identity>-apis (registrations).
 
-Overrides (backlog 84): the overrides block of config/dev.yaml, or a target
-environment file /var/lib/<product>/state/<environment>.yaml (backlog 85),
+Overrides: the overrides block of config/dev.yaml, or a target
+environment file /var/lib/<product>/state/<environment>.yaml,
 adds or replaces single variables of named containers (read_overrides).
 read() merges them into the release's declarations; every reader (catalog
 derivation, recipes, ConfigMaps, the validate summary) receives the same
@@ -56,10 +56,10 @@ ForeignLine = collections.namedtuple(
 )
 # The selected overrides: path is the file shown in messages, components
 # maps component -> container -> variable -> text, and selected is a target
-# environment's component set (backlog 85; None in dev, which renders the
+# environment's component set (None in dev, which renders the
 # whole source catalog).
 Overrides = collections.namedtuple("Overrides", "path components selected")
-# The component set of a target environment file (backlog 85).
+# The component set of a target environment file.
 COMPONENTS = "components"
 # Plain YAML scalars that mean null; quoted text such as 'null' is text.
 NULL = re.compile(r"(~|null|Null|NULL|)\Z")
@@ -122,7 +122,7 @@ def owner_secret_name(component):
 def secret_ids(value):
     """The SECRET_FILES IDs a value references with @@secret:<id>/<key>@@."""
     ids = []
-    # An escaped @@@@secret:...@@@@ is text and names no secret (backlog 87).
+    # An escaped @@@@secret:...@@@@ is text and names no secret.
     for match in templates.placeholders(value):
         reference = templates.SECRET_REF.fullmatch(match[1])
         if reference:
@@ -187,7 +187,7 @@ def where(component, container, env_overrides, key=None):
 
 
 def environment_path(state, name):
-    """state/<name>.yaml, the operator's environment file on the target (backlog 85).
+    """state/<name>.yaml, the operator's environment file on the target.
 
     The state directory is the runtime account's persistent directory: RPM
     installation, upgrades and the retirement of releases never touch it.
@@ -407,7 +407,7 @@ def check_values(values, where):
             )
         for match in templates.placeholders(value):
             if match[1].startswith("$"):
-                # Resolved when the line is rendered (backlog 86).
+                # Resolved when the line is rendered.
                 templates.environment_name(match[1], f"{where}: {key}")
             elif not (
                 templates.CONFIG_NAME.fullmatch(match[1])
@@ -466,8 +466,8 @@ def with_recipes(config, component, env_overrides=None):
     for container, values in environments.items():
         secret = {}
         for key, value in values.items():
-            # Each variable a line uses is set, named with the line's place
-            # (backlog 86); the rendering resolves them again.
+            # Each variable a line uses is set, named with the line's place;
+            # the rendering resolves them again.
             here = where(component, container, env_overrides, key)
             templates.environment_text(value, f"{here}: {key}")
             if not is_secret_line(value) or foreign_secrets(component, value):

@@ -48,7 +48,7 @@ PUBLIC_KEYS = ("PUBLIC_ORIGIN", "HTTPS_PORT")
 # the gateway/identity names and the component files (derive_entries).
 # api_secrets is Identity's {API component: {"index": <n> in
 # ApiResources__<n>__ApiSecrets__0__Value, "secret": "<SECRET_FILES ID>/<key>"}}.
-# build is the delivery's build number (backlog 88): None in a source
+# build is the delivery's build number: None in a source
 # descriptor, a positive integer in a bundle and in installed metadata.
 DESCRIPTOR_KEYS = (
     "name",
@@ -226,8 +226,8 @@ def load_catalog(root, env_overrides=None):
 
     env_overrides (environment.Overrides or None) is dev's overrides block:
     Identity's API secret lines are derived from the merged ENVIRONMENT, and
-    every overridden component must be listed. Bundles are built without one
-    (backlog 85); a target environment is applied by environment_descriptor.
+    every overridden component must be listed. Bundles are built without one;
+    a target environment is applied by environment_descriptor.
     """
     path, data, entries = catalog_components(root)
     unknown = (
@@ -251,7 +251,7 @@ def load_catalog(root, env_overrides=None):
 
 
 def environment_descriptor(descriptor, env_overrides, installed, root=None):
-    """This release's descriptor in a target environment (backlog 85).
+    """This release's descriptor in a target environment.
 
         The bundle's descriptor is environment-neutral; only the API roles can
         differ between environments, because an environment may add Identity's
@@ -676,10 +676,10 @@ def component_directory(root, name):
 def source_descriptors(root, versions=None):
     """Compile every catalog entry into a production build's descriptor.
 
-    versions: {component: version} given to the build (backlog 88); every
+    versions: {component: version} given to the build; every
     other component's version is its components/<id>/VERSION. Dependency
     ranges come from the same versions. The build number is None here;
-    bundle.py sets it. Dev uses load_catalog's entries instead (backlog 89).
+    bundle.py sets it. Dev uses load_catalog's entries instead.
     """
     catalog = load_catalog(root)
     product = catalog_document(root)[1]["product"]
@@ -868,7 +868,7 @@ def operator_config(descriptor, path, state=None):
                 if name not in config[key]:
                     config[key] = dict(config[key], **{name: entry})
                     added.append(f"{key}.{name}")
-    # Merged first, then resolved (backlog 86): only the effective values;
+    # Merged first, then resolved: only the effective values;
     # the gateway's own config is resolved by gateway_settings.
     config = rendering.resolve_settings(config, path)
     config.update(gateway_settings(gateway, state))
@@ -889,7 +889,7 @@ def component_paths(component):
 
 
 def uninstalled_path(state, name):
-    """The record that an explicit uninstall removed this component (backlog 85).
+    """The record that an explicit uninstall removed this component.
 
     The runtime command installs every delivered release; without this
     record a component the operator removed would come back with the next
@@ -899,7 +899,7 @@ def uninstalled_path(state, name):
 
 
 def environment_record_path(state, name):
-    """What the component's completed install applied from its environment (backlog 85).
+    """What the component's completed install applied from its environment.
 
     deploy.environment_effect: its own entry of the environment file and,
     for an API, the secret line Identity names it with; written by install

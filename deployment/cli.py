@@ -1,11 +1,11 @@
 """Root command parsing and concise error reporting.
 
-argparse with one subcommand per command (backlog 73). Newer tools call older
+argparse with one subcommand per command. Newer tools call older
 releases' deploy.sh, so the accepted forms are a release interface: validate,
 prepare, install, init-layout, uninstall [<component>] [--delete-data],
 init-config <component> [--set KEY=VALUE ...], status [--json] and
 check-environment <environment> [--json]; validate, install and init-config also take
---environment <environment> (backlog 85: state/<environment>.yaml). Usage errors exit 2 on stderr,
+--environment <environment> (state/<environment>.yaml). Usage errors exit 2 on stderr,
 --help exits 0 on stdout, failures exit 1. Operator messages follow
 deployment/output.py.
 """

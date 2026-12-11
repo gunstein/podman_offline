@@ -38,7 +38,7 @@ class UniqueKeyLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
-# Build-time image variables (backlog 63): config/images.yaml, used only in the
+# Build-time image variables: config/images.yaml, used only in the
 # image field of containers and initContainers, plus the built-in
 # COMPONENT_VERSION. Bundles ship the resolved, literal references.
 IMAGE_VARIABLES = "config/images.yaml"
@@ -78,7 +78,7 @@ def image_variables(root):
         if name in IMAGE_RESERVED:
             raise common.DeployError(f"{path}: {name} is a reserved name; rename it")
         if isinstance(value, str):
-            # Build time (backlog 86): the building process's variables.
+            # Build time: the building process's variables.
             value = data[name] = templates.setting_text(value, f"{path}: {name}")
         if not isinstance(value, str) or not value:
             raise common.DeployError(
@@ -89,14 +89,14 @@ def image_variables(root):
 
 
 def load_manifest(path, version=None):
-    """A component manifest with its image fields resolved (backlog 63).
+    """A component manifest with its image fields resolved.
 
     Every reader of component manifests uses this before anything else reads
     them, so pull, build, dev, validate and the bundle see the same images.
     The manifest's place, <root>/components/<id>/manifests/, gives the
     component's VERSION and config.defaults.yaml and the root's
     config/images.yaml. version is the component's version for
-    @@COMPONENT_VERSION@@ when a production build gives it (backlog 88);
+    @@COMPONENT_VERSION@@ when a production build gives it;
     without it, the component's VERSION file.
     """
     component = path.parent.parent
@@ -140,7 +140,7 @@ def resolve_images(documents, variables, component, path, version=None):
                         f"{where}: an image may not use a secret placeholder"
                     )
                 if field.startswith("$"):
-                    # Build time (backlog 86): the building process's variable.
+                    # Build time: the building process's variable.
                     return templates.environment_value(field[1:], where)
                 if field == "COMPONENT_VERSION":
                     if version:  # A production build's effective version.
@@ -170,7 +170,7 @@ def resolve_images(documents, variables, component, path, version=None):
             # literal @@, which the reference check below then refuses.
             resolved = templates.substitute(image, value, where)
             # The image as written, never the result: an exported variable's
-            # value is never shown (backlog 86).
+            # value is never shown.
             if "@@" in resolved or any(c.isspace() for c in resolved):
                 raise common.DeployError(
                     f"{where}: image {image!r} is not a valid reference after "
@@ -201,7 +201,7 @@ def component_version(component):
     """The version in a source component's VERSION, read only where it is used.
 
     Used for @@COMPONENT_VERSION@@ without a given version and by a production
-    build (catalog.source_descriptors) without --version (backlog 89). The
+    build (catalog.source_descriptors) without --version. The
     file must be a regular file, not a link (the component directory is
     already confined to the checkout), with one version; its content is
     never shown. The callers say what needs it.
@@ -343,7 +343,7 @@ def has_environment_reference(value):
 def resolve_settings(config, path):
     """The settings with @@$NAME@@ resolved and @@@@ made @@, then validated.
 
-    Deploy time (backlog 86): call once, after the layers are merged, so only
+    Deploy time: call once, after the layers are merged, so only
     the effective value of a setting is resolved, and before anything uses
     the values (PUBLIC_HOSTNAME, credentials, rendering). Its output is final
     text: never pass a resolved value through it again (component_defaults'
@@ -740,20 +740,20 @@ def replace(value, config):
             if key not in config:
                 raise common.DeployError(f"Missing {key} in config.yaml")
             # An inserted value is never template text, so it cannot carry an
-            # escape: @@ in it is refused, as in every other place (backlog 87).
+            # escape: @@ in it is refused, as in every other place.
             if isinstance(config[key], str) and "@@" in config[key]:
                 raise common.DeployError(
                     f"The value of {key} contains @@; a value is not template text"
                 )
             return config[key]
-        # A whole "@@$NAME@@" value: the process environment's text (backlog 86).
+        # A whole "@@$NAME@@" value: the process environment's text.
         if value.startswith("@@$") and value.endswith("@@") and value.count("@@") == 2:
             where = "a manifest value"
             return templates.environment_value(
                 templates.environment_name(value[2:-2], where), where
             )
-        # Text without placeholders: its @@@@ escapes become @@, once (backlog
-        # 87). Text with an embedded placeholder is left for ConfigMap data
+        # Text without placeholders: its @@@@ escapes become @@, once.
+        # Text with an embedded placeholder is left for ConfigMap data
         # (configmap_data) or refused by check_unresolved.
         if not templates.malformed(value) and not templates.placeholders(value):
             return templates.substitute(value, None, "a manifest value")
