@@ -1,4 +1,4 @@
-"""argparse conventions shared by deploy.sh and build-bundle.sh (backlog 73).
+"""argparse conventions shared by deploy.sh and build-bundle.sh.
 
 Usage lines start with "Usage:" and errors with "ERROR:" on stderr, as the
 message convention (deployment/output.py) asks; usage errors exit 2 and --help

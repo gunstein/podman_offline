@@ -1,4 +1,4 @@
-"""Operator messages through standard-library logging (backlog 74).
+"""Operator messages through standard-library logging.
 
 One convention for every command (docs/REVIEW_GUIDE.md, "Operator messages"):
 

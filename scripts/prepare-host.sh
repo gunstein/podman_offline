@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepare an existing login account to run one product rootless, with every
-# product file under the root-owned /var/lib/<product> (backlog 64). Running it
+# product file under the root-owned /var/lib/<product>. Running it
 # again keeps the account, its home, ID ranges and populated storage.
 set -euo pipefail
 umask 077
@@ -26,7 +26,7 @@ prepare_install_directories() {
 
 The installation root is root-owned and was checked by the caller, which also
 created state/, incoming/, config/ and storage/ for the account; the account
-cannot replace them. incoming/ receives delivered credentials (backlog 69);
+cannot replace them. incoming/ receives delivered credentials;
 config/ and storage/ are XDG_CONFIG_HOME and XDG_DATA_HOME for Podman.
 """
 
@@ -175,7 +175,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ -n $port && -n $user ]] || die "$usage"
-# One journal line per operator action and result (backlog 74), for support:
+# One journal line per operator action and result, for support:
 # journalctl -t <product>. Terminal output stays printf; no secret values.
 audit() { logger -t "$product" -- "$1" 2>/dev/null || true; }
 audit_result() {
