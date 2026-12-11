@@ -78,7 +78,9 @@ path `/` returns 404; use `/app1/`, `/app2/` or `/help/`.
 In `bundles.yaml`, `gateway: platform` and `identity: identity` name the
 receivers; the apps and help register with them through their `route.conf`,
 `client.yaml` and Identity's API secret line ([the catalog](docs/COMPONENTS.md#the-catalog-bundlesyaml)). Each component has its own
-`components/<id>/VERSION` containing `major.minor.patch`. Every install renders
+`components/<id>/VERSION` containing `major.minor.patch` (dev needs it only
+for `@@COMPONENT_VERSION@@`; a build needs a version for every component).
+Every install renders
 the component again; an older version than the installed one is refused. All Pod, Secret, PVC and ConfigMap
 names must start with their component prefix; the renderer rejects other names
 before writes.
@@ -380,7 +382,8 @@ Manifests are the only image list. The build reads containers/initContainers
 structurally, deduplicates and sorts full names. Every container must use
 `imagePullPolicy: Never`; short names are rejected. Registry addresses and
 shared versions may come from `config/images.yaml` and `@@COMPONENT_VERSION@@`
-from the component's version (`--version`, else its `VERSION`), only in `image` fields and resolved at build
+from the component's version (`--version`, else its `VERSION`; in dev its
+`VERSION`, needed only then), only in `image` fields and resolved at build
 time ([image versions](docs/COMPONENTS.md#image-versions-configimagesyaml));
 a bundle contains only literal images.
 

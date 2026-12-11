@@ -143,7 +143,17 @@ def resolve_images(documents, variables, component, path, version=None):
                     # Build time (backlog 86): the building process's variable.
                     return templates.environment_value(field[1:], where)
                 if field == "COMPONENT_VERSION":
-                    return version or component_version(component, where)
+                    if version:  # A production build's effective version.
+                        return version
+                    try:
+                        return component_version(component)
+                    except common.DeployError as error:
+                        raise common.DeployError(
+                            f"{where} of component {component.name} uses "
+                            f"@@COMPONENT_VERSION@@, but {error}; give it one "
+                            "version such as 1.2.3 or 1.2.3-rc.1, or use an "
+                            "explicit image tag"
+                        ) from None
                 if field not in variables:
                     raise common.DeployError(
                         f"{where}: image uses @@{field}@@, which is not in "
@@ -187,13 +197,28 @@ def resolve_images(documents, variables, component, path, version=None):
     return documents
 
 
-def component_version(component, where):
+def component_version(component):
+    """The version in a source component's VERSION, read only where it is used.
+
+    Used for @@COMPONENT_VERSION@@ without a given version and by a production
+    build (catalog.source_descriptors) without --version (backlog 89). The
+    file must be a regular file, not a link (the component directory is
+    already confined to the checkout), with one version; its content is
+    never shown. The callers say what needs it.
+    """
     path = component / "VERSION"
+    shown = f"components/{component.name}/VERSION"
+    if path.is_symlink():
+        raise common.DeployError(f"{shown} is a link")
     if not path.is_file():
-        raise common.DeployError(
-            f"{where}: @@COMPONENT_VERSION@@ needs the component's VERSION file"
-        )
-    return path.read_text(encoding="utf-8").strip()
+        raise common.DeployError(f"{shown} is missing")
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise common.DeployError(f"{shown} is unreadable or not UTF-8") from None
+    if not common.VERSION.fullmatch(text):
+        raise common.DeployError(f"{shown} does not hold one valid version")
+    return text
 
 
 def placeholders_outside_images(value, key=None):

@@ -15,7 +15,6 @@ A descriptor is a plain dict with exactly the keys in ``DESCRIPTOR_KEYS``.
 
 import json
 import re
-from pathlib import Path
 
 from . import common, environment
 from . import render as rendering
@@ -94,11 +93,6 @@ def check_product(value, where):
         )
 
 
-# A component version (backlog 88): major.minor.patch, or a prerelease of it
-# such as 1.2.1-rc.2. tools/host.py has the same rule for the tools RPM.
-# Each number without leading zeros, so one version has one spelling.
-NUMBER = "(0|[1-9][0-9]*)"
-VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
 # A build number: a positive decimal integer without leading zeros.
 BUILD = re.compile(r"[1-9][0-9]*")
 
@@ -108,7 +102,7 @@ def version_number(value):
 
     rc.2 < rc.10 < the final version, as RPM orders 1.2.1~rc.2 (rpms.py).
     """
-    match = VERSION.fullmatch(value) if isinstance(value, str) else None
+    match = common.VERSION.fullmatch(value) if isinstance(value, str) else None
     if not match:
         raise common.DeployError(
             f"Invalid version {value!r}: use major.minor.patch, or a prerelease "
@@ -245,7 +239,7 @@ def load_catalog(root, env_overrides=None):
             f"component in {path.name}; listed: {', '.join(entries)}"
         )
     files = {
-        name: registration_files(root / "components" / name, env_overrides)
+        name: registration_files(component_directory(root, name), env_overrides)
         for name in entries
     }
     catalog = derive_entries(path, data, files)
@@ -656,32 +650,21 @@ def dependency_order(descriptors, names=None):
     return [name for name in ordered if name in names]
 
 
-def confined_file(root, relative, where):
-    """Resolve a declared release file without leaving the release directory."""
-    if (
-        not isinstance(relative, str)
-        or not relative
-        or Path(relative).is_absolute()
-        or ".." in Path(relative).parts
-    ):
-        raise common.DeployError(f"{where} must be a relative path inside {root}")
-    path = root / relative
-    try:
-        path.resolve().relative_to(root.resolve())
-    except ValueError:
-        raise common.DeployError(f"{where} resolves outside {root}") from None
-    if not path.is_file():
-        raise common.DeployError(f"{where}: missing file {path}")
-    return path
-
-
 def component_directory(root, name):
-    """Return a selected component's directory; it must exist and contain manifests."""
+    """Return a catalog component's directory, checked before any of its files is read.
+
+    It must be a directory inside root (also when components/ or a parent is
+    a link) and contain manifests.
+    """
     directory = root / "components" / name
     if directory.is_symlink() or not directory.is_dir():
         raise common.DeployError(
             f"Missing component directory {directory} for catalog entry {name}"
         )
+    try:
+        directory.resolve().relative_to(root.resolve())
+    except ValueError:
+        raise common.DeployError(f"{directory} resolves outside {root}") from None
     manifests = directory / "manifests"
     if manifests.is_symlink() or not sorted(manifests.glob("*.yaml")):
         raise common.DeployError(
@@ -690,15 +673,15 @@ def component_directory(root, name):
     return directory
 
 
-def source_descriptors(root, env_overrides=None, versions=None):
-    """Compile every catalog entry into a descriptor, checking its source files.
+def source_descriptors(root, versions=None):
+    """Compile every catalog entry into a production build's descriptor.
 
-    env_overrides: as for load_catalog. versions: {component: version} given
-    to a production build (backlog 88); every other component's version is
-    its components/<id>/VERSION. Dependency ranges come from the same
-    versions. The build number is None here; bundle.py sets it.
+    versions: {component: version} given to the build (backlog 88); every
+    other component's version is its components/<id>/VERSION. Dependency
+    ranges come from the same versions. The build number is None here;
+    bundle.py sets it. Dev uses load_catalog's entries instead (backlog 89).
     """
-    catalog = load_catalog(root, env_overrides)
+    catalog = load_catalog(root)
     product = catalog_document(root)[1]["product"]
     given = dict(versions or {})
     for name in sorted(set(given) - set(catalog)):
@@ -712,20 +695,17 @@ def source_descriptors(root, env_overrides=None, versions=None):
         except common.DeployError as error:
             raise common.DeployError(f"--version {name}: {error}") from None
     versions = {}
-    for name, entry in catalog.items():
-        component_directory(root, name)
+    for name in catalog:
         if name in given:
             versions[name] = given[name]
             continue
-        version_path = confined_file(
-            root, "components/" + name + "/VERSION", "Component version"
-        )
         try:
-            versions[name] = version_path.read_text(encoding="utf-8").strip()
-            version_number(versions[name])
-        except (UnicodeError, common.DeployError):
+            versions[name] = rendering.component_version(root / "components" / name)
+        except common.DeployError as error:
             raise common.DeployError(
-                f"{version_path} must hold one major.minor.patch version"
+                f"Component {name} needs a version, but {error}; give it one "
+                f"version such as 1.2.3 or 1.2.3-rc.1, or give ./build-bundle.sh "
+                f"--version {name}=<version>"
             ) from None
     descriptors = {}
     for name in dependency_order(catalog):

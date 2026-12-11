@@ -28,7 +28,7 @@ ETC = Path("/etc")
 RELEASE_PATH = "/var/lib/{product}/releases/{name}"
 
 ID = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
-# A component version, as deployment.catalog.VERSION (backlog 88): 1.2.1 or
+# A component version, as deployment.common.VERSION (backlog 88): 1.2.1 or
 # a prerelease such as 1.2.1-rc.2; the tools RPM does not ship catalog.py.
 # Each number without leading zeros, so one version has one spelling.
 NUMBER = "(0|[1-9][0-9]*)"

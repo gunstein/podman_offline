@@ -66,7 +66,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(descriptors["manual"]["version"], "1.0.0")
         (self.root / "components/manual/VERSION").write_bytes(b"\xff")
         with self.assertRaisesRegex(
-            common.DeployError, "components/manual/VERSION.*must hold"
+            common.DeployError,
+            "Component manual needs a version, but components/manual/VERSION "
+            "is unreadable or not UTF-8; .*--version manual=<version>",
         ):
             catalog.source_descriptors(self.root)
 
@@ -278,6 +280,9 @@ class CatalogTests(unittest.TestCase):
             "Missing component directory .*gone for catalog entry gone",
         ):
             catalog.source_descriptors(self.root)
+        (self.root / "bundles.yaml").write_text(
+            yaml.safe_dump({"product": "myproduct", "components": ["app"]})
+        )
         outside = self.root.parent / (self.root.name + "-outside")
         outside.mkdir()
         self.addCleanup(lambda: __import__("shutil").rmtree(str(outside)))
@@ -285,19 +290,42 @@ class CatalogTests(unittest.TestCase):
         version = self.root / "components/app/VERSION"
         version.unlink()
         os.symlink(str(outside / "VERSION"), str(version))
-        with self.assertRaisesRegex(common.DeployError, "resolves outside"):
+        # Backlog 89: a used VERSION is a regular file, never a link.
+        with self.assertRaisesRegex(
+            common.DeployError, "components/app/VERSION is a link"
+        ):
             catalog.source_descriptors(self.root)
         version.unlink()
         with self.assertRaisesRegex(
-            common.DeployError, "missing file.*components/app/VERSION"
+            common.DeployError, "components/app/VERSION is missing"
         ):
             catalog.source_descriptors(self.root)
         version.write_text("one\n")
-        with self.assertRaisesRegex(
-            common.DeployError, "components/app/VERSION.*must hold"
-        ):
+        with self.assertRaises(common.DeployError) as caught:
             catalog.source_descriptors(self.root)
+        self.assertIn(
+            "components/app/VERSION does not hold one valid version",
+            str(caught.exception),
+        )
+        self.assertNotIn("one\n", str(caught.exception))
         version.write_text("1.0.0\n")
+        # The checkout itself confines every component directory, also when
+        # components/ is a link (backlog 89; VERSION no longer catches it).
+        components = self.root / "components"
+        moved = outside / "components"
+        components.rename(moved)
+        os.symlink(str(moved), str(components))
+        with self.assertRaisesRegex(common.DeployError, "resolves outside"):
+            catalog.load_catalog(self.root)
+        components.unlink()
+        moved.rename(components)
+        manifests = components / "app/manifests"
+        manifests.rename(outside / "manifests")
+        os.symlink(str(outside / "manifests"), str(manifests))
+        with self.assertRaisesRegex(common.DeployError, "must contain at least one"):
+            catalog.load_catalog(self.root)
+        manifests.unlink()
+        (outside / "manifests").rename(manifests)
         self.product({"app": {}})
         os.symlink(
             str(self.root / "components/app"), str(self.root / "components/alias")

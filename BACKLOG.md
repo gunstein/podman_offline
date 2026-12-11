@@ -56,10 +56,12 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 89. Remove the mandatory component VERSION file requirement for development
 
-Status: **proposed 2026-12-11, reviewed and revised 2026-12-11, not
-implemented**. Requirement: product owner, 2026-12-11 (this item). D1–D3
-below are the review's recommendations awaiting the product owner. The
-code map was made on `7a0953b`; check it again before implementing.
+Status: **implemented 2026-12-11, review and lab verification pending**.
+Requirement and decisions D1–D3: product owner, 2026-12-11 (this item),
+including the stricter link rule and the two simplifications (removing
+`confined_file()` and `source_descriptors()`'s `env_overrides`). Product and
+acceptance-harness tests pass; no real Podman/systemd run yet. The code map
+was made on `7a0953b`.
 
 ### Need
 
@@ -251,17 +253,16 @@ descriptors and reads every component's version.
 
 No new parameter, mode flag, abstraction or file.
 
-### Decisions for the product owner
+### Decisions (product owner, 2026-12-11)
 
-- **D1. Read a `VERSION` file only when it is used.** Recommendation (also
-  the review's): yes, with the table above. Dev ignores an unused file, even
+- **D1. Read a `VERSION` file only when it is used.** Decided: yes, with the table above. Dev ignores an unused file, even
   an invalid one; bundling reads it only without `--version`. Directory
   confinement applies regardless.
-- **D2. No compatibility ranges in dev.** Recommendation: yes. Ranges
+- **D2. No compatibility ranges in dev.** Decided: yes. Ranges
   protect independently delivered bundles; dev runs one checkout, and no dev
   consumer uses them.
 - **D3. Only the version grammar moves to `deployment/common.py`.**
-  Recommendation (the review's third option): move `NUMBER` and `VERSION`
+  Decided (the review's third option): move `NUMBER` and `VERSION`
   beside `common.ID` and `common.PRODUCT`; keep `version_number()`,
   `compatible_range()` and their callers in `catalog.py`, and
   `tools/host.py` as it is. One grammar, one reader, no circular import, the

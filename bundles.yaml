@@ -1,6 +1,8 @@
 # The components of this product, in install order. Each is components/<id>/
-# with a VERSION file (major.minor.patch) and becomes one offline bundle;
-# components not listed here are not rendered, built, bundled or started.
+# and becomes one offline bundle; its version is its VERSION file
+# (major.minor.patch) unless ./build-bundle.sh --version gives it, and dev
+# reads the file only for @@COMPONENT_VERSION@@. Components not listed here
+# are not rendered, built, bundled or started.
 #
 # gateway:  the reverse proxy. Every other component reads PUBLIC_ORIGIN and
 #           HTTPS_PORT from its config.yaml and requires it; a component with

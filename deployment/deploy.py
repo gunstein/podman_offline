@@ -404,18 +404,21 @@ def check_dev_shared_settings(component, gateway):
 
 
 def dev_settings():
-    """Compile the source catalog and merge dev config for each component.
+    """Read the source catalog and merge dev config for each component.
 
     Both are in dependency order, so a public_from source is merged before the
     components that take its PUBLIC_ORIGIN and HTTPS_PORT, as init-config does
-    in production. Returns (descriptors, settings, env_overrides): the last is
-    config/dev.yaml's overrides block (environment.Overrides or None), read
-    once and used for the catalog here and for every component's
-    ENVIRONMENT by the caller. Nothing is written here.
+    in production. Returns (entries, settings, env_overrides): the catalog's
+    normalized entries (catalog.load_catalog; dev needs no versions or
+    ranges, backlog 89), and config/dev.yaml's overrides block
+    (environment.Overrides or None), read once and used for the catalog here
+    and for every component's ENVIRONMENT by the caller. Nothing is written
+    here.
     """
     local = common.ROOT / "config/dev.yaml"
     env_overrides = environment.read_dev_overrides(local)
-    known = catalog.source_descriptors(common.ROOT, env_overrides)
+    entries = catalog.load_catalog(common.ROOT, env_overrides)
+    known = {name: entries[name] for name in catalog.dependency_order(entries)}
     rendering.dev_file_ids(local, known)
     settings = {}
     for component, descriptor in known.items():
