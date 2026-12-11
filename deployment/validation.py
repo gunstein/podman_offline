@@ -64,8 +64,7 @@ def validate_catalog():
     state = common.BUILD / "dev"
     known, settings, env_overrides = deploy.dev_settings()
     # Show what the catalog derived from gateway/identity and the files.
-    entries = catalog.load_catalog(common.ROOT, env_overrides)
-    for line in catalog.derived_lines(entries) + api_secret_summary(entries):
+    for line in catalog.derived_lines(known) + api_secret_summary(known):
         log.info("[OK] " + line)
     findings = []
     for component, component_settings in settings.items():

@@ -118,9 +118,13 @@ Uninstall refuses while an installed component still requires it.
 
 ### Versions and upgrades
 
-Each component must contain `components/<id>/VERSION` with one
-`major.minor.patch` version. This is its only source version; `version_file`
-is not accepted in `bundles.yaml`. `./build-bundle.sh --version
+A component's source version is its optional `components/<id>/VERSION`, one
+version such as `1.2.3` or `1.2.1-rc.2`; `version_file` is not accepted in
+`bundles.yaml`.
+The file is needed only where the version is used (backlog 89): by a
+production build without `--version` for that component, and in dev only by
+`@@COMPONENT_VERSION@@`. A component whose images have explicit tags or come
+from `config/images.yaml` works in dev without it. `./build-bundle.sh --version
 <component>=<version>` replaces it for one build, for example a prerelease
 `1.3.0-rc.2`; accepted versions are `X.Y.Z` and `X.Y.Z-<label>.<n>` (a
 lowercase label; no number with a leading zero, so one version has one
@@ -128,8 +132,9 @@ spelling), ordered as `rc.2 < rc.10 <
 1.3.0`. Every build also has a required build number (`--build`), so the
 delivery identity is component, version and build, and builds are ordered by
 version, then build (backlog 88). Components released together keep the same
-number in their separate files. Missing, invalid or escaping version files are
-refused before building. Each bundle retains an informational root `VERSION`
+number in their separate files. A build refuses a missing or invalid version
+of any catalog component, also one it does not build, before any output; a
+used `VERSION` must be a regular file, not a link. Each bundle retains an informational root `VERSION`
 and `<component>_version.txt` (`<version>.<git hash>`, then the build time);
 installed metadata stores its compiled version, so existing installations need
 no migration.
@@ -705,7 +710,8 @@ the resource is inactive.
 ## Converting a service
 
 1. Add the component's ID to the list in `bundles.yaml` and create
-   `components/<id>/VERSION` and `manifests/`.
+   `manifests/`, and `components/<id>/VERSION` unless every build gives
+   `--version` and no image uses `@@COMPONENT_VERSION@@`.
 2. Write `components/<id>/config.defaults.yaml`: settings and `SECRET_FILES`
    at the top, each container's variables under `ENVIRONMENT` (with
    `@@CLIENT_ID@@`/`@@CLIENT_BASE_PATH@@` for an app with `client.yaml`), and
@@ -1146,7 +1152,7 @@ POSTGRES_VER: '17.11'
   value may hold a registry host with port and path, not only a tag.
 - `@@COMPONENT_VERSION@@` is built in: the component's version for this build
   (`--version`, else its `VERSION`), for an image released together with its
-  component.
+  component. In dev it is the component's `VERSION`, which it then requires.
 - `@@$NAME@@` (an image field, or inside a `config/images.yaml` value) is the
   variable of the building process ([environment variables](#environment-variables-name)):
   the bundle ships the literal result.
@@ -1242,7 +1248,9 @@ prepare or install.
 
 ## Example: add a service with an external image
 
-Add `components/reports/VERSION` with its release version:
+Add `components/reports/VERSION` with its release version (dev does not
+need it while the image has an explicit tag; a build without `--version`
+does):
 
 ```text
 1.0.0

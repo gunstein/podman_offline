@@ -189,6 +189,17 @@ class LookupTests(SeedFixture):
         self.prepare()
         with self.assertRaisesRegex(common.DeployError, "shipping is not a component"):
             seed_db.check_component("shipping")
+        # The component's directory stays inside the checkout (backlog 89).
+        components = self.source / "components"
+        outside = self.source.parent / "outside-components"
+        components.rename(outside)
+        components.symlink_to(outside)
+        try:
+            with self.assertRaisesRegex(common.DeployError, "resolves outside"):
+                seed_db.check_component("orders")
+        finally:
+            components.unlink()
+            outside.rename(components)
         # Another component's files are never read.
         (self.source / "components/inventory/VERSION").write_text("not a version\n")
         self.assertEqual(seed_db.database_container("orders"), "orders-postgres-db")

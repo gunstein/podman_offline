@@ -259,6 +259,55 @@ class ImageVariableTests(ProductFixture):
         deploy.prepare()
         self.assertIn("value: hello", (common.BUILD / "install.yaml").read_text())
 
-    def test_component_version_needs_the_version_file(self):
+    def test_component_version_needs_a_valid_version_file(self):
+        """Backlog 89: read where used, refused naming what needs it."""
+        version = self.source / "components/web/VERSION"
+        version.unlink()
+        message = self.refused(
+            "10-resources.yaml: container 'main' of component web uses "
+            "@@COMPONENT_VERSION@@, but components/web/VERSION is missing; give "
+            "it one version such as 1.2.3 or 1.2.3-rc.1, or use an explicit "
+            "image tag"
+        )
+        self.assertIn(str(self.manifests("web")), message)
+        for content, problem in (
+            (b"01.2.3\n", "does not hold one valid version"),
+            (b"7.7\n", "does not hold one valid version"),
+            (b"\xff\n", "is unreadable or not UTF-8"),
+        ):
+            with self.subTest(content=content):
+                version.write_bytes(content)
+                message = self.refused("components/web/VERSION " + problem)
+                if content != b"\xff\n":
+                    self.assertNotIn(content.decode().strip(), message)
+        version.unlink()
+        version.mkdir()
+        self.refused("components/web/VERSION is not a regular file")
+        version.rmdir()
+        (self.source / "elsewhere").write_text("1.0.0\n")
+        version.symlink_to(self.source / "elsewhere")
+        self.refused("components/web/VERSION is a link")
+        version.unlink()
+        version.write_text("1.2.1-rc.2\n")
+        self.assertIn(
+            "artifactory2.example.test:8443/docker-remote/team/web:1.2.1-rc.2",
+            self.images("web"),
+        )
+
+    def test_an_init_container_reads_the_version_by_the_same_rules(self):
+        document = web_pod()
+        spec = document["spec"]
+        spec["containers"][0]["image"] = "registry.example.test/team/web:4"
+        spec["initContainers"][0]["image"] = (
+            "localhost/web-migrate:@@COMPONENT_VERSION@@"
+        )
+        path = self.manifests("web") / "10-resources.yaml"
+        path.write_text(yaml.safe_dump(document))
+        self.assertIn("localhost/web-migrate:1.0.0", self.images("web"))
         (self.source / "components/web/VERSION").unlink()
-        self.refused("@@COMPONENT_VERSION@@ needs the component's VERSION file")
+        with self.assertRaisesRegex(
+            common.DeployError,
+            "container 'migrate' of component web uses @@COMPONENT_VERSION@@, but "
+            "components/web/VERSION is missing",
+        ):
+            rendering.load_manifest(path)

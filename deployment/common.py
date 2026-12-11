@@ -44,6 +44,12 @@ OVERRIDES = "overrides"
 IMPORT_SOURCE = "volume.podman.io/import-source"
 
 ID = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+# A component version (backlog 88): major.minor.patch, or a prerelease of it
+# such as 1.2.1-rc.2. tools/host.py has the same rule for the tools RPM.
+# Each number without leading zeros, so one version has one spelling.
+# catalog.version_number orders versions.
+NUMBER = "(0|[1-9][0-9]*)"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
 # The product name is also the default service user, so it follows the
 # portable Linux user name rule: a letter first, at most 32 characters.
 PRODUCT = re.compile(r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$")

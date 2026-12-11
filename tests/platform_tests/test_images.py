@@ -24,6 +24,35 @@ class ImageHelperTests(ImageHelperFixture):
             calls, [["pull", "--policy=always", image] for image in sorted(images)]
         )
 
+    def test_helpers_need_no_version_file_unless_an_image_uses_it(self):
+        """Backlog 89: the same Podman commands with and without VERSION."""
+        self.manifest(["registry.example.test/app:2", "localhost/demo-postgres:17"])
+        expected = [
+            ["pull", "--policy=always", "docker.io/library/postgres:17"],
+            ["tag", "docker.io/library/postgres:17", "localhost/demo-postgres:17"],
+            ["pull", "--policy=always", "registry.example.test/app:2"],
+        ]
+        for present in (True, False):
+            if not present:
+                (self.root / "components/app/VERSION").unlink()
+                self.log.unlink()
+            with self.subTest(version_file=present):
+                for name in ("build-images.sh", "pull-images.sh"):
+                    result, calls = self.helper(name)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls, expected)
+
+    def test_a_needed_missing_version_stops_the_helpers_before_podman(self):
+        self.manifest(["registry.example.test/app:@@COMPONENT_VERSION@@"])
+        (self.root / "components/app/VERSION").unlink()
+        for name in ("build-images.sh", "pull-images.sh"):
+            with self.subTest(helper=name):
+                result, calls = self.helper(name)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("components/app/VERSION is missing", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(calls, [])
+
     def test_pull_failure_has_no_build_fallback_or_credential_output(self):
         """Fail the pull helper without echoing private registry diagnostics."""
         self.manifest(["registry.example.test/app:2"])

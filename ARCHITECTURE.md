@@ -99,9 +99,12 @@ contract and route/client/API roles from those names and each component's
 files (backlog 77); [docs/COMPONENTS.md](docs/COMPONENTS.md) is the schema
 reference. `catalog.py` is the single reader and validator:
 
-1. `load_catalog()` checks IDs, the list form, derived dependencies, cycles and role owners.
-   `source_descriptors()` also checks directories, role files and confined
-   version files, and compiles one descriptor per component in dependency order.
+1. `load_catalog()` checks IDs, the list form, each component's directory
+   (inside the checkout, before its files are read), role files, derived
+   dependencies, cycles and role owners; dev uses these entries in dependency
+   order. Only a production build calls `source_descriptors()`, which adds
+   each component's effective version (`--version`, else `VERSION`) and the
+   dependency ranges, one descriptor per component in dependency order.
 2. `bundle.py` writes that descriptor as the bundle's `bundle.yaml`;
    `load_bundle_descriptor()` reads it on the target.
 3. `deploy.write_installed_metadata()` records it as `metadata/<id>.json`;
@@ -234,9 +237,9 @@ sequenceDiagram
 
 ### `./build-bundle.sh` in the source checkout
 
-This is the catalog path. `catalog.source_descriptors()` reads each
-`components/<id>/VERSION`, or the version `--version <component>=<version>`
-gives, validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependency
+This is the catalog path. `catalog.source_descriptors()` takes each
+component's version from `--version <component>=<version>`, else reads its
+`components/<id>/VERSION` (`render.component_version`), validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependency
 ranges into bundle metadata. `bundle.build()` adds the required `--build`
 number to every descriptor and writes `<component>_version.txt` with
 `<version>.<git hash>` and the build time; the delivery identity is component,

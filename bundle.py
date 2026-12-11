@@ -102,7 +102,7 @@ def manifest_images(manifests=None, versions=None):
             names = list(versions)
         else:
             try:
-                names = catalog.source_descriptors(ROOT)
+                names = catalog.load_catalog(ROOT)
             except common.DeployError as error:
                 raise BundleError(str(error)) from None
         paths = [

@@ -66,7 +66,11 @@ FAILURES = {
 
 
 def check_component(component):
-    """The component must be in the catalog's list; no component is read."""
+    """The component must be in the catalog's list, with its checked directory.
+
+    Only this component's directory is checked (catalog.component_directory:
+    inside the checkout, no link, manifests); no other component is read.
+    """
     bundles = common.ROOT / "bundles.yaml"
     try:
         _, _, components = catalog.catalog_components(common.ROOT)
@@ -76,6 +80,7 @@ def check_component(component):
         raise common.DeployError(f"{bundles} cannot be read; fix it") from None
     if component not in components:
         raise common.DeployError(f"{component} is not a component in {bundles}")
+    catalog.component_directory(common.ROOT, component)
 
 
 def read_documents(path, remedy):

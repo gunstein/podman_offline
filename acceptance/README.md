@@ -249,7 +249,8 @@ outstanding runtime verification. Stubbed harness results are not Podman evidenc
 
 # Secret templates and ConfigMap inline values (backlog 41)
 
-Source releases use one `components/<id>/VERSION` per component. The upgrade
+The shipped demo's source releases use one `components/<id>/VERSION` per
+component (a product may omit it where backlog 89 allows). The upgrade
 builders change only the selected component's file (including renamed products);
 unpacked bundles keep an informational root `VERSION`. After backlog 40, rerun
 the full six-scenario lab matrix: older lab results do not verify this change.

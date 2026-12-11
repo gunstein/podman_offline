@@ -32,7 +32,8 @@ def registration_stage(components, directory, known, state=None, configs=None):
     """Stage existing and proposed registrations without changing live state.
 
     known maps component IDs to descriptors: installed metadata plus the incoming
-    bundle in production, the source catalog in dev. Each existing registration
+    bundle in production; in dev, the source catalog's normalized entries
+    (catalog.load_catalog), which have the same role fields. Each existing registration
     must belong to a known component; the role owners come from accepts.
 
     For the selected components the release files are authoritative: their

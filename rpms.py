@@ -336,7 +336,7 @@ def build_tools(product, out):
 def tools_rpm_file(product):
     """The tools RPM's file name; tools/VERSION must be one final version."""
     version = (ROOT / "tools/VERSION").read_text().strip()
-    match = catalog.VERSION.fullmatch(version)
+    match = common.VERSION.fullmatch(version)
     if match is None or match.group(4) is not None:
         raise RpmError("tools/VERSION must hold one major.minor.patch version")
     return f"{product}-tools-{version}-1.noarch.rpm"

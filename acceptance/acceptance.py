@@ -37,7 +37,7 @@ RENAMED_PRODUCT = "shop"
 HARNESS_BUILD = 1
 
 
-# The product's grammar (deployment.common.ID and deployment.catalog.VERSION,
+# The product's grammar (deployment.common.ID and deployment.common.VERSION,
 # test_renamed checks they agree); the controller does not import the product.
 COMPONENT_ID = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 COMPONENT_VERSION = (

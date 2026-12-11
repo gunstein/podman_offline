@@ -696,7 +696,7 @@ class ScenarioTests(unittest.TestCase):
             with self.subTest(version=value):
                 self.assertEqual(
                     bool(re.fullmatch(runner.COMPONENT_VERSION, value)),
-                    bool(catalog.VERSION.fullmatch(value)),
+                    bool(common.VERSION.fullmatch(value)),
                 )
         with self.assertRaisesRegex(RuntimeError, "listed twice"):
             runner.bundle_versions(listing + "myproduct-orders-1.2.4-1-offline.tar.gz\n")
