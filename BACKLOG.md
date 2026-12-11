@@ -79,9 +79,9 @@ the Git hash. The offline copy uses only the development environment so far;
 bundles and RPMs come later. Both copies should run the same `deployment/`
 code without a hand-maintained `components/<id>/VERSION` in the offline copy.
 Backlog 88 already lets a production build give the version
-(`./build-bundle.sh --version <component>=<version>`). What remains is that
-dev requires every catalog component to have a valid `VERSION` file, even
-when nothing in dev uses it.
+(`./build-bundle.sh --version <component>=<version>`). What remained before
+this item was that dev required every catalog component to have a valid
+`VERSION` file, even when nothing in dev used it.
 
 Product owner's model: a component works in dev without `VERSION` when its
 manifests do not need the component version to name their images. Both

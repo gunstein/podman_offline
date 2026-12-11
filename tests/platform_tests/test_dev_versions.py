@@ -106,8 +106,9 @@ class DevVersionTests(ProductFixture):
                     check=False,
                 )
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertTrue(result.stderr.startswith("ERROR: "), result.stderr)
                 self.assertIn(
-                    "container 'main' of component feeds uses @@COMPONENT_VERSION@@, "
+                    f"{manifest}: container 'main' of component feeds uses @@COMPONENT_VERSION@@, "
                     "but components/feeds/VERSION is missing; give it one version "
                     "such as 1.2.3 or 1.2.3-rc.1, or use an explicit image tag",
                     result.stderr,
@@ -152,8 +153,8 @@ class DevVersionTests(ProductFixture):
                     "login-service=<version>",
                 ):
                     bundle.build(selected, build=1, git_hash="abc1234")
-                self.assertFalse(dist.exists() and any(dist.iterdir()))
-                self.assertFalse(stage.exists() and any(stage.iterdir()))
+                self.assertFalse(dist.exists())
+                self.assertFalse(stage.exists())
                 self.process.assert_not_called()  # No podman command.
         # A valid --version is the effective version whatever the file is:
         # orders, built alone, records it in its range for login-service.
