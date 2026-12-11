@@ -23,7 +23,7 @@ DEMO_HOST
 for component in platform identity app1 app2 app3 help; do
     bash ./dev/generate-certificates.sh --root build/dev "$component" "$hostname"
 done
-# app3's backend trusts the proxy through this environment's CA (backlog 70);
+# app3's backend trusts the proxy through this environment's CA;
 # the demo PKI has one level, so the CA is both root and issuing CA.
 install -d -m 0700 build/dev/app3/cert
 install -m 0644 build/dev/PKI/private/ca.crt build/dev/app3/cert/root.crt

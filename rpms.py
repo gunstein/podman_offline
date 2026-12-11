@@ -1,9 +1,9 @@
 """Wrap built bundles as RPMs: dist/rpm/<name>-<rpm version>-<build>.noarch.rpm.
 
-Backlog 69, phase 1 (unsigned RPMs, product owner 2026-10-26 and 2026-11-01).
+Phase 1: unsigned RPMs (product owner 2026-10-26 and 2026-11-01).
 Each RPM installs one bundle unchanged under
 /var/lib/<product>/releases/<name>/, where the target expects its releases;
-<name> is the bundle's <product>-<component>-<version>-<build> (backlog 88).
+<name> is the bundle's <product>-<component>-<version>-<build>.
 Version and build are part of the package name, so builds install side by
 side and the running one keeps its release tree. The RPM's Version is the
 component version with a prerelease's "-" written "~" (1.2.1~rc.2, which RPM
@@ -11,8 +11,8 @@ sorts before 1.2.1, as catalog.version_number does) and its Release the build
 number. The administrator command decides the order itself (tools/host.py).
 fapolicyd trusts the files through the RPM database.
 
-An installed release can be erased only by the administrator command
-(backlog 69 WP4): the package's %preun refuses an erase unless
+An installed release can be erased only by the administrator command:
+the package's %preun refuses an erase unless
 /run/<product>/erase-authorization names exactly this package and the live
 administrator command that wrote it, and consumes it.
 
@@ -30,7 +30,7 @@ owner, 2026-12-10): a build job that starts from a clean checkout keeps or
 restores it first. The bundles to wrap are the archives
 ./build-bundle.sh wrote, given as arguments, or by default those of
 dist/current-bundles.txt (the last full build). Every run writes dist/delivery/ with
-exactly its RPMs, the directory to deliver (backlog 85); bundles and RPMs are
+exactly its RPMs, the directory to deliver; bundles and RPMs are
 environment-neutral, and the target applies its environment file at
 deployment.
 """

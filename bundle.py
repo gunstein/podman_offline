@@ -3,7 +3,7 @@
 <product> is bundles.yaml's product name. <version> is the component version
 (--version, else components/<id>/VERSION) and <build> the build number
 (--build); one product, component, version and build is one delivery, so an
-existing archive is never replaced (backlog 88).
+existing archive is never replaced.
 """
 
 import argparse
@@ -39,7 +39,7 @@ class BundleError(Exception):
     """Error shown as a single ERROR line without a traceback."""
 
 
-# Operator documents shipped in every component bundle (backlog 64).
+# Operator documents shipped in every component bundle.
 RELEASE_DOCS = ("docs/PRODUCTION-INSTALL.md", "docs/PFX-CREDENTIALS.md")
 
 
@@ -250,7 +250,7 @@ def build_release(descriptor, git_hash, built_at, stage):
     shutil.copytree(ROOT / "deployment", target / "deployment", ignore=guard)
     # Informational copy of the descriptor's version for operators.
     (target / "VERSION").write_text(version + "\n", encoding="utf-8")
-    # Traceability in the offline environment's format (backlog 88): the
+    # Traceability in the offline environment's format: the
     # version and Git hash, then the build time as date +"%Y-%m-%dT%T".
     (target / f"{component}_version.txt").write_text(
         f"{version}.{git_hash}\n{built_at}\n", encoding="utf-8"
@@ -288,8 +288,8 @@ def build_release(descriptor, git_hash, built_at, stage):
             shutil.copytree(source, destination / entry, ignore=guard)
         else:
             shutil.copy2(source, destination / entry)
-    # The operator guide and the documents it links travel with every release
-    # (backlog 64); the guide links nothing else except README.md.
+    # The operator guide and the documents it links travel with every release;
+    # the guide links nothing else except README.md.
     for document in RELEASE_DOCS:
         if (ROOT / document).is_file():
             (target / "docs").mkdir(exist_ok=True)
@@ -519,7 +519,7 @@ USAGE = (
 
 
 def parser():
-    """./build-bundle.sh (backlog 73 conventions, backlog 88 options)."""
+    """./build-bundle.sh and its options."""
     result = arguments.Parser(
         prog="./build-bundle.sh",
         usage=USAGE,

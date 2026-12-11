@@ -487,7 +487,7 @@ if [[ ${1:-} == platform || ${1:-} == identity || ${1:-} == app1 || ${1:-} == ap
     case "$component" in
         platform)
             # A retained certificate for an earlier PUBLIC_ORIGIN would fail hostname
-            # checks later in browsers and backends (backlog 76); say so now.
+            # checks later in browsers and backends; say so now.
             web=platform/credentials/web/web.crt
             if [[ -s $web ]] && ! openssl x509 -in "$web" -noout -checkhost "$hostname" 2>/dev/null | grep -q ' does match certificate'; then
                 echo "ERROR: $root/$web does not cover host name $hostname (PUBLIC_ORIGIN changed?); remove web.crt and web.key from $root/platform/credentials/web and run again to issue a new certificate from the same CA" >&2
