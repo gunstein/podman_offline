@@ -1,4 +1,4 @@
-"""dev/seed-db.sh: run a local SQL file in one component's dev database (backlog 81).
+"""dev/seed-db.sh: run a local SQL file in one component's dev database.
 
     dev/seed-db.sh <component> <sql file>
 

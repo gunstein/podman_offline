@@ -1,8 +1,8 @@
-"""Exercise the .NET/TypeScript whoami demo (backlog 71) through the real proxy.
+"""Exercise the .NET/TypeScript whoami demo through the real proxy.
 
 Checks HTTPS, the OIDC handler's https redirect URI on the client protocol's
 callback path, sign-in through Duende (code, PKCE, private_key_jwt), the claims
-API, the API secret registered with Identity (backlog 72), CSRF and local logout, and last sends an OIDC error response whose text the
+API, the API secret registered with Identity, CSRF and local logout, and last sends an OIDC error response whose text the
 backend must not log (the harness checks the log). With SMOKE_RESTART_COMMAND (for example
 `dev/dev.sh restart app3-whoami`, or `systemctl --user restart myproduct-app3`
 on a target) it restarts the app after sign-in and requires the same session
