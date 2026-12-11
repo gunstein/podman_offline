@@ -63,10 +63,10 @@ def init_config(component, settings=None, environment_name=None):
 
     settings (KEY: text, from --set) are written into the new config with the
     defaults, in one atomic step: the file appears complete or not at all, so
-    the runtime command asks again after an interruption (backlog 69,
-    decision 9). An existing config is never changed. environment_name
-    (backlog 85) validates the release's declarations with that target
-    environment's overrides; nothing of it is written to config.yaml.
+    the runtime command asks again after an interruption. An existing config
+    is never changed. environment_name validates the release's declarations
+    with that target environment's overrides; nothing of it is written to
+    config.yaml.
     """
     production_environment()
     descriptor = bundle_descriptor()
@@ -96,7 +96,7 @@ def init_config(component, settings=None, environment_name=None):
     public = catalog.gateway_settings(descriptor["public_from"])
     config = rendering.component_defaults(component, overrides=values, resolved=public)
     # Written with its @@$NAME@@ references and @@@@ escapes; only validation
-    # uses their values (backlogs 86, 87), so nothing exported is frozen into
+    # uses their values, so nothing exported is frozen into
     # config.yaml, and the next command resolves the file once.
     written = rendering.merged_defaults(component, overrides=values)
     # The release's own declarations (ENVIRONMENT, MOUNTS, manifests) are
@@ -410,7 +410,7 @@ def dev_settings():
     components that take its PUBLIC_ORIGIN and HTTPS_PORT, as init-config does
     in production. Returns (entries, settings, env_overrides): the catalog's
     normalized entries (catalog.load_catalog; dev needs no versions or
-    ranges, backlog 89), and config/dev.yaml's overrides block
+    ranges), and config/dev.yaml's overrides block
     (environment.Overrides or None), read once and used for the catalog here
     and for every component's ENVIRONMENT by the caller. Nothing is written
     here.
@@ -426,7 +426,7 @@ def dev_settings():
         if source:
             check_dev_shared_settings(component, source)
         # The source's public settings are final text already: added, not
-        # resolved again (backlog 87: an escaped @@ stays literal).
+        # resolved again (an escaped @@ stays literal).
         public = (
             catalog.public_settings(
                 settings[source], common.BUILD / "dev" / source / "config.yaml"
@@ -487,7 +487,7 @@ def check_manifests(
     secret: declarations are validated before any Podman command. Production
     install has already checked the user-manager environment at this point.
     env_overrides (environment.Overrides) is dev's overrides block, or the
-    target environment file of --environment (backlog 85); None without
+    target environment file of --environment; None without
     either. Bundles are environment-neutral, so production passes the
     file's overrides here, as dev passes its block.
     """
@@ -749,7 +749,7 @@ def check_version_requirement(component, version, requirement, dependent):
 def check_not_downgrade(descriptor):
     """Every install renders the component again; only a downgrade is refused.
 
-    Version first, then build number (backlog 88): an older build of the
+    Version first, then build number: an older build of the
     installed version is a downgrade too.
     """
     component = descriptor["name"]
@@ -1008,7 +1008,7 @@ def environment_effect(descriptor, env_overrides, known):
     """What an install applies from the environment, beyond the release itself.
 
     The environment file's entry for this component ({} without one), with
-    its @@$NAME@@ references resolved (backlog 86: the same reference with
+    its @@$NAME@@ references resolved (the same reference with
     another exported value is another effect), and for an API the secret line
     of the installed Identity that names it (api_secrets: index and
     "<secret id>/<key>"), whose value this component's install delivers to
@@ -1242,7 +1242,7 @@ def target_environment(environment_name, component):
 
     Read again by every command that needs it, so install, validate,
     init-config and a retry all use the file as it is now; nothing about the
-    selection is remembered (backlog 85). The component must be listed.
+    selection is remembered. The component must be listed.
     """
     if environment_name is None:
         return None
@@ -1325,7 +1325,7 @@ def recorded_environment(name):
 
 
 def check_installed_without_environment(product, name):
-    """Product owner, 2026-11-10 (backlog 85): an environment is not dropped silently.
+    """Product owner, 2026-11-10: an environment is not dropped silently.
 
     An install without --environment of a component whose last install got
     overrides or an API secret line from an environment would remove them
@@ -1419,7 +1419,7 @@ def check_environment(environment_name, json_output=False):
         environment.check_client_settings(
             name, container, values, client, env_overrides
         )
-        # Every exported variable a line uses is set (backlog 86), so the
+        # Every exported variable a line uses is set, so the
         # runtime command stops for a missing one before it changes anything.
         for key, value in values.items():
             templates.environment_text(
@@ -1632,7 +1632,7 @@ def uninstall(component=None, delete_data=False):
             shutil.rmtree(common.STATE / component)
     removed = catalog.installed_delivery(common.STATE, component)
     # Before the marker goes: the runtime command must not install the
-    # component again (backlog 85). A retry finds the pending record; once
+    # component again. A retry finds the pending record; once
     # the marker is gone, the record written with the delivery says what
     # this uninstall removed.
     record = catalog.uninstalled_path(common.STATE, component)

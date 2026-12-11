@@ -55,7 +55,7 @@ def collect():
     if not (common.ROOT / "bundle.yaml").is_file():
         raise common.DeployError("Run status from an unpacked component bundle")
     # Read-only identity and state; no bootstrap file is needed, so the
-    # runtime command can read the status before init-layout (backlog 85).
+    # runtime command can read the status before init-layout.
     deploy.service_identity()
     product = catalog.product_name(common.ROOT)
     layout.select_state(product)
@@ -88,7 +88,7 @@ def collect():
                 ),
             }
         )
-    # Removed on purpose; the runtime command leaves them out (backlog 85).
+    # Removed on purpose; the runtime command leaves them out.
     uninstalled = catalog.uninstalled_components(common.STATE)
     # Validate all state files before the first host query.
     for component in components:

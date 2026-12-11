@@ -1,4 +1,4 @@
-"""MOUNTS in config.defaults.yaml: files mounted into containers (backlogs 77, 80).
+"""MOUNTS in config.defaults.yaml: files mounted into containers.
 
 MOUNTS maps a container name to its files, each a path in the container and
 one of two kinds of source:
@@ -177,11 +177,11 @@ def with_recipes(config, component):
                     )
                 continue
             text = file_text(component, source, where)
-            # Each variable the file uses is set, named with its place (backlog 86).
+            # Each variable the file uses is set, named with its place.
             templates.environment_text(text, f"{where}: {source}")
             for match, group, field in templates.tokens(text, f"{where}: {source}"):
                 if group is None:
-                    # @@$NAME@@ is the process environment's (backlog 86).
+                    # @@$NAME@@ is the process environment's.
                     if not field.startswith("$") and field not in config:
                         raise common.DeployError(
                             f"{where}: {source} uses {match[0]}, which is not a "

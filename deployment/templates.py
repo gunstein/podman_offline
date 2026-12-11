@@ -2,7 +2,7 @@
 
 Three placeholder sources: @@NAME@@ a setting, @@secret:<id>/<key>@@ a
 Secret's key, and @@$NAME@@ a variable of the process environment
-(environment_value; backlog 86). @@@@ is a literal @@ (backlog 87).
+(environment_value). @@@@ is a literal @@.
 
 Every template is read once, left to right, by one pattern (PART): at each
 @@ an escape @@@@ is tried before a placeholder @@...@@, so @@@@NAME@@@@ is
@@ -30,7 +30,7 @@ ESCAPE = "@@@@"
 PART = re.compile(r"@@@@|@@(.*?)@@", re.DOTALL)
 CONFIG_NAME = re.compile(r"[A-Z0-9_]+\Z")
 SECRET_REF = re.compile(r"secret:([a-z0-9-]+)/([-._a-zA-Z0-9]+)\Z")
-# @@$NAME@@: a variable of the process environment (backlog 86).
+# @@$NAME@@: a variable of the process environment.
 ENVIRONMENT_NAME = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\Z")
 
 

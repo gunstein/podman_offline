@@ -23,7 +23,7 @@ QUADLET_TEMPLATE = ROOT / "quadlet" / "template.kube"
 STATE: Path = None  # type: ignore[assignment]
 QUADLET_DIR: Path = None  # type: ignore[assignment]
 
-# The environment @@$NAME@@ references resolve from (backlog 86): that of the
+# The environment @@$NAME@@ references resolve from: that of the
 # process running the command (the developer's in dev, the runtime user's on
 # the target, the build's for image fields). Only referenced names are read
 # (templates.environment_value); tests replace it with their own dictionary.
@@ -38,13 +38,13 @@ MOUNTS = "MOUNTS"
 VOLUME_FILES = "VOLUME_FILES"
 # Per-component ENVIRONMENT overrides: a key of a target environment file
 # state/<environment>.yaml, and a reserved block of config/dev.yaml
-# (backlogs 84 and 85; deployment/environment.py).
+# (deployment/environment.py).
 OVERRIDES = "overrides"
 
 IMPORT_SOURCE = "volume.podman.io/import-source"
 
 ID = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
-# A component version (backlog 88): major.minor.patch, or a prerelease of it
+# A component version: major.minor.patch, or a prerelease of it
 # such as 1.2.1-rc.2. tools/host.py has the same rule for the tools RPM.
 # Each number without leading zeros, so one version has one spelling.
 # catalog.version_number orders versions.
