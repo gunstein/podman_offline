@@ -1,7 +1,7 @@
-"""<product>: install this product's components as the runtime account (backlog 69 WP3).
+"""<product>: install this product's components as the runtime account.
 
-Phase 1, within the product owner's decisions of 2026-11-01 (BACKLOG.md item
-69). The <product>-tools RPM installs this file as
+Phase 1, within the product owner's decisions of 2026-11-01. The
+<product>-tools RPM installs this file as
 /usr/libexec/<product>-tools/runtime.py; the command is /usr/bin/<product>.
 The runtime account runs it in its own login (console or SSH), never root:
 
@@ -33,7 +33,7 @@ across releases):
    delivered files waiting in incoming/ (<product> <component> takes them).
 8. deploy.sh status.
 
-With --environment <environment> (backlog 85) the operator's file
+With --environment <environment> the operator's file
 /var/lib/<product>/state/<environment>.yaml decides the components: only
 those listed are deployed, each with the file's overrides (init-config and
 install get --environment). Before anything changes: every listed component
@@ -174,7 +174,7 @@ def status_report(path):
 
 
 def uninstalled(state):
-    """Components the runtime user removed with deploy.sh uninstall (backlog 85).
+    """Components the runtime user removed with deploy.sh uninstall.
 
     Read from state/uninstalled/ itself, the one record deploy.sh uninstall
     writes, not from a status report: the report comes from one release,
@@ -201,7 +201,7 @@ def uninstalled(state):
 
 
 def environment_installs(state):
-    """{component: environment} for each component its environment changed (backlog 85).
+    """{component: environment} for each component its environment changed.
 
     Read from state/environment/<id>.json, which deploy.sh install writes
     with the environment's name and what it applied, as uninstalled() reads

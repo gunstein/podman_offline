@@ -1,4 +1,4 @@
-"""What <product>-admin and <product> both read from the host (backlog 69).
+"""What <product>-admin and <product> both read from the host.
 
 The installed releases come from the RPM database; the runtime account is the
 owner of /var/lib/<product>/state (prepare-host.sh creates it); the HTTPS port
@@ -28,8 +28,8 @@ ETC = Path("/etc")
 RELEASE_PATH = "/var/lib/{product}/releases/{name}"
 
 ID = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
-# A component version, as deployment.catalog.VERSION (backlog 88): 1.2.1 or
-# a prerelease such as 1.2.1-rc.2; the tools RPM does not ship catalog.py.
+# A component version, as deployment.common.VERSION: 1.2.1 or a
+# prerelease such as 1.2.1-rc.2; the tools RPM does not ship common.py.
 # Each number without leading zeros, so one version has one spelling.
 NUMBER = "(0|[1-9][0-9]*)"
 VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
@@ -88,7 +88,7 @@ def version_key(version):
 
 
 def package_key(package):
-    """Version first, then build number (backlog 88)."""
+    """Version first, then build number."""
     return version_key(package.version), package.build
 
 

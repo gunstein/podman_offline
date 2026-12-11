@@ -1,7 +1,7 @@
-"""<product>-admin: install delivered RPMs and prepare this host (backlog 69 WP2).
+"""<product>-admin: install delivered RPMs and prepare this host.
 
-Phase 1: unsigned RPMs, within the product owner's decisions of 2026-11-01
-(BACKLOG.md item 69). The <product>-tools RPM (rpms.py) installs this file as
+Phase 1: unsigned RPMs, within the product owner's decisions of 2026-11-01.
+The <product>-tools RPM (rpms.py) installs this file as
 /usr/libexec/<product>-tools/admin.py beside bundle.yaml (the product name),
 scripts/prepare-host.sh and the two deployment modules it imports; the
 command is /usr/sbin/<product>-admin.
@@ -89,9 +89,9 @@ STATUS_WAIT = 120  # seconds for deploy.sh status --json as the runtime account
 CREDENTIAL_LIMIT = 1024 * 1024  # bytes per credential file
 PRIVILEGED_GROUPS = {"root", "wheel", "adm", "systemd-journal"}
 
-# Phase 1 delivers unsigned RPMs (backlog 69, 2026-10-26). This is the one
-# place that turns dnf's signature check off; phase 2 replaces it with a check
-# against the product's key. No repository is contacted.
+# Phase 1 delivers unsigned RPMs (product owner decision 2026-10-26). This
+# is the one place that turns dnf's signature check off; phase 2 replaces it
+# with a check against the product's key. No repository is contacted.
 DNF = ["dnf", "--disablerepo=*", "--setopt=localpkg_gpgcheck=0", "-y", "-q"]
 
 # Executables the product uses on the host, with the OL9 package providing each.
@@ -451,7 +451,7 @@ def content(query, target):
 def select(product, delivered_packages, packages):
     """Return (install, reinstall): newest delivered build per component, checked.
 
-    One build has one content (backlog 88): two delivered files of one
+    One build has one content: two delivered files of one
     package, or a delivered package installed under the same name, must have
     the same files. A delivery older than the newest installed build of its
     component is refused, so a downgrade never reaches the runtime command;
@@ -702,7 +702,7 @@ def valid_delivery(value):
 def keep_reason(package, versions, pending):
     """Why an older release stays, or None when it may be removed (decision 3).
 
-    Deliveries are compared by version, then build (backlog 88).
+    Deliveries are compared by version, then build.
     """
     component = package.component
     if component == pending:
