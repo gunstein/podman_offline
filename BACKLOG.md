@@ -56,10 +56,11 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 88. Several builds of the same component version
 
-Status: **implemented 2026-12-10, lab verification pending** (requirement
-and decisions: product owner, 2026-12-10). Product and acceptance-harness
-tests pass; the `--identity-only` scenario (Identity build 41 → 42) and the
-manual's new release names have not run on real Podman/systemd yet.
+Status: **done, lab-verified on `01e4ded` (2026-12-11)** (requirement and
+decisions: product owner, 2026-12-10). All ten lab runs, including
+`--identity-only` (Identity build 41 → 42) and both `--rpm-manual` profiles,
+were CLEAN PASS; see [latest results](acceptance/RESULTS.md) for the
+remaining gaps.
 The changes are to be carried over later to an older offline copy of this
 repository, so keep the diff small, keep version parsing and comparison
 where the project already has it, and add no target-host dependencies.

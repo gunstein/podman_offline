@@ -68,7 +68,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | Gap | Owner |
 | --- | --- |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
-| Builds of one component version (backlog 88) are implemented with product and acceptance-harness tests only; the lab scenario (`--identity-only`: Identity build 41 → 42, other content under build 42 refused, the retired build 41 refused) and the manual's new names have no real Podman/systemd run yet | [Backlog 88](../BACKLOG.md#88-several-builds-of-the-same-component-version) |
+| Builds of one component version (backlog 88) are lab-verified on `01e4ded`; a concurrent build of the same number and an interruption at any other moment than after build 42's descriptor have product tests only, and a `dist/` without hard links is untested (no dedicated message) | [Backlog 88](../BACKLOG.md#88-several-builds-of-the-same-component-version) |
 | Target environments (backlog 85) are lab-verified on `443b571` (`--whoami`: the file on the target and the API registration through it; normal: the app1 upgrade with the `lab` file; `--rpm-manual`: the manual's environment, uninstall and `dist/delivery/` steps). `--whoami` steps `10-environment-plain`, `-records`, `-rotate` and `-pending` (lab-verified in `whoami-443b571`) cover option C's refusal, invalid environment records, another API secret line for the same version and a pending API with a changed file. Product tests only: an option C refusal triggered by a real upgrade, a rotated secret line with other bytes | Backlog 85 |
 | Demo apps connect to PostgreSQL as the image's superuser | Backlog 35 |
 | Demo containers run as container root without `securityContext` or resource limits | Backlog 36 |
