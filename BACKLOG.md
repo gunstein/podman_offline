@@ -54,6 +54,239 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 89. Remove the mandatory component VERSION file requirement for development
+
+Status: **proposed 2026-12-11, not implemented**. Requirement: product
+owner, 2026-12-11 (this item). Decisions D1–D3 below are recommendations
+awaiting the product owner. The code map was made on `7a0953b`; check it
+again before implementing.
+
+### Need
+
+The project is also maintained in a separate offline copy. There, components
+use prebuilt images from an internal registry, named by literal tags in the
+manifests or by values from `config/images.yaml`; the existing build scripts
+compute component versions with MinVer (overridable through `.env`) and know
+the Git hash. The offline copy uses only the development environment so far;
+bundles and RPMs come later. Both copies should run the same `deployment/`
+code without a hand-maintained `components/<id>/VERSION` in the offline copy.
+Backlog 88 already lets a production build give the version
+(`./build-bundle.sh --version <component>=<version>`). What remains is that
+dev requires every catalog component to have a valid `VERSION` file, even
+when nothing in dev uses it.
+
+Product owner's model: a component works in dev without `VERSION` when its
+manifests do not need the component version to name their images. Both
+
+```yaml
+image: registry.example.com/team/identity:1.2.1-rc.2
+image: "@@REGISTRY@@/team/identity:@@IDENTITY_TAG@@"
+```
+
+work without `components/identity/VERSION`;
+`image: "localhost/demo-identity:@@COMPONENT_VERSION@@"` still needs a valid
+version, and without it the developer gets a message naming the component
+and the manifest that needs it. Components with and without `VERSION` can
+be in the same catalog.
+
+### Requirements
+
+1. `./deploy.sh validate`, `./deploy.sh prepare`, `./dev/dev.sh up`,
+   `./dev/pull-images.sh` and `./dev/build-images.sh` work without `VERSION`
+   files when no image field (container or init container) of the
+   component uses `@@COMPONENT_VERSION@@`.
+2. `dev/demo-credentials.sh` (it calls `deploy.dev_settings` and
+   `deploy.check_dev_components`) and every other reader of the source
+   catalog are covered by the same rule; see the code map.
+3. `@@COMPONENT_VERSION@@` keeps working in containers and init containers.
+4. A version that is used is validated by backlog 88's rules (`X.Y.Z` or
+   `X.Y.Z-<label>.<n>`, no leading zeros), with one authoritative
+   implementation on this side (`catalog.version_number` today).
+5. The existing checks of file paths, symbolic links, component directories
+   and manifests are kept: a missing or symlinked component directory, a
+   missing or symlinked `manifests/` and a `VERSION` that escapes the
+   checkout are still refused.
+6. Dependencies are still derived from the catalog, and components are
+   handled in dependency order.
+7. Dev computes no version-based compatibility ranges between components of
+   one checkout.
+8. Registrations, nginx routes, Identity clients, API secrets, databases,
+   mounts and environment overrides work as before.
+9. Bundling still requires a valid effective version (`--version`, else
+   `VERSION`) for every component that it validates today, that is every
+   catalog component, built or not, because each bundle records the
+   dependency ranges.
+10. The GitHub demo works as before; its `VERSION` files stay.
+11. Backlog 88's tests and lab scenarios stay valid unchanged.
+
+Out of scope: default versions (`0.0.0`, `1.0.0`, `dev`), new configuration
+files, new dev options or environment variables for versions, new
+`bundles.yaml` settings, MinVer or Git dependencies in the dev framework,
+deriving the version from an image tag, a separate dev component model,
+migration or compatibility code; and any change to the RPM format,
+production installation, upgrade logic or installed metadata.
+`<component>_version.txt` stays build traceability (backlog 88); dev neither
+needs nor parses it.
+
+### Current code (`7a0953b`)
+
+- `deployment/deploy.py` `dev_settings()` calls
+  `catalog.source_descriptors(common.ROOT, env_overrides)`. That compiles
+  production descriptors: it reads and validates every component's
+  `VERSION` (through `confined_file`), computes `requires` ranges with
+  `compatible_range`, and is also the only caller of
+  `component_directory` (directory and `manifests/` checks). Dev reads only
+  the role fields of the result (`public_from`, `routes`, `clients`,
+  `apis`, `accepts`, `api_secrets`; `registrations`,
+  `catalog.imported_volumes`/`imported_secrets`, `rendering.dev_file_ids`)
+  and relies on its dependency order. `name`, `product`, `version`, `build`,
+  `identity` and the ranges are unused in dev.
+- `deployment/catalog.py` `load_catalog()` already returns the normalized
+  entries with exactly those role fields (`requires` as a list of IDs,
+  which `dependency_order` accepts), validated (`check_entry`,
+  `check_owners`) and checked for cycles, in `bundles.yaml` order. It reads
+  each component's registration files but does not call
+  `component_directory`.
+- `deployment/render.py` `component_version()` is the reader for
+  `@@COMPONENT_VERSION@@` when no version is given (dev, and
+  `dev/*-images.sh`). It only checks that `VERSION` is a file and returns
+  its stripped text: no version validation and no confinement, because it
+  relies on `source_descriptors` having validated every `VERSION` first.
+  Its message ("needs the component's VERSION file") names the manifest and
+  container through `where`, not the expected path. `render` cannot import
+  `catalog` (catalog imports render).
+- `deployment/validation.py` `validate_catalog()` calls
+  `deploy.dev_settings()` and then `catalog.load_catalog()` again, only to
+  print `derived_lines` and `api_secret_summary`.
+- `bundle.py` `manifest_images()` without `versions` (used by
+  `dev/pull-images.sh` and `dev/build-images.sh`) calls
+  `catalog.source_descriptors(ROOT)` only for the component names. The
+  production build passes `versions` for every component and is not
+  affected. `bundle.build()` keeps `source_descriptors(ROOT, versions=...)`.
+- On the target, bundled manifests have literal images (resolved when
+  building), so `component_version()` is never reached there.
+- `dev/demo-credentials.sh`, `dev/dev.sh` (`catalog.product_name` only) and
+  `dev/seed_db.py` reach the catalog only through the functions above.
+
+### Proposed solution
+
+Dev uses the normalized catalog; only the production build compiles
+descriptors and reads every `VERSION`.
+
+1. `catalog.load_catalog()` calls `component_directory()` for every listed
+   component (moved from `source_descriptors`), so dev, bundling and
+   `bundle.guarded_directories` share the directory and `manifests/` checks.
+2. `deploy.dev_settings()` uses `catalog.load_catalog(common.ROOT,
+   env_overrides)` in `catalog.dependency_order()` and returns those entries
+   in place of descriptors. No consumer changes: they read only role fields.
+3. `validation.validate_catalog()` uses the entries `dev_settings()`
+   returned and drops its second `load_catalog()` call. The derived lines
+   then follow dependency order instead of `bundles.yaml` order; no harness
+   step parses them (the parsed marker is `[OK] validated <component>;`,
+   unchanged).
+4. `bundle.manifest_images()` without `versions` takes its names from
+   `catalog.load_catalog(ROOT)`.
+5. `render.component_version()` becomes the one reader of a source
+   component's `VERSION`: refuse a missing file, a symlink or a path that
+   resolves outside the component directory, and an invalid version, with
+   a message naming the component, the manifest and container (`where`) and
+   `components/<id>/VERSION`. `catalog.source_descriptors()` calls it for
+   every component without a `--version` value (the production path keeps
+   its refusal before any output, and adds the `--version <id>=<version>`
+   hint), so `confined_file` is no longer used for `VERSION`.
+6. To let `render` validate without importing `catalog`, the version
+   grammar (`NUMBER`, `VERSION`, `version_number`) moves to
+   `deployment/common.py`, beside `common.ID` and `common.PRODUCT`; its
+   callers (`catalog`, `deploy`, `registrations`, `rpms.py`, tests,
+   `acceptance/test_renamed.py`) call `common.version_number`. No alias is
+   kept (D3).
+
+No new parameter, mode flag, abstraction or file. Expected effect:
+`source_descriptors` loses its directory check and its own `VERSION`
+reading; dev no longer constructs production descriptors; one catalog read
+less in `validate`.
+
+### Decisions for the product owner
+
+- **D1. An invalid `VERSION` of a component that does not use
+  `@@COMPONENT_VERSION@@`.** Recommendation: dev does not read it, so it is
+  ignored there; bundling still refuses it before any output. Checking it
+  whenever present would keep a second reading path only for a file dev
+  does not need.
+- **D2. Dev without compatibility ranges.** Recommendation: yes; dev runs one
+  checkout, the ranges protect independently delivered bundles (requirement
+  7). Install-time range checks stay unchanged in production.
+- **D3. Where the version grammar lives.** Recommendation: move it to
+  `deployment/common.py` (proposal 6), the direction of the existing
+  imports. Alternative: a function-level `from . import catalog` inside
+  `render.component_version()`, a smaller diff but a hidden circular
+  import with no precedent in `deployment/`. Backlog 88 asked to keep
+  version parsing where the project has it, for the port to the offline
+  copy; the move is mechanical (about 15 call sites) and keeps one
+  implementation.
+
+Consequence to note (no decision needed): bundling in the offline copy
+needs `--version` for every catalog component without `VERSION`, also for
+components that are not built (requirement 9).
+
+### Size
+
+Production files: `deployment/catalog.py`, `deployment/deploy.py`,
+`deployment/render.py`, `deployment/validation.py`, `deployment/common.py`,
+`bundle.py`; with D3 as recommended also the call sites in
+`deployment/registrations.py` and `rpms.py` (and the comment in
+`tools/host.py`). Estimate: about 60–90 changed lines, net slightly smaller
+(the grammar moves; one catalog read, the `VERSION` loop and the
+`component_directory` loop of `source_descriptors` go). Tests: new cases
+in the existing catalog, image-variable and bundle test modules, using
+their temporary checkouts; no new test framework. Documentation:
+`docs/COMPONENTS.md` ("Versions and upgrades", the `COMPONENT_VERSION`
+table row, "Image versions", the "add a component" steps), `README.md`
+(component layout), `config/images.yaml` comment, `docs/REVIEW_GUIDE.md`.
+
+### Review guide contracts to adjust when implementing
+
+- "Component versions": the version is required where it is used (a
+  production build, and `@@COMPONENT_VERSION@@`), not for every component
+  in dev; one validated reader of `VERSION`.
+- "Image references": `@@COMPONENT_VERSION@@` without a version is refused
+  naming component, manifest and `VERSION` path.
+- "Catalog": dev uses `load_catalog` entries in dependency order, with the
+  directory checks there; `source_descriptors` is the production build's.
+- Known gaps: remove the backlog 89 row.
+
+### Acceptance criteria
+
+Product tests in temporary checkouts (existing fixtures), at least:
+
+| Case | Expected |
+| --- | --- |
+| One component without `VERSION`, literal registry image | accepted (validate, prepare) |
+| Every component without `VERSION` | accepted |
+| Components with and without `VERSION` mixed | accepted |
+| Image variables from `config/images.yaml`, no `VERSION` | accepted |
+| `@@COMPONENT_VERSION@@` with a valid `VERSION` | accepted, tag is the version |
+| `@@COMPONENT_VERSION@@` with a prerelease `VERSION` | accepted |
+| `@@COMPONENT_VERSION@@` without `VERSION` | refused, naming component, manifest and path |
+| `@@COMPONENT_VERSION@@` with an invalid `VERSION` (`01.2.3`, `1.2`) | refused |
+| `@@COMPONENT_VERSION@@` in an init container | the same rules as a container |
+| `VERSION` as a symlink, or outside the component | refused |
+| Missing component directory or `manifests/` | refused as today |
+| Gateway, Identity and dependents without `VERSION` | dependency order and registrations as with `VERSION` |
+| Invalid `VERSION`, component without `@@COMPONENT_VERSION@@`, dev | accepted (D1) |
+| Bundling without `VERSION` and without `--version` | refused before any output |
+| Bundling without `VERSION` with `--version` for those components | accepted |
+| `dev/pull-images.sh` and `dev/build-images.sh` image lists without `VERSION` | the same images |
+| The demo with its `VERSION` files | unchanged (existing suite) |
+
+Lab: no new scenario. The existing matrix runs dev (`03-dev-up`,
+`03-dev-e2e` in normal) and every bundle build with the demo's `VERSION`
+files, which shows requirements 10 and 11; dev without `VERSION` changes
+only what is read before Podman starts, so product tests in temporary
+checkouts are the evidence for it. A normal and an `--identity-only` run
+on the implementing commit are enough; the product owner may decide on the
+whole matrix.
+
 ## 88. Several builds of the same component version
 
 Status: **done, lab-verified on `01e4ded` (2026-12-11)** (requirement and
