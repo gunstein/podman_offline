@@ -99,7 +99,7 @@ image. In the demo at `a079bee`:
 
 ### Decisions (product owner, 2026-12-12)
 
-| Decision | Recommendation |
+| Decision | Decided |
 | --- | --- |
 | D1 Files | Keep the backlog 88 root file. Add the application file at `build/versions/<component>_version.txt` in dev and `images/<component>_version.txt` in a bundle and the installed release |
 | D2 Selection | One explicit Pod annotation per component names the ordinary container that represents the application |
