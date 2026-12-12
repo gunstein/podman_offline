@@ -56,10 +56,11 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 92. Trace the application image build in dev and component bundles
 
-Status: **proposal, revised 2026-12-12** after the product owner's review.
-The decisions below are the product owner's recommendations; they are not
-decided until confirmed. Code map checked against `a079bee`. The original
-proposal and its first review notes are in the git history.
+Status: **decided, not implemented** (product owner, 2026-12-12: the
+decisions below, including D1–D3, MinVer support, a warning in dev, an error
+in bundles and two separate implementations). Code map checked against
+`a079bee`. The original proposal and its first review notes are in the git
+history.
 
 ### Need
 
@@ -96,13 +97,13 @@ image. In the demo at `a079bee`:
 | help | 0.4.13 | demo-help | 0.4.13 |
 | platform | 0.4.14 | nginx (stock) | 1.28-alpine |
 
-### Decisions (recommended by the product owner, 2026-12-12; confirm)
+### Decisions (product owner, 2026-12-12)
 
 | Decision | Recommendation |
 | --- | --- |
 | D1 Files | Keep the backlog 88 root file. Add the application file at `build/versions/<component>_version.txt` in dev and `images/<component>_version.txt` in a bundle and the installed release |
 | D2 Selection | One explicit Pod annotation per component names the ordinary container that represents the application |
-| D3 Source | The three standard OCI labels set by the application builder |
+| D3 Source | The application builder sets three standard OCI labels: `org.opencontainers.image.version` (application version), `org.opencontainers.image.revision` (source commit) and `org.opencontainers.image.created` (image build time) |
 | Application version | Not the component grammar (it refuses MinVer's `1.2.4-alpha.0.5` and `1.2.3+ci.5`): non-empty text on one line, without whitespace or control characters; shown to people only, never compared |
 | Revision | Full Git commit ID in the label (40 or 64 lowercase hexadecimal characters); its first 12 characters in the file |
 | Build time | The label in UTC (`YYYY-MM-DDTHH:MM:SSZ`); the file shows `YYYY-MM-DDTHH:MM:SS`, UTC. The root file keeps local time; the documentation states the difference |
@@ -111,8 +112,9 @@ image. In the demo at `a079bee`:
 | Stock-only component | No application file (platform keeps only its root file) |
 | Implementation | Two separately reviewed changes, dev first |
 
-To check before the decision: the revision and time formats the offline
-builds actually produce.
+To check at the start of part 1: the revision and time formats the offline
+builds actually produce; a mismatch with this table goes back to the product
+owner.
 
 ### Application file
 
@@ -203,13 +205,14 @@ component with a selection, before `checksums.sha256` and the signature, so
 the existing integrity checks and `rpms.bundle_content` cover it (no
 `rpms.py` change expected). Missing or invalid labels refuse the build with
 `ERROR:` naming component, container, image, label and fix; no archive is
-published. The file must describe the image in `images/images.tar`:
-`rpms.image_identity` already reads the archive's `manifest.json`, whose
-`Config` entry names the image configuration with its labels. Check whether
-reading the labels from there is simple (the archive is streamed; the
-configuration may precede `manifest.json`) before accepting the weaker
-alternative of inspecting the reference just before `podman save`. A clean
-build needs no earlier dev run and never copies dev output.
+published. Requirement (decided): the file describes the image actually
+packaged in `images/images.tar`, not only the image a reference named at
+some earlier moment. The technical solution is settled in part 2; one
+starting point is `rpms.image_identity`, which already reads the archive's
+`manifest.json`, whose `Config` entry names the image configuration with its
+labels (the archive is streamed; the configuration may precede
+`manifest.json`). A clean build needs no earlier dev run and never copies
+dev output.
 
 ### Code map (`a079bee`)
 
@@ -277,9 +280,9 @@ harness lines and about 60 documentation lines.
 
 ## 91. A clear message when a tools module is missing
 
-Status: **open** (found in the `--rpm-manual` lab runs on `b296b84`,
-2026-12-12; the product owner's review recommends it with the content
-record fix below; not scheduled).
+Status: **decided, not implemented** (product owner, 2026-12-12: approved
+with the content record fix below and its build-path independence; found in
+the `--rpm-manual` lab runs on `b296b84`).
 
 ### Need
 
@@ -322,6 +325,11 @@ content, and this item changes exactly `WRAPPER`.
   as written for the product) in `tools_content()`.
 - A regression test that changes only `WRAPPER` (and one for the spec text)
   and expects the same `tools/VERSION` to be refused.
+- The record must not depend on temporary build paths (product owner,
+  2026-12-12): `TOOLS_SPEC` is written with the random staging directory
+  (`{tree}`), so the record uses the spec text without it. A regression test
+  builds the same tools content from two different temporary directories and
+  expects the same record.
 - Raise `tools/VERSION` in the implementation; the changed record refuses
   the published 0.3.9 otherwise.
 - Component RPMs are built from the same `GUARD` and their own spec text,
@@ -338,8 +346,8 @@ content, and this item changes exactly `WRAPPER`.
 
 ## 90. Acceptance harness step for development without component VERSION files
 
-Status: **open** (follow-up to backlog 89, 2026-12-12; the product
-owner's review recommends it; not scheduled).
+Status: **decided, not implemented** (product owner, 2026-12-12: approved
+as written; follow-up to backlog 89).
 
 ### Need
 
