@@ -25,34 +25,34 @@ python3 acceptance/acceptance.py --run "app2-$rev" --first-app app2 run
 python3 acceptance/acceptance.py --run "help-$rev" --help-only run
 python3 acceptance/acceptance.py --run "platform-help-$rev" --platform-help-only run
 python3 acceptance/acceptance.py --run "renamed-$rev" --renamed-product run
+python3 acceptance/acceptance.py --run "status-retry-$rev" --status-retry run
+python3 acceptance/acceptance.py --run "rpm-manual-$rev" --rpm-manual run
+python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --strict-fapolicyd run
 ```
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--identity-only` | `identity-01e4ded` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-01e4ded` | 61 | CLEAN PASS |
-| normal | `normal-01e4ded` | 125 | CLEAN PASS |
-| `--first-app app2` | `app2-01e4ded` | 118 | CLEAN PASS |
-| `--help-only` | `help-01e4ded` | 46 | CLEAN PASS |
-| `--platform-help-only` | `platform-help-01e4ded` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-01e4ded` | 56 | CLEAN PASS |
+| `--identity-only` | `identity-b296b84` | 58 | CLEAN PASS |
+| `--whoami` | `whoami-b296b84` | 61 | CLEAN PASS |
+| normal | `normal-b296b84` | 125 | CLEAN PASS |
+| `--first-app app2` | `app2-b296b84` | 118 | CLEAN PASS |
+| `--help-only` | `help-b296b84` | 46 | CLEAN PASS |
+| `--platform-help-only` | `platform-help-b296b84` | 25 | CLEAN PASS |
+| `--renamed-product` | `renamed-b296b84` | 56 | CLEAN PASS |
 
-All on `01e4ded` (branch `claude/gallant-maxwell-d0qru3`, backlog 88, one
-batch of ten runs with `--status-retry` and both `--rpm-manual` runs below),
-clean detached checkout, Oracle Linux Server 9.8 and Podman 5.8.2 (every
-run's `EVIDENCE.md`), no failed or skipped step. Local checks on the same
-checkout: `python3 tests/run.py all` 792 tests OK (38 skipped);
-`acceptance` unit tests 342 OK (1 skipped).
-
-Step counts against the previous batch (`443b571`): `--identity-only` 52 to
-58, normal 119 to 125, `--first-app app2` 112 to 118, `--status-retry` 113
-to 119; all other counts unchanged. Every +6 is the Identity part, which grew
-from 13 to 19 steps: a second build of the same version (`build`,
-`transfer`, `install`, `image-data`, `siblings-after` for build 42) and
-`10-identity-other-content`; `10-identity-retire` became
-`10-identity-old-build`. In every scenario the RPM names, status rows,
-journal lines and markers that the steps print carry the build
-(`myproduct-<component>-<version>-<build>`, `<version> build <n>`).
+All ten runs (these seven, `--status-retry` and both `--rpm-manual` runs
+below) are on `b296b84` (`main`, merge of backlogs 88 and 89 and the
+backlog-reference comment cleanup, tools 0.3.9), 2026-12-12, clean detached
+checkout, run one after the other, each after the harness's reset.
+Oracle Linux Server 9.8 and Podman 5.8.2 in every run's `EVIDENCE.md`; no
+failed or skipped step. Step counts equal those of the previous batch
+(`01e4ded`). Local checks on the same checkout: `python3 tests/run.py all`
+800 tests OK (38 skipped); `acceptance` unit tests 342 OK (1 skipped).
+Contributor checks (ruff, pyright and vermin in a temporary venv with the
+current releases of the tools): ruff 13 findings, pyright 33 errors and
+vermin's minimum 3.7 against the target 3.6, all identical to the same
+commands on `f4dfd69`, so no regression but not clean; ShellCheck is not
+installed on the build machine and was not run.
 
 The steps these runs share with the previous batch ran unchanged and passed
 again; what each of them shows is described with the steps in
@@ -79,24 +79,67 @@ Not covered by the lab (product and harness tests only):
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--status-retry` | `status-retry-01e4ded` | 119 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-01e4ded` | 63 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-01e4ded` | 64 | CLEAN PASS |
+| `--status-retry` | `status-retry-b296b84` | 119 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-b296b84` | 63 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-b296b84` | 64 | CLEAN PASS |
 
-All on `01e4ded`, same OS and Podman as above. The `--host-setup` scenario
+All on `b296b84`, same OS and Podman as above. The `--host-setup` scenario
 was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
-`docs/PRODUCTION-INSTALL.md` as before (step counts unchanged); RPM names
-and status output carried the build. These runs were read only for the pass
-result, the build in names and status, and the step counts; their journal
-lines were not inspected. Not covered: mounting a medium, the restart after
-newer tools.
+`docs/PRODUCTION-INSTALL.md` (P1 with fapolicyd as the lab VM has it, P2
+with `strict_fapolicyd: true`; P2 has one extra step, `06-fapolicyd-p2`).
+Both published and installed `myproduct-tools-0.3.9-1` (`rpm -q` after the
+reinstall step `10-manual-tools-version`); both passed "no FANOTIFY/AVC
+events since run start" in the audit step, the release-protection probe, the
+erase guard, upgrade with an interruption and a resume in a new login, the
+retirement of the older help, the environment, uninstall and reinstall of
+help, and the damaged-tools symptom and repair. The journal line after an
+uninstall carried the build (`uninstall help (bundle 0.4.14 build 1):
+completed; removed installed 0.4.14 build 1`) and every `[OK]` line of the
+admin command names `<version> build <n>`. Operator messages read in
+`rpm-manual`: the missing-account preflight lists the cause and the remedy
+per line; the missing web credentials, the different credentials file and
+the interrupted `myproduct` each state what happened and what to run next. One
+message is not operator-friendly: with the tools module removed,
+`myproduct-admin` ends with Python's "can't open file
+'/usr/libexec/myproduct-tools/admin.py'" (the manual describes this
+symptom and its `dnf reinstall` remedy). Not covered: mounting a medium,
+the restart after newer tools.
+
+## Backlog 89 in these runs
+
+The matrix runs dev with the demo's `VERSION` files (`03-dev-up`, `03-dev-e2e`,
+`03-dev-seed` in normal; `renamed-dev-up` in `--renamed-product`), production
+delivery and installation unchanged: all CLEAN PASS with the same step
+counts. Dev without `VERSION` files was verified separately on the DEV VM
+(not a scenario, no harness step): a clean export of `b296b84` in a new
+directory with every `components/*/VERSION` deleted, `localhost/demo-help`
+given a literal tag in its manifest (`0.4.13`) and
+`localhost/demo-identity:@@IDENTITY_TAG@@` resolved from an added
+`config/images.yaml` line (`0.4.15`); nothing in the product or the real
+checkout was changed. With real Podman: `./dev/build-images.sh` and
+`./dev/pull-images.sh` worked; `./dev/demo-credentials.sh`,
+`./deploy.sh validate` ("validated platform, identity, app1, app2, app3,
+help; nothing written") and `./deploy.sh prepare` succeeded;
+`./dev/dev.sh up` started twelve app containers, all healthy, running
+help `0.4.13`, identity `0.4.15` and the other demo images
+(`podman inspect`); `dev/smoke-test.py` passed for app1 and app2 (HTTPS,
+routes, Duende sign-in with PKCE and `private_key_jwt`, CRUD, CSRF,
+logout). With `@@COMPONENT_VERSION@@` put back in help's manifest and no
+`VERSION`, `validate` and `prepare` both refused with "container 'web' of
+component help uses @@COMPONENT_VERSION@@, but components/help/VERSION is
+missing; give it one version ... or use an explicit image tag". Not covered
+by the lab: `dev/seed-db.sh` and the app3 whoami smoke test in that checkout,
+dependency-ordered registrations beyond what the smoke tests exercise, an
+invalid or symlinked `VERSION` (product tests only), and the bundle side
+without `VERSION` (product tests only; the lab builds with `VERSION` files
+and `--version`).
 
 ## Backlog 88 in these runs (`--identity-only`)
 
-Identity `0.4.16-rc.2`, built on DEV:
+Identity `0.4.16-rc.2`, built on DEV (re-verified on `b296b84`; commits
+of the two builds in this run `34934a3` and `fa7079d`):
 
-1. Build 41 from commit `513765a`, then build 42 of the same version from
-   commit `682452b` (`10-identity-build-41`, `-42`); each bundle's
+1. Build 41 and then build 42 of the same version, each from its own commit (`10-identity-build-41`, `-42`); each bundle's
    `identity_version.txt` named its own commit's hash. Each was wrapped with
    `./build-rpms.sh <archive>`, no config edit.
 2. Interruption (`10-identity-install-42`): plain `myproduct` ran as the

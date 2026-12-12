@@ -56,11 +56,13 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 89. Remove the mandatory component VERSION file requirement for development
 
-Status: **implemented 2026-12-11, review and lab verification pending**.
+Status: **done, lab-verified on `b296b84` (2026-12-12)**: all ten lab runs
+CLEAN PASS and a separate DEV check without `VERSION` files on real Podman
+(see [latest results](acceptance/RESULTS.md)).
 Requirement and decisions D1–D3: product owner, 2026-12-11 (this item),
 including the stricter link rule and the two simplifications (removing
 `confined_file()` and `source_descriptors()`'s `env_overrides`). Product and
-acceptance-harness tests pass; no real Podman/systemd run yet. The code map
+acceptance-harness tests pass. The code map
 was made on `7a0953b`. Review of `087f080` fixed: `tools/host.py` stays
 byte for byte as published (its comment still names `catalog.VERSION`; a
 change would alter the tools RPM's content without a new `tools/VERSION`,
@@ -358,7 +360,7 @@ evidence.
 
 ## 88. Several builds of the same component version
 
-Status: **done, lab-verified on `01e4ded` (2026-12-11)** (requirement and
+Status: **done, lab-verified on `01e4ded` (2026-12-11) and again on `b296b84` (2026-12-12)** (requirement and
 decisions: product owner, 2026-12-10). All ten lab runs, including
 `--identity-only` (Identity build 41 → 42) and both `--rpm-manual` profiles,
 were CLEAN PASS; see [latest results](acceptance/RESULTS.md) for the
