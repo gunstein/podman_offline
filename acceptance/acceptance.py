@@ -927,7 +927,10 @@ class Run:
         runtime, dev up with its end-to-end test) do not depend on the
         scenario, so only the plain normal run performs them, once per
         commit; it also bundles after dev up, so its PROD checks prove that
-        dev state stays out of the bundle. The other scenarios build only
+        dev state stays out of the bundle. After the plain dev run it starts
+        dev again from a copy without Git, application sources or component
+        VERSION files (backlog 90), reusing the same images, smoke tests and
+        seed check. The other scenarios build only
         what PROD and the later DEV steps use: the images, the smoke-test
         venv and the registry fixture.
         """
@@ -951,6 +954,14 @@ class Run:
                 "dev-seed",
                 "registry-test",
                 "dev-down",
+                # Backlog 90: dev without component VERSION files.
+                "versionless-generate",
+                "versionless-dev-up",
+                "versionless-dev-e2e",
+                "versionless-dev-whoami-e2e",
+                "versionless-dev-seed",
+                "versionless-refusal",
+                "versionless-dev-down",
             ]
         return ["build-images", "pull-images", "venv", "registry-test"]
 

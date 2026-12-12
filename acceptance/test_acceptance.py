@@ -800,7 +800,19 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         self.assertLessEqual(checks, set(normal))
         # Normal bundles after dev up: its PROD checks see no dev state.
         self.assertLess(normal.index("dev-up"), normal.index("dev-down"))
-        self.assertEqual(normal[-1], "dev-down")
+        # Backlog 90: dev again from the copy without VERSION files, after
+        # the plain dev run is down, and down again before the bundle.
+        versionless = [
+            "versionless-generate",
+            "versionless-dev-up",
+            "versionless-dev-e2e",
+            "versionless-dev-whoami-e2e",
+            "versionless-dev-seed",
+            "versionless-refusal",
+            "versionless-dev-down",
+        ]
+        dev_down = normal.index("dev-down")
+        self.assertEqual(normal[dev_down + 1 :], versionless)
         needed = ["build-images", "pull-images", "venv", "registry-test"]
         self.assertEqual([a for a in normal if a in needed], needed)
         for scenario in (

@@ -90,6 +90,44 @@ stand-ins that run the step's actual SQL as one transaction and answer its
 actual query, with one wrong behaviour at a time, and requires each to fail
 it without the marker reaching the step's output.
 
+After `03-dev-down`, the normal scenario starts dev again from a copy
+without component `VERSION` files (backlog 90), as the offline copy of the
+project runs it: prebuilt images, no Git and no application sources.
+
+- `03-versionless-generate` prepares `$base/versionless`: the tracked files
+  of `$src`'s HEAD (`git archive`, so no `.git`), without `apps/` and every
+  `components/*/VERSION`. Help's image gets a literal tag and Identity's the
+  image variable `@@IDENTITY_TAG@@`, added to `config/images.yaml`; both
+  versions are read from `$src`'s `VERSION` files first, so the harness names
+  none. It copies `$src`'s `config/dev.yaml` and `build/dev` (the developer's
+  existing dev state: its database passwords fit the dev volumes the plain run
+  kept). It fails if another manifest still uses `@@COMPONENT_VERSION@@`.
+- `03-versionless-dev-up` checks that the copy has no `.git`, `apps/` or
+  `VERSION`, then runs `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
+  `./deploy.sh validate` and `prepare` and `./dev/dev.sh up` with a `git` first
+  on `PATH` that records any call and fails; any call fails the step. The
+  started help and Identity containers must run the images of those versions,
+  and the pods must be the demo's nine.
+- `03-versionless-dev-e2e`, `-dev-whoami-e2e` and `-dev-seed` are the plain
+  `dev-e2e`, `dev-whoami-e2e` (app3 through Identity's sign-in) and `dev-seed`
+  steps, run in the copy (`$dev_tree`) with `$src`'s smoke-test venv.
+- `03-versionless-refusal` puts `@@COMPONENT_VERSION@@` back in help's
+  manifest of the copy: `./deploy.sh validate` and `prepare` must each exit 1
+  with `ERROR:`, the manifest, container `web`, component help, the missing
+  `components/help/VERSION` and the fix, without a traceback; the refused
+  prepare leaves the earlier `build/install.yaml` unchanged. The manifest is
+  restored afterwards.
+- `03-versionless-dev-down` stops the copy's pods; the volumes stay, as after
+  the plain run. `$src` is never changed, so the bundle that follows is built
+  as before; the copy stays under `$base` until the next run's reset.
+
+`test_versionless.py` runs the generation and the refusal on a committed copy
+of this checkout with the product's own `deploy.sh` and image resolution,
+and the startup and the smoke-test steps against stand-ins that record where
+they ran; one wrong result at a time (a `VERSION`, `apps/` or `.git` left in
+the copy, a Git call, a wrong image, a failing command, a refusal with
+another status or message) must fail the step.
+
 Backlog 69 WP6: the RPM delivery is verified by running the production
 manual's own commands (`acceptance/manual_run.py`), on the default fapolicyd
 profile P1 and on the strict profile P2:

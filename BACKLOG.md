@@ -346,8 +346,11 @@ content, and this item changes exactly `WRAPPER`.
 
 ## 90. Acceptance harness step for development without component VERSION files
 
-Status: **decided, not implemented** (product owner, 2026-12-12: approved
-as written; follow-up to backlog 89).
+Status: **implemented 2026-12-12, lab verification pending** (product
+owner, 2026-12-12: approved as written; follow-up to backlog 89). The normal
+scenario runs seven `03-versionless-*` steps after `03-dev-down`
+(`acceptance/README.md`); `acceptance/test_versionless.py` covers them.
+Product and acceptance-harness tests pass; no lab run of the new steps yet.
 
 ### Need
 

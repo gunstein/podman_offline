@@ -111,7 +111,7 @@ class DevSeedStepTests(unittest.TestCase):
             (work / name).chmod(0o755)
         script = (
             "set -euo pipefail\n"
-            + f"base={work} src={src}\n"
+            + f"base={work} src={src} dev_tree={src}\n"
             + shell_code(REMOTE, action="dev-seed")
         )
         return subprocess.run(
@@ -161,5 +161,5 @@ class DevSeedStepTests(unittest.TestCase):
         self.assertIn("FAIL: after the first seed demo_seed lacks", result.stdout)
 
     def test_the_step_has_its_action(self):
-        self.assertRegex(REMOTE, r"(?m)^dev-seed\)$")
+        self.assertRegex(REMOTE, r"(?m)^dev-seed\|versionless-dev-seed\)$")
         self.assertIn('seed_dir="$base/dev seed"', REMOTE)

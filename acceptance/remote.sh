@@ -41,6 +41,12 @@ base="$HOME/podman-offline-acceptance/$run"
 src="$base/src"
 # The renamed product generated from $src by acceptance/renamed_product.py.
 renamed="$base/renamed"
+# Backlog 90: a copy of $src without Git, application sources or component
+# VERSION files (versionless-generate). The versionless-* steps run dev
+# there; the steps they share with the plain dev steps run in $dev_tree.
+versionless="$base/versionless"
+dev_tree=$src
+if [[ $action == versionless-* ]]; then dev_tree=$versionless; fi
 version=$requested_version
 build=${requested_build:-1}
 # publish-release records "<version> <build>" for the steps that follow.
@@ -1360,15 +1366,15 @@ venv)
     python3 -m venv .venv-smoke
     .venv-smoke/bin/pip install -r apps/todo-backend/requirements.txt
     ;;
-dev-e2e)
-    cd "$src"
-    for app in app1 app2; do APP_BASE_PATH=/$app .venv-smoke/bin/python dev/smoke-test.py; done
+dev-e2e|versionless-dev-e2e)
+    cd "$dev_tree"
+    for app in app1 app2; do APP_BASE_PATH=/$app "$src/.venv-smoke/bin/python" dev/smoke-test.py; done
     ;;
-dev-seed)
+dev-seed|versionless-dev-seed)
     # Backlog 81: ./dev/seed-db.sh in app1's running dev database, whose
     # seed-database init container created demo_seed. A separate query
     # checks each effect; containers and credentials stay as they were.
-    cd "$src"
+    cd "$dev_tree"
     seed_dir="$base/dev seed"
     mkdir -p "$seed_dir"
     printf '%s\n' "INSERT INTO demo_seed (name, value) VALUES ('dev-seed', 'v1') ON CONFLICT (name) DO NOTHING;" > "$seed_dir/insert.sql"
@@ -1410,11 +1416,107 @@ dev-seed)
     echo 'PASS: seed-db inserted once, repeated safely, rolled back a failure by line only; containers and credentials unchanged'
     ;;
 dev-down) cd "$src"; ./dev/dev.sh down;;
-dev-whoami-e2e)
-    cd "$src"
-    SMOKE_RESTART_COMMAND='dev/dev.sh restart app3-whoami' .venv-smoke/bin/python dev/whoami-smoke-test.py
+dev-whoami-e2e|versionless-dev-whoami-e2e)
+    cd "$dev_tree"
+    SMOKE_RESTART_COMMAND='dev/dev.sh restart app3-whoami' "$src/.venv-smoke/bin/python" dev/whoami-smoke-test.py
     output=$(podman logs --tail 5000 app3-whoami-backend 2>&1)
     whoami_log_safety "$output"
+    ;;
+versionless-generate)
+    # Backlog 90: prepare the copy; the startup is checked in versionless-dev-up.
+    # Git is used here only: the copy holds the tracked files of HEAD, without
+    # .git. The image versions come from $src's VERSION files before the
+    # copy's are deleted, so the harness names no version.
+    test ! -e "$versionless"
+    help_version=$(cat "$src/components/help/VERSION")
+    identity_version=$(cat "$src/components/identity/VERSION")
+    mkdir "$versionless"
+    git -C "$src" archive HEAD | tar -x -C "$versionless"
+    cd "$versionless"
+    rm -r apps
+    rm components/*/VERSION
+    # Help names its image with a literal tag, Identity with an image variable.
+    sed -i "s|localhost/demo-help:@@COMPONENT_VERSION@@\$|localhost/demo-help:$help_version|" components/help/manifests/70-help.yaml
+    sed -i 's|localhost/demo-identity:@@COMPONENT_VERSION@@$|localhost/demo-identity:@@IDENTITY_TAG@@|' components/identity/manifests/50-identity.yaml
+    printf "IDENTITY_TAG: '%s'\n" "$identity_version" >> config/images.yaml
+    if grep -rq '@@COMPONENT_VERSION@@' components; then
+        echo 'FAIL: a manifest of the copy still uses @@COMPONENT_VERSION@@'; exit 1
+    fi
+    grep -q "localhost/demo-help:$help_version\$" components/help/manifests/70-help.yaml
+    grep -q 'localhost/demo-identity:@@IDENTITY_TAG@@$' components/identity/manifests/50-identity.yaml
+    printf '%s %s\n' "$help_version" "$identity_version" > "$base/versionless-images"
+    # The developer's existing dev state from the plain dev steps: its config
+    # and credentials, whose database passwords fit the kept dev volumes.
+    cp -p "$src/config/dev.yaml" config/dev.yaml
+    mkdir build
+    cp -a "$src/build/dev" build/dev
+    echo "PASS: copy without .git, apps/ and component VERSION files; help $help_version (literal tag), identity $identity_version (IDENTITY_TAG)"
+    ;;
+versionless-dev-up)
+    cd "$versionless"
+    for path in .git apps; do
+        if [[ -e $path ]]; then echo "FAIL: the copy has $path"; exit 1; fi
+    done
+    found=$(find components -name VERSION)
+    if [[ -n $found ]]; then echo "FAIL: the copy has $found"; exit 1; fi
+    # Any Git call during the startup is recorded and fails the step.
+    no_git="$base/no-git"
+    mkdir -p "$no_git"
+    rm -f "$no_git/calls"
+    printf '#!/bin/sh\necho "git $*" >> "%s"\nexit 1\n' "$no_git/calls" > "$no_git/git"
+    chmod 755 "$no_git/git"
+    PATH="$no_git:$PATH"
+    ./dev/pull-images.sh
+    ./dev/demo-credentials.sh
+    output=$(./deploy.sh validate)
+    printf '%s\n' "$output"
+    [[ $output == *"[OK] validated platform, identity, app1, app2, app3, help;"* ]]
+    ./deploy.sh prepare
+    ./dev/dev.sh up
+    if [[ -e $no_git/calls ]]; then echo "FAIL: the startup called $(head -n 1 "$no_git/calls")"; exit 1; fi
+    read -r help_version identity_version < "$base/versionless-images"
+    for expected in "help-web-web localhost/demo-help:$help_version" \
+        "identity-server-app localhost/demo-identity:$identity_version"; do
+        image=$(podman inspect --format '{{.ImageName}}' "${expected%% *}")
+        [[ $image == "${expected#* }" ]] \
+            || { echo "FAIL: ${expected%% *} runs $image, not ${expected#* }"; exit 1; }
+    done
+    pods=$(podman pod ps --format '{{.Name}}' | sort | tr '\n' ' ')
+    test "$pods" = 'app1-postgres app1-todo app2-postgres app2-todo app3-whoami help-web identity-postgres identity-server platform-proxy '
+    echo "PASS: dev started from the copy without Git, apps/ or VERSION; pods $pods"
+    ;;
+versionless-refusal)
+    # @@COMPONENT_VERSION@@ back in help's manifest, still without its VERSION:
+    # validate and prepare refuse it before prepare writes anything.
+    cd "$versionless"
+    manifest=components/help/manifests/70-help.yaml
+    read -r help_version _ < "$base/versionless-images"
+    cp -p "$manifest" "$base/versionless-help.yaml"
+    sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
+    grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
+    test ! -e components/help/VERSION
+    install_before=$(sha256sum build/install.yaml)
+    for command in validate prepare; do
+        status=0
+        output=$(./deploy.sh "$command" 2>&1) || status=$?
+        printf '%s\n' "$output"
+        [[ $status == 1 ]] || { echo "FAIL: ./deploy.sh $command exited $status, not 1"; exit 1; }
+        for part in 'ERROR: ' "$manifest" "container 'web'" 'of component help' \
+            'components/help/VERSION is missing' 'or use an explicit image tag'; do
+            [[ $output == *"$part"* ]] || { echo "FAIL: ./deploy.sh $command does not say: $part"; exit 1; }
+        done
+        if [[ $output == *Traceback* ]]; then echo "FAIL: ./deploy.sh $command shows a traceback"; exit 1; fi
+    done
+    [[ $(sha256sum build/install.yaml) == "$install_before" ]] \
+        || { echo 'FAIL: the refused prepare changed build/install.yaml'; exit 1; }
+    cp -p "$base/versionless-help.yaml" "$manifest"
+    echo 'PASS: validate and prepare refused @@COMPONENT_VERSION@@ without VERSION, naming manifest, container, component, file and fix'
+    ;;
+versionless-dev-down)
+    cd "$versionless"
+    ./dev/dev.sh down
+    output=$(podman pod ps -q)
+    test -z "$output"
     ;;
 renamed-generate)
     (cd "$src" && python3 acceptance/secret_templates_test.py && python3 acceptance/init_secret_test.py)
