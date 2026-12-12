@@ -54,19 +54,86 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 91. A clear message when a tools module is missing
+
+Status: **open** (found in the `--rpm-manual` lab runs on `b296b84`,
+2026-12-12; not decided or scheduled).
+
+### Need
+
+When a file of the tools RPM is missing (the lab removes
+`/usr/libexec/<product>-tools/admin.py`), `sudo <product>-admin` ends with
+Python's own "can't open file '/usr/libexec/<product>-tools/admin.py': [Errno
+2] No such file or directory" and exit 2. The manual
+(`docs/PRODUCTION-INSTALL.md`, "Repair the tools") describes this symptom and
+its `dnf reinstall` remedy, but the message itself does not follow the
+operator message convention (`ERROR:` with what happened and what to do), and
+an operator with limited Linux experience may not connect it to the manual.
+
+### Scope to decide
+
+- What the operator should see: for example one `ERROR:` line naming the
+  missing file and pointing to "Repair the tools" in the manual.
+- Where the check belongs: the command wrapper (`rpms.WRAPPER`, a two-line
+  `sh` script) is the only part that runs before Python can read
+  `admin.py` or `runtime.py`; it is part of the tools RPM, so a change needs
+  a new `tools/VERSION`.
+- The same applies to `<product>` (`runtime.py`) and to a missing shared
+  module (`host.py`, `deployment/`), which fails later with a traceback.
+
+### Verification to adjust
+
+- `acceptance/manual_run.py` step `10-manual-admin-broken` asserts today's
+  raw symptom (no `ERROR:`, `admin.py` and "No such file or directory" in the
+  output) and must assert the new message instead.
+- The manual's symptom text under "Repair the tools".
+- A product test of the wrapper's message, and the `--rpm-manual` lab runs.
+
+## 90. Acceptance harness step for development without component VERSION files
+
+Status: **open** (follow-up to backlog 89, 2026-12-12; not decided or
+scheduled).
+
+### Need
+
+Backlog 89 lets dev run without `components/<id>/VERSION`. On real Podman
+this was verified once, manually, on `b296b84` (`acceptance/RESULTS.md`,
+"Backlog 89 in these runs"): a clean export without `VERSION` files, one
+literal image tag and one `config/images.yaml` variable, then
+`./dev/build-images.sh`, `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
+`./deploy.sh validate` and `prepare`, `./dev/dev.sh up` and
+`dev/smoke-test.py` for app1 and app2, and the refusal of
+`@@COMPONENT_VERSION@@` without `VERSION`. The lab's dev steps all use the
+demo's `VERSION` files, so no scenario would catch a regression that makes
+dev need them again.
+
+### Scope
+
+- One harness step (or a few) that repeats the manual check in a copy of the
+  checkout on the DEV VM, without changing the product or the demo's
+  `VERSION` files in the real checkout.
+- Include what the manual check left out: `dev/seed-db.sh` and the app3
+  whoami smoke test in that copy.
+- Harness unit tests for the new steps, and a lab run.
+
+When this is done, the backlog 89 row in `docs/REVIEW_GUIDE.md` Known gaps
+can be removed or narrowed to what still has product tests only (an invalid
+or linked `VERSION`).
+
 ## 89. Remove the mandatory component VERSION file requirement for development
 
 Status: **done, lab-verified on `b296b84` (2026-12-12)**: all ten lab runs
 CLEAN PASS and a separate DEV check without `VERSION` files on real Podman
-(see [latest results](acceptance/RESULTS.md)).
+(see [latest results](acceptance/RESULTS.md)). Open follow-ups: a harness
+step for dev without `VERSION` (backlog 90).
 Requirement and decisions D1–D3: product owner, 2026-12-11 (this item),
 including the stricter link rule and the two simplifications (removing
 `confined_file()` and `source_descriptors()`'s `env_overrides`). Product and
 acceptance-harness tests pass. The code map
-was made on `7a0953b`. Review of `087f080` fixed: `tools/host.py` stays
-byte for byte as published (its comment still names `catalog.VERSION`; a
-change would alter the tools RPM's content without a new `tools/VERSION`,
-backlog 88), and `dev/seed-db.sh` checks its component's directory
+was made on `7a0953b`. Review of `087f080` fixed: `tools/host.py` stayed
+byte for byte as published (a change alters the tools RPM's content and
+needs a new `tools/VERSION`, backlog 88) until tools 0.3.9 updated its
+comment to `deployment.common.VERSION`; and `dev/seed-db.sh` checks its component's directory
 (`catalog.component_directory`). `acceptance/database_test.py` and
 `bundle.manifest_images(<directory>)` read manifests they are given
 without the catalog; both are test and harness helpers.
@@ -360,8 +427,9 @@ evidence.
 
 ## 88. Several builds of the same component version
 
-Status: **done, lab-verified on `01e4ded` (2026-12-11) and again on `b296b84` (2026-12-12)** (requirement and
-decisions: product owner, 2026-12-10). All ten lab runs, including
+Status: **done, lab-verified on `01e4ded` (2026-12-11) and again on
+`b296b84` (2026-12-12)** (requirement and decisions: product owner,
+2026-12-10). All ten lab runs, including
 `--identity-only` (Identity build 41 → 42) and both `--rpm-manual` profiles,
 were CLEAN PASS; see [latest results](acceptance/RESULTS.md) for the
 remaining gaps.
