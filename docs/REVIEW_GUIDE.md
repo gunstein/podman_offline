@@ -68,6 +68,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | Gap | Owner |
 | --- | --- |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
+| Dev and bundles do not record the application image's own version, source revision and build time; the root `<component>_version.txt` describes the component delivery (deployment checkout and bundle build) | [Backlog 92](../BACKLOG.md#92-trace-the-application-image-build-in-dev-and-component-bundles) |
 | Dev without component `VERSION` files (backlog 89) was verified on real Podman once, by a manual check on `b296b84`, not by a harness step; `dev/seed-db.sh` and the app3 whoami smoke test without `VERSION`, and an invalid or linked `VERSION`, have product tests only | [Backlog 90](../BACKLOG.md#90-acceptance-harness-step-for-development-without-component-version-files) |
 | A missing tools module makes `<product>-admin` end with Python's "can't open file" instead of an `ERROR:` line (the manual describes the symptom and its repair) | [Backlog 91](../BACKLOG.md#91-a-clear-message-when-a-tools-module-is-missing) |
 | Builds of one component version (backlog 88) are lab-verified on `b296b84`; a concurrent build of the same number and an interruption at any other moment than after build 42's descriptor have product tests only, and a `dist/` without hard links is untested (no dedicated message) | [Backlog 88](../BACKLOG.md#88-several-builds-of-the-same-component-version) |

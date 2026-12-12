@@ -54,6 +54,806 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 92. Trace the application image build in dev and component bundles
+
+Status: **proposal, 2026-12-12** (product owner's proposal; not decided).
+Code map checked against `b296b84`; the code is unchanged on `acd5c2c`.
+Agree the decisions below, including the review notes, before
+implementation. Numbered 92 because 90 and 91 were taken the same day.
+
+### Review notes (2026-12-12)
+
+The proposal below is kept as written. A check against the code found
+these corrections and simpler alternatives; each is a proposal for the
+product owner, not a decision.
+
+1. **The existing version grammar rejects typical MinVer versions.**
+   `common.VERSION` accepts only `X.Y.Z` and `X.Y.Z-<label>.<n>`. MinVer's
+   default prerelease after a release tag has a height, such as
+   `1.2.4-alpha.0.5`, and versions may carry build metadata (`+...`). D3's
+   "existing version grammar" would refuse such application images. Decide
+   whether the application version follows the component grammar (and the
+   external builds must produce it) or a separate, wider check of the
+   label text only (no ordering is ever needed for it).
+2. **Dev can read what actually runs instead of checking before and after.**
+   Simpler than inspecting images before the replacement and verifying image
+   IDs afterwards: remove `build/versions/` before `podman kube play`; after
+   it succeeds, read each selected container's image ID from the started
+   container (`podman container inspect`), read that image's labels, and
+   write the files into a new directory that replaces `build/versions/`. A
+   moved tag cannot mislead (the ID comes from the container), and a failed
+   start leaves no file. `dev/dev.sh up` gains one call to a Python command
+   (`AGENTS.md`: substantial logic in `.py` files). Decide what dev does with
+   a selected image without valid labels: the Pods are already started; the
+   proposal here is an `ERROR:` naming the image and the fix, no file for
+   that component, and exit 1 without stopping the Pods.
+3. **Bundling needs no archive parser.** `bundle.build_release` pulls and
+   then saves the image references in one process. Inspecting the same
+   references right before `podman save` is enough for the supported use
+   (no concurrent retagging of the build machine's images); mechanism B,
+   without reading `images.tar` (mechanism A).
+4. **D2 is feasible with the current manifest model, and nothing in it
+   selects one container today.** Pod `metadata.annotations` are already
+   used (`components/app1/manifests/60-todo.yaml`,
+   `io.podman.annotations.init.container.type`), so Podman accepts them.
+   `ENVIRONMENT` keys name containers but do not single out one. An explicit
+   selection is the simplest unambiguous rule. Limitation to accept: app1's,
+   app2's and app3's frontends get no application file; app1's
+   `prepare-database` init container uses the backend image.
+5. **Two sibling files, two conventions.** The root
+   `<component>_version.txt` (backlog 88) uses the deployment checkout's
+   `git rev-parse --short` hash (usually 7 characters) and the bundle
+   build's local time (`date +"%Y-%m-%dT%T"`, the offline environment's
+   format). The proposed application file uses 12 characters and UTC. An
+   operator reading both side by side may compare the times directly.
+   Decide one convention for the hash length and the time zone, or state
+   the difference in the operator documentation.
+6. **Scope.** Part 1 (dev) alone gives the offline copy its current value
+   and is independent of production bundling. The 35 acceptance cases should
+   be combined where one test proves several (as the text already allows);
+   cases 21 and 22 shrink with note 2.
+7. **Rough size** (estimate, to be confirmed by the implementation). Part 1:
+   about 4–6 production files (`dev/dev.sh`, one Python module or function
+   for selection, label checks and file writing, the selection check in
+   validation, `dev/build-images.sh` labels, five demo manifests, one
+   `config/images.yaml` line for the Whoami backend), roughly 150–250
+   production lines; tests about 250–400 lines. Part 2: `bundle.py` about
+   30–60 lines, no `rpms.py` change expected (the file is covered through
+   `checksums.sha256` in `rpms.bundle_content`), harness changes in
+   `acceptance/remote.sh` and its unit tests about 100–200 lines, and the
+   documentation listed below.
+
+### User need
+
+After `./dev/dev.sh up`, a developer should be able to name the application version, source commit and build time of the image used by each application component.
+
+An operator must be able to read the same information from a component bundle and the installed release on an isolated host.
+
+The image may have been built elsewhere, long before the component was packaged. No access to its source repository should be needed to read the information.
+
+The offline copy of this project uses prebuilt application images from a private registry. Applications may be built independently from separate Git repositories.
+
+The application build scripts already know the application version, Git revision and build time. Some builds calculate their versions with MinVer and allow an explicit version override.
+
+Reuse those values at application image build time.
+
+The GitHub demo must demonstrate the same mechanism with its own application images and existing build tools. The implementation must be independent of the private build scripts.
+
+The offline copy currently uses the development workflow. Production bundling and RPM delivery will be adopted later. The development functionality must be usable independently of those production workflows.
+
+### Current behaviour and the distinction to preserve
+
+Item 88 already writes `<component>_version.txt` in every bundle root.
+
+`bundle.py` uses the effective component version, the bundle builder's short HEAD or `--git-hash`, and the bundle build time.
+
+The RPM carries the file through to the installed release.
+
+Item 89 allows development without a source `VERSION` file when the component version is unused.
+
+`dev/build-images.sh` builds local demo images and retags PostgreSQL.
+
+`dev/dev.sh up` prepares `build/install.yaml` and starts the pods.
+
+Neither currently provides the requested application build file in development.
+
+The application image version and the component delivery version can differ.
+
+| Component | Component version | Application image | Application version |
+| --- | --- | --- | --- |
+| identity | 0.4.15 | demo-identity | 0.4.15 |
+| app1 | 0.4.13 | demo-todo-backend | 0.2.2 |
+| app2 | 0.4.13 | demo-todo-backend | 0.2.2 |
+| app3 | 0.1.3 | demo-whoami-backend | 0.1.1 |
+| help | 0.4.13 | demo-help | 0.4.13 |
+| platform | 0.4.14 | nginx | 1.28-alpine |
+
+These values describe the demo at `b296b84`.
+
+A configuration-only release can keep the same application image.
+
+Two components can share the same application image.
+
+A component release and an application image build answer different questions. Preserve both identities.
+
+### Proposed decisions
+
+#### D1. File locations
+
+Preserve the root file from item 88 in every bundle.
+
+For each component with a selected application image, also write the application build information to the following locations.
+
+| Location | File |
+| --- | --- |
+| Development | `build/versions/<component>_version.txt` |
+| Component bundle | `images/<component>_version.txt` relative to the release root |
+| Installed release | `images/<component>_version.txt` relative to the installed release root |
+
+For the same application image, the development file and the application file in the component bundle must be byte-identical, even across different checkouts and delivery builds.
+
+A stock-only component keeps its root file without invented application data.
+
+For example, a component delivery may contain the following files.
+
+```text
+myproduct-app1-0.4.13-42/
+    VERSION
+    app1_version.txt
+    bundle.yaml
+    checksums.sha256
+    images/
+        images.tar
+        images.txt
+        app1_version.txt
+```
+
+The root `app1_version.txt` describes the component delivery.
+
+```text
+0.4.13.b296b84
+2026-12-12T11:00:00
+```
+
+The `images/app1_version.txt` file describes the application image build.
+
+```text
+0.2.2.a1b2c3d4e5f6
+2026-12-10T09:30:00
+```
+
+The component build number continues to belong to the release identity defined by item 88.
+
+Neither text file is an input to deployment decisions.
+
+#### D2. One application image per component
+
+A component may contain multiple Pods, ordinary containers and init containers.
+
+It may contain a frontend, a backend, a database and supporting services.
+
+Select one ordinary container explicitly within its Pod.
+
+A proposed spelling in the Pod's `metadata.annotations` is the following.
+
+```yaml
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: app1-todo
+  annotations:
+    podman-offline.local/version-container: backend
+
+spec:
+  containers:
+    - name: backend
+      image: localhost/demo-todo-backend:0.2.2
+
+    - name: frontend
+      image: localhost/demo-todo-frontend:0.2.0
+```
+
+Resolve the selected container within the component's own manifests.
+
+Allow at most one selection per component across all its Pods.
+
+Reject an empty, ambiguous, missing or init-only container reference.
+
+An absent selection leaves existing components working without image metadata.
+
+Declare the following selections in the demo manifests.
+
+| Component | Pod | Ordinary container |
+| --- | --- | --- |
+| identity | identity-server | app |
+| app1 | app1-todo | backend |
+| app2 | app2-todo | backend |
+| app3 | app3-whoami | backend |
+| help | help-web | web |
+| platform | none | none |
+
+Keep these demo-specific selections out of Python and shell lookup tables.
+
+Do not infer the application image from manifest order, image tags, container naming conventions, component naming conventions or the presence of arbitrary image labels.
+
+Confirm that the proposed annotation works with the supported Podman versions.
+
+Consider a simpler explicit mechanism if the existing manifest model already provides an unambiguous selection.
+
+A complete inventory of source revisions for every image in a component is outside this item's scope.
+
+#### D3. Application image build data
+
+The application builder sets three image configuration labels using the [OCI keys](https://github.com/opencontainers/image-spec/blob/main/annotations.md#pre-defined-annotation-keys).
+
+| Key | Proposed value |
+| --- | --- |
+| `org.opencontainers.image.version` | Application version using the existing version grammar, including prereleases |
+| `org.opencontainers.image.revision` | Full Git commit ID of the application source, 40 or 64 hexadecimal characters |
+| `org.opencontainers.image.created` | Image build time in RFC 3339 UTC, whole seconds, ending in `Z` |
+
+For example, an application build script may already have calculated the application version in `COMPONENT_VERSION`.
+
+```bash
+revision=$(git rev-parse --verify HEAD)
+created=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+
+podman build \
+    --label "org.opencontainers.image.version=${COMPONENT_VERSION:?}" \
+    --label "org.opencontainers.image.revision=$revision" \
+    --label "org.opencontainers.image.created=$created" \
+    -t "${image:?}" \
+    .
+```
+
+This example illustrates the application builder's responsibility.
+
+It introduces no deployment environment variables.
+
+External builders may use MinVer, explicit version overrides or their existing mechanisms to calculate the application version.
+
+The Git revision belongs to the application source repository.
+
+The image build time belongs to the application image build.
+
+For example, `images/app1_version.txt` would contain the following two UTF-8 lines, each ending in LF.
+
+```text
+0.2.2.a1b2c3d4e5f6
+2026-12-12T09:30:00
+```
+
+Use the first 12 lowercase revision characters and express the second line in UTC without the trailing `Z`.
+
+The display length and timestamp convention apply only to the new application files.
+
+A prerelease example follows.
+
+```text
+1.4.0-rc.2.a1b2c3d4e5f6
+2026-12-12T09:30:00
+```
+
+The labels are the builder's declaration. They do not authenticate the build.
+
+Confirm the proposed version, revision and timestamp formats against the intended external build workflow before enforcing them.
+
+### Required behaviour if approved
+
+#### 1. Application image build
+
+Supply the application version, Git revision and build time when building the application image.
+
+In the GitHub demo, reuse the existing authoritative version inputs of the image recipes.
+
+Identity and Help already use `@@COMPONENT_VERSION@@` in their image references.
+
+The Todo backend already uses `TODO_BACKEND_VER` from `config/images.yaml`.
+
+Give the currently literal Whoami backend version one named source in `config/images.yaml` if needed.
+
+Keep each version value in one place.
+
+Avoid maintaining a parallel mapping of application names to version numbers.
+
+External application builders may supply their own computed versions.
+
+A registry pull or retag must preserve the original application build information.
+
+Never reconstruct the application build information from an image tag, the deployment checkout, the clock at deployment or a fallback version.
+
+Stock images such as PostgreSQL and nginx require no application-specific modifications.
+
+#### 2. Component selection and validation
+
+Validate the application container selection with the component manifest.
+
+Check that the selected ordinary container exists in the specified Pod.
+
+Reject duplicate selections across all the component's manifests.
+
+Preserve the component directory confinement and manifest checks from item 89.
+
+Keep `./deploy.sh validate` side-effect free and independent of Git and Podman.
+
+Keep application image inspection out of `./deploy.sh prepare`.
+
+Use the same selection and formatting rules for development and production bundling.
+
+Preserve item 89's rules for reading a source `VERSION` file.
+
+A component using a literal image reference or an image variable must continue to work in development without a source `VERSION` file.
+
+#### 3. Development startup
+
+Running the existing command must produce the application build files automatically.
+
+```bash
+./dev/dev.sh up
+```
+
+No additional developer command is required.
+
+Inspect the selected local application images before replacing existing pods, where practical.
+
+Publish the application build files only for a successful startup.
+
+Verify that the started containers used the image IDs whose metadata was checked.
+
+An image tag can move between operations.
+
+Write complete files atomically.
+
+A failed replacement or a removed selection must leave no misleading current file.
+
+A failed check before replacement must preserve valid information about an existing installation that continues to run.
+
+Manage only the generated application build files owned by this functionality.
+
+Do not remove unrelated build output, credentials or generated configuration.
+
+Restarting an unchanged pod must not restamp the application image.
+
+No source repository, MinVer installation or Git command is required to read application build metadata during development startup.
+
+#### 4. Component bundling
+
+In `bundle.build_release`, use the existing resolved manifests and the actual application image saved in `images/images.tar` after any required pulls.
+
+Read the saved image configuration directly or verify its image ID against the inspected image.
+
+Choose one supported implementation after checking the actual Podman archive layout.
+
+Write the application build file before calculating `checksums.sha256` and signing the archive.
+
+The application build information must be covered by the existing integrity and authentication mechanisms.
+
+A clean production bundle build requires no previous development run.
+
+Never copy the development output file into a production archive.
+
+A partial bundle build must produce the correct application build file for each selected component that declares an application image.
+
+Preserve item 88's existing component version requirements for the complete source catalog.
+
+#### 5. Missing or invalid application metadata
+
+For a selected application image, fail clearly on the following conditions.
+
+- Missing application version.
+- Missing Git revision.
+- Missing image build time.
+- Invalid version syntax.
+- Invalid Git revision.
+- Invalid timestamp.
+- Unexpected line breaks or malformed values.
+- Image inspection failure.
+- A mismatch between the inspected image and the image actually used or packaged.
+
+Identify the component, Pod, container, image and failing field or operation.
+
+Give the corrective action.
+
+For example:
+
+```text
+ERROR: component identity, pod identity-server, container app:
+image registry.example.no/team/identity:1.4.0 is missing
+org.opencontainers.image.revision.
+Rebuild the application image with the required OCI labels.
+```
+
+Follow the operator messages contract in `docs/REVIEW_GUIDE.md`.
+
+Do not dump image metadata or produce a Python traceback for expected errors.
+
+Do not publish the affected archive.
+
+Never require application labels on unrelated images.
+
+Components without an application image selection continue to work under the existing rules.
+
+#### 6. Production release identity and RPM delivery
+
+Preserve item 88's existing behaviour for the following.
+
+- Component versions.
+- Build numbers.
+- Release ordering.
+- Dependency ranges.
+- Image substitution.
+- `--version`.
+- `--git-hash`.
+- Archive names.
+- RPM names, Versions and Releases.
+- Checksums.
+- Signing.
+- Publication.
+- RPM reuse.
+- Retirement.
+- Installed markers.
+- Pending and uninstall records.
+- Deployment status.
+
+The application version file is informational.
+
+It must never supply a component version, dependency range, upgrade decision, installed marker or deployment setting.
+
+Added or changed application image content requires a new build number for an already published component release.
+
+Carry the application file unchanged through RPM construction and installation.
+
+Confirm that the existing `rpms.bundle_content` fingerprint includes the application build file through `checksums.sha256`.
+
+Avoid changes to `rpms.py` if its existing behaviour already meets the requirement.
+
+No changes to the tools RPM are expected.
+
+### Current code (`b296b84`)
+
+| Location | Current responsibility | Expected work |
+| --- | --- | --- |
+| `dev/build-images.sh` | Builds local demo images and retags PostgreSQL | Supply application build metadata when building applicable demo images |
+| `dev/pull-images.sh` | Retrieves registry images | Preserve existing behaviour |
+| `dev/dev.sh` | Prepares and starts the development deployment | Integrate automatic application build file generation |
+| `config/images.yaml` | Supplies image variables | Reuse existing version values and consider a named Whoami backend version |
+| `components/*/manifests/` | Declares Pods, containers and application images | Declare the selected application container where applicable |
+| `deployment/common.py` | Shared version grammar from item 89 | Reuse existing version validation where applicable |
+| `deployment/catalog.py` | Component catalog, descriptors and release version comparisons | Preserve existing release semantics |
+| `deployment/render.py` | Reads and resolves component manifests | Reuse existing manifest resolution and component context |
+| `deployment/validation.py` | Side-effect-free source validation | Validate the application selection without image inspection |
+| `deployment/deploy.py` | Development preparation and deployment operations | Preserve the existing preparation contract |
+| `bundle.py` | Resolves manifests, saves images and builds component archives | Add the application build file before checksums |
+| `rpms.py` | Wraps component archives and calculates content fingerprints | Verify existing file inclusion and reuse behaviour |
+| `acceptance/remote.sh` | Builds, retags, installs and verifies test releases | Distinguish original application build metadata from delivery metadata |
+
+Review the actual callers before choosing the implementation.
+
+`bundle.manifest_images()` currently provides resolved image references to the demo image builder.
+
+A flat list of resolved image references may no longer contain the original version input needed by an application build recipe.
+
+Preserve the authoritative version input through the existing build mechanism where necessary.
+
+Avoid reconstructing versions by parsing image tags.
+
+### Proposed implementation
+
+#### Step 1. Establish the image metadata contract
+
+Confirm the metadata produced by a real demo application build.
+
+Confirm that a registry push and pull preserve the application image labels.
+
+Inspect the actual output of `podman image inspect` and the configuration stored by the project's existing `podman save -m` command.
+
+Verify the selected timestamp and revision formats before implementing strict validation.
+
+#### Step 2. Update the demo image builder
+
+Register the three OCI labels when building the applicable application images.
+
+Reuse the current demo image recipes and authoritative version values.
+
+Keep the application version calculation on the build side.
+
+Preserve the existing PostgreSQL retagging behaviour.
+
+Avoid a new configuration file or a separate general-purpose application version calculator.
+
+#### Step 3. Select and validate the application container
+
+Implement the approved application image selection mechanism.
+
+Keep selection within the component's own manifests.
+
+Reuse the existing manifest loading and validation paths.
+
+Keep demo-specific names in the demo manifests and fixtures.
+
+#### Step 4. Share metadata validation and formatting
+
+Provide one small, understandable implementation for reading the required values, validating them and formatting the two-line application build file.
+
+Reuse existing version grammar where applicable.
+
+Keep substantial Python logic in Python files.
+
+Consider an existing deployment module or a small dedicated module.
+
+Choose the location that makes the application build workflow easiest to find and understand.
+
+Do not introduce a general metadata framework, multiple readers for the same input or alternate formatting modes.
+
+#### Step 5. Generate the development files
+
+Integrate the feature with the existing `dev/dev.sh up` workflow.
+
+Check the selected images, start the deployment and publish the files for the actual images used.
+
+Cover failed replacement, stale files and repeated startup.
+
+Preserve the existing validation and preparation contracts.
+
+#### Step 6. Include the application files in component bundles
+
+Generate the application build information from the actual packaged image.
+
+Use the same selection, validation and formatting rules as development.
+
+Keep the existing component delivery file at the release root.
+
+Include the application build file in the existing checksum and signing flow.
+
+Verify the installed RPM content and publication fingerprint.
+
+#### Step 7. Update tests, acceptance verification and documentation
+
+Review the current acceptance image builders and release checks.
+
+Commit fixture application changes before building images whose labels claim that commit.
+
+A retagged Identity image must preserve the original application image labels.
+
+Preserve existing assertions for the root component delivery file.
+
+Test the application build file separately.
+
+Include configuration-only upgrades where the application image stays unchanged.
+
+### Acceptance criteria
+
+| No. | Case | Expected result |
+| --- | --- | --- |
+| 1 | Valid application image labels | Correct two-line application build file |
+| 2 | Normal application version | Accepted |
+| 3 | Prerelease application version such as `1.2.3-rc.2` | Accepted |
+| 4 | Missing application version label | Clear refusal for a selected image |
+| 5 | Missing Git revision | Clear refusal |
+| 6 | Missing build time | Clear refusal |
+| 7 | Invalid application version | Refused |
+| 8 | Invalid Git revision | Refused |
+| 9 | Invalid timestamp | Refused |
+| 10 | Multiline or malformed metadata | Refused |
+| 11 | Component without an application selection | Existing behaviour preserved |
+| 12 | Multiple Pods, backend, frontend and database | Only the selected ordinary container supplies application data |
+| 13 | Init container uses the same application image | The selected ordinary container determines the application information |
+| 14 | Duplicate selections | Source validation fails |
+| 15 | Missing or init-only selected container | Source validation fails |
+| 16 | Renamed product and component | No hardcoded demo assumptions |
+| 17 | Prebuilt registry image with literal reference or image variable and no source `VERSION` | Development startup produces the expected application file |
+| 18 | Development startup without Git | Application metadata is obtained from the image |
+| 19 | Two components share one application image | Both files have identical content |
+| 20 | Retagged application image | Original application metadata is preserved |
+| 21 | A tag moves to another image | Metadata follows the actual image ID |
+| 22 | Failed image inspection or failed Pod replacement | No misleading current application file |
+| 23 | Removed component or removed application selection | No misleading stale application file |
+| 24 | Clean production build without previous development startup | Correct application file in the archive |
+| 25 | Stale or unrelated development output exists | Production build uses the packaged image |
+| 26 | Partial component bundle build | Correct application file for the selected component |
+| 27 | Component RPM construction and installation | Application file is preserved byte for byte |
+| 28 | Rewrapping the same archive | Existing RPM is reused |
+| 29 | Changed content under an existing component build number | Publication is refused |
+| 30 | Side-effect-free validation without Git or Podman | Existing contract preserved |
+| 31 | Configuration-only component upgrade | Application file remains unchanged while the component delivery information changes |
+| 32 | Stock-only platform component | Root delivery file remains present without invented application metadata |
+| 33 | Application image built in a different Git repository | Application file identifies the application source revision |
+| 34 | Repeated startup with an unchanged image | Application file content remains unchanged |
+| 35 | Application file integrity | File is covered by the existing checksum and signing mechanisms |
+
+Combine related cases where this produces simpler and more readable tests.
+
+Use independent expected values in the tests.
+
+Do not calculate the expected application metadata with the production implementation being tested.
+
+### End-to-end verification
+
+The following scenario is the primary evidence that application image provenance is independent of deployment provenance.
+
+1. Build an application image from application source commit A.
+2. Supply a known application version and build timestamp.
+3. Push the application image to a registry.
+4. Pull the image into a different checkout at deployment commit B.
+5. Run `./dev/dev.sh up`.
+6. Verify that the development application file identifies commit A.
+7. Build the component bundle and RPM from deployment commit B.
+8. Verify that the root component delivery file identifies commit B.
+9. Verify that the application file inside the archive identifies commit A.
+10. Install the RPM on an isolated target.
+11. Verify both installed files byte for byte.
+12. Change only the component configuration and create deployment commit C.
+13. Build another delivery with a new component build number and the same application image.
+14. Upgrade the target.
+15. Verify that the component delivery file identifies commit C and the application file still identifies commit A.
+
+Use independently known values for the application commit, application build time and deployment commit.
+
+This scenario must detect an implementation that accidentally reads application information from the deployment checkout.
+
+### Acceptance harness
+
+Extend existing scenarios where practical.
+
+- Normal development startup on real Podman.
+- A real registry push and pull.
+- Identity builds 41 and 42.
+- Retagged Identity prerelease images.
+- Whoami configuration-only upgrade.
+- Renamed product and components.
+- Manual RPM installation and upgrade.
+
+Review the corresponding acceptance harness unit tests.
+
+Verify installed files on the target without relying on the build checkout.
+
+Keep the existing item 88 scenarios and assertions.
+
+Record only observed lab results in `acceptance/RESULTS.md`.
+
+A passing acceptance harness unit test is separate from a successful real Podman and systemd verification.
+
+### Documentation
+
+Update the applicable sections of the following documents.
+
+- `README.md`
+- `ARCHITECTURE.md`
+- `docs/COMPONENTS.md`
+- `docs/PRODUCTION-INSTALL.md`
+- `docs/REVIEW_GUIDE.md`
+- `acceptance/README.md`
+- `config/images.yaml` comments where applicable
+
+Document the following explicitly.
+
+- How an application builder supplies OCI labels.
+- How to inspect the labels of an existing image.
+- How a component selects its application container.
+- Where the development application build files are written.
+- Where the application build information is located inside a bundle.
+- Where an operator can find the installed application build information.
+- The difference between application image version and component delivery version.
+- The behaviour of stock-only components.
+- The corrective action for missing application image metadata.
+- The continued support for development without mandatory component `VERSION` files.
+
+Keep MinVer and external build scripts documented as possible build-side inputs.
+
+The GitHub project does not require MinVer.
+
+### Out of scope
+
+- Changing the component release identity from item 88.
+- Changing the RPM naming scheme.
+- Changing RPM Version or Release.
+- Changing dependency range calculation.
+- Changing component version comparison.
+- Changing installed markers or pending records.
+- Changing deployment status or its JSON format.
+- Changing the tools RPM.
+- Introducing a new mandatory development configuration file.
+- Introducing a new development command.
+- Requiring Git or MinVer on the target.
+- Requiring application source code on the target.
+- Adding runtime registry access on the target.
+- Generating application versions from image tags.
+- Inventing fallback versions or Git revisions.
+- Adding migration code.
+- Introducing a complete software bill of materials.
+- Tracking the Git revision of every third-party image in a component.
+- Providing cryptographic proof of application source provenance.
+
+### Simplicity and understandability review
+
+Apply `AGENTS.md` and the understandability review in `docs/REVIEW_GUIDE.md`.
+
+Review one ordinary developer task end to end.
+
+An offline developer adds a component that uses a prebuilt registry image, selects the application container and runs the normal development startup command.
+
+Review one ordinary application build change end to end.
+
+An application developer publishes a hotfix image from a new Git revision using the existing application build mechanism.
+
+Review one ordinary operator task end to end.
+
+An operator receives a configuration-only component upgrade and verifies that the application image is unchanged.
+
+The implementation should make these tasks straightforward for a developer with basic Python knowledge and an operator with limited Linux experience.
+
+Challenge the following during implementation review.
+
+- Additional configuration that can be avoided.
+- Duplicate version values.
+- Duplicate validation of the same data at the same trust boundary.
+- Duplicate metadata readers.
+- Additional modes and fallback paths.
+- Demo-specific assumptions in reusable code.
+- New dependencies that existing Podman and Python functionality can replace.
+- Changes to production release logic that the feature does not require.
+
+Explain any remaining complexity and the concrete failure it prevents.
+
+### Suggested implementation split
+
+#### Part 1. Application image build information in development
+
+- Application image metadata in the GitHub demo builder.
+- Explicit application container selection.
+- Shared metadata validation and formatting.
+- Automatic generation during `dev/dev.sh up`.
+- Product tests.
+- Development documentation.
+- Real development verification.
+
+Keep this part independently usable by the offline development copy.
+
+#### Part 2. Application image build information in bundles and RPMs
+
+- Generate application build files from the packaged images.
+- Include the files in checksums and signing.
+- Verify component RPM content and reuse.
+- Extend acceptance scenarios.
+- Update production documentation.
+- Complete the relevant lab verification.
+
+Both parts are required to complete this backlog item.
+
+### Decisions required before implementation
+
+Confirm the following with the product owner.
+
+- **D1:** Preserve the existing root component delivery file and add the application build file under `images/`.
+- **D2:** Select one ordinary application container explicitly in its Pod manifest.
+- **D3:** Use the three standard OCI image configuration labels.
+- Confirm the Git revision display length.
+- Confirm the timestamp format.
+- Confirm compatibility with versions produced by the external application builds.
+- Confirm refusal behaviour for selected images with missing metadata.
+- Confirm that stock-only components require no additional application build file.
+- Confirm whether implementation should be split into two independently reviewed changes.
+
+### Verification and final report
+
+Run the product tests, acceptance harness tests and contributor checks described by the repository.
+
+Report the following separately.
+
+- Product and unit test results.
+- Acceptance harness unit test results.
+- Real Podman verification.
+- Real systemd and RPM verification.
+- Remaining verification gaps.
+- Contracts checked.
+- Understandability review outcome.
+- Production code size and affected files.
+- What became simpler.
+- What additional complexity was necessary and why.
+
+Do not claim lab verification until the relevant scenarios have actually run on the implementation under review.
+
 ## 91. A clear message when a tools module is missing
 
 Status: **open** (found in the `--rpm-manual` lab runs on `b296b84`,
