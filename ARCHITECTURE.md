@@ -40,14 +40,15 @@ paths without circular imports or a dependency framework.
 
 In source dev, `deploy.dev_settings()` walks the catalog in dependency order,
 refuses the gateway's public keys in another component's defaults, and calls
-`render.component_defaults(dev=True)`. Its sole merge implementation,
-`merge_config`, reads the component defaults and `config/dev.yaml` in that
-order, then applies the gateway's public values.
+`render.component_defaults(dev=True)`: `render.merged_defaults` reads the
+component defaults (`merge_config`) and applies `config/dev.yaml` over them
+(`render.dev_layer`), then the gateway's public values are added.
 Validate, prepare and demo credential preflight use this same flow. Bundle guards
 inspect each layer separately to protect private sources even when a later map
 replaces them; they do not construct a second effective config. Production
-`init-config` merges only defaults and owner values; later operations read only
-the persistent config. Neither dev layer ships in bundles.
+`init-config` merges only defaults and owner values; later operations read the
+persistent config, and `catalog.operator_config` adds a setting or file-group
+ID it lacks from the release defaults (nothing is written). Neither dev layer ships in bundles.
 
 Rendering is split so validation visibly precedes side effects (0.4.10).
 `registrations.registration_stage()` reads and validates routes and client

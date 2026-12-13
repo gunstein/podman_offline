@@ -54,6 +54,35 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 94. Sanitized failures from every YAML reader
+
+Status: **proposed, not decided** (found in the second review of backlog
+93.1 on `d373408`, 2026-12-13; every case also fails on `cfaf44e`).
+
+### Need
+
+Backlog 93.1 made `render.config_layer` report any failure while reading
+YAML as `<path>[ at line N]: invalid YAML`, without the value. Other readers
+of the same kind of input still end with a Python traceback whose text can
+hold the value:
+
+- a component manifest (`render.load_manifest`, `load_yaml_all`), for
+  example `!!int PRIVATEMARKER` in `./deploy.sh validate`;
+- `config.defaults.yaml` read by image discovery (`dev/pull-images.sh`), which
+  calls `render.load_yaml` directly;
+- the text-preserving reader (`environment.load`: `config.defaults.yaml`,
+  `config/dev.yaml`, a target environment file), for example an invalid
+  escape such as `"\U00110000"`, which raises `ValueError` before
+  `config_layer` runs.
+
+### Proposal
+
+Every reader of product YAML reports a reading failure as one `ERROR:` with
+the path and, where known, the line, never the value; duplicate-key
+diagnostics stay. Keep the different scalar semantics of `TextLoader`
+(values as written text) and the SafeLoader readers. Regression tests at the
+CLI for each reader. No lab scenario is needed.
+
 ## 93. Simplify configuration loading, manifest processing and single-component install
 
 Status: **93.1 implemented 2026-12-13, lab verification pending; 93.2 and

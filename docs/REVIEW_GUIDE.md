@@ -69,6 +69,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | Gap | Owner |
 | --- | --- |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
+| YAML readers other than `render.config_layer` (manifests, image discovery's `config.defaults.yaml`, the text-preserving `environment.load`) can end with a Python traceback that shows the value for some constructor or escape errors | [Backlog 94](../BACKLOG.md#94-sanitized-failures-from-every-yaml-reader) |
 | Malformed `SECRET_FILES` or `VOLUME_FILES` values in `config/dev.yaml` (a number, boolean, list or text) are refused with one `ERROR:` (`render.dev_yaml`, backlog 93.1); product tests only, no lab run of 93.1 yet | [Backlog 93](../BACKLOG.md#93-simplify-configuration-loading-manifest-processing-and-single-component-install) |
 | Bundles do not record the application image's own version, source revision and build time (part 2); the offline builds' actual revision and time label formats are not yet checked against the decided ones. Dev (part 1) is lab-verified for valid labels; its warning and failure paths have product tests only | [Backlog 92](../BACKLOG.md#92-trace-the-application-image-build-in-dev-and-component-bundles) |
 | An invalid or linked component `VERSION` (backlog 89) has product tests only; dev without `VERSION` files is lab-verified by the normal scenario's `03-versionless-*` steps, last in `normal-4355031` (backlog 90) | [Backlog 89](../BACKLOG.md#89-remove-the-mandatory-component-version-file-requirement-for-development) |
