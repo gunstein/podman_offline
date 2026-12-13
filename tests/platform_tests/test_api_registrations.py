@@ -202,6 +202,24 @@ class ApiRegistrationTests(ProductFixture):
         )
         self.assertFalse((common.BUILD / "dev/apis/reports").exists())
 
+    def test_a_key_missing_from_a_source_generated_during_prepare_is_refused(self):
+        # ledger-files shares the directory of ledger's generated API secret.
+        # Its keys are unknown until registrations.api_updates generates
+        # value; materialize then sees that other is not among them.
+        ledger = api_component("ledger")
+        ledger["defaults"]["SECRET_FILES"]["ledger-files"] = [
+            {"path": "credentials/api-secret"}
+        ]
+        ledger["mounts"] = {
+            "main": {"/etc/server/key": "@@secret:ledger-files/other@@"}
+        }
+        self.write_product(self.product({"ledger": ledger}))
+        with self.assertRaisesRegex(
+            common.DeployError, "uses key 'other' of Secret 'ledger-files'"
+        ):
+            self.quiet(deploy.prepare)
+        self.assertFalse((common.BUILD / "install.yaml").exists())
+
     def test_invalid_declarations_are_refused_before_dev_writes(self):
         def env(name, **values):
             def change(product):

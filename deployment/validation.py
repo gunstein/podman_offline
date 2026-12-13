@@ -169,7 +169,7 @@ def check_images(documents):
 def check_sources(config, config_path, documents, imported=(), component=None):
     """Declared files and the database password; reads no file contents.
 
-    lifecycle: check_manifests (check_selected_keys), materialize
+    lifecycle: prepare and install (check_selected_keys), materialize
     (load_file_group after generation), and database_preflight, which first asks Podman whether the volume exists.
     Without that query a missing password can mean either case, so the
     message names both remedies.

@@ -954,13 +954,12 @@ def secret_keys(config, path, documents, component=None):
     return keys
 
 
-def check_secret_keys(config, path, documents, component=None):
+def check_secret_keys(path, documents, keys):
     """Every Secret key a pod selects must exist; Podman would fail at start.
 
     Checks volumes[].secret.items[].key and env[].valueFrom.secretKeyRef.key
-    against secret_keys(); references marked optional are skipped.
+    against keys (secret_keys()); references marked optional are skipped.
     """
-    keys = secret_keys(config, path, documents, component)
 
     def check(name, key, where):
         available = keys.get(name)
@@ -1630,16 +1629,21 @@ def materialize(
     component=None,
     extra_secrets=(),
 ):
-    """Create allowed missing secrets and return the install YAML and import volumes.
+    """Create allowed missing secrets; return the install documents and import volumes.
 
-    Call only with effective_documents() output and after the database preflight.
-    Checks that need the files themselves (missing, empty or oversized sources)
-    necessarily run here, after generation. Secret keys the pods select are
-    checked first, from file names and generate declarations. extra_secrets
-    are the registration Secret documents the component accepts.
+    Call only with effective_documents() output, after the database preflight
+    and deploy.check_selected_keys. The component's own files and the
+    selected Secret keys are checked again before generation: both depend on
+    files that can change after validation, also by the operation itself (a
+    missing source has unknown keys until registrations.api_updates generates
+    it, and a selected file can be removed). Checks that need the files
+    themselves (missing, empty or oversized sources) necessarily run here,
+    after generation. extra_secrets are the registration Secret documents the
+    component accepts. The caller serializes the documents; they hold
+    generated Secret values.
     """
     check_component_file_sources(config, component)
-    check_secret_keys(config, path, documents, component)
+    check_secret_keys(path, documents, secret_keys(config, path, documents, component))
     generate_secrets(config, path.parent)
     secrets = load_file_group(config, common.SECRET_FILES, path.parent, component)
     # Imported registration volumes replace a same-named VOLUME_FILES entry.
@@ -1661,7 +1665,7 @@ def materialize(
         + volume_claims(volumes, files_dir)
         + documents
     )
-    return yaml.safe_dump_all(docs, sort_keys=False), volumes
+    return docs, volumes
 
 
 def qualified(image):
