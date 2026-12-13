@@ -56,8 +56,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 93. Simplify configuration loading, manifest processing and single-component install
 
-Status: **proposed 2026-12-13, specification reviewed 2026-12-13 and
-corrected; awaiting the product owner's approval; not started.** Findings
+Status: **decided, not implemented** (product owner, 2026-12-13: approved
+the corrected specification below, including the parts 93.1–93.3 and their
+order). Findings
 from an independent maintainability review of `deployment/deploy.py` and
 `deployment/render.py`, each checked again against `main` at `1c98e2b`
 (line numbers below are from that revision and will move). Start after
