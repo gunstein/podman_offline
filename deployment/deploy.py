@@ -94,11 +94,11 @@ def init_config(component, settings=None, environment_name=None):
     # The gateway's public settings complete the defaults for validation only;
     # they stay in the gateway's config.yaml, which install reads again.
     public = catalog.gateway_settings(descriptor["public_from"])
-    config = rendering.component_defaults(component, overrides=values, resolved=public)
     # Written with its @@$NAME@@ references and @@@@ escapes; only validation
     # uses their values, so nothing exported is frozen into
     # config.yaml, and the next command resolves the file once.
     written = rendering.merged_defaults(component, overrides=values)
+    config = rendering.resolved_defaults(written, component, resolved=public)
     # The release's own declarations (ENVIRONMENT, MOUNTS, manifests) are
     # checked as validate does, before the file exists; credentials may follow.
     descriptor = catalog.environment_descriptor(
@@ -812,9 +812,8 @@ def check_quadlet_templates(component):
     """Validate both release templates without config, credentials or host queries."""
     product = catalog.product_name(common.ROOT)
     name = catalog.unit_name(component)
-    return {
-        suffix: quadlet_text(suffix, product, name) for suffix in (".kube", ".network")
-    }
+    for suffix in (".kube", ".network"):
+        quadlet_text(suffix, product, name)
 
 
 def check_same_product(product, installed):

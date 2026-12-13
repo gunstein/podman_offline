@@ -10,7 +10,7 @@ from unittest import mock
 
 import bundle
 import yaml
-from deployment import common, deploy, validation
+from deployment import cli, common, deploy, validation
 from deployment import render as rendering
 
 from helpers.product_fixture import RENAMED, ProductFixture, pod
@@ -386,6 +386,94 @@ class ComponentFileTests(ProductFixture):
                     with self.assertRaisesRegex(common.DeployError, message):
                         operation()
         self.assertFalse(common.BUILD.exists())
+
+    def test_dev_yaml_file_groups_must_be_maps(self):
+        """A number, boolean, list or text is refused as one ERROR, not a traceback."""
+        self.product()
+        dev = self.source / "config/dev.yaml"
+        dev.parent.mkdir(exist_ok=True)
+        cases = [
+            (text, f"{dev}: {text.split(':')[0]} must be a map of IDs")
+            for text in (
+                "SECRET_FILES: 1\n",
+                "VOLUME_FILES: true\n",
+                "SECRET_FILES: [a]\n",
+                "SECRET_FILES: MARKER\n",
+                "VOLUME_FILES: null\n",
+            )
+        ]
+        # Scalars PyYAML's constructors refuse with a Python error naming the value.
+        cases += [
+            (text, f"{dev}: invalid YAML")
+            for text in (
+                "VOLUME_FILES: [2026-02-30]\n",
+                "SECRET_FILES: !!int MARKER\n",
+                "SECRET_FILES: !!bool MARKER\n",
+                "SECRET_FILES: {a: !!timestamp MARKER}\n",
+            )
+        ]
+        for text, message in cases:
+            dev.write_text(text)
+            for command in ("prepare", "validate"):
+                with self.subTest(text=text, command=command):
+                    self.stderr.seek(0)
+                    self.stderr.truncate()
+                    self.assertEqual(cli.main([command]), 1)
+                    shown = self.stderr.getvalue()
+                    self.assertEqual(shown, f"ERROR: {message}\n")
+        self.assertFalse(common.BUILD.exists())
+        self.process.assert_not_called()
+
+    def test_component_file_gone_after_an_earlier_query_keeps_dev_state(self):
+        """A component file is checked again with the effective documents.
+
+        Its config was validated before an earlier component's database
+        query; if the file is gone by then, prepare stops before it writes a
+        config, removes registrations or generates a credential.
+        """
+        product = copy.deepcopy(RENAMED)
+        product["manual"]["defaults"] = {
+            "VOLUME_FILES": {"manual-seed": [{"component_file": "reference.sql"}]}
+        }
+        product["manual"]["manifests"] = [
+            pod(
+                "manual-web", "registry.example.test/team/manual:2", ["pvc:manual-seed"]
+            )
+        ]
+        self.write_product(product)
+        reference = self.source / "components/manual/files/reference.sql"
+        reference.parent.mkdir(parents=True)
+        reference.write_text("reference\n")
+        self.provide_credentials(product, common.BUILD / "dev")
+        deploy.prepare()
+        # The query happens only while orders' database password is missing.
+        (common.BUILD / "dev/orders/credentials/database/password").unlink()
+        before = {
+            str(path): path.read_bytes()
+            for path in common.BUILD.rglob("*")
+            if path.is_file()
+        }
+        host_command = self.host_command
+
+        def file_removed_during_query(arguments, **kwargs):
+            if list(map(str, arguments)) == [
+                "podman",
+                "volume",
+                "exists",
+                "orders-data",
+            ]:
+                reference.unlink()
+            return host_command(arguments, **kwargs)
+
+        self.process.side_effect = file_removed_during_query
+        with self.assertRaisesRegex(common.DeployError, "reference.sql"):
+            deploy.prepare()
+        after = {
+            str(path): path.read_bytes()
+            for path in common.BUILD.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(after, before)
 
     def test_database_password_cannot_be_a_component_file(self):
         product = copy.deepcopy(RENAMED)

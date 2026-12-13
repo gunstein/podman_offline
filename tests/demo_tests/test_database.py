@@ -54,6 +54,8 @@ class DatabaseTests(DeployFixture):
         self.process.return_value = subprocess.CompletedProcess([], 1)
 
     def preflight(self):
+        # Validated after the test's last change, as component_defaults does.
+        rendering.validate_component_config(self.settings, "app1", self.path)
         deploy.check_manifests(
             rendering.effective_config(self.settings, self.path, "app1"),
             self.path,

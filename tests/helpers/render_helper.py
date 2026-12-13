@@ -11,6 +11,7 @@ from deployment.render import (
     effective_documents,
     load_config,
     materialize,
+    validate_component_config,
     write_file_archives,
 )
 
@@ -31,6 +32,7 @@ def materialize_and_render(
     files_dir = files_dir or common.BUILD / "files"
     config = load_config(config_path)
     if component:
+        validate_component_config(config, component, config_path)
         config = effective_config(config, config_path, component)
     documents = effective_documents(
         config,
