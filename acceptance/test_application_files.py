@@ -102,7 +102,7 @@ class ApplicationFilesTests(unittest.TestCase):
             with self.subTest(component=component, text=text):
                 for path in self.directory.iterdir():
                     path.unlink()
-                files = dict(GOOD)
+                files: dict[str, str | bytes] = dict(GOOD)
                 if text is None:
                     del files[component]
                 else:

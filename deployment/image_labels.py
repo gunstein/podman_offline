@@ -63,7 +63,8 @@ def file_text(labels):
 def real(created):
     """The time exists (no month 13, 30 February or second 60)."""
     try:
-        datetime.datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ")  # noqa: DTZ007 - validity only
+        # TIME has matched, so the last character is Z; %z needs +0000 on 3.6.
+        datetime.datetime.strptime(created[:-1] + "+0000", "%Y-%m-%dT%H:%M:%S%z")
     except ValueError:
         return False
     return True

@@ -1280,10 +1280,10 @@ def version_container(documents, component):
     where = f"components/{component}/manifests"
     found = []
     for doc in documents:
-        metadata = doc.get("metadata") if isinstance(doc, dict) else None
-        annotations = (
-            metadata.get("annotations") if isinstance(metadata, dict) else None
-        )
+        if not isinstance(doc, dict) or not isinstance(doc.get("metadata"), dict):
+            continue
+        metadata = doc["metadata"]
+        annotations = metadata.get("annotations")
         if not isinstance(annotations, dict) or VERSION_CONTAINER not in annotations:
             continue
         name = metadata.get("name")
@@ -1292,7 +1292,8 @@ def version_container(documents, component):
                 f"{where}: {doc.get('kind')} {name} has {VERSION_CONTAINER}; set it "
                 "on the Pod of the application's container"
             )
-        spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+        spec = doc.get("spec")
+        spec = spec if isinstance(spec, dict) else {}
 
         def names(group, spec=spec):
             entries = spec.get(group)
@@ -1306,7 +1307,9 @@ def version_container(documents, component):
                 f"{value!r}; name the ordinary container that runs the application"
             )
         if not (
-            isinstance(value, str) and value and names("containers").count(value) == 1
+            isinstance(value, str)
+            and value.strip()
+            and names("containers").count(value) == 1
         ):
             raise common.DeployError(
                 f"{where}: Pod {name}: {VERSION_CONTAINER} must name exactly one of "

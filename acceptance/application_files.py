@@ -67,11 +67,9 @@ def check(directory, images, revision, started, help_version, identity_version, 
         try:
             if not TIME.fullmatch(lines[1]):
                 raise ValueError
-            built = (
-                datetime.datetime.strptime(lines[1], "%Y-%m-%dT%H:%M:%S")
-                .replace(tzinfo=datetime.timezone.utc)
-                .timestamp()
-            )
+            built = datetime.datetime.strptime(
+                lines[1] + "+0000", "%Y-%m-%dT%H:%M:%S%z"
+            ).timestamp()
         except ValueError:
             failures.append(f"{component}_version.txt has no UTC build time")
             continue

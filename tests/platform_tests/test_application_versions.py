@@ -31,6 +31,7 @@ REAL_RUN = subprocess.run  # The fixture records subprocess.run.
 _spec = importlib.util.spec_from_file_location(
     "image_versions", REPO / "dev/image_versions.py"
 )
+assert _spec and _spec.loader
 image_versions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(image_versions)
 
@@ -168,11 +169,11 @@ class SelectionTests(ProductFixture):
         self.write_product(product(SELECTED))
         self.provide_credentials(RENAMED, common.BUILD / "dev")
 
-    def manifest(self, component):
+    def resources(self, component):
         return self.source / "components" / component / "manifests/10-resources.yaml"
 
     def edit(self, component, change):
-        path = self.manifest(component)
+        path = self.resources(component)
         documents = list(yaml.safe_load_all(path.read_text()))
         change(documents)
         path.write_text(yaml.safe_dump_all(documents, sort_keys=False))
@@ -207,7 +208,7 @@ class SelectionTests(ProductFixture):
         self.assertEqual(
             rendering.version_container(documents, "orders"), ("orders-web", "main")
         )
-        manual = rendering.load_manifest(self.manifest("manual"))
+        manual = rendering.load_manifest(self.resources("manual"))
         self.assertIsNone(rendering.version_container(manual, "manual"))
         with redirect_stdout(io.StringIO()):
             validation.validate()
@@ -229,16 +230,19 @@ class SelectionTests(ProductFixture):
                     "name exactly one of its containers (main, frontend)"
                 )
 
-    def test_an_empty_value_is_refused_even_for_an_unnamed_container(self):
-        def change(documents):
-            documents[2]["spec"]["containers"][1]["name"] = ""
-            documents[2]["metadata"]["annotations"][ANNOTATION] = ""
+    def test_a_blank_value_is_refused_even_for_a_container_of_that_name(self):
+        for value in ("", " ", "\t"):
+            with self.subTest(value=value):
 
-        self.edit("orders", change)
-        self.refused_everywhere(
-            f"components/orders/manifests: Pod orders-web: {ANNOTATION} must "
-            "name exactly one of its containers (main, )"
-        )
+                def change(documents, value=value):
+                    documents[2]["spec"]["containers"][1]["name"] = value
+                    documents[2]["metadata"]["annotations"][ANNOTATION] = value
+
+                self.edit("orders", change)
+                self.refused_everywhere(
+                    f"components/orders/manifests: Pod orders-web: {ANNOTATION} "
+                    f"must name exactly one of its containers (main, {value})"
+                )
 
     def test_a_name_two_containers_share_is_refused(self):
         def change(documents):
