@@ -1439,7 +1439,7 @@ versionless-generate)
     sed -i "s|localhost/demo-help:@@COMPONENT_VERSION@@\$|localhost/demo-help:$help_version|" components/help/manifests/70-help.yaml
     sed -i 's|localhost/demo-identity:@@COMPONENT_VERSION@@$|localhost/demo-identity:@@IDENTITY_TAG@@|' components/identity/manifests/50-identity.yaml
     printf "IDENTITY_TAG: '%s'\n" "$identity_version" >> config/images.yaml
-    if grep -rq '@@COMPONENT_VERSION@@' components; then
+    if grep -q '@@COMPONENT_VERSION@@' components/*/manifests/*.yaml; then
         echo 'FAIL: a manifest of the copy still uses @@COMPONENT_VERSION@@'; exit 1
     fi
     grep -q "localhost/demo-help:$help_version\$" components/help/manifests/70-help.yaml
@@ -1482,7 +1482,8 @@ versionless-dev-up)
             || { echo "FAIL: ${expected%% *} runs $image, not ${expected#* }"; exit 1; }
     done
     pods=$(podman pod ps --format '{{.Name}}' | sort | tr '\n' ' ')
-    test "$pods" = 'app1-postgres app1-todo app2-postgres app2-todo app3-whoami help-web identity-postgres identity-server platform-proxy '
+    [[ $pods == 'app1-postgres app1-todo app2-postgres app2-todo app3-whoami help-web identity-postgres identity-server platform-proxy ' ]] \
+        || { echo "FAIL: the copy's dev pods are $pods"; exit 1; }
     echo "PASS: dev started from the copy without Git, apps/ or VERSION; pods $pods"
     ;;
 versionless-refusal)

@@ -45,6 +45,8 @@ def run_step(action, work, env=None, path=None):
         "set -euo pipefail\n"
         f"action={action}\nbase={work}\nsrc=$base/src\n"
         + DEV_TREE
+        + "whoami_marker=whoami-log-marker-7f3c\n"
+        + shell_code(REMOTE, function="whoami_log_safety")
         + shell_code(REMOTE, action=action)
     )
     return subprocess.run(
@@ -173,8 +175,10 @@ class VersionlessCopyTests(unittest.TestCase):
         manifest = self.src / "components/app3/manifests/60-whoami.yaml"
         text = manifest.read_text()
         manifest.write_text(
-            text.replace(
-                "demo-whoami-backend:0.1.1", "demo-whoami-backend:@@COMPONENT_VERSION@@"
+            re.sub(
+                r"demo-whoami-backend:\S+",
+                "demo-whoami-backend:@@COMPONENT_VERSION@@",
+                text,
             )
         )
         self.assertNotEqual(manifest.read_text(), text)
@@ -192,6 +196,54 @@ class VersionlessCopyTests(unittest.TestCase):
         result = run_step("versionless-generate", self.work)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("FAIL: a manifest of the copy still uses", result.stdout)
+
+    @unittest.skipUnless(shutil.which("openssl"), "OpenSSL is required")
+    def test_the_startup_runs_with_git_absent_from_path(self):
+        """The product's startup commands in the copy, with no git to find at all.
+
+        The lab step's recording git catches calls; this catches a startup that
+        only looks for git (command -v, shutil.which). Podman is a stand-in:
+        no volume exists, everything else succeeds.
+        """
+        self.generate()
+        # Fresh dev state: demo-credentials.sh creates it in the copy.
+        shutil.rmtree(str(self.copy / "build"))
+        farm = self.work / "path-without-git"
+        farm.mkdir()
+        for directory in os.environ["PATH"].split(os.pathsep):
+            for entry in sorted(Path(directory).glob("*")) if directory else []:
+                link = farm / entry.name
+                if entry.name in ("git", "podman") or link.exists():
+                    continue
+                if entry.is_file() and os.access(str(entry), os.X_OK):
+                    link.symlink_to(entry)
+        executable(
+            farm / "podman",
+            '[[ "$1 $2" != "volume exists" ]]\n',
+        )
+        self.assertIsNone(shutil.which("git", path=str(farm)))
+        for command in (
+            ["./dev/pull-images.sh"],
+            ["./dev/demo-credentials.sh"],
+            ["./deploy.sh", "validate"],
+            ["./deploy.sh", "prepare"],
+            ["./dev/dev.sh", "up"],
+        ):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    command,
+                    cwd=str(self.copy),
+                    env=dict(os.environ, PATH=str(farm)),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=300,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "image: localhost/demo-identity:" + self.versions["identity"],
+            (self.copy / "build/install.yaml").read_text(),
+        )
 
     def test_the_product_refuses_component_version_without_version(self):
         """versionless-refusal with the real deploy.sh validate and prepare."""
@@ -233,6 +285,7 @@ class VersionlessStartupTests(unittest.TestCase):
             'case "$1" in\n'
             f"  pod) printf '{PODS}';;\n"
             "  inspect)\n"
+            '    [[ "$2 $3" == "--format {{.ImageName}}" ]] || exit 125\n'
             '    case "$4" in\n'
             '      help-web-web) echo "localhost/demo-help:0.4.13";;\n'
             "      identity-server-app) [[ $FAULT == image ]] "
@@ -301,35 +354,56 @@ class VersionlessStartupTests(unittest.TestCase):
 class VersionlessSmokeTests(unittest.TestCase):
     """The plain smoke-test steps run in the copy and keep their failures."""
 
-    def run_e2e(self, action, fault=""):
+    def run_smoke(self, action, fault=""):
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for tree in ("src", "versionless"):
             (work / tree / "dev").mkdir(parents=True)
         executable(
             work / "src/.venv-smoke/bin/python",
-            'echo "$PWD $*" >> "$W/calls"\n[[ $FAULT != fail ]]\n',
+            'echo "$PWD ${APP_BASE_PATH:-} ${SMOKE_RESTART_COMMAND:-} $*" >> "$W/calls"\n'
+            "[[ $FAULT != fail ]]\n",
         )
-        result = run_step(action, work, env={"W": str(work), "FAULT": fault})
+        executable(
+            work / "bin/podman",
+            '[[ "$*" == "logs --tail 5000 app3-whoami-backend" ]] || exit 125\n'
+            "echo 'OIDC sign-in failed: OpenIdConnectProtocolException'\n",
+        )
+        result = run_step(
+            action,
+            work,
+            env={"W": str(work), "FAULT": fault},
+            path=[str(work / "bin")],
+        )
         calls = (work / "calls").read_text().splitlines()
         return result, calls, work
 
-    def test_the_versionless_step_runs_the_smoke_tests_in_the_copy(self):
+    def test_each_step_runs_its_smoke_tests_in_its_tree(self):
+        restart = "dev/dev.sh restart app3-whoami"
         for action, tree in (
             ("dev-e2e", "src"),
             ("versionless-dev-e2e", "versionless"),
+            ("dev-whoami-e2e", "src"),
+            ("versionless-dev-whoami-e2e", "versionless"),
         ):
             with self.subTest(action):
-                result, calls, work = self.run_e2e(action)
+                result, calls, work = self.run_smoke(action)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(
-                    calls,
-                    [f"{work / tree} dev/smoke-test.py"] * 2,
-                )
+                where = work / tree
+                if "whoami" in action:
+                    expected = [f"{where}  {restart} dev/whoami-smoke-test.py"]
+                else:
+                    expected = [
+                        f"{where} /app1  dev/smoke-test.py",
+                        f"{where} /app2  dev/smoke-test.py",
+                    ]
+                self.assertEqual(calls, expected)
 
     def test_a_failing_smoke_test_fails_the_step(self):
-        result, calls, _ = self.run_e2e("versionless-dev-e2e", "fail")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(len(calls), 1)
+        for action in ("versionless-dev-e2e", "versionless-dev-whoami-e2e"):
+            with self.subTest(action):
+                result, calls, _ = self.run_smoke(action, "fail")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(calls), 1)
 
 
 class VersionlessRefusalTests(unittest.TestCase):

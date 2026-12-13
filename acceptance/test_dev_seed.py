@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from test_acceptance import shell_code
+from test_versionless import DEV_TREE
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 
@@ -95,24 +96,27 @@ else:
 
 
 class DevSeedStepTests(unittest.TestCase):
-    def run_step(self, fault="", rows=""):
+    def run_step(self, fault="", rows="", action="dev-seed"):
+        """Run the step; only the tree it must run in has seed-db.sh (backlog 90)."""
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        src = work / "src"
+        tree = "versionless" if action.startswith("versionless-") else "src"
         for path, text in (
-            ("src/dev/seed-db.sh", SEED_DB),
+            (f"{tree}/dev/seed-db.sh", SEED_DB),
             ("bin/podman", PODMAN),
-            ("src/build/dev/app1/credentials/database/password", "secret\n"),
+            (f"{tree}/build/dev/app1/credentials/database/password", "secret\n"),
             ("rows", rows),
             ("starts", "started"),
         ):
             (work / path).parent.mkdir(parents=True, exist_ok=True)
             (work / path).write_text(text)
-        for name in ("src/dev/seed-db.sh", "bin/podman"):
+        for name in (f"{tree}/dev/seed-db.sh", "bin/podman"):
             (work / name).chmod(0o755)
+        (work / "src").mkdir(exist_ok=True)
         script = (
             "set -euo pipefail\n"
-            + f"base={work} src={src} dev_tree={src}\n"
-            + shell_code(REMOTE, action="dev-seed")
+            + f"action={action} base={work} src={work / 'src'}\n"
+            + DEV_TREE
+            + shell_code(REMOTE, action=action)
         )
         return subprocess.run(
             ["bash", "-c", script],
@@ -129,10 +133,17 @@ class DevSeedStepTests(unittest.TestCase):
         )
 
     def test_the_step_passes_for_the_products_behaviour(self):
-        result = self.run_step()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS: seed-db inserted once", result.stdout)
-        self.assertNotIn("PRIVATE_MARKER", result.stdout + result.stderr)
+        for action in ("dev-seed", "versionless-dev-seed"):
+            with self.subTest(action):
+                result = self.run_step(action=action)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("PASS: seed-db inserted once", result.stdout)
+                self.assertNotIn("PRIVATE_MARKER", result.stdout + result.stderr)
+
+    def test_the_versionless_step_fails_on_a_wrong_result(self):
+        result = self.run_step("norow", action="versionless-dev-seed")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("FAIL: after the first seed demo_seed lacks", result.stdout)
 
     def test_the_step_fails_for_each_wrong_result(self):
         for fault, message in (
