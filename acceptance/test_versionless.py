@@ -26,6 +26,7 @@ DEV_TREE_MATCH = re.search(
 assert DEV_TREE_MATCH, "remote.sh no longer defines $versionless and $dev_tree"
 DEV_TREE = DEV_TREE_MATCH.group(0)
 HELP = "components/help/manifests/70-help.yaml"
+REVISION = "eaa4e0f342253ee8578b017862d395ca1ad5503b"
 IDENTITY = "components/identity/manifests/50-identity.yaml"
 VALIDATED = "[OK] validated platform, identity, app1, app2, app3, help; nothing written"
 PODS = (
@@ -44,6 +45,7 @@ def run_step(action, work, env=None, path=None):
     script = (
         "set -euo pipefail\n"
         f"action={action}\nbase={work}\nsrc=$base/src\n"
+        f"revision={REVISION}\nrun_started=1797141800\n"
         + DEV_TREE
         + "whoami_marker=whoami-log-marker-7f3c\n"
         + shell_code(REMOTE, function="whoami_log_safety")
@@ -221,9 +223,14 @@ class VersionlessCopyTests(unittest.TestCase):
         # PyYAML): it finds the environment from its own path.
         (farm / "python3").unlink(missing_ok=True)
         executable(farm / "python3", f'exec "{sys.executable}" "$@"\n')
+        # dev up's application files (backlog 92): images without labels.
         executable(
             farm / "podman",
-            '[[ "$1 $2" != "volume exists" ]]\n',
+            'case "$1 $2" in\n'
+            '  "volume exists") exit 1;;\n'
+            '  "container inspect") echo "sha256:0 localhost/demo:1";;\n'
+            '  "image inspect") echo null;;\n'
+            "esac\n",
         )
         self.assertIsNone(shutil.which("git", path=str(farm)))
         for command in (
@@ -284,6 +291,17 @@ class VersionlessStartupTests(unittest.TestCase):
             + f'[[ $1 != validate || $FAULT == validate ]] || echo "{VALIDATED}"\n',
         )
         executable(self.copy / "dev/dev.sh", record + "[[ $FAULT != up ]] || exit 1\n")
+        # Run with python3, as remote.sh does; records like the others.
+        checker = self.work / "src/acceptance/application_files.py"
+        checker.parent.mkdir(parents=True)
+        checker.write_text(
+            "import os, sys\n"
+            "with open(os.environ['W'] + '/calls', 'a') as calls:\n"
+            "    calls.write(' '.join([os.getcwd(), 'application_files.py'] + sys.argv[1:]) + '\\n')\n"
+            "if os.environ['FAULT'] == 'files':\n"
+            "    print('FAIL: files')\n"
+            "    sys.exit(1)\n"
+        )
         executable(
             self.work / "bin/podman",
             'case "$1" in\n'
@@ -320,6 +338,8 @@ class VersionlessStartupTests(unittest.TestCase):
                 f"{self.copy} deploy.sh validate",
                 f"{self.copy} deploy.sh prepare",
                 f"{self.copy} dev.sh up",
+                f"{self.copy} application_files.py build/versions "
+                f"{self.work}/src/config/images.yaml {REVISION} 1797141800 0.4.13 0.4.15",
             ],
         )
 
@@ -329,6 +349,7 @@ class VersionlessStartupTests(unittest.TestCase):
             ("image", "FAIL: identity-server-app runs localhost/demo-identity:@@"),
             ("validate", ""),
             ("up", ""),
+            ("files", "FAIL: files"),
         ):
             with self.subTest(fault):
                 (self.work / "calls").unlink(missing_ok=True)

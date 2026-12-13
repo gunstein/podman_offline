@@ -2,11 +2,13 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: app3-whoami
+  annotations:
+    podman-offline.local/version-container: backend
 spec:
   restartPolicy: Always
   containers:
   - name: backend
-    image: localhost/demo-whoami-backend:0.1.1
+    image: localhost/demo-whoami-backend:@@WHOAMI_BACKEND_VER@@
     imagePullPolicy: Never
     livenessProbe:
       initialDelaySeconds: 10

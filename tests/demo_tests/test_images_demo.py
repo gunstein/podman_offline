@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 from demo_tests.demo_fixture import copy_image_variables
-from helpers.image_fixture import ImageHelperFixture
+from helpers.image_fixture import ImageHelperFixture, demo_build, with_created
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,22 +19,27 @@ class DemoImageHelperTests(ImageHelperFixture):
         result, calls = self.helper("build-images.sh")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            calls,
-            [
-                [
-                    "build",
-                    "-t",
-                    "localhost/demo-help:1.2.3",
-                    "-f",
-                    "apps/help/Containerfile",
-                    "apps/help",
-                ]
-            ],
+            [with_created(call, self) for call in calls],
+            [demo_build("localhost/demo-help:1.2.3", "help")],
         )
         self.log.unlink()
         result, calls = self.helper("pull-images.sh")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(calls)
+
+    def test_an_exported_revision_does_not_replace_the_checkouts_commit(self):
+        """The revision label always comes from git, never from the caller."""
+        self.manifest(["localhost/demo-help:1.2.3"])
+        app = self.root / "apps/help"
+        app.mkdir(parents=True)
+        (app / "Containerfile").write_text("FROM scratch\n")
+        self.env["revision"] = "e" * 40
+        result, calls = self.helper("build-images.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            [with_created(call, self) for call in calls],
+            [demo_build("localhost/demo-help:1.2.3", "help")],
+        )
 
     def test_actual_product_builds_unchanged_apps_and_pulls_stock_nginx(self):
         """Exercise the existing helpers against the actual product manifest image set."""
@@ -59,18 +64,8 @@ class DemoImageHelperTests(ImageHelperFixture):
         result, calls = self.helper("build-images.sh")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            [call for call in calls if call[0] == "build"],
-            [
-                [
-                    "build",
-                    "-t",
-                    image,
-                    "-f",
-                    "apps/" + name + "/Containerfile",
-                    "apps/" + name,
-                ]
-                for name, image in recipes
-            ],
+            [with_created(call, self) for call in calls if call[0] == "build"],
+            [demo_build(image, name) for name, image in recipes],
         )
         self.assertEqual(
             [call for call in calls if call[0] in ("pull", "tag")],

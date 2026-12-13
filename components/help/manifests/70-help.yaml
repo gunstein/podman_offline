@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: help-web
+  annotations:
+    podman-offline.local/version-container: web
 spec:
   restartPolicy: Always
   containers:

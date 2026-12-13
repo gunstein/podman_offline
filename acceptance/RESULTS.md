@@ -33,28 +33,31 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-b296b84` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-b296b84` | 61 | CLEAN PASS |
-| normal | `normal-eaa4e0f` | 132 | CLEAN PASS |
+| `--whoami` | `whoami-4355031` | 61 | CLEAN PASS |
+| normal | `normal-4355031` | 132 | CLEAN PASS |
 | `--first-app app2` | `app2-b296b84` | 118 | CLEAN PASS |
 | `--help-only` | `help-b296b84` | 46 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-b296b84` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-b296b84` | 56 | CLEAN PASS |
 
-The normal run is on `eaa4e0f` (branch `claude/gallant-maxwell-d0qru3`,
-backlog 90), 2026-12-13, clean detached checkout, after the harness's reset;
-Oracle Linux Server 9.8 and Podman 5.8.2 on both VMs, no failed or skipped
-step. Its 132 steps are the previous 125 and the seven `03-versionless-*`
-steps (below). The product (`deployment/`, `dev/`, `components/`, `tools/`
-and the scripts) is unchanged since `b296b84`; `eaa4e0f` changes only the
-harness, its tests and documentation. The other nine runs below were not
-repeated on `eaa4e0f`: their steps are unchanged except `--whoami`'s
-`03-dev-whoami-e2e`, which now calls the smoke-test venv by its absolute
-path (the same command ran as `03-versionless-dev-whoami-e2e` in
-`normal-eaa4e0f`). On `eaa4e0f` the product tests passed in the run's
-`03-unit` step on DEV, and the `acceptance` unit tests gave 357 OK
-(1 skipped) locally.
+The normal and `--whoami` runs are on `4355031` (branch
+`claude/gallant-maxwell-d0qru3`, backlog 92 part 1), 2026-12-13, clean
+detached checkout, each after the harness's reset; Oracle Linux Server 9.8,
+Podman 5.8.2 and systemd 252 on both VMs, no failed or skipped step. Their
+step counts equal the previous runs' (normal: the 125 steps of `b296b84`
+and the seven `03-versionless-*` steps of backlog 90). The run's `03-unit`
+step on DEV ran the product tests: 820 OK (37 skipped). Since `b296b84` the
+product changed in `bundle.py`, `deployment/render.py`,
+`deployment/image_labels.py` (new), `dev/dev.sh`, `dev/image_versions.py`
+(new), `dev/build-images.sh` and the demo manifests' version-container
+annotations; the harness gained the backlog 90 steps and the
+`build/versions/` check (below). The other eight runs were not
+repeated on `4355031`. Local checks on `4355031`: `python3 tests/run.py all`
+820 OK (1 skipped); `acceptance` unit tests 361, all OK except
+`test_versionless`'s Git-absent test, which this build machine's sandbox
+blocks.
 
-The other nine runs (six above, `--status-retry` and both `--rpm-manual`
+The other eight runs (five above, `--status-retry` and both `--rpm-manual`
 runs below) are on `b296b84` (`main`, merge of backlogs 88 and 89 and the
 backlog-reference comment cleanup, tools 0.3.9), 2026-12-12, clean detached
 checkout, run one after the other, each after the harness's reset.
@@ -119,7 +122,7 @@ message is not operator-friendly: with the tools module removed,
 symptom and its `dnf reinstall` remedy). Not covered: mounting a medium,
 the restart after newer tools.
 
-## Backlog 89 and 90 in `normal-eaa4e0f`
+## Backlog 89 and 90 in `normal-4355031`
 
 The plain dev steps (`03-dev-up`, `03-dev-e2e`, `03-dev-seed`) use the
 demo's `VERSION` files. After `03-dev-down`, the seven backlog 90 steps
@@ -160,6 +163,27 @@ is not run in the copy: it reuses the images of `03-build-images`. Not
 covered by the lab: an invalid or linked `VERSION` (product tests only),
 and the bundle side without `VERSION` (product tests only; the lab builds
 with `VERSION` files and `--version`).
+
+## Backlog 92 part 1 in `normal-4355031` and `whoami-4355031`
+
+`03-dev-up` (both runs) and `03-versionless-dev-up` (normal) check
+`build/versions/` after `./dev/dev.sh up` with
+`acceptance/application_files.py`. Every check printed "PASS:
+build/versions names each selected image's tag, revision 43550311549f and
+its build time; app1 and app2 equal; none for platform". The check
+requires exactly one two-line `<component>_version.txt` each for identity,
+app1, app2, app3 and help, the first line `<tag>.<first 12 of the run's
+revision>` with the tag the run built, the second a UTC time within the run;
+app1 and app2, which share one image, must have equal files; platform, which
+has no version container, none. The step logs showed `dev.sh`'s `[OK]` line
+for each of the five files. In the versionless copy the tags were help
+`0.4.13` (literal) and identity `0.4.15` (`IDENTITY_TAG`).
+
+Not covered by the lab (product tests only): a missing or invalid label
+(the `WARNING:` without a file), the failure paths that leave no
+`build/versions/` or keep the old files, and the annotation refusals.
+Part 2 (bundles) is not implemented, and the revision and time label
+formats of the real offline builds are not checked.
 
 ## Backlog 88 in these runs (`--identity-only`)
 

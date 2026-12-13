@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -13,6 +14,41 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+COMMIT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+CREATED = re.compile(
+    r"org\.opencontainers\.image\.created=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+)
+
+
+def demo_build(image, app):
+    """The expected build of a demo image: its labels, then the recipe.
+
+    The created label is the build time: checked by CREATED, then replaced
+    by "created" in the returned call.
+    """
+    return [
+        "build",
+        "--label",
+        "org.opencontainers.image.version=" + image.rsplit(":", 1)[1],
+        "--label",
+        "org.opencontainers.image.revision=" + COMMIT,
+        "--label",
+        "created",
+        "-t",
+        image,
+        "-f",
+        "apps/" + app + "/Containerfile",
+        "apps/" + app,
+    ]
+
+
+def with_created(call, test):
+    """A recorded build call with its created label checked and replaced."""
+    if call[0] != "build":
+        return call
+    index = call.index("--label", 4) + 1
+    test.assertRegex(call[index], CREATED)
+    return call[:index] + ["created"] + call[index + 1 :]
 
 
 class ImageHelperFixture(unittest.TestCase):
@@ -48,6 +84,12 @@ class ImageHelperFixture(unittest.TestCase):
             "    sys.exit(125)\n"
         )
         stub.chmod(0o755)
+        # The checkout's commit for the demo images' revision label (backlog 92).
+        git = self.bin / "git"
+        git.write_text(
+            "#!/bin/sh\n[ \"$*\" = 'rev-parse HEAD' ] && echo " + COMMIT + "\n"
+        )
+        git.chmod(0o755)
         self.log = self.root / "commands.jsonl"
         shutil.copytree(ROOT / "deployment", self.root / "deployment")
         self.env = dict(
