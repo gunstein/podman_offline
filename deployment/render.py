@@ -261,7 +261,12 @@ def config_layer(path):
     """Read one mapping, rejecting duplicate keys without exposing YAML values."""
     try:
         config = load_yaml(path)
-    except (yaml.YAMLError, TypeError) as error:
+    except (common.DeployError, OSError):
+        raise  # Not UTF-8, or not readable: their own messages.
+    # Not only YAMLError: PyYAML's constructors raise ValueError, KeyError,
+    # AttributeError and others for some tagged or out-of-range scalars
+    # (!!int text, !!timestamp text, 2026-02-30), and their text holds the value.
+    except Exception as error:  # noqa: BLE001 - see above; only the path is named
         mark = getattr(error, "problem_mark", None)
         location = f" at line {mark.line + 1}" if mark is not None else ""
         problem = getattr(error, "problem", "") or ""
@@ -837,7 +842,7 @@ def check_component_file_tree(path):
 
 
 def check_component_file_sources(config, component):
-    """Validate portable declarations before writes (validate_component_config)."""
+    """Validate portable declarations before writes; the files must exist."""
     for group in (common.SECRET_FILES, common.VOLUME_FILES):
         selected = {}
         for name, entries in file_group_sources(config, group).items():
@@ -1405,8 +1410,8 @@ def effective_config(config, path, component, env_overrides=None):
     """Add PUBLIC_HOSTNAME, client settings and ENVIRONMENT/MOUNTS recipes; no writes.
 
     config must already be validated (validate_component_config) where it
-    was assembled: component_defaults in dev and init-config, install_checks
-    for install and the bundle's validate. The result is transient:
+    was assembled: resolved_defaults in dev (component_defaults) and
+    init-config, install_checks for install and the bundle's validate. The result is transient:
     validation and materialization use it, nobody writes it to config.yaml.
     env_overrides (environment.Overrides: dev's overrides block, or the
     target environment file of --environment; None without either) must be
@@ -1532,8 +1537,11 @@ def effective_documents(
     so config must not declare the same name. env_overrides: as for
     effective_config.
     """
-    # effective_config added the ENVIRONMENT and MOUNTS recipes after the
-    # config was validated; check them here, before any secret is generated.
+    # Checked again although validate_component_config checked both: a
+    # component file can disappear after that (during an earlier component's
+    # database query), and this is the last check before dev prepare writes.
+    # The ENVIRONMENT and MOUNTS recipes were added after that validation.
+    check_component_file_sources(config, component)
     check_templates(config, path, component)
     documents, sources, originals = [], [], []
     for manifest in sorted(manifests.glob("*.yaml")):

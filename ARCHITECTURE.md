@@ -49,17 +49,22 @@ replaces them; they do not construct a second effective config. Production
 `init-config` merges only defaults and owner values; later operations read only
 the persistent config. Neither dev layer ships in bundles.
 
-Rendering is split so validation visibly precedes side effects (0.4.10). On
-install and dev `prepare`, `registrations.registration_stage()` runs first: it reads
-and validates routes and client registrations into a temporary directory and
-writes nothing else. Then:
+Rendering is split so validation visibly precedes side effects (0.4.10).
+`registrations.registration_stage()` reads and validates routes and client
+registrations into a temporary directory and writes nothing else. Install runs
+it before steps 1–3 below; dev `prepare` runs steps 1–3 and the selected-key
+check for every component first, then the staging, then its first write and
+step 4.
 
 1. `render.effective_config()` adds the derived `PUBLIC_HOSTNAME`, the client
    settings and the `ENVIRONMENT`/`MOUNTS` recipes to a config that is already
    validated. `render.validate_component_config()` runs once, where the
-   config is assembled: `render.component_defaults()` in dev and
-   `init-config`, `deploy.install_checks()` for install and a bundle's
-   `validate` (before the user-manager query).
+   config is assembled: `render.resolved_defaults()` in dev (through
+   `render.component_defaults()`) and `init-config` (which keeps the
+   unresolved `render.merged_defaults()` text to write), and
+   `deploy.install_checks()` for install and a bundle's `validate` (before
+   the user-manager query). `render.effective_documents()` checks the
+   component files again (they may have gone since) and the added recipes.
 2. `render.effective_documents()` returns the manifests as they will be
    installed, with whole-value placeholders replaced and public ConfigMap `data`
    composed by the shared substitution callback, and checks everything decidable from
