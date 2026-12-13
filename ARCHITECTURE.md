@@ -53,9 +53,8 @@ ID it lacks from the release defaults (nothing is written). Neither dev layer sh
 Rendering is split so validation visibly precedes side effects (0.4.10).
 `registrations.registration_stage()` reads and validates routes and client
 registrations into a temporary directory and writes nothing else. Install runs
-it before steps 1–3 below; dev `prepare` runs steps 1–3 and the selected-key
-check for every component first, then the staging, then its first write and
-step 4.
+it before steps 1–4 below; dev `prepare` runs steps 1–4 for every component
+first, then the staging, then its first write and step 5.
 
 1. `render.effective_config()` adds the derived `PUBLIC_HOSTNAME`, the client
    settings and the `ENVIRONMENT`/`MOUNTS` recipes to a config that is already
@@ -75,14 +74,21 @@ step 4.
 3. `deploy.database_preflight()` reads those documents, so Podman is asked
    about the configured volume. It is the first Podman query when a database
    check is needed; production install checks the user-manager environment earlier.
-4. `render.materialize()` then creates allowed missing secrets, reads the file
+4. `deploy.check_selected_keys()` checks the Secret keys the Pods select,
+   from declarations (the `MOUNTS` line first).
+5. `render.materialize()` then checks the component's own files again,
+   creates allowed missing secrets, reads the file
    groups, composes the `ENVIRONMENT`/`MOUNTS` Secrets using those loaded file bytes (checks that
-   need file bytes run here), and returns the YAML and
-   import volumes.
+   need file bytes run here), and returns the documents and
+   import volumes. It does not repeat step 4. The caller serializes the
+   documents once, before its first persistent change: dev `prepare` all
+   components into `build/install.yaml` after the cross-component link check
+   and before archives and registrations; install in
+   `deploy.materialize_component_manifests()`, before `podman load`.
 
-`deploy.check_manifests()` runs `deploy.validate_component()` (step 2 plus the
-PostgreSQL layout, from declarations only) and then the database preflight;
-install and dev `prepare` use it before any generation.
+Install and dev `prepare` call `deploy.validate_component()` (step 2 plus the
+PostgreSQL layout, from declarations only), then `deploy.database_preflight()`
+and `deploy.check_selected_keys()`, before any generation.
 `./deploy.sh validate` (`deployment/validation.py`) runs `validate_component()`,
 the same staging and, in a bundle, `install_checks()` and
 `install_preconditions()` (shared network, image archive, image names), but no
@@ -92,7 +98,7 @@ sources by existence and type and the database password declaration; each is
 commented with where install or prepare does the same. A new declaration check
 belongs in `validate_component()`, `install_checks()` or
 `install_preconditions()`, never inline in `apply_component_install()`. Install also checks the image
-archive and that every image is fully qualified before step 4. General secret
+archive and that every image is fully qualified before step 5. General secret
 generation never performs database volume checks.
 
 Only `Pod`, `ConfigMap`, `PersistentVolumeClaim` and `Secret` documents are
@@ -139,8 +145,9 @@ installed metadata plus this descriptor as one set of known components
 ranges and the declared `public_from` settings. `production_environment()` then
 checks the runtime and queries the systemd user-manager environment. Install stages
 and validates registrations in a temporary directory (`registration_stage`), and only then
-checks the effective manifests and DB state (`check_manifests`), whose
-database preflight precedes image loading and secret generation.
+checks the effective manifests (`validate_component`), the DB state
+(`database_preflight`, before image loading and secret generation) and the
+selected Secret keys (`check_selected_keys`).
 
 The incoming release is authoritative for its own registrations: staging never
 copies the selected component's installed route or client, and a role the
@@ -151,8 +158,10 @@ never means removal.
 
 1. Check the existing shared network, the image archive and that every image
    is fully qualified, then materialize the validated manifests once
-   (`render.materialize`: generate missing secrets, render YAML).
-2. Load this bundle's archive and verify every required image.
+   (`render.materialize`: generate missing secrets, return the documents) and
+   serialize them to YAML (`materialize_component_manifests`).
+2. Load this bundle's archive and verify every image of the validated
+   documents.
 3. Persist the install attempt with `begin_install()`, then write the installed
    metadata, so registrations name a known component.
 4. Record unfinished registration owners, including owners of removed
@@ -231,9 +240,11 @@ sequenceDiagram
     D->>R: effective_config, effective_documents
     Note over R: kinds, placeholders, names, pull policy,<br/>mounts, duplicates, links - no writes
     D->>H: database_preflight: podman volume exists (configured name)
+    D->>D: check_selected_keys (MOUNTS first, then manifest keys)
     D->>P: apply_component_install
     P->>S: install_preconditions: shared network, image archive, find_images
-    P->>R: materialize: generate missing secrets, read files, render YAML
+    P->>R: materialize: generate missing secrets, read files, return documents
+    P->>P: materialize_component_manifests: serialize the YAML
     P->>H: podman load + podman image exists
     P->>G: begin_install: persist pending attempt, even without owners
     P->>S: write metadata/ID.json

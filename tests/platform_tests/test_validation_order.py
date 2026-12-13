@@ -17,6 +17,18 @@ from helpers.product_fixture import RENAMED, ProductFixture
 from helpers.validation_fixture import CASES, broken_orders
 
 
+def unserializable(materialize):
+    """materialize with one more document that YAML cannot represent."""
+
+    def wrapper(*args, **kwargs):
+        documents, volumes = materialize(*args, **kwargs)
+        name = kwargs["component"] + "-unserializable"
+        document = {"kind": "ConfigMap", "metadata": {"name": name}, "data": object()}
+        return documents + [document], volumes
+
+    return wrapper
+
+
 class ProductValidationOrderTests(ProductFixture):
     def setUp(self):
         super().setUp()
@@ -68,11 +80,48 @@ class ProductValidationOrderTests(ProductFixture):
         # One generation and render; the installed YAML is exactly that render.
         self.assertEqual(len(results), 1)
         self.assertEqual(
-            catalog.component_paths("orders")[2].read_text(), results[0][0]
+            catalog.component_paths("orders")[2].read_text(),
+            yaml.safe_dump_all(results[0][0], sort_keys=False),
         )
         self.assertTrue(
             (common.STATE / "orders/credentials/database/password").is_file()
         )
+
+    def test_install_serializes_before_loading_images_or_persisting(self):
+        releases = self.build_and_unpack()
+        shutil.rmtree(self.source)
+        self.provide_credentials(RENAMED, common.STATE)
+        for name in ("gateway", "login-service"):
+            self.install(releases[name])
+        self.use_root(releases["orders"])
+        deploy.init_config("orders")
+        before = self.files_under(common.STATE)
+        quadlets = self.files_under(common.QUADLET_DIR)
+        self.process.reset_mock()
+        with mock.patch.object(
+            rendering, "materialize", side_effect=unserializable(rendering.materialize)
+        ):
+            with self.assertRaises(yaml.YAMLError):
+                deploy.install()
+        self.assertNotIn("load", [args[1] for args in self.commands()])
+        # Only the generated credentials of the attempt remain, as before
+        # materialize returned documents: no metadata, record or YAML.
+        added = set(self.files_under(common.STATE)) - set(before)
+        self.assertTrue(added)
+        self.assertTrue(all(path.startswith("orders/credentials/") for path in added))
+        self.assertEqual(self.files_under(common.QUADLET_DIR), quadlets)
+
+    def test_dev_prepare_serializes_before_archives_and_registrations(self):
+        dev = common.BUILD / "dev"
+        self.provide_credentials(RENAMED, dev)
+        with mock.patch.object(
+            rendering, "materialize", side_effect=unserializable(rendering.materialize)
+        ):
+            with self.assertRaises(yaml.YAMLError):
+                deploy.prepare()
+        self.assertEqual(list(dev.rglob("*.tar")), [])
+        self.assertEqual([name for name in catalog.ROLES if (dev / name).exists()], [])
+        self.assertFalse((common.BUILD / "install.yaml").exists())
 
     def test_dev_prepare_validates_every_component_before_any_write(self):
         dev = common.BUILD / "dev"

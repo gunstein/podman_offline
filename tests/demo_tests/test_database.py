@@ -56,12 +56,9 @@ class DatabaseTests(DeployFixture):
     def preflight(self):
         # Validated after the test's last change, as component_defaults does.
         rendering.validate_component_config(self.settings, "app1", self.path)
-        deploy.check_manifests(
-            rendering.effective_config(self.settings, self.path, "app1"),
-            self.path,
-            self.manifests,
-            "app1",
-        )
+        config = rendering.effective_config(self.settings, self.path, "app1")
+        documents = deploy.validate_component(config, self.path, self.manifests, "app1")
+        deploy.database_preflight(config, self.path, documents)
 
     def test_new_database_generates_once_with_private_modes(self):
         self.preflight()
@@ -81,12 +78,16 @@ class DatabaseTests(DeployFixture):
         for component in ("app1", "app2"):
             config = rendering.component_defaults(component, overrides=DEMO_PUBLIC)
             base = common.STATE / component
-            deploy.check_manifests(
-                rendering.effective_config(config, base / "config.yaml", component),
+            effective = rendering.effective_config(
+                config, base / "config.yaml", component
+            )
+            documents = deploy.validate_component(
+                effective,
                 base / "config.yaml",
                 common.ROOT / "components" / component / "manifests",
                 component,
             )
+            deploy.database_preflight(effective, base / "config.yaml", documents)
             rendering.generate_secrets(config, base)
             passwords.append((base / "credentials/database/password").read_bytes())
         self.assertNotEqual(passwords[0], passwords[1])

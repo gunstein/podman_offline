@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 from deployment import common, deploy, validation
-from deployment import render as rendering
 
 from helpers.product_fixture import RENAMED, ProductFixture
 
@@ -59,7 +58,7 @@ class SecretKeyTests(unittest.TestCase):
         }
 
     def check(self, *documents):
-        rendering.check_secret_keys(self.config, self.path, list(documents))
+        deploy.check_selected_keys(self.config, self.path, list(documents))
 
     def test_declared_keys_pass(self):
         self.check(

@@ -455,7 +455,10 @@ def validate_component(
     (effective documents) and the supported PostgreSQL layout. Returns the effective
     documents. Every lifecycle path and ./deploy.sh validate start with this; a
     new declaration check belongs here or in install_checks, so that the
-    command and the lifecycle cannot disagree.
+    command and the lifecycle cannot disagree. Prepare and install call
+    database_preflight next, so declarations are validated before any Podman
+    command. env_overrides (environment.Overrides) is dev's overrides block,
+    or the target environment file of --environment; None without either.
     """
     check_quadlet_templates(component)
     documents = rendering.effective_documents(
@@ -472,38 +475,6 @@ def validate_component(
     return documents
 
 
-def check_manifests(
-    config,
-    config_path,
-    manifests,
-    component=None,
-    imported=(),
-    imported_secrets=(),
-    env_overrides=None,
-):
-    """Validate the component, then check database volumes; no writes.
-
-    Every path (install, prepare) runs this before generating any
-    secret: declarations are validated before any Podman command. Production
-    install has already checked the user-manager environment at this point.
-    env_overrides (environment.Overrides) is dev's overrides block, or the
-    target environment file of --environment; None without
-    either. Bundles are environment-neutral, so production passes the
-    file's overrides here, as dev passes its block.
-    """
-    documents = validate_component(
-        config,
-        config_path,
-        manifests,
-        component,
-        imported,
-        imported_secrets,
-        env_overrides,
-    )
-    database_preflight(config, config_path, documents)
-    return documents
-
-
 def check_selected_keys(config, config_path, documents, component=None):
     """Every Secret key a pod selects must be one its sources provide; no file is read.
 
@@ -511,12 +482,12 @@ def check_selected_keys(config, config_path, documents, component=None):
     every credential must be delivered; not by init-config or the dev
     preflight of dev/demo-credentials.sh, which run before credentials exist.
     A MOUNTS secret file is checked first, so its error names the MOUNTS line.
+    render.materialize relies on this check and does not repeat it.
     """
+    keys = rendering.secret_keys(config, config_path, documents, component)
     if component:
-        mounts.check_keys(
-            component, rendering.secret_keys(config, config_path, documents, component)
-        )
-    rendering.check_secret_keys(config, config_path, documents, component)
+        mounts.check_keys(component, keys)
+    rendering.check_secret_keys(config_path, documents, keys)
 
 
 def image_archive():
@@ -538,7 +509,7 @@ def check_dev_components(known, settings, env_overrides):
         config = rendering.effective_config(
             component_settings, path, component, env_overrides
         )
-        documents = check_manifests(
+        documents = validate_component(
             config,
             path,
             common.ROOT / "components" / component / "manifests",
@@ -547,6 +518,7 @@ def check_dev_components(known, settings, env_overrides):
             catalog.imported_secrets(known[component]),
             env_overrides,
         )
+        database_preflight(config, path, documents)
         checked[component] = config, documents
     return checked
 
@@ -600,7 +572,7 @@ def prepare_components():
         documents, archives = [], []
         for component, (config, component_documents) in checked.items():
             files = state / component / "files"
-            text, volumes = rendering.materialize(
+            rendered, volumes = rendering.materialize(
                 config,
                 state / component / "config.yaml",
                 component_documents,
@@ -609,16 +581,16 @@ def prepare_components():
                 component=component,
                 extra_secrets=registrations.owner_secrets(component, imports, known),
             )
-            documents.extend(yaml.safe_load_all(text))
+            documents.extend(rendered)
             archives.append((volumes, files))
         rendering.check_links(documents, {})
+        # Serialized before the archives and registrations are written, so a
+        # document that cannot be written changes none of them.
+        text = yaml.safe_dump_all(documents, sort_keys=False)
         for volumes, files in archives:
             rendering.write_file_archives(volumes, files)
         registrations.write_registrations(updates, state=state)
-        rendering.write_private(
-            common.BUILD / "install.yaml",
-            yaml.safe_dump_all(documents, sort_keys=False),
-        )
+        rendering.write_private(common.BUILD / "install.yaml", text)
     log.info(f"[OK] {common.BUILD / 'install.yaml'}")
 
 
@@ -845,11 +817,14 @@ def materialize_component_manifests(checked, imports, known):
     """Render the validated components; missing secrets may be created here.
 
     Returns component -> (install YAML, import volumes); nothing else is written.
+    The YAML text is serialized here, before the images are loaded and the
+    installation attempt is persisted, so a document that cannot be written
+    stops the install before any of that.
     """
     rendered = {}
     for component, (config, documents) in checked.items():
         config_path, files, _, _ = catalog.component_paths(component)
-        rendered[component] = rendering.materialize(
+        rendered_documents, volumes = rendering.materialize(
             config,
             config_path,
             documents,
@@ -858,15 +833,21 @@ def materialize_component_manifests(checked, imports, known):
             component=component,
             extra_secrets=registrations.owner_secrets(component, imports, known),
         )
+        rendered[component] = (
+            yaml.safe_dump_all(rendered_documents, sort_keys=False),
+            volumes,
+        )
     return rendered
 
 
-def load_and_verify_images(archive, rendered):
-    """Load this bundle and verify every required image before persistent service changes."""
+def load_and_verify_images(archive, checked):
+    """Load this bundle and verify every required image before persistent service changes.
+
+    The images are those of the checked documents: materialize adds only
+    Secrets and volume claims, so the rendered Pods have the same images.
+    """
     run("podman", "load", "-i", archive)
-    documents = [
-        doc for text, _ in rendered.values() for doc in yaml.safe_load_all(text)
-    ]
+    documents = [doc for _, docs in checked.values() for doc in docs]
     for image in rendering.find_images(documents):
         try:
             run("podman", "image", "exists", image)
@@ -1094,7 +1075,7 @@ def apply_component_install(
             },
         )
     )
-    load_and_verify_images(archive, rendered)
+    load_and_verify_images(archive, checked)
     registrations.begin_install(name, descriptor)
     write_installed_metadata(descriptor)
     changed, pending = registrations.apply_registration_updates(
@@ -1200,24 +1181,22 @@ def install_components(environment_name=None):
             [name], Path(directory), known
         )
         effective = rendering.effective_config(config, config_path, name, env_overrides)
-        checked = {
-            name: (
-                effective,
-                check_manifests(
-                    effective,
-                    config_path,
-                    common.ROOT / "components" / name / "manifests",
-                    name,
-                    catalog.imported_volumes(descriptor),
-                    catalog.imported_secrets(descriptor),
-                    env_overrides,
-                ),
-            )
-        }
-        check_selected_keys(effective, config_path, checked[name][1], name)
+        # Bundles are environment-neutral: the target environment file's
+        # overrides apply here, as dev applies its overrides block.
+        documents = validate_component(
+            effective,
+            config_path,
+            common.ROOT / "components" / name / "manifests",
+            name,
+            catalog.imported_volumes(descriptor),
+            catalog.imported_secrets(descriptor),
+            env_overrides,
+        )
+        database_preflight(effective, config_path, documents)
+        check_selected_keys(effective, config_path, documents, name)
         apply_component_install(
             descriptor,
-            checked,
+            {name: (effective, documents)},
             known,
             imports,
             updates,

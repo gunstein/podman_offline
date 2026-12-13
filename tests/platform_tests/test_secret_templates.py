@@ -73,9 +73,15 @@ class SecretTemplateTests(DeployFixture):
         )
 
     def materialize(self):
-        return rendering.materialize(
-            self.config, self.path, self.checked(), self.root / "files"
-        )[0]
+        """The YAML of the lifecycle's steps: validation, Secret keys, rendering."""
+        documents = self.checked()
+        deploy.check_selected_keys(self.config, self.path, documents)
+        return yaml.safe_dump_all(
+            rendering.materialize(
+                self.config, self.path, documents, self.root / "files"
+            )[0],
+            sort_keys=False,
+        )
 
     def init_pod(self):
         init = copy.deepcopy(self.pod["spec"]["containers"][0])

@@ -1,11 +1,13 @@
 """Render-level test helper: validate, materialize and optionally write imports.
 
-Product code calls the steps separately (deploy.check_manifests, then
-render.materialize) so the database preflight runs between validation and
-generation. Tests that only exercise rendering use this shortcut.
+Product code calls the steps separately (deploy.validate_component,
+deploy.database_preflight, deploy.check_selected_keys, then render.materialize)
+so the database preflight runs between validation and generation. Tests that
+only exercise rendering use this shortcut, without the database preflight.
 """
 
-from deployment import common
+import yaml
+from deployment import common, deploy
 from deployment.render import (
     effective_config,
     effective_documents,
@@ -25,7 +27,7 @@ def materialize_and_render(
     extra_volumes=None,
     extra_secrets=(),
 ):
-    """Validate, create allowed missing secrets, render YAML and optionally write imports."""
+    """Validate, create allowed missing secrets, return the YAML and optionally write imports."""
     config_path = config_path or (common.ROOT / "config.yaml")
     if not config_path.exists():
         raise common.DeployError(f"Missing {config_path}")
@@ -42,7 +44,8 @@ def materialize_and_render(
         extra_volumes or {},
         [doc["metadata"]["name"] for doc in extra_secrets],
     )
-    text, volumes = materialize(
+    deploy.check_selected_keys(config, config_path, documents, component)
+    documents, volumes = materialize(
         config,
         config_path,
         documents,
@@ -53,4 +56,4 @@ def materialize_and_render(
     )
     if write_archives:
         write_file_archives(volumes, files_dir)
-    return text
+    return yaml.safe_dump_all(documents, sort_keys=False)
