@@ -34,19 +34,33 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-b296b84` | 58 | CLEAN PASS |
 | `--whoami` | `whoami-b296b84` | 61 | CLEAN PASS |
-| normal | `normal-b296b84` | 125 | CLEAN PASS |
+| normal | `normal-eaa4e0f` | 132 | CLEAN PASS |
 | `--first-app app2` | `app2-b296b84` | 118 | CLEAN PASS |
 | `--help-only` | `help-b296b84` | 46 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-b296b84` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-b296b84` | 56 | CLEAN PASS |
 
-All ten runs (these seven, `--status-retry` and both `--rpm-manual` runs
-below) are on `b296b84` (`main`, merge of backlogs 88 and 89 and the
+The normal run is on `eaa4e0f` (branch `claude/gallant-maxwell-d0qru3`,
+backlog 90), 2026-12-13, clean detached checkout, after the harness's reset;
+Oracle Linux Server 9.8 and Podman 5.8.2 on both VMs, no failed or skipped
+step. Its 132 steps are the previous 125 and the seven `03-versionless-*`
+steps (below). The product (`deployment/`, `dev/`, `components/`, `tools/`
+and the scripts) is unchanged since `b296b84`; `eaa4e0f` changes only the
+harness, its tests and documentation. The other nine runs below were not
+repeated on `eaa4e0f`: their steps are unchanged except `--whoami`'s
+`03-dev-whoami-e2e`, which now calls the smoke-test venv by its absolute
+path (the same command ran as `03-versionless-dev-whoami-e2e` in
+`normal-eaa4e0f`). On `eaa4e0f` the product tests passed in the run's
+`03-unit` step on DEV, and the `acceptance` unit tests gave 357 OK
+(1 skipped) locally.
+
+The other nine runs (six above, `--status-retry` and both `--rpm-manual`
+runs below) are on `b296b84` (`main`, merge of backlogs 88 and 89 and the
 backlog-reference comment cleanup, tools 0.3.9), 2026-12-12, clean detached
 checkout, run one after the other, each after the harness's reset.
 Oracle Linux Server 9.8 and Podman 5.8.2 in every run's `EVIDENCE.md`; no
 failed or skipped step. Step counts equal those of the previous batch
-(`01e4ded`). Local checks on the same checkout: `python3 tests/run.py all`
+(`01e4ded`). Local checks on `b296b84`: `python3 tests/run.py all`
 800 tests OK (38 skipped); `acceptance` unit tests 342 OK (1 skipped).
 Contributor checks (ruff, pyright and vermin in a temporary venv with the
 current releases of the tools): ruff 13 findings, pyright 33 errors and
@@ -105,34 +119,47 @@ message is not operator-friendly: with the tools module removed,
 symptom and its `dnf reinstall` remedy). Not covered: mounting a medium,
 the restart after newer tools.
 
-## Backlog 89 in these runs
+## Backlog 89 and 90 in `normal-eaa4e0f`
 
-The matrix runs dev with the demo's `VERSION` files (`03-dev-up`, `03-dev-e2e`,
-`03-dev-seed` in normal; `renamed-dev-up` in `--renamed-product`), production
-delivery and installation unchanged: all CLEAN PASS with the same step
-counts. Dev without `VERSION` files was verified separately on the DEV VM
-(not a scenario, no harness step): a clean export of `b296b84` in a new
-directory with every `components/*/VERSION` deleted, `localhost/demo-help`
-given a literal tag in its manifest (`0.4.13`) and
-`localhost/demo-identity:@@IDENTITY_TAG@@` resolved from an added
-`config/images.yaml` line (`0.4.15`); nothing in the product or the real
-checkout was changed. With real Podman: `./dev/build-images.sh` and
-`./dev/pull-images.sh` worked; `./dev/demo-credentials.sh`,
-`./deploy.sh validate` ("validated platform, identity, app1, app2, app3,
-help; nothing written") and `./deploy.sh prepare` succeeded;
-`./dev/dev.sh up` started twelve app containers, all healthy, running
-help `0.4.13`, identity `0.4.15` and the other demo images
-(`podman inspect`); `dev/smoke-test.py` passed for app1 and app2 (HTTPS,
-routes, Duende sign-in with PKCE and `private_key_jwt`, CRUD, CSRF,
-logout). With `@@COMPONENT_VERSION@@` put back in help's manifest and no
-`VERSION`, `validate` and `prepare` both refused with "container 'web' of
-component help uses @@COMPONENT_VERSION@@, but components/help/VERSION is
-missing; give it one version ... or use an explicit image tag". Not covered
-by the lab: `dev/seed-db.sh` and the app3 whoami smoke test in that checkout,
-dependency-ordered registrations beyond what the smoke tests exercise, an
-invalid or symlinked `VERSION` (product tests only), and the bundle side
-without `VERSION` (product tests only; the lab builds with `VERSION` files
-and `--version`).
+The plain dev steps (`03-dev-up`, `03-dev-e2e`, `03-dev-seed`) use the
+demo's `VERSION` files. After `03-dev-down`, the seven backlog 90 steps
+start dev again on the DEV VM from a copy without Git, application sources
+or component `VERSION` files; the real checkout is not changed:
+
+1. `03-versionless-generate`: the copy (`git archive HEAD`, `apps/` and every
+   `components/*/VERSION` removed) names help's image with the literal tag
+   `0.4.13` and identity's with `@@IDENTITY_TAG@@` = `0.4.15` from an added
+   `config/images.yaml` line; no manifest keeps `@@COMPONENT_VERSION@@`; the
+   developer's `config/dev.yaml` and `build/dev` are copied.
+2. `03-versionless-dev-up`: with a recording `git` stub first on `PATH`,
+   `./dev/pull-images.sh`, `./dev/demo-credentials.sh` ("existing keys and
+   passwords preserved"), `./deploy.sh validate` ("validated platform,
+   identity, app1, app2, app3, help; nothing written"), `./deploy.sh
+   prepare` and `./dev/dev.sh up` succeeded with no Git call;
+   `help-web-web` ran `localhost/demo-help:0.4.13` and `identity-server-app`
+   `localhost/demo-identity:0.4.15`; the nine dev pods were up.
+3. `03-versionless-dev-e2e`: `dev/smoke-test.py` passed for app1 and app2
+   (HTTPS, routes, help links, Duende sign-in with PKCE and
+   `private_key_jwt`, CRUD, user isolation, CSRF, logout).
+4. `03-versionless-dev-whoami-e2e`: the app3 whoami smoke test passed
+   (sign-in, claims, API secret introspection, session after a restart,
+   CSRF and logout, OIDC error refused), and the backend logged the OIDC
+   error as its fixed line without the test's marker.
+5. `03-versionless-dev-seed`: `./dev/seed-db.sh app1` inserted once,
+   repeated safely and rolled back a failing file, reporting only line 3;
+   containers and credentials unchanged.
+6. `03-versionless-refusal`: with `@@COMPONENT_VERSION@@` back in help's
+   manifest and no `VERSION`, `validate` and `prepare` both exited 1 with
+   "container 'web' of component help uses @@COMPONENT_VERSION@@, but
+   components/help/VERSION is missing; ... or use an explicit image tag",
+   no traceback, and `build/install.yaml` unchanged.
+7. `03-versionless-dev-down`: dev stopped; no pods left.
+
+The pull step needs no Git; `./dev/build-images.sh` (which needs `apps/`)
+is not run in the copy: it reuses the images of `03-build-images`. Not
+covered by the lab: an invalid or linked `VERSION` (product tests only),
+and the bundle side without `VERSION` (product tests only; the lab builds
+with `VERSION` files and `--version`).
 
 ## Backlog 88 in these runs (`--identity-only`)
 
