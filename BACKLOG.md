@@ -54,6 +54,340 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 93. Simplify configuration loading, manifest processing and single-component install
+
+Status: **decided, not implemented** (product owner, 2026-12-13: approved
+the corrected specification below, including the parts 93.1–93.3 and their
+order). Findings
+from an independent maintainability review of `deployment/deploy.py` and
+`deployment/render.py`, each checked again against `main` at `1c98e2b`
+(line numbers below are from that revision and will move). Start after
+backlog 92 part 1, including its review fixes, is merged; check this item
+against that merged code and keep its behaviour.
+Deliver in three separately reviewed parts (93.1–93.3); each may be split
+further.
+
+### Need
+
+A developer with basic Python knowledge should be able to see where a
+component's configuration is loaded, where it is validated, where the
+effective manifests are produced and where persistent changes begin. Today
+the same declarations are read and checked several times per operation,
+some checks have two owners, three functions forward the same seven
+arguments, and production installation still carries collection shapes for
+one incoming component. Little code is unused; the cost is in following
+it. The offline copy of the product runs dev only, so the dev path matters as
+much as production.
+
+Fewer lines are welcome where they make the code clearer; they are not an
+acceptance criterion. A change that makes the code harder to read is dropped
+even if it is shorter.
+
+### Evidence (checked on `1c98e2b`)
+
+`./deploy.sh validate` on the demo (six components, fourteen manifests,
+`config/dev.yaml` from the example), counted with temporary instrumentation
+in memory:
+
+| Call | Count |
+| --- | ---: |
+| `render.load_manifest` | 42 |
+| `render.image_variables` (`config/images.yaml`) | 42 |
+| `render.load_yaml` of `config.defaults.yaml` | 53 |
+| `render.load_yaml` of `bundles.yaml` | 14 |
+| `render.load_yaml` of `config/dev.yaml` | 7 |
+| `render.validate_component_config` | 12 |
+| `deploy.database_bindings` | 12 |
+| `render.secret_keys` | 30 (31 when the demo credentials exist) |
+| `render.named_containers` | 12 |
+| `catalog.dependency_order` | 2 |
+
+A successful `prepare` gave the same counts except `render.secret_keys`: 38
+(`check_templates` 18, `check_secret_keys` 12, `check_selected_keys` 6,
+`registrations.check_api_source` 2); a `validate` with the credentials
+present adds one call from `check_api_source`. Several of these calls see
+different representations of the configuration. The first review reported 23 reads of
+`bundle.yaml` in one production install of the renamed fixture's `orders`
+(20 through `catalog.product_name`), and an in-memory experiment: without the
+call in `render.effective_config`, `prepare` validated the configuration 6
+instead of 12 times, loaded manifests 28 instead of 42 times, 225 selected
+product tests passed and the 58 generated dev files were byte-identical. None
+of this shows a performance problem; it shows repeated work a reader must
+follow. Measure again before each part; never make such counts test
+expectations.
+
+Confirmed in the code:
+
+- `validate_component_config` runs in `component_defaults` (render.py:422)
+  and again in `effective_config` (render.py:1334) for the same dev
+  configuration, and in `install_checks` (deploy.py:1167) and again in
+  `effective_config` in production; `init_config` reaches both.
+- **Defect:** `config/dev.yaml` with `SECRET_FILES: 1` or `VOLUME_FILES: true`
+  makes `./deploy.sh validate` and `prepare` end with a Python traceback
+  (`TypeError: 'int' object is not iterable`), exit 1, nothing written:
+  `render.dev_file_ids` iterates (`layer.get(key) or {}`, render.py:466)
+  before `dev_layer` checks the type. A non-empty list (`SECRET_FILES: [a]`)
+  is read as a list of IDs and a string (`SECRET_FILES: MARKER`) as its
+  letters, each giving a misleading "does not start with a component ID";
+  falsy values (`null`, `false`, `0`, `[]`) already reach the type check
+  and give "must be a map of IDs".
+- `render.placeholders_outside_images` passes a `key` argument it never uses;
+  `deploy.check_quadlet_templates` returns a dict no caller uses and runs
+  twice per install (`install_checks`, `validate_component`);
+  `effective_documents` computes `named_containers(documents)` twice
+  although `environment.apply` only adds ConfigMaps and mutates the same
+  container dicts; `mounts.apply` returns its unused `documents` argument;
+  the pending record returned by `registrations.begin_install` is ignored.
+- `deploy.check_manifests` is `validate_component` plus `database_preflight`;
+  `database_bindings` is computed by both. `check_selected_keys` computes
+  `secret_keys` for `mounts.check_keys`, then `check_secret_keys` computes it
+  again.
+- `render.materialize` dumps the documents to YAML text (render.py:1574);
+  dev (`prepare_components`) parses it straight back, and production keeps
+  it from `materialize_component_manifests` until `load_and_verify_images`
+  (deploy.py:865) parses it back after `podman load`.
+- A manifest is loaded three times per operation because
+  `validate_component_config` runs twice and `effective_documents` once;
+  image variables are resolved within each load. After 93.1 item 1 it is
+  loaded twice.
+- `install_components` reads `bundle_descriptor()` twice on one line
+  (deploy.py:1184) and calls `service_user()`, then `production_environment()`
+  calls it again (deploy.py:688).
+- Obsolete text: render.py:291 names "a build environment file
+  config/<environment>.yaml" (environments moved to the target, backlog 85);
+  render.py:1454 speaks of "standalone prepare/install/validate" (there is no
+  standalone mode); render.py:1495, 1507 and 1514 say "accepts in
+  bundles.yaml" (roles are derived since backlog 77);
+  `test_validation_order.py` asserts the last wording.
+
+### Ownership against backlog 75
+
+Backlog 75 keeps row A (production paths held in module globals), row B's
+naming of boundary data (`registration_stage`'s `(imports, updates,
+removals)`, the `imports` shapes, named results), rows D (`registration_stage`
+and `uninstall` structure) and E (lifecycle diagnostics). This item takes
+only the repeated loading and validation, the forwarding functions, the YAML
+round trip and, in 93.3, the single-component `checked` mapping of
+production install, which row B also names; after 93.3 row B covers what
+remains. Neither item changes `registration_stage`'s shape or adds named
+result types here.
+
+### Constraints
+
+The AGENTS.md simplicity rules and the review guide's contracts apply. In
+addition: no new configuration, settings, command-line options, environment
+variables, dependencies or persistent state; no change to the component
+model, bundle or RPM format, installed metadata, pending records or markers;
+no migration code; no framework, context object, process-wide cache or
+`validated=True`-style bypass flag; ordinary functions and explicit control
+flow; Python 3.6 where it applies today. A check may move or disappear only
+when the same failure is still caught at the required lifecycle boundary,
+and the change says which boundary that is. Backlog 92's selection rule
+(`render.version_container` on the manifests as written) and dev
+application files stay as decided.
+
+### 93.1 Configuration: one validation owner, the dev.yaml defect, small redundancies
+
+1. **Validate a component's configuration once, where it is assembled.**
+   The owners are where the configuration first exists complete:
+   `component_defaults` (dev and `init_config`) and `install_checks`
+   (production install and bundle `validate`). `effective_config` then relies
+   on that contract and keeps only what it adds (derived settings,
+   ENVIRONMENT and MOUNTS recipes, each still checked where it is
+   introduced). The production owner must stay in `install_checks`: the
+   configuration is checked there before `production_environment()`'s host
+   query, as `install_components` documents. Moving the check into
+   `effective_config` instead would move it after that query. Errors that
+   `install_checks` and `validate_component_config` detect today are still
+   detected before the user-manager query and before persistent writes;
+   checks that need declarations derived later (some ENVIRONMENT and MOUNTS
+   errors) keep their current failure boundaries. Callers that reach
+   `effective_config` with an unvalidated `load_config` result
+   (`tests/helpers/render_helper.py`, `acceptance/init_secret_test.py`)
+   move to the product's assembly functions or validate explicitly.
+   `tests/demo_tests/test_database.py` changes the configuration after
+   `component_defaults` (for example a `SECRET_FILES` path) before calling
+   `effective_config`; such tests validate after their last change. Keep
+   `./deploy.sh validate`'s findings at least as specific as today.
+2. **Fix the dev.yaml file-group defect.** Check that `SECRET_FILES` and
+   `VOLUME_FILES` in `config/dev.yaml` are maps before the first iteration,
+   in one place (today `dev_file_ids` and `dev_layer` each look at them).
+   Scalar, list and boolean values give exit 1 and one `ERROR:` naming the
+   file and the group ("must be a map of IDs"), no traceback, no value, no
+   write, no Podman or systemd command; an absent group stays allowed and
+   `null` keeps its current refusal. Regression tests fail on the current code.
+3. **`init_config` reads the merged defaults once.** It calls
+   `component_defaults` (which merges) and `merged_defaults` again for the
+   text it writes. Keep both representations: the unresolved values written
+   to `config.yaml` and the resolved ones used to validate. An exported value
+   must never be frozen into `config.yaml`. Keep this local to `init_config`:
+   merging and the following resolution and validation are separate,
+   clearly named functions, and only `init_config` holds both
+   representations; no `preloaded_defaults`-style parameter or tuple that
+   every caller must handle.
+4. **Small confirmed redundancies:** the unused `key` argument; the unused
+   return value of `check_quadlet_templates` (both calls stay until 93.3 item
+   3); one `named_containers` call in `effective_documents`; `mounts.apply`'s
+   unused parameter and return value; `begin_install`'s unused return value
+   (keep its durable writes). Check every caller, including tests and
+   `acceptance/`.
+5. **Obsolete comments and messages** listed above, and any others found on
+   the way: describe the current model, name the file a person can change,
+   update the tests that assert the old text. No check is weakened because
+   its comment is out of date.
+
+Optional, only if it removes code rather than adding a parameter chain: read
+the ordinary part of `config/dev.yaml` once per operation. Its `overrides`
+block keeps its own text-preserving reader; do not merge readers if scalar
+reading, duplicate keys or diagnostics would change.
+
+### 93.2 Manifests: one validation path, keys once, documents until YAML is needed
+
+1. **Remove `check_manifests`.** Its two lifecycle callers
+   (`check_dev_components`, `install_components`) call `validate_component`
+   and then `database_preflight` themselves, so the order (declarations,
+   then the volume query) is visible where it matters. Do not add a new
+   forwarding function.
+2. **Compute Secret keys once in `check_selected_keys`:** the same keys for
+   `mounts.check_keys` and `check_secret_keys`, keeping the MOUNTS error
+   first. This is not a goal to compute Secret keys once per operation: the
+   other calls (`check_templates`, `registrations.check_api_source`,
+   `materialize`) see different representations or stages; change one only
+   with that difference shown.
+3. **`materialize` returns documents, not YAML text.** YAML is written where
+   it is needed (`build/install.yaml`, the installed component YAML); image
+   verification after `podman load` reads the documents directly. Preserve
+   the production serialization failure boundary: today `yaml.safe_dump_all`
+   runs in `materialize`, before `podman load`, the pending record, installed
+   metadata and registrations. The final documents must still be serialized
+   successfully before the installation attempt is persisted and live
+   metadata or registrations change; serialize once and keep the text for
+   writing if needed. Written bytes stay identical for the demo and the
+   fixtures (check in particular that no shared object makes
+   `yaml.safe_dump` write anchors); generated Secret values stay local to
+   the operation and never appear in messages or object representations.
+4. **Manifest reuse, analysis first.** After 93.1 a manifest is loaded twice
+   per operation (configuration validation, effective documents). Reuse a
+   loaded manifest only between stages that need the same representation;
+   never mutate the manifests as written where checks depend on them
+   (backlog 87 escapes, backlog 92's `version_container` on the originals)
+   and never substitute twice. If reuse needs a new parameter through
+   several layers, leave it.
+5. **Checks repeated in `materialize`:** for each, record what it checks,
+   whether that can have changed, and which failure it catches. Keep checks
+   that need generated bytes, real file types or sizes, and symlink and
+   confinement checks where files are read.
+
+Not proposed: returning database bindings from `validate_component` to save
+one traversal; it adds a tuple return for little gain. Revisit only if item 1
+makes it free.
+
+### 93.3 Production install of one component
+
+1. **Direct values for the one incoming component.** `install_components`
+   builds `checked = {name: (effective, documents)}` and the stages loop over
+   it or index `checked[name][1]`. Pass the component's config and documents
+   directly through `apply_component_install` and its stages and to
+   `validation.validate_bundle`. Keep collections where several components
+   are real: installed descriptors, registration owners, changed owners,
+   pending work, restart order, the dev catalog, and the tools' selection of
+   several releases.
+2. **Read the release descriptor once per command function** and reuse it
+   locally (deploy.py:1184 and similar). No module-level cache: tests and
+   tools use several roots in one process. Keep the release, effective,
+   installed and retried descriptors distinct. Threading the product name
+   through many calls to save `catalog.product_name` reads is not proposed.
+3. **One `service_user()` and one Quadlet template check per install**,
+   keeping the order: account and paths, pure declaration checks, then the
+   user-manager query, then workload commands. The lifecycle functions own
+   when the Quadlet check runs and call the one shared check; no
+   `check_quadlets=False`-style parameter on `validate_component`. The
+   chosen installation root is passed on where `service_user()` is reused.
+4. **Lifecycle order unchanged.** Preserve the existing lifecycle order
+   documented in backlog 75 under "Preserved contracts" and in
+   `ARCHITECTURE.md`; check it against the code before and after the change.
+   In particular, distinguish checking an existing pending record from
+   creating a new one: a new installation attempt is persisted only after
+   staging, materialization, image loading and image verification, and
+   before installed metadata and live registrations are published.
+   Uninstall is not in scope.
+5. **Owners stay a collection.** An install of `orders` that changes both
+   the gateway's route and Identity's client registration still updates and
+   restarts both owners and leaves `inventory` untouched; a component name
+   is never iterated as if it were a list (`set("orders")`).
+
+### Acceptance criteria
+
+| Case | Expected |
+| --- | --- |
+| Demo and renamed product, dev and production, with identical configuration, credentials, paths, input files and runtime conditions | Same `build/install.yaml`, installed YAML, Quadlets, registrations and credentials, byte for byte (only an intended text change in a message differs). Where credentials are generated independently or temporary roots differ, compare the relevant semantics and check credential retention separately; do not normalize unrelated differences away, and do not make generated credentials deterministic in product code |
+| `SECRET_FILES`/`VOLUME_FILES` as a number, boolean or list in `config/dev.yaml` | `ERROR:` naming the file and group, exit 1, no traceback, nothing written, no host command |
+| Invalid component config (dev, `init-config`, install, bundle `validate`) | Refused at the same point as today, with the same or a more specific message |
+| Install with a config error that `install_checks` or `validate_component_config` detects today | Refused before the user-manager query and before any write |
+| Dev prepare with an error in the last component | No earlier component's config, credentials or `build/install.yaml` is changed |
+| `init-config` with `@@$NAME@@` and `@@@@` values | Written unresolved and escaped as today; the exported value is not frozen into the file |
+| Install of `orders` that changes the gateway route and Identity's client registration | Both owners updated and restarted; `inventory` untouched |
+| `validate` (source and bundle) | No Podman, systemd, generation or writes |
+| Existing database volume, missing password | Refused before generation; a failed inspection is not absence |
+| Missing Secret key, MOUNTS secret file | Same refusals and MOUNTS-first message |
+| `@@$NAME@@`, `@@@@` in ENVIRONMENT, MOUNTS, ConfigMaps | Resolved once; escapes stay literal |
+| Dev without `VERSION` or Git (backlogs 89, 90) | Unchanged |
+| Backlog 92 in dev | `build/install.yaml` keeps the annotation on the same Pod with unchanged Pod and container names; the same `<component>_version.txt` files; none for a component without the annotation |
+| Backlog 92 in bundles | An invalid version-container annotation in an unselected component still refuses a partial bundle build before any output |
+| Interrupted install and uninstall, resumed in a new process | Unchanged pending, owner and completion behaviour |
+| Builds of one version (88), target environments (85), configuration-only upgrade | Unchanged |
+
+Tests: use the existing fixtures (temporary checkout, renamed product,
+lifecycle and fresh-process retry); compare generated files and state, not
+call counts or function names. Regression tests for confirmed defects (the
+dev.yaml file groups) fail on the code before the change.
+Behaviour-preservation tests pass before and after; show their sensitivity
+with focused negative cases or temporary mutations where practical, not by
+coupling them to the old implementation. Run `python3 -B tests/run.py all`,
+`python3 -B tests/run.py platform --isolate`, the
+acceptance-harness tests and the contributor checks of `tests/README.md`
+(ruff, ruff format, pyright, vermin, ShellCheck, `git diff --check`), and
+report existing findings separately from new ones.
+
+Lab: 93.1 and 93.2 need the normal scenario (with the backlog 90 steps) and
+`--renamed-product`; 93.2 also `--whoami` (ENVIRONMENT, MOUNTS, owner YAML).
+93.3 needs the full matrix of `acceptance/RESULTS.md`, since it changes the
+production install every scenario uses; run it on the finished, reviewed
+delivery, not on each commit within the part. No new lab scenario.
+
+Documentation: update `ARCHITECTURE.md` in the same part as the code it
+describes, at least `effective_config` validating (93.1), `materialize`
+returning YAML, `check_manifests` and the materialization sequence diagram
+(93.2), and production's manifest check (93.3), together with the review
+guide's contracts and known gaps.
+
+Report per part as AGENTS.md and the review guide require, plus: the data
+flow before and after, each removed check or read with the boundary that
+still catches its failure, each check deliberately kept and why, and the
+production line count before and after.
+
+### Size (estimate, unverified)
+
+| Part | Product code | Tests | Risk |
+| --- | --- | --- | --- |
+| 93.1 | 40–100 lines changed | 60–140 | Low |
+| 93.2 | 80–180 changed | 60–150 | Medium |
+| 93.3 | 90–180 changed | 50–130, mostly adjusted | Medium to high |
+
+The estimates are guidance; no net line reduction is required.
+
+### Considered and not taken
+
+- **Reusing the catalog's dependency order** (`load_catalog` and
+  `dev_settings` each compute it): two calls per operation, and returning
+  ordered entries would change the order every other consumer sees. Not
+  worth a contract change.
+- **Small classes or named records for `checked`, `rendered` and
+  registration results:** backlog 75 row B owns that question; 93.3 removes
+  `checked` instead of naming it.
+- **One combined YAML reader for `config/dev.yaml`:** the `overrides` block
+  needs its text-preserving reader (`environment.TextLoader`).
+
 ## 92. Trace the application image build in dev and component bundles
 
 Status: **part 1 (dev) implemented and lab-verified 2026-12-13
@@ -3017,7 +3351,7 @@ judgments; proposed actions require justification and tests before coding.
 | Area | Observed code/dependency | Maintenance assessment | Candidate action, not an implemented fix |
 | --- | --- | --- | --- |
 | A. Production dependencies | `layout.select` (`deployment/layout.py:308`) assigns `common.STATE`, `FILES_DIR`, `QUADLET_DIR`, `QUADLET_TARGET`, `QUADLET_YAML` and updates the process's XDG environment. `service_user` establishes this; `catalog.component_paths`, pending functions and lifecycle functions then read it implicitly. `DeployFixture.setUp` patches a dictionary of paths and `layout.select`; the fresh-process retry driver patches another subset. | A caller must know earlier initialisation and the selected product. Debugging crosses both the operation and its environment setup; test patching shows concrete coupling. This is not evidence that repeated commands currently fail. | Later, choose a coherent production-path boundary and pass a small explicit path value from the command boundary to its consumers. Assess `ROOT`/release identity and child-process environment separately. Keep stable constants, regex rules and account identity as constants unless a real variable dependency requires otherwise. |
-| B. Boundary data | `install_checks` returns a five-position tuple; `known` overlays the incoming descriptor on installed descriptors. `checked` maps component to `(effective config, effective documents)`; `rendered` maps component to `(YAML text, import volumes)`. `registration_stage` returns `(imports, updates, removals)`. `imports` is both volume-to-path-list and, for APIs, an ordered `[staged API directory, persistent API directory]`; after `api_updates`, update bytes include private registered values. | Shape, validation state, source/installed/effective meaning and privacy must be reconstructed from producers and consumers. Positional API inputs hide why two directories are required. Rendered YAML contains Secret data and is sensitive despite base64 encoding. | Name these distinctions at the producer/consumer boundaries; consider small Python 3.6-compatible named results for checked components, staged registration results and materialized manifests where that reduces unpacking ambiguity. Keep dicts for natural lookup and YAML; do not wrap every document in a parallel model. |
+| B. Boundary data | `install_checks` returns a five-position tuple; `known` overlays the incoming descriptor on installed descriptors. `checked` maps component to `(effective config, effective documents)`; `rendered` maps component to `(YAML text, import volumes)`. `registration_stage` returns `(imports, updates, removals)`. `imports` is both volume-to-path-list and, for APIs, an ordered `[staged API directory, persistent API directory]`; after `api_updates`, update bytes include private registered values. | Shape, validation state, source/installed/effective meaning and privacy must be reconstructed from producers and consumers. Positional API inputs hide why two directories are required. Rendered YAML contains Secret data and is sensitive despite base64 encoding. | Name these distinctions at the producer/consumer boundaries; consider small Python 3.6-compatible named results for checked components, staged registration results and materialized manifests where that reduces unpacking ambiguity. Keep dicts for natural lookup and YAML; do not wrap every document in a parallel model. Backlog 93.3 removes production install's single-component `checked` mapping and 93.2 `materialize`'s YAML text in `rendered`; this row keeps the rest. |
 | C. Effect names | `install_component_plan` (`deployment/deploy.py:984`) materializes/generates secrets, loads images, persists pending/metadata/registrations, writes units/imports, restarts services, writes the marker and clears pending. `materialize_component_manifests` explicitly permits secret generation; `registration_stage` writes temporary files. | "plan" suggests calculation, although the function executes. Staging and materialization are also not pure checks. Existing docstrings help, but names should not require reading the entire body to discover critical effects. | Rename the executor to describe execution (for example `apply_component_install`, subject to review), update callers, and make short contracts distinguish read/check, calculation, generation/temporary staging, persistent publication, host commands, health and acknowledgement/completion. Do not invent a plan object merely to justify its old name. |
 | D. Interleaved responsibilities | `registration_stage` (`deployment/registrations.py:31`) retains non-selected registrations, validates incoming role declarations, records removals, stages route/client bytes, defers API values and builds aggregate indexes/imports. `uninstall` (`deployment/deploy.py:1201`) resumes a durable record, stops/removes resources, rebuilds/restarts owners, optionally deletes data and finalizes. `uninstall_plan` already validates a first attempt and captures volumes/owners before YAML deletion. | Changing one role or failure boundary requires tracking several independent branches and the durability order. Length alone is not the problem. | First consider three cohesive staging steps: retain existing registrations, stage selected declarations/removals, build/check derived indexes/import inputs. Keep role-specific cases explicit. Separately consider owner-refresh and optional data-removal extraction in uninstall, leaving its stop/persist/delete/rebuild/acknowledge/finalize order visible at the top level. Accept an extraction only if it reduces simultaneous concepts rather than adding forwarding calls. |
 | E. Diagnosis | On main `deploy.run` (`deployment/deploy.py:516`) emits command lines at DEBUG; `install_needed`, pending-owner selection and render-skip decisions have no comparable phase trace. CLI catches expected subprocess/OS/deploy/YAML errors; it does not catch all programming exceptions. The integrated 74 implementation already separates terminal diagnostics from journal action/result audit. | A failed host command is easier to identify than the preceding decision that selected it or skipped rendering. This is a diagnostic limitation, not proof of wrong decisions. | Through the existing logger, add only useful DEBUG boundaries: operation/component, render/skip reason, resumed pending operation/version, remaining owner IDs, and phase reached. Preserve useful existing causes and narrow expected-error handling; do not wrap all exceptions in "install failed". |
