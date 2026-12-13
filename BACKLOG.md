@@ -56,8 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 92. Trace the application image build in dev and component bundles
 
-Status: **part 1 (dev) implemented 2026-12-13, lab verification pending;
-part 2 (bundles) not implemented** (product owner, 2026-12-12: the
+Status: **part 1 (dev) implemented and lab-verified 2026-12-13
+(`normal-4355031`, `whoami-4355031`); part 2 (bundles) not implemented** (product owner, 2026-12-12: the
 decisions below, including D1–D3, MinVer support, a warning in dev, an error
 in bundles and two separate implementations). Code map checked against
 `a079bee`. Part 1: `render.version_container` (the selection rule, also in
