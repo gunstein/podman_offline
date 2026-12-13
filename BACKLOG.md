@@ -346,17 +346,19 @@ content, and this item changes exactly `WRAPPER`.
 
 ## 90. Acceptance harness step for development without component VERSION files
 
-Status: **implemented 2026-12-12, lab verification pending** (product
+Status: **done, lab-verified on `eaa4e0f` (2026-12-13)** (product
 owner, 2026-12-12: approved as written; follow-up to backlog 89). The normal
 scenario runs seven `03-versionless-*` steps after `03-dev-down`
 (`acceptance/README.md`); `acceptance/test_versionless.py` covers them.
-Product and acceptance-harness tests pass; no lab run of the new steps yet.
+`normal-eaa4e0f` (132 steps) was CLEAN PASS
+([latest results](acceptance/RESULTS.md)). An invalid or linked `VERSION`
+still has product tests only (`docs/REVIEW_GUIDE.md` Known gaps).
 
 ### Need
 
 Backlog 89 lets dev run without `components/<id>/VERSION`. On real Podman
-this was verified once, manually, on `b296b84` (`acceptance/RESULTS.md`,
-"Backlog 89 in these runs"): a clean export without `VERSION` files, one
+this was verified once, manually, on `b296b84` (`acceptance/RESULTS.md` in
+the git history, "Backlog 89 in these runs"): a clean export without `VERSION` files, one
 literal image tag and one `config/images.yaml` variable, then
 `./dev/build-images.sh`, `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
 `./deploy.sh validate` and `prepare`, `./dev/dev.sh up` and
@@ -389,8 +391,8 @@ or linked `VERSION`).
 
 Status: **done, lab-verified on `b296b84` (2026-12-12)**: all ten lab runs
 CLEAN PASS and a separate DEV check without `VERSION` files on real Podman
-(see [latest results](acceptance/RESULTS.md)). Open follow-ups: a harness
-step for dev without `VERSION` (backlog 90).
+(see [latest results](acceptance/RESULTS.md)). Dev without `VERSION` is a
+normal-scenario harness check since backlog 90 (lab-verified on `eaa4e0f`).
 Requirement and decisions D1–D3: product owner, 2026-12-11 (this item),
 including the stricter link rule and the two simplifications (removing
 `confined_file()` and `source_descriptors()`'s `env_overrides`). Product and
