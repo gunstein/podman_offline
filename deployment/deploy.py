@@ -854,8 +854,14 @@ def load_and_verify_images(archive, documents):
             ) from None
 
 
-def write_component_units_and_imports(name, text, volumes, network, network_text):
-    """Write the component's imports, YAML and Quadlet; keep an existing shared network."""
+def write_component_units_and_imports(
+    name, text, volumes, unit_text, network, network_text
+):
+    """Write the component's imports, YAML and Quadlet; keep an existing shared network.
+
+    unit_text is the rendered .kube template (apply_component_install renders
+    it before generation, as check_shared_network renders the network).
+    """
     common.QUADLET_DIR.mkdir(parents=True, exist_ok=True)
     if not network.exists():
         network.write_text(network_text, encoding="utf-8")
@@ -863,10 +869,7 @@ def write_component_units_and_imports(name, text, volumes, network, network_text
     _, files, output, quadlet = catalog.component_paths(name)
     rendering.write_file_archives(volumes, files)
     rendering.write_private(output, text)
-    quadlet.write_text(
-        quadlet_text(".kube", catalog.product_name(common.ROOT), output.stem),
-        encoding="utf-8",
-    )
+    quadlet.write_text(unit_text, encoding="utf-8")
     quadlet.chmod(0o644)
 
 
@@ -1063,6 +1066,11 @@ def apply_component_install(
     name = descriptor["name"]
     owners = catalog.role_owners(known, "registration owners")
     network, network_text, archive = install_preconditions(documents)
+    # Rendered here, before generation, like the network: a template changed
+    # after install_checks stops the install before any write.
+    unit_text = quadlet_text(
+        ".kube", catalog.product_name(common.ROOT), catalog.unit_name(name)
+    )
     text, volumes = materialize_component_manifests(
         name, config, documents, imports, known
     )
@@ -1078,7 +1086,9 @@ def apply_component_install(
     changed, pending = registrations.apply_registration_updates(
         name, descriptor, updates, removals, owners
     )
-    write_component_units_and_imports(name, text, volumes, network, network_text)
+    write_component_units_and_imports(
+        name, text, volumes, unit_text, network, network_text
+    )
     write_changed_owner_imports(name, changed, imports, known)
     restart_component_services(name, changed, pending, known)
     write_installed_marker(
