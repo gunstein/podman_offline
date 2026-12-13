@@ -56,11 +56,13 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 93. Simplify configuration loading, manifest processing and single-component install
 
-Status: **proposed 2026-12-13, awaiting the product owner's approval; not
-started.** Findings from an independent maintainability review of
-`deployment/deploy.py` and `deployment/render.py`, each checked again
-against `main` at `1c98e2b` (line numbers below are from that revision and
-will move). Start after backlog 92 part 1 is merged and keep its behaviour.
+Status: **proposed 2026-12-13, specification reviewed 2026-12-13 and
+corrected; awaiting the product owner's approval; not started.** Findings
+from an independent maintainability review of `deployment/deploy.py` and
+`deployment/render.py`, each checked again against `main` at `1c98e2b`
+(line numbers below are from that revision and will move). Start after
+backlog 92 part 1, including its review fixes, is merged; check this item
+against that merged code and keep its behaviour.
 Deliver in three separately reviewed parts (93.1–93.3); each may be split
 further.
 
@@ -95,11 +97,15 @@ in memory:
 | `render.load_yaml` of `config/dev.yaml` | 7 |
 | `render.validate_component_config` | 12 |
 | `deploy.database_bindings` | 12 |
-| `render.secret_keys` | 30 |
+| `render.secret_keys` | 30 (31 when the demo credentials exist) |
 | `render.named_containers` | 12 |
 | `catalog.dependency_order` | 2 |
 
-The reviewer reported the same counts for `prepare`, 23 reads of
+A successful `prepare` gave the same counts except `render.secret_keys`: 38
+(`check_templates` 18, `check_secret_keys` 12, `check_selected_keys` 6,
+`registrations.check_api_source` 2); a `validate` with the credentials
+present adds one call from `check_api_source`. Several of these calls see
+different representations of the configuration. The first review reported 23 reads of
 `bundle.yaml` in one production install of the renamed fixture's `orders`
 (20 through `catalog.product_name`), and an in-memory experiment: without the
 call in `render.effective_config`, `prepare` validated the configuration 6
@@ -118,10 +124,12 @@ Confirmed in the code:
 - **Defect:** `config/dev.yaml` with `SECRET_FILES: 1` or `VOLUME_FILES: true`
   makes `./deploy.sh validate` and `prepare` end with a Python traceback
   (`TypeError: 'int' object is not iterable`), exit 1, nothing written:
-  `render.dev_file_ids` iterates before `dev_layer` checks the type. A list
-  (`SECRET_FILES: [a]`) is read as a list of IDs and gives the misleading
-  "SECRET_FILES.a does not start with a component ID"; `null` already gives
-  "must be a map of IDs".
+  `render.dev_file_ids` iterates (`layer.get(key) or {}`, render.py:466)
+  before `dev_layer` checks the type. A non-empty list (`SECRET_FILES: [a]`)
+  is read as a list of IDs and a string (`SECRET_FILES: MARKER`) as its
+  letters, each giving a misleading "does not start with a component ID";
+  falsy values (`null`, `false`, `0`, `[]`) already reach the type check
+  and give "must be a map of IDs".
 - `render.placeholders_outside_images` passes a `key` argument it never uses;
   `deploy.check_quadlet_templates` returns a dict no caller uses and runs
   twice per install (`install_checks`, `validate_component`);
@@ -133,9 +141,14 @@ Confirmed in the code:
   `database_bindings` is computed by both. `check_selected_keys` computes
   `secret_keys` for `mounts.check_keys`, then `check_secret_keys` computes it
   again.
-- `render.materialize` dumps the documents to YAML text; dev
-  (`prepare_components`) and production (`materialize_component_manifests`)
-  parse that text straight back.
+- `render.materialize` dumps the documents to YAML text (render.py:1574);
+  dev (`prepare_components`) parses it straight back, and production keeps
+  it from `materialize_component_manifests` until `load_and_verify_images`
+  (deploy.py:865) parses it back after `podman load`.
+- A manifest is loaded three times per operation because
+  `validate_component_config` runs twice and `effective_documents` once;
+  image variables are resolved within each load. After 93.1 item 1 it is
+  loaded twice.
 - `install_components` reads `bundle_descriptor()` twice on one line
   (deploy.py:1184) and calls `service_user()`, then `production_environment()`
   calls it again (deploy.py:688).
@@ -183,10 +196,17 @@ application files stay as decided.
    introduced). The production owner must stay in `install_checks`: the
    configuration is checked there before `production_environment()`'s host
    query, as `install_components` documents. Moving the check into
-   `effective_config` instead would move it after that query. Callers that
-   reach `effective_config` with an unvalidated `load_config` result
+   `effective_config` instead would move it after that query. Errors that
+   `install_checks` and `validate_component_config` detect today are still
+   detected before the user-manager query and before persistent writes;
+   checks that need declarations derived later (some ENVIRONMENT and MOUNTS
+   errors) keep their current failure boundaries. Callers that reach
+   `effective_config` with an unvalidated `load_config` result
    (`tests/helpers/render_helper.py`, `acceptance/init_secret_test.py`)
-   move to the product's assembly functions or validate explicitly. Keep
+   move to the product's assembly functions or validate explicitly.
+   `tests/demo_tests/test_database.py` changes the configuration after
+   `component_defaults` (for example a `SECRET_FILES` path) before calling
+   `effective_config`; such tests validate after their last change. Keep
    `./deploy.sh validate`'s findings at least as specific as today.
 2. **Fix the dev.yaml file-group defect.** Check that `SECRET_FILES` and
    `VOLUME_FILES` in `config/dev.yaml` are maps before the first iteration,
@@ -199,7 +219,11 @@ application files stay as decided.
    `component_defaults` (which merges) and `merged_defaults` again for the
    text it writes. Keep both representations: the unresolved values written
    to `config.yaml` and the resolved ones used to validate. An exported value
-   must never be frozen into `config.yaml`.
+   must never be frozen into `config.yaml`. Keep this local to `init_config`:
+   merging and the following resolution and validation are separate,
+   clearly named functions, and only `init_config` holds both
+   representations; no `preloaded_defaults`-style parameter or tuple that
+   every caller must handle.
 4. **Small confirmed redundancies:** the unused `key` argument; the unused
    return value of `check_quadlet_templates` (both calls stay until 93.3 item
    3); one `named_containers` call in `effective_documents`; `mounts.apply`'s
@@ -225,21 +249,29 @@ reading, duplicate keys or diagnostics would change.
    forwarding function.
 2. **Compute Secret keys once in `check_selected_keys`:** the same keys for
    `mounts.check_keys` and `check_secret_keys`, keeping the MOUNTS error
-   first. Other `secret_keys` calls run before recipes exist or after files
-   are generated; change them only with that difference shown.
+   first. This is not a goal to compute Secret keys once per operation: the
+   other calls (`check_templates`, `registrations.check_api_source`,
+   `materialize`) see different representations or stages; change one only
+   with that difference shown.
 3. **`materialize` returns documents, not YAML text.** YAML is written where
    it is needed (`build/install.yaml`, the installed component YAML); image
-   verification after `podman load` reads the documents directly. Written
-   bytes stay identical for the demo and the fixtures (check in particular
-   that no shared object makes `yaml.safe_dump` write anchors); generated
-   Secret values stay local to the operation and never appear in messages
-   or object representations.
-4. **Manifest reuse, analysis first.** A manifest is loaded three times per
-   operation (configuration validation, image resolution, effective
-   documents). Reuse a loaded manifest only between stages that need the
-   same representation; keep the manifests as written where checks depend
-   on them (backlog 87 escapes, backlog 92's selection) and never substitute
-   twice. If reuse needs a new parameter through several layers, leave it.
+   verification after `podman load` reads the documents directly. Preserve
+   the production serialization failure boundary: today `yaml.safe_dump_all`
+   runs in `materialize`, before `podman load`, the pending record, installed
+   metadata and registrations. The final documents must still be serialized
+   successfully before the installation attempt is persisted and live
+   metadata or registrations change; serialize once and keep the text for
+   writing if needed. Written bytes stay identical for the demo and the
+   fixtures (check in particular that no shared object makes
+   `yaml.safe_dump` write anchors); generated Secret values stay local to
+   the operation and never appear in messages or object representations.
+4. **Manifest reuse, analysis first.** After 93.1 a manifest is loaded twice
+   per operation (configuration validation, effective documents). Reuse a
+   loaded manifest only between stages that need the same representation;
+   never mutate the manifests as written where checks depend on them
+   (backlog 87 escapes, backlog 92's `version_container` on the originals)
+   and never substitute twice. If reuse needs a new parameter through
+   several layers, leave it.
 5. **Checks repeated in `materialize`:** for each, record what it checks,
    whether that can have changed, and which failure it catches. Keep checks
    that need generated bytes, real file types or sizes, and symlink and
@@ -266,34 +298,52 @@ makes it free.
    through many calls to save `catalog.product_name` reads is not proposed.
 3. **One `service_user()` and one Quadlet template check per install**,
    keeping the order: account and paths, pure declaration checks, then the
-   user-manager query, then workload commands.
-4. **Lifecycle order unchanged.** Before changing anything, write down the
-   current order of `install_components` and `apply_component_install`
-   (checks, pending record, staging, generation, image load and
-   verification, units and owner imports, restarts and health, owner
-   acknowledgement, marker, cleared pending) and compare it after the
-   change. Uninstall is not in scope.
+   user-manager query, then workload commands. The lifecycle functions own
+   when the Quadlet check runs and call the one shared check; no
+   `check_quadlets=False`-style parameter on `validate_component`. The
+   chosen installation root is passed on where `service_user()` is reused.
+4. **Lifecycle order unchanged.** Preserve the existing lifecycle order
+   documented in backlog 75 under "Preserved contracts" and in
+   `ARCHITECTURE.md`; check it against the code before and after the change.
+   In particular, distinguish checking an existing pending record from
+   creating a new one: a new installation attempt is persisted only after
+   staging, materialization, image loading and image verification, and
+   before installed metadata and live registrations are published.
+   Uninstall is not in scope.
+5. **Owners stay a collection.** An install of `orders` that changes both
+   the gateway's route and Identity's client registration still updates and
+   restarts both owners and leaves `inventory` untouched; a component name
+   is never iterated as if it were a list (`set("orders")`).
 
 ### Acceptance criteria
 
 | Case | Expected |
 | --- | --- |
-| Demo and renamed product, dev and production | Same `build/install.yaml`, installed YAML, Quadlets, registrations and credentials, byte for byte (only an intended text change in a message differs) |
+| Demo and renamed product, dev and production, with identical configuration, credentials, paths, input files and runtime conditions | Same `build/install.yaml`, installed YAML, Quadlets, registrations and credentials, byte for byte (only an intended text change in a message differs). Where credentials are generated independently or temporary roots differ, compare the relevant semantics and check credential retention separately; do not normalize unrelated differences away, and do not make generated credentials deterministic in product code |
 | `SECRET_FILES`/`VOLUME_FILES` as a number, boolean or list in `config/dev.yaml` | `ERROR:` naming the file and group, exit 1, no traceback, nothing written, no host command |
 | Invalid component config (dev, `init-config`, install, bundle `validate`) | Refused at the same point as today, with the same or a more specific message |
-| Install with an invalid config | Refused before the user-manager query and before any write |
+| Install with a config error that `install_checks` or `validate_component_config` detects today | Refused before the user-manager query and before any write |
+| Dev prepare with an error in the last component | No earlier component's config, credentials or `build/install.yaml` is changed |
+| `init-config` with `@@$NAME@@` and `@@@@` values | Written unresolved and escaped as today; the exported value is not frozen into the file |
+| Install of `orders` that changes the gateway route and Identity's client registration | Both owners updated and restarted; `inventory` untouched |
 | `validate` (source and bundle) | No Podman, systemd, generation or writes |
 | Existing database volume, missing password | Refused before generation; a failed inspection is not absence |
 | Missing Secret key, MOUNTS secret file | Same refusals and MOUNTS-first message |
 | `@@$NAME@@`, `@@@@` in ENVIRONMENT, MOUNTS, ConfigMaps | Resolved once; escapes stay literal |
-| Dev without `VERSION` or Git (backlogs 89, 90); backlog 92's application files | Unchanged |
+| Dev without `VERSION` or Git (backlogs 89, 90) | Unchanged |
+| Backlog 92 in dev | `build/install.yaml` keeps the annotation on the same Pod with unchanged Pod and container names; the same `<component>_version.txt` files; none for a component without the annotation |
+| Backlog 92 in bundles | An invalid version-container annotation in an unselected component still refuses a partial bundle build before any output |
 | Interrupted install and uninstall, resumed in a new process | Unchanged pending, owner and completion behaviour |
 | Builds of one version (88), target environments (85), configuration-only upgrade | Unchanged |
 
 Tests: use the existing fixtures (temporary checkout, renamed product,
 lifecycle and fresh-process retry); compare generated files and state, not
-call counts or function names; show that each new regression test fails on
-the code before the change. Run `python3 -B tests/run.py all`, the
+call counts or function names. Regression tests for confirmed defects (the
+dev.yaml file groups) fail on the code before the change.
+Behaviour-preservation tests pass before and after; show their sensitivity
+with focused negative cases or temporary mutations where practical, not by
+coupling them to the old implementation. Run `python3 -B tests/run.py all`,
+`python3 -B tests/run.py platform --isolate`, the
 acceptance-harness tests and the contributor checks of `tests/README.md`
 (ruff, ruff format, pyright, vermin, ShellCheck, `git diff --check`), and
 report existing findings separately from new ones.
@@ -301,7 +351,14 @@ report existing findings separately from new ones.
 Lab: 93.1 and 93.2 need the normal scenario (with the backlog 90 steps) and
 `--renamed-product`; 93.2 also `--whoami` (ENVIRONMENT, MOUNTS, owner YAML).
 93.3 needs the full matrix of `acceptance/RESULTS.md`, since it changes the
-production install every scenario uses. No new lab scenario.
+production install every scenario uses; run it on the finished, reviewed
+delivery, not on each commit within the part. No new lab scenario.
+
+Documentation: update `ARCHITECTURE.md` in the same part as the code it
+describes, at least `effective_config` validating (93.1), `materialize`
+returning YAML, `check_manifests` and the materialization sequence diagram
+(93.2), and production's manifest check (93.3), together with the review
+guide's contracts and known gaps.
 
 Report per part as AGENTS.md and the review guide require, plus: the data
 flow before and after, each removed check or read with the boundary that
@@ -312,9 +369,11 @@ production line count before and after.
 
 | Part | Product code | Tests | Risk |
 | --- | --- | --- | --- |
-| 93.1 | 40–80 lines changed, net −15 to −35 | 60–120 | Low |
-| 93.2 | 80–150 changed, net −30 to −70 | 40–100 | Medium |
-| 93.3 | 60–120 changed, net −20 to −50 | 30–80, mostly adjusted | Medium to high |
+| 93.1 | 40–100 lines changed | 60–140 | Low |
+| 93.2 | 80–180 changed | 60–150 | Medium |
+| 93.3 | 90–180 changed | 50–130, mostly adjusted | Medium to high |
+
+The estimates are guidance; no net line reduction is required.
 
 ### Considered and not taken
 
