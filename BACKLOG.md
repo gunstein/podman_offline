@@ -56,10 +56,18 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 92. Trace the application image build in dev and component bundles
 
-Status: **decided, not implemented** (product owner, 2026-12-12: the
+Status: **part 1 (dev) implemented and lab-verified 2026-12-13
+(`normal-4355031`, `whoami-4355031`); part 2 (bundles) not implemented** (product owner, 2026-12-12: the
 decisions below, including D1–D3, MinVer support, a warning in dev, an error
 in bundles and two separate implementations). Code map checked against
-`a079bee`. The original proposal and its first review notes are in the git
+`a079bee`. Part 1: `render.version_container` (the selection rule, also in
+the bundle build), `deployment/image_labels.py`, `dev/image_versions.py`
+called by `dev/dev.sh up`, the demo's annotations, `WHOAMI_BACKEND_VER` and
+labels in `dev/build-images.sh`; the normal scenario's `03-dev-up` and
+`03-versionless-dev-up` check `build/versions/`
+(`acceptance/application_files.py`). Not checked: the revision and time
+formats the offline builds actually produce (their build scripts are not in
+this repository); a mismatch goes back to the product owner. The original proposal and its first review notes are in the git
 history.
 
 ### Need

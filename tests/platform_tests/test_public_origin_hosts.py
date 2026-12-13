@@ -123,6 +123,10 @@ class HostsPolicyTests(ProductFixture):
         script = self.source / "dev/dev.sh"
         script.parent.mkdir()
         shutil.copy2(REPO / "dev/dev.sh", script)
+        # up writes the application files after the start (backlog 92).
+        shutil.copy2(
+            REPO / "dev/image_versions.py", script.parent / "image_versions.py"
+        )
         record = self.root / "commands.jsonl"
         fake_home = self.root / "dev-home"
         user_config = self.write(
