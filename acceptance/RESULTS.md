@@ -33,30 +33,27 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-b296b84` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-4355031` | 61 | CLEAN PASS |
-| normal | `normal-1ec3c1a` | 132 | CLEAN PASS |
+| `--whoami` | `whoami-6030f08` | 61 | CLEAN PASS |
+| normal | `normal-6030f08` | 132 | CLEAN PASS |
 | `--first-app app2` | `app2-b296b84` | 118 | CLEAN PASS |
 | `--help-only` | `help-b296b84` | 46 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-b296b84` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-1ec3c1a` | 56 | CLEAN PASS |
+| `--renamed-product` | `renamed-6030f08` | 56 | CLEAN PASS |
 
-The normal and `--renamed-product` runs are on `1ec3c1a` (branch
-`claude/gallant-maxwell-d0qru3`, backlog 93.1), 2026-12-13, clean detached
-checkout, run one after the other, each after the harness's reset; Oracle
-Linux Server 9.8, Podman 5.8.2 and systemd 252 on both VMs, no failed or
-skipped step. Their step counts equal the previous runs' (normal 132 as on
-`4355031`, `--renamed-product` 56 as on `b296b84`). The normal run's
-`03-unit` step on DEV ran the product tests: 822 OK (37 skipped). Since
-`4355031` the product changed in `deployment/render.py`,
-`deployment/deploy.py`, `deployment/mounts.py` and
-`deployment/registrations.py` (backlog 93.1, below); the harness did not
-change. Local checks on `1ec3c1a`'s code (`d373408`, the later commit
-changed only documentation): `python3 tests/run.py all` 822 OK (1 skipped);
+The normal, `--renamed-product` and `--whoami` runs are on `6030f08`
+(branch `claude/blissful-johnson-mkapz5`, backlog 93.2; merged unchanged to
+`main` as `3645860`), 2026-12-13, clean detached checkout, run one after the
+other, each after the harness's reset; Oracle Linux Server 9.8 and Podman
+5.8.2 in every run's report, no failed or skipped step. Their step counts
+equal the previous runs' (normal 132 as on `1ec3c1a`, `--renamed-product`
+56 as on `1ec3c1a`, `--whoami` 61 as on `4355031`). Since `1ec3c1a` the
+product changed in `deployment/deploy.py`, `deployment/render.py` and
+`deployment/validation.py` (backlog 93.2, below); the harness changed only
+the `render.materialize` call in `acceptance/init_secret_test.py`. Local
+checks on `6030f08`: `python3 tests/run.py all` 827 OK (1 skipped);
 `acceptance` unit tests 361, all OK except `test_versionless`'s Git-absent
-test, which this build machine's sandbox blocks.
-
-The `--whoami` run is on `4355031` (backlog 92 part 1), 2026-12-13, same OS,
-Podman and systemd; it was not repeated on `1ec3c1a`.
+test, which this build machine's sandbox blocks; ruff, pyright, vermin and
+ShellCheck findings identical to `192fad1`.
 
 The other seven runs (four above, `--status-retry` and both `--rpm-manual`
 runs below) are on `b296b84` (`main`, merge of backlogs 88 and 89 and the
@@ -123,7 +120,7 @@ message is not operator-friendly: with the tools module removed,
 symptom and its `dnf reinstall` remedy). Not covered: mounting a medium,
 the restart after newer tools.
 
-## Backlog 89 and 90 in `normal-1ec3c1a`
+## Backlog 89 and 90 in `normal-6030f08`
 
 The plain dev steps (`03-dev-up`, `03-dev-e2e`, `03-dev-seed`) use the
 demo's `VERSION` files. After `03-dev-down`, the seven backlog 90 steps
@@ -165,20 +162,17 @@ covered by the lab: an invalid or linked `VERSION` (product tests only),
 and the bundle side without `VERSION` (product tests only; the lab builds
 with `VERSION` files and `--version`).
 
-## Backlog 92 part 1 in `normal-1ec3c1a` and `whoami-4355031`
+## Backlog 92 part 1 in `normal-6030f08` and `whoami-6030f08`
 
 `03-dev-up` (both runs) and `03-versionless-dev-up` (normal) check
 `build/versions/` after `./dev/dev.sh up` with
-`acceptance/application_files.py`. Every check printed "PASS:
-build/versions names each selected image's tag, revision 1ec3c1a7bb5e
-(normal) or 43550311549f (whoami) and its build time; app1 and app2 equal; none for platform". The check
+`acceptance/application_files.py`, and all three steps passed. The check
 requires exactly one two-line `<component>_version.txt` each for identity,
 app1, app2, app3 and help, the first line `<tag>.<first 12 of the run's
 revision>` with the tag the run built, the second a UTC time within the run;
 app1 and app2, which share one image, must have equal files; platform, which
-has no version container, none. The step logs showed `dev.sh`'s `[OK]` line
-for each of the five files. In the versionless copy the tags were help
-`0.4.13` (literal) and identity `0.4.15` (`IDENTITY_TAG`).
+has no version container, none. Only the step results of these runs were
+collected for this file, not the step logs.
 
 Not covered by the lab (product tests only): a missing or invalid label
 (the `WARNING:` without a file), the failure paths that leave no
@@ -186,28 +180,33 @@ Not covered by the lab (product tests only): a missing or invalid label
 Part 2 (bundles) is not implemented, and the revision and time label
 formats of the real offline builds are not checked.
 
-## Backlog 93.1 in `normal-1ec3c1a` and `renamed-1ec3c1a`
+## Backlog 93.1 and 93.2 in `normal-6030f08`, `renamed-6030f08` and `whoami-6030f08`
 
-93.1 moves configuration validation to one owner per path and adds no lab
-step; the lab evidence is that every path that reads, validates and renders
-component configuration ran unchanged and passed on real Podman: dev
-`validate`, `prepare` and `up` for the demo (`03-dev-up`), the versionless
-copy (`03-versionless-dev-up`, `03-versionless-refusal`) and the renamed
-product (`03-renamed-dev-up`, which also printed its own "PASS: ./deploy.sh
-validate completed" and "prepare completed"); `init-config`, `validate` and
-`install` of every component on PROD in both products (`06-install-*`),
+93.1 moves configuration validation to one owner per path; 93.2 removes
+`check_manifests`, checks the selected Secret keys once before the first
+change (with a recheck in `render.materialize`, because the files can change
+during the operation) and serializes the manifests once, in dev after the
+configuration and before the import archives and `build/install.yaml`, in
+install before `podman load`. Neither adds a lab step. The lab evidence is
+that every path that reads, validates, renders and serializes component
+manifests ran unchanged and passed on real Podman: dev `validate`,
+`prepare` and `up` for the demo (`03-dev-up`, `03-dev-whoami-e2e`), the
+versionless copy (`03-versionless-dev-up`, `03-versionless-refusal`) and
+the renamed product (`03-renamed-dev-up`); `init-config`, `validate` and
+`install` of every component on PROD in all three runs (`06-install-*`),
 the upgrades of help, app1, platform and Identity builds 41 and 42, the
-redeploy of orders (`09-redeploy-orders`), and the renamed inventory release
-without a route or a client (`10-install-inventory-without-registrations`).
-MOUNTS SQL files, generated Secrets and the environment overrides of
-`lab.yaml` reached the running containers (`healthy`'s report-login and
-config-layer checks).
+redeploy of orders (`09-redeploy-orders`), the renamed inventory release
+without a route or a client (`10-install-inventory-without-registrations`),
+and in `--whoami` the API registration, the ENVIRONMENT rotation and
+pending steps, the variables and the MOUNTS release (`06-whoami-*`,
+`10-environment-*`, `10-variables*`, `10-mounts*`).
 
-Not covered by the lab (product tests only, which `03-unit` ran on the DEV
-VM): the `config/dev.yaml` refusal of a `SECRET_FILES` or `VOLUME_FILES`
-value that is not a map, the sanitized message for a YAML constructor error,
-and a component file that disappears between validation and dev
-`prepare`'s writes.
+Not covered by the lab (product tests only): the `config/dev.yaml` refusal
+of a `SECRET_FILES` or `VOLUME_FILES` value that is not a map, the
+sanitized message for a YAML constructor error, a component file that
+disappears between validation and dev `prepare`'s writes, a selected Secret
+key removed after the first check (`SelectedKeyRecheckTests`), and a
+manifest that cannot be serialized (`test_validation_order.py`).
 
 ## Backlog 88 in these runs (`--identity-only`)
 
