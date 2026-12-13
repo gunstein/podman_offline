@@ -316,11 +316,13 @@ Implemented (2026-12-13), for the review:
 
 - Items 1–3 as specified. `materialize` returns `(documents, volumes)`. Dev
   serializes all components once, after the cross-component link check and
-  before archives, registrations and `build/install.yaml` are written;
+  before import archives, the new registrations and `build/install.yaml` are
+  written (it has already rewritten the dev config, removed the earlier dev
+  registrations and possibly generated credentials, as on `main`);
   production serializes each component in `materialize_component_manifests`,
-  before `podman load`, the pending record, metadata and registrations
-  (regression tests in `test_validation_order.py` fail when either dump moves
-  later). Image verification reads the validated documents: `materialize`
+  after possible credential generation and before `podman load`, the pending
+  record, metadata and registrations (regression tests in
+  `test_validation_order.py` fail when either dump moves later). Image verification reads the validated documents: `materialize`
   adds only Secrets and volume claims, so the Pods and images are the same.
   Production's `rendered` keeps the YAML text, which that boundary requires.
   Dev configurations are separate objects per component, so no object is
@@ -333,14 +335,23 @@ Implemented (2026-12-13), for the review:
   reads them again for substitution. Reuse would need the loaded manifests
   passed from those owners through `effective_config` and
   `validate_component`, a new parameter through several layers.
-- Item 5: `materialize` no longer runs `check_secret_keys`. Every caller runs
-  `check_selected_keys` first (validate, prepare, install), from the same
-  configuration and documents, and nothing in between changes them; the
-  failure is still caught before the first write. `check_component_file_sources`
-  stays: generation is a write and the component files can change after
-  validation (database queries of other components run in between). The
-  checks that need the files themselves (`load_file_group`, Secret sizes,
-  template values from file bytes) stay where the files are read.
+- Item 5: both checks stay in `materialize`, before generation.
+  `check_secret_keys` there is not a repetition of `check_selected_keys`:
+  `secret_keys` reads directory entries and treats a missing, not generated
+  source as having unknown keys, so its result can change after the first
+  check. A selected file can disappear (a regression found in review: dev
+  and install then wrote a Secret without the key the Pod selects), and the
+  operation itself changes the files: `registrations.api_updates` generates
+  an API secret, so a second Secret sharing that directory gets known keys
+  only then. `check_component_file_sources` stays for the same reason:
+  generation is a write and the component files can change after
+  validation. Regression tests: `SelectedKeyRecheckTests`
+  (`test_validation_order.py`) and
+  `test_a_key_missing_from_a_source_generated_during_prepare_is_refused`
+  (`test_api_registrations.py`). Only the duplicate computation inside
+  `check_selected_keys` was removed. The checks that need the files themselves
+  (`load_file_group`, Secret sizes, template values from file bytes) stay
+  where the files are read.
 
 ### 93.3 Production install of one component
 
@@ -3411,7 +3422,7 @@ judgments; proposed actions require justification and tests before coding.
 | Area | Observed code/dependency | Maintenance assessment | Candidate action, not an implemented fix |
 | --- | --- | --- | --- |
 | A. Production dependencies | `layout.select` (`deployment/layout.py:308`) assigns `common.STATE`, `FILES_DIR`, `QUADLET_DIR`, `QUADLET_TARGET`, `QUADLET_YAML` and updates the process's XDG environment. `service_user` establishes this; `catalog.component_paths`, pending functions and lifecycle functions then read it implicitly. `DeployFixture.setUp` patches a dictionary of paths and `layout.select`; the fresh-process retry driver patches another subset. | A caller must know earlier initialisation and the selected product. Debugging crosses both the operation and its environment setup; test patching shows concrete coupling. This is not evidence that repeated commands currently fail. | Later, choose a coherent production-path boundary and pass a small explicit path value from the command boundary to its consumers. Assess `ROOT`/release identity and child-process environment separately. Keep stable constants, regex rules and account identity as constants unless a real variable dependency requires otherwise. |
-| B. Boundary data | `install_checks` returns a five-position tuple; `known` overlays the incoming descriptor on installed descriptors. `checked` maps component to `(effective config, effective documents)`; `rendered` maps component to `(YAML text, import volumes)`. `registration_stage` returns `(imports, updates, removals)`. `imports` is both volume-to-path-list and, for APIs, an ordered `[staged API directory, persistent API directory]`; after `api_updates`, update bytes include private registered values. | Shape, validation state, source/installed/effective meaning and privacy must be reconstructed from producers and consumers. Positional API inputs hide why two directories are required. Rendered YAML contains Secret data and is sensitive despite base64 encoding. | Name these distinctions at the producer/consumer boundaries; consider small Python 3.6-compatible named results for checked components, staged registration results and materialized manifests where that reduces unpacking ambiguity. Keep dicts for natural lookup and YAML; do not wrap every document in a parallel model. Backlog 93.3 removes production install's single-component `checked` mapping; 93.2 made `materialize` return documents (production's `rendered` keeps the YAML text, serialized before `podman load`); this row keeps the rest. |
+| B. Boundary data | `install_checks` returns a four-position tuple `(descriptor, known, config, config_path)`; `known` overlays the incoming descriptor on installed descriptors. `checked` maps component to `(effective config, effective documents)`; `rendered` maps component to `(YAML text, import volumes)`. `registration_stage` returns `(imports, updates, removals)`. `imports` is both volume-to-path-list and, for APIs, an ordered `[staged API directory, persistent API directory]`; after `api_updates`, update bytes include private registered values. | Shape, validation state, source/installed/effective meaning and privacy must be reconstructed from producers and consumers. Positional API inputs hide why two directories are required. Rendered YAML contains Secret data and is sensitive despite base64 encoding. | Name these distinctions at the producer/consumer boundaries; consider small Python 3.6-compatible named results for checked components, staged registration results and materialized manifests where that reduces unpacking ambiguity. Keep dicts for natural lookup and YAML; do not wrap every document in a parallel model. Backlog 93.3 removes production install's single-component `checked` mapping; 93.2 made `materialize` return documents (production's `rendered` keeps the YAML text, serialized before `podman load`); this row keeps the rest. |
 | C. Effect names | `install_component_plan` (`deployment/deploy.py:984`) materializes/generates secrets, loads images, persists pending/metadata/registrations, writes units/imports, restarts services, writes the marker and clears pending. `materialize_component_manifests` explicitly permits secret generation; `registration_stage` writes temporary files. | "plan" suggests calculation, although the function executes. Staging and materialization are also not pure checks. Existing docstrings help, but names should not require reading the entire body to discover critical effects. | Rename the executor to describe execution (for example `apply_component_install`, subject to review), update callers, and make short contracts distinguish read/check, calculation, generation/temporary staging, persistent publication, host commands, health and acknowledgement/completion. Do not invent a plan object merely to justify its old name. |
 | D. Interleaved responsibilities | `registration_stage` (`deployment/registrations.py:31`) retains non-selected registrations, validates incoming role declarations, records removals, stages route/client bytes, defers API values and builds aggregate indexes/imports. `uninstall` (`deployment/deploy.py:1201`) resumes a durable record, stops/removes resources, rebuilds/restarts owners, optionally deletes data and finalizes. `uninstall_plan` already validates a first attempt and captures volumes/owners before YAML deletion. | Changing one role or failure boundary requires tracking several independent branches and the durability order. Length alone is not the problem. | First consider three cohesive staging steps: retain existing registrations, stage selected declarations/removals, build/check derived indexes/import inputs. Keep role-specific cases explicit. Separately consider owner-refresh and optional data-removal extraction in uninstall, leaving its stop/persist/delete/rebuild/acknowledge/finalize order visible at the top level. Accept an extraction only if it reduces simultaneous concepts rather than adding forwarding calls. |
 | E. Diagnosis | On main `deploy.run` (`deployment/deploy.py:516`) emits command lines at DEBUG; `install_needed`, pending-owner selection and render-skip decisions have no comparable phase trace. CLI catches expected subprocess/OS/deploy/YAML errors; it does not catch all programming exceptions. The integrated 74 implementation already separates terminal diagnostics from journal action/result audit. | A failed host command is easier to identify than the preceding decision that selected it or skipped rendering. This is a diagnostic limitation, not proof of wrong decisions. | Through the existing logger, add only useful DEBUG boundaries: operation/component, render/skip reason, resumed pending operation/version, remaining owner IDs, and phase reached. Preserve useful existing causes and narrow expected-error handling; do not wrap all exceptions in "install failed". |

@@ -76,15 +76,23 @@ first, then the staging, then its first write and step 5.
    check is needed; production install checks the user-manager environment earlier.
 4. `deploy.check_selected_keys()` checks the Secret keys the Pods select,
    from declarations (the `MOUNTS` line first).
-5. `render.materialize()` then checks the component's own files again,
-   creates allowed missing secrets, reads the file
+5. `render.materialize()` then checks the component's own files and the
+   selected Secret keys again (both depend on files that can change after
+   step 4, also by the operation itself: `registrations.api_updates` can
+   generate a source whose keys were unknown), creates allowed missing
+   secrets, reads the file
    groups, composes the `ENVIRONMENT`/`MOUNTS` Secrets using those loaded file bytes (checks that
    need file bytes run here), and returns the documents and
-   import volumes. It does not repeat step 4. The caller serializes the
-   documents once, before its first persistent change: dev `prepare` all
-   components into `build/install.yaml` after the cross-component link check
-   and before archives and registrations; install in
-   `deploy.materialize_component_manifests()`, before `podman load`.
+   import volumes. The caller serializes the documents once. Dev `prepare`
+   serializes all components after the cross-component link check; by then
+   it has rewritten `build/dev/<component>/config.yaml`, removed the earlier
+   dev registrations and may have generated credentials, but it has not yet
+   written import archives, the new registrations or `build/install.yaml`,
+   so a failure leaves the earlier archives and `install.yaml` unchanged and
+   the next successful `prepare` restores the rest. Install serializes in
+   `deploy.materialize_component_manifests()`, after credentials may have
+   been generated and before `podman load`, the pending record, installed
+   metadata, registrations and the component's YAML and Quadlet.
 
 Install and dev `prepare` call `deploy.validate_component()` (step 2 plus the
 PostgreSQL layout, from declarations only), then `deploy.database_preflight()`
@@ -243,7 +251,7 @@ sequenceDiagram
     D->>D: check_selected_keys (MOUNTS first, then manifest keys)
     D->>P: apply_component_install
     P->>S: install_preconditions: shared network, image archive, find_images
-    P->>R: materialize: generate missing secrets, read files, return documents
+    P->>R: materialize: recheck files and Secret keys, generate missing secrets,<br/>read files, return documents
     P->>P: materialize_component_manifests: serialize the YAML
     P->>H: podman load + podman image exists
     P->>G: begin_install: persist pending attempt, even without owners

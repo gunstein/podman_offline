@@ -482,7 +482,7 @@ def check_selected_keys(config, config_path, documents, component=None):
     every credential must be delivered; not by init-config or the dev
     preflight of dev/demo-credentials.sh, which run before credentials exist.
     A MOUNTS secret file is checked first, so its error names the MOUNTS line.
-    render.materialize relies on this check and does not repeat it.
+    render.materialize checks the keys again: they depend on files.
     """
     keys = rendering.secret_keys(config, config_path, documents, component)
     if component:

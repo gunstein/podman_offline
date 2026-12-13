@@ -5,6 +5,7 @@ error that can be decided from declarations must leave no generated secret,
 import archive, YAML or Podman call behind.
 """
 
+import copy
 import shutil
 from unittest import mock
 
@@ -13,7 +14,7 @@ from deployment import catalog, common, deploy
 from deployment import render as rendering
 
 from helpers.deploy_fixture import DeployFixture, document
-from helpers.product_fixture import RENAMED, ProductFixture
+from helpers.product_fixture import PEM, RENAMED, ProductFixture
 from helpers.validation_fixture import CASES, broken_orders
 
 
@@ -137,6 +138,70 @@ class ProductValidationOrderTests(ProductFixture):
                 self.assertEqual(self.commands(), [])
                 self.assertEqual(self.files_under(dev), before)
                 self.assertFalse((common.BUILD / "install.yaml").exists())
+
+
+# orders mounts one file of its client directory; the directory keeps another.
+SELECTED_KEY = copy.deepcopy(RENAMED)
+SELECTED_KEY["orders"]["mounts"] = {
+    "main": {"/etc/client/client.key": "@@secret:orders-client/client.key@@"}
+}
+SELECTED_KEY["orders"]["credentials"]["credentials/client/client.key"] = PEM
+
+
+class SelectedKeyRecheckTests(ProductFixture):
+    """Secret keys depend on files, so materialize checks them again.
+
+    A selected file removed after check_selected_keys (in the step that
+    follows it: dev staging, install's preconditions) is refused before
+    generation, image loading or any YAML; the directory still provides
+    another key.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.write_product(SELECTED_KEY)
+
+    def remove_during(self, module, function, path):
+        original = getattr(module, function)
+
+        def step(*args, **kwargs):
+            path.unlink()
+            return original(*args, **kwargs)
+
+        return mock.patch.object(module, function, side_effect=step)
+
+    def test_dev_prepare_refuses_a_selected_file_removed_after_the_first_check(self):
+        dev = common.BUILD / "dev"
+        self.provide_credentials(SELECTED_KEY, dev)
+        key = dev / "orders/credentials/client/client.key"
+        with self.remove_during(deploy.registrations, "registration_stage", key):
+            with self.assertRaisesRegex(
+                common.DeployError, "uses key 'client.key' of Secret 'orders-client'"
+            ):
+                deploy.prepare()
+        self.assertFalse((dev / "orders/credentials/database/password").exists())
+        self.assertFalse((common.BUILD / "install.yaml").exists())
+
+    def test_install_refuses_a_selected_file_removed_after_the_first_check(self):
+        releases = self.build_and_unpack()
+        shutil.rmtree(self.source)
+        self.provide_credentials(SELECTED_KEY, common.STATE)
+        for name in ("gateway", "login-service"):
+            self.install(releases[name])
+        self.use_root(releases["orders"])
+        deploy.init_config("orders")
+        self.process.reset_mock()
+        key = common.STATE / "orders/credentials/client/client.key"
+        with self.remove_during(deploy, "install_preconditions", key):
+            with self.assertRaisesRegex(
+                common.DeployError, "uses key 'client.key' of Secret 'orders-client'"
+            ):
+                deploy.install()
+        self.assertNotIn("load", [args[1] for args in self.commands()])
+        self.assertFalse(
+            (common.STATE / "orders/credentials/database/password").exists()
+        )
+        self.assertFalse(catalog.component_paths("orders")[2].exists())
 
 
 class RegistrationValidationOrderTests(ProductFixture):

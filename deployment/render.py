@@ -1632,15 +1632,18 @@ def materialize(
     """Create allowed missing secrets; return the install documents and import volumes.
 
     Call only with effective_documents() output, after the database preflight
-    and deploy.check_selected_keys (the Secret keys the pods select, decided
-    from declarations; nothing here changes them). The component's own files
-    are checked again before generation, because they may have changed since
-    validation. Checks that need the files themselves (missing, empty or
-    oversized sources) necessarily run here, after generation. extra_secrets
-    are the registration Secret documents the component accepts. The caller
-    serializes the documents; they hold generated Secret values.
+    and deploy.check_selected_keys. The component's own files and the
+    selected Secret keys are checked again before generation: both depend on
+    files that can change after validation, also by the operation itself (a
+    missing source has unknown keys until registrations.api_updates generates
+    it, and a selected file can be removed). Checks that need the files
+    themselves (missing, empty or oversized sources) necessarily run here,
+    after generation. extra_secrets are the registration Secret documents the
+    component accepts. The caller serializes the documents; they hold
+    generated Secret values.
     """
     check_component_file_sources(config, component)
+    check_secret_keys(path, documents, secret_keys(config, path, documents, component))
     generate_secrets(config, path.parent)
     secrets = load_file_group(config, common.SECRET_FILES, path.parent, component)
     # Imported registration volumes replace a same-named VOLUME_FILES entry.
