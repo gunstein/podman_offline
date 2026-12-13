@@ -127,12 +127,13 @@ project runs it: prebuilt images, no Git and no application sources.
 `test_versionless.py` runs the generation and the refusal on a committed copy
 of this checkout with the product's own `deploy.sh` and image resolution,
 and the product's startup commands in that copy with no `git` on `PATH` at
-all (Podman a stand-in). The startup, smoke-test, whoami and seed steps run
+all (Podman a stand-in). The startup, smoke-test and whoami steps run
 against stand-ins that record where they ran (and, for the smoke tests,
-`APP_BASE_PATH`); one wrong result at a time (a `VERSION`, `apps/` or `.git`
-left in the copy, a Git call, a wrong image or inspect format, a step in the
-wrong tree, a failing command, a refusal with another status or message)
-must fail the step.
+`APP_BASE_PATH` and the restart command); the seed step is covered the same
+way in `test_dev_seed.py`. One wrong result at a time (a `VERSION`, `apps/` or
+`.git` left in the copy, a Git call, a wrong image or inspect format, a step in
+the wrong tree, a failing command, a leaked whoami log line, a refusal with
+another status or message) must fail the step.
 
 Backlog 69 WP6: the RPM delivery is verified by running the production
 manual's own commands (`acceptance/manual_run.py`), on the default fapolicyd

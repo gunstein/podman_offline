@@ -216,7 +216,11 @@ class VersionlessCopyTests(unittest.TestCase):
                 if entry.name in ("git", "podman") or link.exists():
                     continue
                 if entry.is_file() and os.access(str(entry), os.X_OK):
-                    link.symlink_to(entry)
+                    link.symlink_to(entry.absolute())
+        # A linked python3 would lose an active virtual environment (and its
+        # PyYAML): it finds the environment from its own path.
+        (farm / "python3").unlink(missing_ok=True)
+        executable(farm / "python3", f'exec "{sys.executable}" "$@"\n')
         executable(
             farm / "podman",
             '[[ "$1 $2" != "volume exists" ]]\n',
@@ -366,12 +370,19 @@ class VersionlessSmokeTests(unittest.TestCase):
         executable(
             work / "bin/podman",
             '[[ "$*" == "logs --tail 5000 app3-whoami-backend" ]] || exit 125\n'
-            "echo 'OIDC sign-in failed: OpenIdConnectProtocolException'\n",
+            "echo 'OIDC sign-in failed: OpenIdConnectProtocolException'\n"
+            "if [[ $FAULT == leak ]]; then echo whoami-log-marker-7f3c; fi\n",
         )
+        # The smoke settings come from the step alone, not from the caller.
         result = run_step(
             action,
             work,
-            env={"W": str(work), "FAULT": fault},
+            env={
+                "W": str(work),
+                "FAULT": fault,
+                "APP_BASE_PATH": "",
+                "SMOKE_RESTART_COMMAND": "",
+            },
             path=[str(work / "bin")],
         )
         calls = (work / "calls").read_text().splitlines()
@@ -391,6 +402,9 @@ class VersionlessSmokeTests(unittest.TestCase):
                 where = work / tree
                 if "whoami" in action:
                     expected = [f"{where}  {restart} dev/whoami-smoke-test.py"]
+                    self.assertIn(
+                        "PASS: the OIDC error response is logged", result.stdout
+                    )
                 else:
                     expected = [
                         f"{where} /app1  dev/smoke-test.py",
@@ -404,6 +418,11 @@ class VersionlessSmokeTests(unittest.TestCase):
                 result, calls, _ = self.run_smoke(action, "fail")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(len(calls), 1)
+
+    def test_a_leaked_whoami_log_fails_the_step(self):
+        result, _, _ = self.run_smoke("versionless-dev-whoami-e2e", "leak")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL: protocol error text reached", result.stdout)
 
 
 class VersionlessRefusalTests(unittest.TestCase):
