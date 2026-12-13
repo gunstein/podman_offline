@@ -112,9 +112,14 @@ def manifest_images(manifests=None, versions=None):
                 (ROOT / "components" / name / "manifests").glob("*.yaml")
             )
         ]
-    for path_documents in resolved_manifests(paths, versions).values():
+    by_component = {}
+    for path, path_documents in resolved_manifests(paths, versions).items():
         documents.extend(path_documents)
+        by_component.setdefault(path.parent.parent.name, []).extend(path_documents)
     try:
+        # Each component's version container (backlog 92), as validate checks it.
+        for component, component_documents in by_component.items():
+            rendering.version_container(component_documents, component)
         return rendering.find_images(documents)
     except common.DeployError as error:
         raise BundleError(str(error)) from None

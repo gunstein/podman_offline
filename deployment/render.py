@@ -1263,6 +1263,62 @@ def check_pod_specs(documents, source="manifests"):
                     )
 
 
+# Backlog 92: the Pod annotation naming the ordinary container whose image
+# represents the component's application (its <component>_version.txt).
+VERSION_CONTAINER = "podman-offline.local/version-container"
+
+
+def version_container(documents, component):
+    """The (Pod name, container name) the component's annotation selects, or None.
+
+    documents are the component's source manifests, all of them. At most one
+    of them carries the annotation; it is a Pod, and the value names one of
+    that Pod's ordinary containers, not an init container. validate, dev
+    (prepare) and the bundle build check this before any write.
+    """
+    where = f"components/{component}/manifests"
+    found = []
+    for doc in documents:
+        metadata = doc.get("metadata") if isinstance(doc, dict) else None
+        annotations = (
+            metadata.get("annotations") if isinstance(metadata, dict) else None
+        )
+        if not isinstance(annotations, dict) or VERSION_CONTAINER not in annotations:
+            continue
+        name = metadata.get("name")
+        if doc.get("kind") != "Pod":
+            raise common.DeployError(
+                f"{where}: {doc.get('kind')} {name} has {VERSION_CONTAINER}; set it "
+                "on the Pod of the application's container"
+            )
+        spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+
+        def names(group, spec=spec):
+            entries = spec.get(group)
+            entries = entries if isinstance(entries, list) else []
+            return [c.get("name") for c in entries if isinstance(c, dict)]
+
+        value = annotations[VERSION_CONTAINER]
+        if isinstance(value, str) and value and value in names("initContainers"):
+            raise common.DeployError(
+                f"{where}: Pod {name}: {VERSION_CONTAINER} names the init container "
+                f"{value!r}; name the ordinary container that runs the application"
+            )
+        if not isinstance(value, str) or value not in names("containers"):
+            raise common.DeployError(
+                f"{where}: Pod {name}: {VERSION_CONTAINER} must name one of its "
+                "containers (" + ", ".join(map(str, names("containers"))) + ")"
+            )
+        found.append((name, value))
+    if len(found) > 1:
+        raise common.DeployError(
+            f"{where}: {VERSION_CONTAINER} is set on Pods "
+            + ", ".join(str(pod) for pod, _ in found)
+            + "; set it on one Pod only"
+        )
+    return found[0] if found else None
+
+
 def check_component_names(documents, component, source):
     """Reject unsupported kinds and unprefixed resources before any writes."""
     check_kinds(documents, source)
@@ -1456,11 +1512,12 @@ def effective_documents(
     # through effective_config; do not rely on prior component config validation.
     check_component_file_sources(config, component)
     check_templates(config, path, component)
-    documents, sources = [], []
+    documents, sources, originals = [], [], []
     for manifest in sorted(manifests.glob("*.yaml")):
         original = load_manifest(manifest)
         check_kinds(original, manifest)
         original = [document for document in original if document is not None]
+        originals += original
         try:
             rendered = [replace(document, config) for document in original]
             check_pod_specs(rendered, str(manifest))
@@ -1476,6 +1533,8 @@ def effective_documents(
         documents += rendered
         sources += [manifest] * len(rendered)
     if component:
+        # As written, before config: the annotation is not a setting.
+        version_container(originals, component)
         documents, sources = environment.apply(
             documents,
             sources,
