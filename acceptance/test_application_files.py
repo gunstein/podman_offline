@@ -29,7 +29,11 @@ class ApplicationFilesTests(unittest.TestCase):
 
     def check(self, files):
         for component, text in files.items():
-            (self.directory / f"{component}_version.txt").write_text(text)
+            path = self.directory / f"{component}_version.txt"
+            if isinstance(text, bytes):
+                path.write_bytes(text)
+            else:
+                path.write_bytes(text.encode())
         return application_files.check(
             self.directory, IMAGES, REVISION, STARTED, "0.4.13", "0.4.15", STARTED + 600
         )
@@ -57,6 +61,31 @@ class ApplicationFilesTests(unittest.TestCase):
                 "identity_version.txt does not start",
             ),
             ("identity", f"0.4.15.eaa4e0f34225\n{BUILT}Z\n", "has no UTC build time"),
+            (
+                "identity",
+                "0.4.15.eaa4e0f34225\n2026-12-13T6:5:0\n",
+                "has no UTC build time",
+            ),
+            (
+                "identity",
+                "0.4.15.eaa4e0f34225\n2026-12-13T06:05:61\n",
+                "has no UTC build time",
+            ),
+            (
+                "identity",
+                f"0.4.15.eaa4e0f34225\r\n{BUILT}\r\n",
+                "identity_version.txt does not start",
+            ),
+            (
+                "identity",
+                f"0.4.15.eaa4e0f34225\n{BUILT}\r\n",
+                "has no UTC build time",
+            ),
+            (
+                "identity",
+                b"0.4.15.eaa4e0f34225\n\xff\n",
+                "identity_version.txt is not UTF-8",
+            ),
             (
                 "identity",
                 "0.4.15.eaa4e0f34225\n2026-12-13T05:50:00\n",

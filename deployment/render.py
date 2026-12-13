@@ -1271,10 +1271,11 @@ VERSION_CONTAINER = "podman-offline.local/version-container"
 def version_container(documents, component):
     """The (Pod name, container name) the component's annotation selects, or None.
 
-    documents are the component's source manifests, all of them. At most one
-    of them carries the annotation; it is a Pod, and the value names one of
+    documents are the component's manifests, all of them. At most one of them
+    carries the annotation; it is a Pod, and the value names exactly one of
     that Pod's ordinary containers, not an init container. validate, dev
-    (prepare) and the bundle build check this before any write.
+    (prepare) and the bundle build check the manifests as written before any
+    write; validate and dev check the rendered manifests as well.
     """
     where = f"components/{component}/manifests"
     found = []
@@ -1304,10 +1305,12 @@ def version_container(documents, component):
                 f"{where}: Pod {name}: {VERSION_CONTAINER} names the init container "
                 f"{value!r}; name the ordinary container that runs the application"
             )
-        if not isinstance(value, str) or value not in names("containers"):
+        if not (
+            isinstance(value, str) and value and names("containers").count(value) == 1
+        ):
             raise common.DeployError(
-                f"{where}: Pod {name}: {VERSION_CONTAINER} must name one of its "
-                "containers (" + ", ".join(map(str, names("containers"))) + ")"
+                f"{where}: Pod {name}: {VERSION_CONTAINER} must name exactly one of "
+                "its containers (" + ", ".join(map(str, names("containers"))) + ")"
             )
         found.append((name, value))
     if len(found) > 1:
@@ -1533,8 +1536,10 @@ def effective_documents(
         documents += rendered
         sources += [manifest] * len(rendered)
     if component:
-        # As written, before config: the annotation is not a setting.
+        # As written, the rule the bundle build checks too; rendered, because
+        # a container name from config can make the selection ambiguous.
         version_container(originals, component)
+        version_container(documents, component)
         documents, sources = environment.apply(
             documents,
             sources,

@@ -13,7 +13,8 @@ later than now. app1 and app2 share one image, so their files are equal;
 platform runs a stock image and has none.
 """
 
-import calendar
+import datetime
+import re
 import sys
 import time
 from pathlib import Path
@@ -21,6 +22,7 @@ from pathlib import Path
 import yaml
 
 SLACK = 300  # Seconds the DEV VM's clock may be behind the controller's.
+TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}")
 
 
 def expected_versions(images, help_version, identity_version):
@@ -45,7 +47,12 @@ def check(directory, images, revision, started, help_version, identity_version, 
         return [f"build/versions holds {names}, expected {wanted}"]
     failures = []
     for component, version in versions.items():
-        text = (directory / (component + "_version.txt")).read_text()
+        # Bytes, so a CR or a non-UTF-8 byte is not hidden by decoding.
+        try:
+            text = (directory / (component + "_version.txt")).read_bytes().decode()
+        except UnicodeDecodeError:
+            failures.append(f"{component}_version.txt is not UTF-8")
+            continue
         lines = text.split("\n")
         if (
             len(lines) != 3
@@ -58,7 +65,13 @@ def check(directory, images, revision, started, help_version, identity_version, 
             )
             continue
         try:
-            built = calendar.timegm(time.strptime(lines[1], "%Y-%m-%dT%H:%M:%S"))
+            if not TIME.fullmatch(lines[1]):
+                raise ValueError
+            built = (
+                datetime.datetime.strptime(lines[1], "%Y-%m-%dT%H:%M:%S")
+                .replace(tzinfo=datetime.timezone.utc)
+                .timestamp()
+            )
         except ValueError:
             failures.append(f"{component}_version.txt has no UTC build time")
             continue
@@ -68,8 +81,8 @@ def check(directory, images, revision, started, help_version, identity_version, 
             )
     if (
         not failures
-        and (directory / "app1_version.txt").read_text()
-        != (directory / "app2_version.txt").read_text()
+        and (directory / "app1_version.txt").read_bytes()
+        != (directory / "app2_version.txt").read_bytes()
     ):
         failures.append("app1 and app2 run one image but their files differ")
     return failures

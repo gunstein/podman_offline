@@ -14,6 +14,8 @@ except (OSError, bundle.BundleError, yaml.YAMLError) as error:
     raise SystemExit(1)
 BUILD_IMAGES
 )
+# Computed once, from this checkout, when the first demo image is built.
+revision=
 while IFS= read -r image; do
     case "$image" in
         localhost/demo-postgres:*)
@@ -28,7 +30,7 @@ while IFS= read -r image; do
             }
             # The three OCI labels the application file reads (backlog 92):
             # the tag's version, this checkout's commit and the build time.
-            if [[ -z ${revision:-} ]]; then
+            if [[ -z $revision ]]; then
                 revision=$(git rev-parse HEAD) || {
                     echo "ERROR: demo images are labelled with the checkout's commit; run dev/build-images.sh in the Git checkout" >&2; exit 1;
                 }

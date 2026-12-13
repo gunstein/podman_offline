@@ -17,6 +17,7 @@ import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 import bundle
 import yaml
@@ -113,6 +114,8 @@ class LabelTests(unittest.TestCase):
                 "2026-12-12 09:30:00Z",
                 "2026-13-12T09:30:00Z",
                 "2026-02-30T09:30:00Z",
+                "2026-12-12T09:30:60Z",
+                "2026-12-12T09:30:61Z",
                 "2026-12-12T09:30:00Z\n",
             ),
         }
@@ -214,7 +217,7 @@ class SelectionTests(ProductFixture):
         self.assertEqual(web["metadata"]["annotations"], {ANNOTATION: "main"})
 
     def test_an_unknown_or_empty_value_is_refused(self):
-        for value in ("backend", "", None, ["main"]):
+        for value in ("backend", "", " ", None, ["main"]):
             with self.subTest(value=value):
 
                 def change(documents, value=value):
@@ -223,8 +226,50 @@ class SelectionTests(ProductFixture):
                 self.edit("orders", change)
                 self.refused_everywhere(
                     f"components/orders/manifests: Pod orders-web: {ANNOTATION} must "
-                    "name one of its containers (main, frontend)"
+                    "name exactly one of its containers (main, frontend)"
                 )
+
+    def test_an_empty_value_is_refused_even_for_an_unnamed_container(self):
+        def change(documents):
+            documents[2]["spec"]["containers"][1]["name"] = ""
+            documents[2]["metadata"]["annotations"][ANNOTATION] = ""
+
+        self.edit("orders", change)
+        self.refused_everywhere(
+            f"components/orders/manifests: Pod orders-web: {ANNOTATION} must "
+            "name exactly one of its containers (main, )"
+        )
+
+    def test_a_name_two_containers_share_is_refused(self):
+        def change(documents):
+            documents[2]["spec"]["containers"][1]["name"] = "main"
+
+        self.edit("orders", change)
+        self.refused_everywhere(
+            f"components/orders/manifests: Pod orders-web: {ANNOTATION} must "
+            "name exactly one of its containers (main, main)"
+        )
+
+    def test_a_container_name_from_the_environment_cannot_make_it_ambiguous(self):
+        """As written one container is main; rendered, both are."""
+
+        def change(documents):
+            documents[2]["spec"]["containers"][1]["name"] = "@@$SECOND@@"
+
+        self.edit("orders", change)
+        message = (
+            f"components/orders/manifests: Pod orders-web: {ANNOTATION} must "
+            "name exactly one of its containers (main, main)"
+        )
+        with mock.patch.dict(os.environ, {"SECOND": "main"}):
+            with self.assertRaises(common.DeployError) as caught:
+                with redirect_stdout(io.StringIO()):
+                    validation.validate()
+            self.assertIn(message, str(caught.exception))
+            with self.assertRaises(common.DeployError) as caught:
+                deploy.prepare()
+            self.assertIn(message, str(caught.exception))
+        self.assertFalse((common.BUILD / "install.yaml").exists())
 
     def test_an_init_container_is_refused(self):
         def change(documents):
@@ -277,6 +322,16 @@ class SelectionTests(ProductFixture):
         )
 
 
+CONTAINER_INSPECT = [
+    "podman",
+    "container",
+    "inspect",
+    "--format",
+    "{{.Image}} {{.ImageName}}",
+]
+IMAGE_INSPECT = ["podman", "image", "inspect", "--format", "{{json .Labels}}"]
+
+
 class FakePodman:
     """Answers the two read-only inspect commands of dev/image_versions.py."""
 
@@ -288,15 +343,19 @@ class FakePodman:
 
     def __call__(self, arguments, **kwargs):
         args = list(map(str, arguments))
-        if args[:3] == ["podman", "container", "inspect"]:
+        if args[:2] != ["podman", "container"] and args[:2] != ["podman", "image"]:
+            return self.fixture.host_command(arguments, **kwargs)
+        # Exactly the commands and formats the module must use; anything
+        # else fails the test.
+        if args[:-1] == CONTAINER_INSPECT:
             if args[-1] not in self.containers:
                 return subprocess.CompletedProcess(args, 125, "", "no such container")
             image_id, name = self.containers[args[-1]]
             return subprocess.CompletedProcess(args, 0, f"{image_id} {name}\n", "")
-        if args[:3] == ["podman", "image", "inspect"]:
+        if args[:-1] == IMAGE_INSPECT:
             labels = self.labels.get(args[-1])
             return subprocess.CompletedProcess(args, 0, json.dumps(labels) + "\n", "")
-        return self.fixture.host_command(arguments, **kwargs)
+        raise AssertionError(f"unexpected podman command: {args}")
 
 
 class DevVersionFileTests(ProductFixture):
@@ -332,6 +391,9 @@ class DevVersionFileTests(ProductFixture):
             status = image_versions.main()
         return status, out.getvalue(), err.getvalue()
 
+    def staging(self):
+        return sorted(p.name for p in common.BUILD.glob(".versions-*"))
+
     def files(self):
         return {path.name: path.read_text() for path in sorted(self.versions.iterdir())}
 
@@ -351,7 +413,7 @@ class DevVersionFileTests(ProductFixture):
             },
         )
         self.assertIn(f"[OK] {self.versions / 'orders_version.txt'}", out)
-        self.assertFalse((common.BUILD / ".versions-new").exists())
+        self.assertEqual(self.staging(), [])
         # Labels are read by the started container's image ID, not its tag.
         inspected = [
             args[-1]
@@ -404,8 +466,6 @@ class DevVersionFileTests(ProductFixture):
     def test_stale_files_and_a_removed_selection_leave_nothing_behind(self):
         self.versions.mkdir()
         (self.versions / "manual_version.txt").write_text("stale\n")
-        (common.BUILD / ".versions-new").mkdir()
-        (common.BUILD / ".versions-new/gateway_version.txt").write_text("stale\n")
         self.run_command()
         self.assertEqual(
             sorted(self.files()),
@@ -441,10 +501,36 @@ class DevVersionFileTests(ProductFixture):
             "./dev/dev.sh up started it\n",
         )
         self.assertFalse(self.versions.exists())
+        self.assertEqual(self.staging(), [])
         self.podman.containers["inventory-web-main"] = ("", "")
         status, _, err = self.run_command()
         self.assertEqual(status, 1)
         self.assertIn("inventory-web-main named no image", err)
+
+    def test_a_failure_after_a_written_file_publishes_and_reports_nothing(self):
+        """[OK] only once the files are in place; the private directory goes."""
+        self.versions.mkdir()
+        (self.versions / "orders_version.txt").write_text("earlier\n")
+        # inventory comes last in the catalog: login-service's and orders'
+        # files are already written when its container cannot be inspected.
+        del self.podman.containers["inventory-web-main"]
+        status, out, err = self.run_command()
+        self.assertEqual(status, 1)
+        self.assertIn("failed; check that ./dev/dev.sh up started it", err)
+        self.assertNotIn("[OK]", out)
+        self.assertEqual(self.staging(), [])
+        self.assertEqual(self.files(), {"orders_version.txt": "earlier\n"})
+
+    def test_a_file_system_error_is_reported_without_a_traceback(self):
+        error = OSError(28, "No space left on device")
+        with mock.patch.object(image_versions.tempfile, "mkdtemp", side_effect=error):
+            status, out, err = self.run_command()
+        self.assertEqual((status, out), (1, ""))
+        self.assertEqual(
+            err,
+            f"ERROR: the application files in {self.versions} could not be "
+            "written (No space left on device); run ./dev/dev.sh up again\n",
+        )
 
 
 PODMAN_STUB = """\
@@ -456,13 +542,15 @@ with open(os.environ["STUB_LOG"], "a") as log:
 args = sys.argv[1:]
 if args[:2] == ["kube", "play"]:
     sys.exit(state["play"])
-if args[:2] == ["container", "inspect"]:
+if args[:-1] == ["container", "inspect", "--format", "{{{{.Image}}}} {{{{.ImageName}}}}"]:
     image_id, name = state["containers"][args[-1]]
     print(image_id + " " + name)
-elif args[:2] == ["image", "inspect"]:
+elif args[:-1] == ["image", "inspect", "--format", "{{{{json .Labels}}}}"]:
     print(json.dumps(state["labels"][args[-1]]))
 elif args[:2] == ["volume", "exists"]:
     sys.exit(1)
+elif args[:1] in (["container"], ["image"]):
+    sys.exit("unexpected podman command: " + " ".join(args))
 """
 
 

@@ -13,8 +13,8 @@ the version is not the component grammar (MinVer's 1.2.4-alpha.0.5 and
 1.2.3+ci.5 are accepted) and is never compared.
 """
 
+import datetime
 import re
-import time
 
 VERSION = "org.opencontainers.image.version"
 REVISION = "org.opencontainers.image.revision"
@@ -61,9 +61,9 @@ def file_text(labels):
 
 
 def real(created):
-    """The time exists (no month 13 or 30 February)."""
+    """The time exists (no month 13, 30 February or second 60)."""
     try:
-        time.strptime(created, "%Y-%m-%dT%H:%M:%SZ")
+        datetime.datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ")  # noqa: DTZ007 - validity only
     except ValueError:
         return False
     return True

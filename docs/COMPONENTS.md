@@ -1213,10 +1213,11 @@ Two things give it:
        podman-offline.local/version-container: backend
    ```
 
-   At most one Pod of a component carries it, and the value names one of that
-   Pod's `containers`, not an `initContainers` entry. `./deploy.sh validate`,
-   `prepare` (so `dev/dev.sh up`) and `./build-bundle.sh` refuse anything
-   else with `ERROR:` before any write. A component without the annotation (a
+   At most one Pod of a component carries it, and the value names exactly one
+   of that Pod's `containers`, not an `initContainers` entry. `./deploy.sh
+   validate`, `prepare` (so `dev/dev.sh up`) and `./build-bundle.sh` refuse
+   anything else with `ERROR:` before any write; validate and prepare also
+   refuse a container name from `@@$NAME@@` that makes the choice ambiguous. A component without the annotation (a
    stock image such as the demo's nginx platform) gets no file and works as
    before.
 
@@ -1230,9 +1231,13 @@ The file has two lines, in the layout of the bundle root's
 
 the version, a dot and the revision's first 12 characters, then the build
 time in UTC (the root file's build time is local time). `dev/dev.sh up`
-removes `build/versions/` before the start and writes the files after it,
-reading each image by the started container's image ID, so a failed start
-leaves none and a tag moved later cannot mislead. A missing or invalid label
+removes `build/versions/` just before `podman kube play` and writes the files
+after it, reading each image by the started container's image ID, so a tag
+moved later cannot mislead. A failed `kube play` or a container or image
+Podman cannot inspect leaves no `build/versions/` and ends with `ERROR:`; the
+files are published together, and `[OK]` names each one once they are in
+place. A failure before that point (for example a configuration error found by
+`prepare`) leaves the earlier files unchanged. A missing or invalid label
 is a `WARNING:` naming the component, image and label; that component gets no
 file and dev keeps running. Nothing reads the files back. Component bundles
 do not carry the file yet (backlog 92, part 2).

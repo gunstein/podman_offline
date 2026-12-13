@@ -8,16 +8,18 @@ two-line file. The ID comes from the running container, so a tag moved
 after the start cannot mislead.
 
 A missing or invalid label is a WARNING: no file for that component, the
-start is not affected (exit 0). The files are written into a new directory
-that then replaces build/versions/, which holds only these files;
-dev/dev.sh removed it before the start, so a failed start leaves none.
-Nothing reads the files back.
+start is not affected (exit 0). The files are written into a private
+directory that then replaces build/versions/, which holds only these files;
+dev/dev.sh removed it before the start, so a failed kube play or a failed
+image inspection leaves none. [OK] is logged only once the files are in
+place. Nothing reads the files back.
 """
 
 import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -110,31 +112,36 @@ def write_versions():
     """Write the application files of the started dev installation."""
     _, _, components = catalog.catalog_components(common.ROOT)
     chosen = selections(common.BUILD / "install.yaml", components)
-    staging = common.BUILD / ".versions-new"
     target = common.BUILD / "versions"
-    shutil.rmtree(str(staging), ignore_errors=True)
-    staging.mkdir()
-    for component in components:
-        if component not in chosen:
-            continue
-        pod, container = chosen[component]
-        image_id, name = started_image(pod + "-" + container)
-        filename = component + "_version.txt"
-        try:
-            text = image_labels.file_text(labels(image_id))
-        except image_labels.LabelError as error:
-            log.warning(
-                f"WARNING: {component}: image {name} {error}; no {filename} was "
-                f"written. {REMEDY}"
-            )
-            continue
-        (staging / filename).write_text(text, encoding="utf-8")
+    # A private directory next to the target, removed if anything fails.
+    staging = Path(tempfile.mkdtemp(prefix=".versions-", dir=str(common.BUILD)))
+    written = []
+    try:
+        for component in components:
+            if component not in chosen:
+                continue
+            pod, container = chosen[component]
+            image_id, name = started_image(pod + "-" + container)
+            filename = component + "_version.txt"
+            try:
+                text = image_labels.file_text(labels(image_id))
+            except image_labels.LabelError as error:
+                log.warning(
+                    f"WARNING: {component}: image {name} {error}; no {filename} "
+                    f"was written. {REMEDY}"
+                )
+                continue
+            (staging / filename).write_text(text, encoding="utf-8")
+            written.append(filename)
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.exists():
+            shutil.rmtree(str(target))
+        staging.rename(target)
+    finally:
+        shutil.rmtree(str(staging), ignore_errors=True)
+    for filename in written:
         log.info(f"[OK] {target / filename}")
-    if target.is_symlink() or target.is_file():
-        target.unlink()
-    elif target.exists():
-        shutil.rmtree(str(target))
-    staging.rename(target)
 
 
 def main():
@@ -142,6 +149,12 @@ def main():
         write_versions()
     except common.DeployError as error:
         log.error(f"ERROR: {error}")
+        return 1
+    except OSError as error:
+        log.error(
+            f"ERROR: the application files in {common.BUILD / 'versions'} could "
+            f"not be written ({error.strerror or error}); run ./dev/dev.sh up again"
+        )
         return 1
     return 0
 
