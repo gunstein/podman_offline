@@ -74,6 +74,7 @@ def validate_catalog():
             config = rendering.effective_config(
                 component_settings, path, component, env_overrides
             )
+            deploy.check_quadlet_templates(component)
             documents = deploy.validate_component(
                 config,
                 path,
@@ -124,10 +125,11 @@ def validate_bundle(environment_name=None):
     directory or user manager, so it also works before linger is enabled.
     """
     deploy.service_user()
-    env_overrides = deploy.target_environment(
-        environment_name, deploy.bundle_descriptor()["name"]
+    release = deploy.bundle_descriptor()
+    env_overrides = deploy.target_environment(environment_name, release["name"])
+    descriptor, known, config, config_path = deploy.install_checks(
+        release, env_overrides
     )
-    descriptor, known, config, config_path = deploy.install_checks(env_overrides)
     name = descriptor["name"]
     findings = []
     try:
@@ -149,7 +151,7 @@ def validate_bundle(environment_name=None):
             catalog.imported_secrets(descriptor),
             env_overrides,
         )
-        deploy.install_preconditions({name: (effective, documents)})
+        deploy.install_preconditions(documents)
         check_sources(effective, config_path, documents, imported, name)
         for line in environment.summary(
             name, effective, env_overrides

@@ -141,6 +141,18 @@ class QuadletBundleTests(ProductFixture):
             (common.STATE / "processor/credentials/database/password").exists()
         )
 
+    def test_init_config_refuses_before_writing_the_config(self):
+        release = self.build_and_unpack()["processor"]
+        self.use_root(release)
+        common.QUADLET_TEMPLATE.with_suffix(".network").write_text(
+            "[Network]\nNetworkName=@@BAD@@\n"
+        )
+        before = snapshot(self.root)
+        with self.assertRaisesRegex(common.DeployError, "unknown Quadlet token"):
+            deploy.init_config("processor")
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse((common.STATE / "processor/config.yaml").exists())
+
     def test_relocated_bundle_repeat_and_sibling_preservation(self):
         self.write_catalog({"processor": {}, "observer": {}})
         releases = self.build_and_unpack()

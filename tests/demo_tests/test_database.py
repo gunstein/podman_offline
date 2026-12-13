@@ -196,7 +196,7 @@ class DatabaseTests(DeployFixture):
                     }
                     write_descriptor(self.root, component, self.range)
                     self.process.reset_mock()
-                    effective = deploy.install_checks()[2]
+                    effective = deploy.install_checks(deploy.bundle_descriptor())[2]
                     self.assertEqual(effective[key], config[key])
                     self.process.assert_not_called()
                     self.assertEqual(

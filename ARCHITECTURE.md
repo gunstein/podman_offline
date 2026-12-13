@@ -97,6 +97,9 @@ first, then the staging, then its first write and step 5.
 Install and dev `prepare` call `deploy.validate_component()` (step 2 plus the
 PostgreSQL layout, from declarations only), then `deploy.database_preflight()`
 and `deploy.check_selected_keys()`, before any generation.
+The Quadlet templates are not part of `validate_component()`: each lifecycle
+function calls `check_quadlet_templates()` once per component (install in
+`install_checks()`, before the user-manager query).
 `./deploy.sh validate` (`deployment/validation.py`) runs `validate_component()`,
 the same staging and, in a bundle, `install_checks()` and
 `install_preconditions()` (shared network, image archive, image names), but no
@@ -147,15 +150,22 @@ a demo component. The demo's certificate and user provisioning is the explicit
 
 ## Lifecycle
 
-`install_components()` validates before any write: the bundle descriptor, the
-installed metadata plus this descriptor as one set of known components
-(conflicting owners refused), pending conflicts, dependency and dependent
-ranges and the declared `public_from` settings. `production_environment()` then
-checks the runtime and queries the systemd user-manager environment. Install stages
-and validates registrations in a temporary directory (`registration_stage`), and only then
+`install_components()` validates before any write. `service_user()` checks
+the account and selects the installation root once; the release descriptor
+(`bundle_descriptor()`) is read once and passed on. `install_checks()` then
+checks both Quadlet templates, the installed metadata plus this descriptor as
+one set of known components (conflicting owners refused), pending conflicts,
+dependency and dependent ranges and the declared `public_from` settings.
+`production_environment(root)` then checks the runtime and queries the
+systemd user-manager environment for that root. Install stages and validates
+registrations in a temporary directory (`registration_stage`), and only then
 checks the effective manifests (`validate_component`), the DB state
 (`database_preflight`, before image loading and secret generation) and the
-selected Secret keys (`check_selected_keys`).
+selected Secret keys (`check_selected_keys`). Install handles one component:
+its effective config and documents go directly to
+`apply_component_install()` and its steps (backlog 93.3); collections remain
+only where several components are real (installed descriptors, registration
+owners, changed owners, pending work, restart order).
 
 The incoming release is authoritative for its own registrations: staging never
 copies the selected component's installed route or client, and a role the
@@ -235,21 +245,23 @@ sequenceDiagram
 
     Op->>CLI: ./deploy.sh install
     CLI->>D: install()
+    D->>S: service_user: account checks, select the installation root (once)
+    D->>C: load_bundle_descriptor (bundle.yaml, once)
     Note over D: install_checks (no writes, no host commands)
-    D->>C: load_bundle_descriptor (bundle.yaml)
+    D->>D: check_quadlet_templates (.kube, .network)
     D->>G: check_pending (pending-operation.json)
     D->>C: load_installed_metadata, check_id_prefixes, check_owners
     D->>C: installed_version / dependents
     Note over D: check_dependencies_installed, check_dependents,<br/>check_not_downgrade
     D->>R: load_config, validate_component_config
     D->>D: operator_config (gateway's public settings, release defaults)
-    D->>H: production_environment: check user-manager environment (read-only)
+    D->>H: production_environment(root): check user-manager environment (read-only)
     D->>G: registration_stage (temp dir): imports, updates, removals
     D->>R: effective_config, effective_documents
     Note over R: kinds, placeholders, names, pull policy,<br/>mounts, duplicates, links - no writes
     D->>H: database_preflight: podman volume exists (configured name)
     D->>D: check_selected_keys (MOUNTS first, then manifest keys)
-    D->>P: apply_component_install
+    D->>P: apply_component_install (descriptor, effective config, documents)
     P->>S: install_preconditions: shared network, image archive, find_images
     P->>R: materialize: recheck files and Secret keys, generate missing secrets,<br/>read files, return documents
     P->>P: materialize_component_manifests: serialize the YAML
@@ -384,7 +396,7 @@ a `HOME` other than the registered home and the source checkout, then calls
    `XDG_CONFIG_HOME`/`XDG_DATA_HOME` to its own children (Podman) only.
 
 Validate stops there (no host command). Lifecycle commands then call
-`production_environment()`, which also runs the read-only
+`production_environment()` with the root `service_user()` selected, which also runs the read-only
 `systemctl --user show-environment` (`layout.check_user_manager`): the manager
 must carry the same two values. They come from the root-owned drop-in
 `user@<uid>.service.d/podman-offline-<product>.conf` written by

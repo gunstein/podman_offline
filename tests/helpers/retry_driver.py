@@ -32,7 +32,7 @@ def main():
     )
     # Identity/layout guards have separate tests; retry uses the paths above.
     state.update(
-        production_environment=lambda: None,
+        production_environment=lambda root: None,
         service_user=lambda: None,
         service_identity=lambda: None,
     )
