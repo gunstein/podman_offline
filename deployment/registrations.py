@@ -546,15 +546,15 @@ def begin_install(component, descriptor):
         pending = dict(pending, **delivery)
         save_pending(pending)
     if pending is None:
-        pending = {
-            "operation": "install",
-            "component": component,
-            "product": product,
-            "owners": [],
-            **delivery,
-        }
-        save_pending(pending)
-    return pending
+        save_pending(
+            {
+                "operation": "install",
+                "component": component,
+                "product": product,
+                "owners": [],
+                **delivery,
+            }
+        )
 
 
 def apply_registration_updates(component, descriptor, updates, removals, owners):

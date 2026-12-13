@@ -228,7 +228,7 @@ def check_keys(component, keys):
             )
 
 
-def apply(documents, component, pods):
+def apply(component, pods):
     """Add each MOUNTS container's volumes and read-only file mounts in place.
 
     pods maps each container name to the matching (pod spec, container) pairs.
@@ -286,7 +286,6 @@ def apply(documents, component, pods):
             container.setdefault("volumeMounts", []).append(
                 {"name": name, "mountPath": target, "subPath": key, "readOnly": True}
             )
-    return documents
 
 
 def add_component_files(spec, container, component, container_name, files, where):

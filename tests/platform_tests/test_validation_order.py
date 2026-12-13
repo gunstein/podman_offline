@@ -1,8 +1,8 @@
 """Manifest validation runs before secret generation, output and host commands.
 
-Backlog item 21, section 4: on every path (install, dev prepare, standalone
-prepare and install) a manifest error that can be decided from declarations
-must leave no generated secret, import archive, YAML or Podman call behind.
+Backlog item 21, section 4: on every path (install, dev prepare) a manifest
+error that can be decided from declarations must leave no generated secret,
+import archive, YAML or Podman call behind.
 """
 
 import shutil
@@ -153,7 +153,7 @@ class ImportedVolumeMessageTests(DeployFixture):
         )
         with self.assertRaisesRegex(
             common.DeployError,
-            "Imported volume gw-routes \\(accepts in bundles.yaml\\)",
+            "Imported volume gw-routes \\(gateway: or identity: in bundles.yaml\\)",
         ):
             rendering.effective_documents(
                 {},

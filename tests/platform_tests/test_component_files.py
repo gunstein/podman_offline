@@ -387,6 +387,30 @@ class ComponentFileTests(ProductFixture):
                         operation()
         self.assertFalse(common.BUILD.exists())
 
+    def test_dev_yaml_file_groups_must_be_maps(self):
+        """A number, boolean, list or text is refused as one ERROR, not a traceback."""
+        self.product()
+        dev = self.source / "config/dev.yaml"
+        dev.parent.mkdir(exist_ok=True)
+        for text in (
+            "SECRET_FILES: 1\n",
+            "VOLUME_FILES: true\n",
+            "SECRET_FILES: [a]\n",
+            "SECRET_FILES: MARKER\n",
+            "VOLUME_FILES: null\n",
+        ):
+            dev.write_text(text)
+            group = text.split(":")[0]
+            for operation in (deploy.prepare, validation.validate):
+                with self.subTest(text=text, operation=operation.__name__):
+                    with self.assertRaises(common.DeployError) as failure:
+                        operation()
+                    self.assertEqual(
+                        str(failure.exception), f"{dev}: {group} must be a map of IDs"
+                    )
+        self.assertFalse(common.BUILD.exists())
+        self.process.assert_not_called()
+
     def test_database_password_cannot_be_a_component_file(self):
         product = copy.deepcopy(RENAMED)
         product["orders"]["defaults"]["SECRET_FILES"]["orders-database-password"] = [

@@ -85,7 +85,9 @@ RENDER = """import sys
 from pathlib import Path
 from deployment import deploy, render
 path, output, component = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-config = render.effective_config(render.load_config(path), path, component)
+config = render.load_config(path)
+render.validate_component_config(config, component, path)
+config = render.effective_config(config, path, component)
 docs = deploy.validate_component(config, path, Path('components') / component / 'manifests', component)
 text, volumes = render.materialize(config, path, docs, output.parent / 'files', component=component)
 render.write_private(output, text)

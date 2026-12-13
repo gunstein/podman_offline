@@ -223,13 +223,13 @@ def component_version(component):
     return text
 
 
-def placeholders_outside_images(value, key=None):
+def placeholders_outside_images(value):
     """Every @@NAME@@ name in the documents except in image fields."""
     found = set()
     if isinstance(value, dict):
-        for item_key, item in value.items():
-            if item_key != "image":
-                found |= placeholders_outside_images(item, item_key)
+        for key, item in value.items():
+            if key != "image":
+                found |= placeholders_outside_images(item)
     elif isinstance(value, list):
         for item in value:
             found |= placeholders_outside_images(item)
@@ -288,8 +288,8 @@ def validate_config(config, path):
 
         if key == common.OVERRIDES:
             raise common.DeployError(
-                f"{path}: overrides is reserved for config/dev.yaml and a build "
-                "environment file config/<environment>.yaml; remove it here"
+                f"{path}: overrides is reserved for config/dev.yaml and a target "
+                "environment file state/<environment>.yaml; remove it here"
             )
 
         if key == common.SECRET_TEMPLATES:
@@ -403,18 +403,27 @@ def merged_defaults(component, overrides=None, dev=False):
 
 
 def component_defaults(component, overrides=None, dev=False, resolved=None):
-    """merged_defaults with its references resolved (resolve_settings), validated.
+    """merged_defaults, resolved and validated (resolved_defaults)."""
+    return resolved_defaults(
+        merged_defaults(component, overrides, dev), component, dev, resolved
+    )
 
-    resolved holds settings that are already final text (the gateway's
-    public settings): they are added after the resolution, never resolved
-    again, so an escaped @@ in them stays literal.
+
+def resolved_defaults(merged, component, dev=False, resolved=None):
+    """merged_defaults' result with its references resolved, then validated.
+
+    The component's configuration is validated here, once, where it is
+    complete (validate_component_config). resolved holds settings that are
+    already final text (the gateway's public settings): they are added after
+    the resolution, never resolved again, so an escaped @@ in them stays
+    literal. merged is not changed: init-config writes it.
     """
     source = (
         common.ROOT / "config/dev.yaml"
         if dev
         else common.ROOT / "components" / component / "config.defaults.yaml"
     )
-    config = resolve_settings(merged_defaults(component, overrides, dev), source)
+    config = resolve_settings(merged, source)
     config.update(resolved or {})
     materialized = (
         (common.BUILD / "dev" if dev else common.STATE) / component / "config.yaml"
@@ -432,7 +441,7 @@ def dev_layer(config, path, component):
     overrides block is no setting: deploy.dev_settings reads it
     (environment.read_dev_overrides), and it never reaches a config.yaml.
     """
-    layer = config_layer(path)
+    layer = dev_yaml(path)
     result = dict(config)
     for key, value in layer.items():
         if key == common.OVERRIDES:
@@ -440,8 +449,6 @@ def dev_layer(config, path, component):
         if key not in (common.SECRET_FILES, common.VOLUME_FILES):
             result[key] = value
             continue
-        if not isinstance(value, dict):
-            raise common.DeployError(f"{path}: {key} must be a map of IDs")
         group = dict(result.get(key) or {})
         for name, sources in value.items():
             if not str(name).startswith(component + "-"):
@@ -457,13 +464,22 @@ def dev_layer(config, path, component):
     return result
 
 
+def dev_yaml(path):
+    """Read config/dev.yaml; its SECRET_FILES and VOLUME_FILES, if present, are maps."""
+    layer = config_layer(path)
+    for key in (common.SECRET_FILES, common.VOLUME_FILES):
+        if key in layer and not isinstance(layer[key], dict):
+            raise common.DeployError(f"{path}: {key} must be a map of IDs")
+    return layer
+
+
 def dev_file_ids(path, components):
     """Every SECRET_FILES/VOLUME_FILES ID in config/dev.yaml belongs to a component."""
     if not (path.exists() or path.is_symlink()):
         return
-    layer = config_layer(path)
+    layer = dev_yaml(path)
     for key in (common.SECRET_FILES, common.VOLUME_FILES):
-        for name in layer.get(key) or {}:
+        for name in layer.get(key, {}):
             if not any(str(name).startswith(item + "-") for item in components):
                 raise common.DeployError(
                     f"{path}: {key}.{name} does not start with a component ID "
@@ -821,7 +837,7 @@ def check_component_file_tree(path):
 
 
 def check_component_file_sources(config, component):
-    """Validate portable declarations before writes, including standalone callers."""
+    """Validate portable declarations before writes (validate_component_config)."""
     for group in (common.SECRET_FILES, common.VOLUME_FILES):
         selected = {}
         for name, entries in file_group_sources(config, group).items():
@@ -1386,14 +1402,16 @@ def check_imported_mounted(documents, imported, path):
 
 
 def effective_config(config, path, component, env_overrides=None):
-    """Validate a component's config; add PUBLIC_HOSTNAME and ENVIRONMENT/MOUNTS recipes; no writes.
+    """Add PUBLIC_HOSTNAME, client settings and ENVIRONMENT/MOUNTS recipes; no writes.
 
-    The result is transient: validation and materialization use it, nobody
-    writes it to config.yaml. env_overrides (environment.Overrides: dev's
-    overrides block, or the target environment file of --environment; None
-    without either) must be the same value effective_documents receives.
+    config must already be validated (validate_component_config) where it
+    was assembled: component_defaults in dev and init-config, install_checks
+    for install and the bundle's validate. The result is transient:
+    validation and materialization use it, nobody writes it to config.yaml.
+    env_overrides (environment.Overrides: dev's overrides block, or the
+    target environment file of --environment; None without either) must be
+    the same value effective_documents receives, which checks the recipes.
     """
-    validate_component_config(config, component, path)
     derived = with_client_settings(with_derived(config, path), component)
     with_environment = environment.with_recipes(derived, component, env_overrides)
     return mounts.with_recipes(with_environment, component)
@@ -1514,9 +1532,8 @@ def effective_documents(
     so config must not declare the same name. env_overrides: as for
     effective_config.
     """
-    # Standalone prepare/install/validate load_config directly, without going
-    # through effective_config; do not rely on prior component config validation.
-    check_component_file_sources(config, component)
+    # effective_config added the ENVIRONMENT and MOUNTS recipes after the
+    # config was validated; check them here, before any secret is generated.
     check_templates(config, path, component)
     documents, sources, originals = [], [], []
     for manifest in sorted(manifests.glob("*.yaml")):
@@ -1543,15 +1560,13 @@ def effective_documents(
         # a container name from config can make the selection ambiguous.
         version_container(originals, component)
         version_container(documents, component)
+        # environment.apply only adds ConfigMaps and changes these containers
+        # in place, so one map of them serves both.
+        pods = named_containers(documents)
         documents, sources = environment.apply(
-            documents,
-            sources,
-            config,
-            component,
-            named_containers(documents),
-            env_overrides,
+            documents, sources, config, component, pods, env_overrides
         )
-        mounts.apply(documents, component, named_containers(documents))
+        mounts.apply(component, pods)
 
     imported = set(imported)
     secrets, volumes = declared_volume_names(config, path, imported)
@@ -1559,7 +1574,7 @@ def effective_documents(
         if name in secrets or name in volumes:
             raise common.DeployError(
                 f"{path}: {name} is the registration Secret this component accepts "
-                "(accepts in bundles.yaml); the platform renders it, so do not "
+                "as identity: in bundles.yaml; the platform renders it, so do not "
                 "declare it in config"
             )
     declared = [
@@ -1571,14 +1586,14 @@ def effective_documents(
     }
     from_config.update(
         {
-            ("Secret", i): f"Registration Secret {i} (accepts in bundles.yaml)"
+            ("Secret", i): f"Registration Secret {i} (identity: in bundles.yaml)"
             for i in imported_secrets
         }
     )
     from_config.update(
         {
             ("PersistentVolumeClaim", i): (
-                f"Imported volume {i} (accepts in bundles.yaml)"
+                f"Imported volume {i} (gateway: or identity: in bundles.yaml)"
                 if i in imported
                 else f"{common.VOLUME_FILES}.{i} in config.yaml"
             )

@@ -54,8 +54,12 @@ install and dev `prepare`, `registrations.registration_stage()` runs first: it r
 and validates routes and client registrations into a temporary directory and
 writes nothing else. Then:
 
-1. `render.effective_config()` validates a component's config and adds the
-   derived `PUBLIC_HOSTNAME`.
+1. `render.effective_config()` adds the derived `PUBLIC_HOSTNAME`, the client
+   settings and the `ENVIRONMENT`/`MOUNTS` recipes to a config that is already
+   validated. `render.validate_component_config()` runs once, where the
+   config is assembled: `render.component_defaults()` in dev and
+   `init-config`, `deploy.install_checks()` for install and a bundle's
+   `validate` (before the user-manager query).
 2. `render.effective_documents()` returns the manifests as they will be
    installed, with whole-value placeholders replaced and public ConfigMap `data`
    composed by the shared substitution callback, and checks everything decidable from
