@@ -87,8 +87,9 @@ CLI for each reader. No lab scenario is needed.
 
 Status: **93.1 implemented and lab-verified 2026-12-13 (`normal-1ec3c1a`,
 `renamed-1ec3c1a`); 93.2 implemented and lab-verified 2026-12-13
-(`normal-6030f08`, `renamed-6030f08`, `whoami-6030f08`); 93.3 implemented, the full lab
-matrix outstanding** (product owner, 2026-12-13: approved the corrected
+(`normal-6030f08`, `renamed-6030f08`, `whoami-6030f08`); 93.3 implemented and
+lab-verified 2026-12-14 (the full matrix of `acceptance/RESULTS.md`, ten runs
+on `92893e4`, all CLEAN PASS); backlog 93 is complete** (product owner, 2026-12-13: approved the corrected
 specification below, including the parts 93.1–93.3 and their order). Findings
 from an independent maintainability review of `deployment/deploy.py` and
 `deployment/render.py`, each checked again against `main` at `1c98e2b`

@@ -32,42 +32,35 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--identity-only` | `identity-b296b84` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-6030f08` | 61 | CLEAN PASS |
-| normal | `normal-6030f08` | 132 | CLEAN PASS |
-| `--first-app app2` | `app2-b296b84` | 118 | CLEAN PASS |
-| `--help-only` | `help-b296b84` | 46 | CLEAN PASS |
-| `--platform-help-only` | `platform-help-b296b84` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-6030f08` | 56 | CLEAN PASS |
+| `--identity-only` | `identity-92893e4` | 58 | CLEAN PASS |
+| `--whoami` | `whoami-92893e4` | 61 | CLEAN PASS |
+| normal | `normal-92893e4` | 132 | CLEAN PASS |
+| `--first-app app2` | `app2-92893e4` | 118 | CLEAN PASS |
+| `--help-only` | `help-92893e4` | 46 | CLEAN PASS |
+| `--platform-help-only` | `platform-help-92893e4` | 25 | CLEAN PASS |
+| `--renamed-product` | `renamed-92893e4` | 56 | CLEAN PASS |
 
-The normal, `--renamed-product` and `--whoami` runs are on `6030f08`
-(branch `claude/blissful-johnson-mkapz5`, backlog 93.2; merged unchanged to
-`main` as `3645860`), 2026-12-13, clean detached checkout, run one after the
-other, each after the harness's reset; Oracle Linux Server 9.8 and Podman
-5.8.2 in every run's report, no failed or skipped step. Their step counts
-equal the previous runs' (normal 132 as on `1ec3c1a`, `--renamed-product`
-56 as on `1ec3c1a`, `--whoami` 61 as on `4355031`). Since `1ec3c1a` the
-product changed in `deployment/deploy.py`, `deployment/render.py` and
-`deployment/validation.py` (backlog 93.2, below); the harness changed only
-the `render.materialize` call in `acceptance/init_secret_test.py`. Local
-checks on `6030f08`: `python3 tests/run.py all` 827 OK (1 skipped);
-`acceptance` unit tests 361, all OK except `test_versionless`'s Git-absent
-test, which this build machine's sandbox blocks; ruff, pyright, vermin and
-ShellCheck findings identical to `192fad1`.
-
-The other seven runs (four above, `--status-retry` and both `--rpm-manual`
-runs below) are on `b296b84` (`main`, merge of backlogs 88 and 89 and the
-backlog-reference comment cleanup, tools 0.3.9), 2026-12-12, clean detached
-checkout, run one after the other, each after the harness's reset.
-Oracle Linux Server 9.8 and Podman 5.8.2 in every run's `EVIDENCE.md`; no
-failed or skipped step. Step counts equal those of the previous batch
-(`01e4ded`). Local checks on `b296b84`: `python3 tests/run.py all`
-800 tests OK (38 skipped); `acceptance` unit tests 342 OK (1 skipped).
-Contributor checks (ruff, pyright and vermin in a temporary venv with the
-current releases of the tools): ruff 13 findings, pyright 33 errors and
-vermin's minimum 3.7 against the target 3.6, all identical to the same
-commands on `f4dfd69`, so no regression but not clean; ShellCheck is not
-installed on the build machine and was not run.
+All ten runs of the matrix (these seven, `--status-retry` and both
+`--rpm-manual` runs below) are on `92893e4` (branch
+`claude/charming-fermat-7icb06`, backlog 93.3 with its review fix), reported
+2026-12-14, clean detached checkout, run one after the other, each after the
+harness's reset, stopping at the first run that was not CLEAN PASS (none
+was). Oracle Linux Server 9.8 and Podman 5.8.2 in every run's report; no
+failed or skipped step. Every step count equals the previous run of the same
+scenario (on `6030f08` or `b296b84`; since `b296b84` also backlogs 92 part 1,
+93.1 and 93.2 changed the product). Since `6030f08` the product changed only
+in `deployment/deploy.py` and `deployment/validation.py` (backlog 93.3,
+below); the harness did not change. For these runs only each `REPORT.md`
+(verdict, steps, OS and Podman versions) was collected, not the step logs:
+where a section below quotes a step's output, the quote is what the step
+asserts (it fails otherwise) or is marked with the earlier run whose log it
+comes from, and is not evidence for `92893e4`. Local checks on `92893e4`:
+`python3 tests/run.py all` 830 OK (1 skipped); `python3 tests/run.py platform
+--isolate` 755 OK; `acceptance` unit tests 361, all OK except
+`test_versionless`'s Git-absent test, which the build machine's sandbox
+blocks (1 skipped); ruff (14), ruff format, pyright (33), vermin (minimum 3.7,
+`tests/platform_tests/test_rpms.py`) and ShellCheck (16) findings identical
+to `1bd679a`.
 
 The steps these runs share with the previous batch ran unchanged and passed
 again; what each of them shows is described with the steps in
@@ -94,15 +87,18 @@ Not covered by the lab (product and harness tests only):
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--status-retry` | `status-retry-b296b84` | 119 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-b296b84` | 63 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-b296b84` | 64 | CLEAN PASS |
+| `--status-retry` | `status-retry-92893e4` | 119 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-92893e4` | 63 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-92893e4` | 64 | CLEAN PASS |
 
-All on `b296b84`, same OS and Podman as above. The `--host-setup` scenario
+All on `92893e4`, same OS and Podman as above. The `--host-setup` scenario
 was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
 `docs/PRODUCTION-INSTALL.md` (P1 with fapolicyd as the lab VM has it, P2
 with `strict_fapolicyd: true`; P2 has one extra step, `06-fapolicyd-p2`).
-Both published and installed `myproduct-tools-0.3.9-1` (`rpm -q` after the
+The tools and the manual are unchanged since `b296b84`; the observations in
+the rest of this paragraph come from the step logs of `rpm-manual-b296b84`
+and `rpm-manual-p2-b296b84` (git history), whose steps all passed again on
+`92893e4`. Both published and installed `myproduct-tools-0.3.9-1` (`rpm -q` after the
 reinstall step `10-manual-tools-version`); both passed "no FANOTIFY/AVC
 events since run start" in the audit step, the release-protection probe, the
 erase guard, upgrade with an interruption and a resume in a new login, the
@@ -120,7 +116,10 @@ message is not operator-friendly: with the tools module removed,
 symptom and its `dnf reinstall` remedy). Not covered: mounting a medium,
 the restart after newer tools.
 
-## Backlog 89 and 90 in `normal-6030f08`
+## Backlog 89 and 90 in `normal-92893e4`
+
+The steps below passed on `92893e4`; the image tags, messages and outputs
+quoted in them come from the step logs of `normal-6030f08` (git history).
 
 The plain dev steps (`03-dev-up`, `03-dev-e2e`, `03-dev-seed`) use the
 demo's `VERSION` files. After `03-dev-down`, the seven backlog 90 steps
@@ -162,7 +161,7 @@ covered by the lab: an invalid or linked `VERSION` (product tests only),
 and the bundle side without `VERSION` (product tests only; the lab builds
 with `VERSION` files and `--version`).
 
-## Backlog 92 part 1 in `normal-6030f08` and `whoami-6030f08`
+## Backlog 92 part 1 in `normal-92893e4` and `whoami-92893e4`
 
 `03-dev-up` (both runs) and `03-versionless-dev-up` (normal) check
 `build/versions/` after `./dev/dev.sh up` with
@@ -180,14 +179,20 @@ Not covered by the lab (product tests only): a missing or invalid label
 Part 2 (bundles) is not implemented, and the revision and time label
 formats of the real offline builds are not checked.
 
-## Backlog 93.1 and 93.2 in `normal-6030f08`, `renamed-6030f08` and `whoami-6030f08`
+## Backlog 93 in all ten runs on `92893e4`
 
 93.1 moves configuration validation to one owner per path; 93.2 removes
 `check_manifests`, checks the selected Secret keys once before the first
 change (with a recheck in `render.materialize`, because the files can change
 during the operation) and serializes the manifests once, in dev after the
 configuration and before the import archives and `build/install.yaml`, in
-install before `podman load`. Neither adds a lab step. The lab evidence is
+install before `podman load`. 93.3 passes the one installed component's
+effective config and documents directly through install, reads the release
+descriptor and selects the installation root once per command, checks the
+Quadlet templates once before the user-manager query and renders the unit's
+template again before secret generation. None of the three adds a lab step;
+93.3 changes the production install every scenario uses, so it ran the full
+matrix. The lab evidence is
 that every path that reads, validates, renders and serializes component
 manifests ran unchanged and passed on real Podman: dev `validate`,
 `prepare` and `up` for the demo (`03-dev-up`, `03-dev-whoami-e2e`), the
@@ -199,19 +204,31 @@ redeploy of orders (`09-redeploy-orders`), the renamed inventory release
 without a route or a client (`10-install-inventory-without-registrations`),
 and in `--whoami` the API registration, the ENVIRONMENT rotation and
 pending steps, the variables and the MOUNTS release (`06-whoami-*`,
-`10-environment-*`, `10-variables*`, `10-mounts*`).
+`10-environment-*`, `10-variables*`, `10-mounts*`). For 93.3 also every
+production install, upgrade, retry and uninstall of the other seven runs:
+the Identity builds and the interrupted build 42 (`--identity-only`), the
+interrupted and resumed install and `init-config`/`install`/`uninstall`
+through the runtime command under fapolicyd P1 and P2 (`--rpm-manual`), the
+status retry (`--status-retry`) and the install orders of `--first-app
+app2`, `--help-only` and `--platform-help-only`.
 
 Not covered by the lab (product tests only): the `config/dev.yaml` refusal
 of a `SECRET_FILES` or `VOLUME_FILES` value that is not a map, the
 sanitized message for a YAML constructor error, a component file that
 disappears between validation and dev `prepare`'s writes, a selected Secret
 key removed after the first check (`SelectedKeyRecheckTests`), and a
-manifest that cannot be serialized (`test_validation_order.py`).
+manifest that cannot be serialized (`test_validation_order.py`), and (93.3)
+a Quadlet template changed after the first check
+(`test_unit_template_changed_after_the_first_check_stops_before_generation`)
+or invalid at `init-config`, and the user-manager query for the selected
+root (`test_lifecycle_commands_query_the_user_manager_of_the_selected_root`).
 
 ## Backlog 88 in these runs (`--identity-only`)
 
-Identity `0.4.16-rc.2`, built on DEV (re-verified on `b296b84`; commits
-of the two builds in this run `34934a3` and `fa7079d`):
+Identity `0.4.16-rc.2`, built on DEV. All steps below passed on `92893e4`;
+the commits, messages and outputs quoted come from the step logs of
+`identity-b296b84` (git history; commits of its two builds `34934a3` and
+`fa7079d`):
 
 1. Build 41 and then build 42 of the same version, each from its own commit (`10-identity-build-41`, `-42`); each bundle's
    `identity_version.txt` named its own commit's hash. Each was wrapped with
