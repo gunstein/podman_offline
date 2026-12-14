@@ -44,13 +44,13 @@ def build_upgrade(source, version, revision, product):
             cwd=str(release),
             check=True,
         )
-        # Build 1 of the new version (backlog 88).
-        name = product + "-app1-" + version + "-1-offline.tar.gz"
-        (source / "dist").mkdir(exist_ok=True)
-        for suffix in ("", ".sha256", ".asc"):
-            artifact = release / "dist" / (name + suffix)
-            if suffix != ".asc" or artifact.exists():
-                shutil.copy2(str(artifact), str(source / "dist" / artifact.name))
+        # Build 1 of the new version (backlog 88), beside the source's RPMs
+        # with its content record, as one build machine's dist/rpm/ holds it.
+        name = product + "-app1-" + version + "-1-" + version + "-1.noarch.rpm"
+        (source / "dist/rpm").mkdir(parents=True, exist_ok=True)
+        for suffix in ("", ".bundle.sha256"):
+            artifact = release / "dist/rpm" / (name + suffix)
+            shutil.copy2(str(artifact), str(source / "dist/rpm" / artifact.name))
     print("PASS: isolated app1 SQL upgrade; source checkout unchanged")
 
 

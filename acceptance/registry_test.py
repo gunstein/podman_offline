@@ -9,7 +9,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -19,13 +18,16 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "docker.io/library/busybox:1.37.0"
 SERVER = "docker.io/library/registry:3.0.0"
-# The fixture is a one-component catalog product; its bundle root and archive
-# name follow <product>-<component>-<version>-<build> (bundle.py).
+# The fixture is a one-component catalog product; its release and RPM names
+# follow <product>-<component>-<version>-<build> (bundle.py).
 COMPONENT = "registry"
 RELEASE = "myproduct-" + COMPONENT + "-0.0.0-1"
+RPM = "dist/rpm/" + RELEASE + "-0.0.0-1.noarch.rpm"
+# PROD receives only the release's images and their checksums (registry-offline).
+IMAGES = "registry-images"
 # The fixture is not a Git checkout, so the build is given a hash. Build 1 is
-# the archive PROD installs; the expected pull failures use build 2, because
-# one build number is published once (backlog 88) and they publish nothing.
+# the build whose images PROD loads; the expected pull failures use build 2,
+# so they never touch build 1's record (backlog 88) and they build nothing.
 BUNDLE = ["python3", "bundle.py", "--build", "1", "--git-hash", "0000000"]
 FAILING_BUNDLE = ["python3", "bundle.py", "--build", "2", "--git-hash", "0000000"]
 MANIFEST = Path("components", COMPONENT, "manifests", "app.yaml")
@@ -179,6 +181,28 @@ def negative_bundle(fixture, image, env, log, label):
     print(f"PASS: expected {label} failure; no save/build fallback")
 
 
+def release_images(fixture):
+    """Read images.tar and images.txt from the built RPM; write SHA256SUMS beside them."""
+    images = fixture / IMAGES
+    images.mkdir()
+    for name in ("images.tar", "images.txt"):
+        member = "./var/lib/myproduct/releases/" + RELEASE + "/images/" + name
+        command(
+            [
+                "sh",
+                "-c",
+                'rpm2cpio "$1" | cpio --quiet -i --to-stdout "$2" > "$3"',
+                "sh",
+                fixture / RPM,
+                member,
+                images / name,
+            ]
+        )
+    sums, _ = command(["sha256sum", "images.tar", "images.txt"], cwd=images)
+    (images / "SHA256SUMS").write_text(sums)
+    return images
+
+
 def create_fixture(base):
     """Copy the product tooling and declare the one-component catalog product."""
     fixture = base / "registry-fixture"
@@ -188,12 +212,13 @@ def create_fixture(base):
     for name in (
         "deploy.sh",
         "bundle.py",
+        "rpms.py",
         "README.md",
         "dev/build-images.sh",
         "dev/pull-images.sh",
     ):
         shutil.copy2(ROOT / name, fixture / name)
-    for name in ("deployment", "scripts", "quadlet"):
+    for name in ("deployment", "scripts", "quadlet", "tools"):
         shutil.copytree(ROOT / name, fixture / name)
     (fixture / "bundles.yaml").write_text(
         yaml.safe_dump({"product": "myproduct", "components": [COMPONENT]})
@@ -331,10 +356,10 @@ def main(base, run):
         command(BUNDLE, cwd=fixture, env=env)
         check_operations(log, ["pull", "save"])
         registry_requests(container, since.strip())
-        with tarfile.open(str(fixture / "dist" / (RELEASE + "-offline.tar.gz"))) as tar:
-            member = tar.extractfile(RELEASE + "/images/images.txt")
-            image_names = member.read().decode() if member else ""
-        if image_names != image + "\n" or not image_exists(image):
+        images = release_images(fixture)
+        if (images / "images.txt").read_text() != image + "\n" or not image_exists(
+            image
+        ):
             raise RuntimeError("Registry name not preserved after download/save")
         log.write_text("")
         command(["bash", "dev/pull-images.sh"], cwd=fixture, env=env)

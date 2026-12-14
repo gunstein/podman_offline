@@ -106,8 +106,12 @@ class ComponentHarnessTests(unittest.TestCase):
         self.harness.upgrade()
         self.harness.transfer.assert_called_once_with("0.3.1")
 
-    def run_upgrade_build(self, corrupt=False):
-        """Run the real upgrade action against scoped fixture archives and Git/build stubs."""
+    def run_upgrade_build(self, missing=False):
+        """Run the real upgrade action against a fixture RPM and Git/build stubs.
+
+        The fixture RPM is a tar of its release tree; rpm2cpio and cpio
+        stand in to read it.
+        """
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "components/app1").mkdir(parents=True)
@@ -115,24 +119,21 @@ class ComponentHarnessTests(unittest.TestCase):
             build = source / "build-bundle.sh"
             build.write_text(
                 "#!/usr/bin/env bash\n"
-                "# Create only the three scoped upgrade archives for the test.\n"
+                "# Build only app1's RPM and its record, as ./build-bundle.sh does.\n"
                 "set -euo pipefail\n"
                 'test "$*" = "app1 --build 1"\n'
                 "version=$(cat components/app1/VERSION)\n"
                 "stage=$(mktemp -d)\n"
-                "for bundle in app1 app2 help; do\n"
-                '    release="myproduct-$bundle-$version-1"\n'
-                '    mkdir -p dist "$stage/$release/images"\n'
-                "    printf 'localhost/upgrade-fixture:1\\n' > \"$stage/$release/images/images.txt\"\n"
-                '    tar -czf "dist/$release-offline.tar.gz" -C "$stage" "$release"\n'
-                '    (cd dist && sha256sum "$release-offline.tar.gz" > "$release-offline.tar.gz.sha256")\n'
-                "done\n"
-                'rm -rf "$stage"\n'
+                'release="myproduct-app1-$version-1"\n'
+                'mkdir -p dist/rpm "$stage/$release/images"\n'
+                "printf 'localhost/upgrade-fixture:1\\n' > \"$stage/$release/images/images.txt\"\n"
                 + (
-                    "printf damaged >> dist/myproduct-app1-0.2.1-1-offline.tar.gz\n"
-                    if corrupt
-                    else ""
+                    ""
+                    if missing
+                    else 'tar -cf "dist/rpm/$release-$version-1.noarch.rpm" -C "$stage" "$release"\n'
+                    'echo record > "dist/rpm/$release-$version-1.noarch.rpm.bundle.sha256"\n'
                 )
+                + 'rm -rf "$stage"\n'
             )
             build.chmod(0o700)
             (source / "components/app1/files/sql").mkdir(parents=True)
@@ -165,12 +166,17 @@ class ComponentHarnessTests(unittest.TestCase):
                 .decode()
                 .strip()
             )
-            code = base.shell_code(REMOTE, function="release_file") + base.shell_code(
-                REMOTE, action="upgrade-bundle"
+            code = (
+                base.shell_code(REMOTE, function="release_rpm_file")
+                + base.shell_code(REMOTE, function="release_file")
+                + base.shell_code(REMOTE, action="upgrade-bundle")
             )
             result = subprocess.run(
                 ["bash", "-se"],
-                input="set -euo pipefail\nproduct_name=myproduct\nsrc="
+                input="set -euo pipefail\nproduct_name=myproduct\n"
+                'rpm2cpio() { cat "$1"; }\n'
+                'cpio() { local path=${*: -1}; tar -xOf - "${path#./var/lib/myproduct/releases/}"; }\n'
+                "src="
                 + str(source)
                 + "\nrequested_version=0.2.1\n"
                 + "revision="
@@ -198,23 +204,25 @@ class ComponentHarnessTests(unittest.TestCase):
                 ),
                 b"",
             )
-            self.assertFalse(
-                (source / "dist/myproduct-0.2.1-offline.tar.gz.sha256").exists()
-            )
+            # The RPM and its content record join the source's dist/rpm/.
+            if not missing:
+                self.assertEqual(
+                    sorted(p.name for p in (source / "dist/rpm").iterdir()),
+                    [
+                        "myproduct-app1-0.2.1-1-0.2.1-1.noarch.rpm",
+                        "myproduct-app1-0.2.1-1-0.2.1-1.noarch.rpm.bundle.sha256",
+                    ],
+                )
             return result
 
-    def test_upgrade_build_checks_scoped_app1_archive(self):
-        """Accept three scoped artifacts without requiring the obsolete monolithic filename."""
+    def test_upgrade_build_reads_the_images_from_app1s_rpm(self):
         result = self.run_upgrade_build()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("myproduct-app1-0.2.1-1-offline.tar.gz: OK", result.stdout)
         self.assertIn("localhost/upgrade-fixture:1", result.stdout)
 
-    def test_upgrade_build_bad_checksum_stops_before_image_list(self):
-        """Reject a damaged app1 upgrade before printing or transferring its image list."""
-        result = self.run_upgrade_build(corrupt=True)
+    def test_upgrade_build_without_its_rpm_stops_before_image_list(self):
+        result = self.run_upgrade_build(missing=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("FAILED", result.stdout)
         self.assertNotIn("localhost/upgrade-fixture:1", result.stdout)
 
     def test_sibling_change_stops_before_later_e2e(self):
@@ -626,7 +634,10 @@ class ComponentObservationTests(unittest.TestCase):
             # Backlog 69: the delivered RPM's inventory is the expectation;
             # its deployment/ files must be trusted through rpmdb.
             deliveries = home / "deliveries"
-            rpm = deliveries / "rpm-platform-0.4.3-1/myproduct-platform-0.4.3-1-0.4.3-1.noarch.rpm"
+            rpm = (
+                deliveries
+                / "rpm-platform-0.4.3-1/myproduct-platform-0.4.3-1-0.4.3-1.noarch.rpm"
+            )
             rpm.parent.mkdir(parents=True)
             rpm.write_bytes(b"rpm")
             dump = [str(path) + " 123 1700000000 " + "a" * 64 + " 0100644 root root 0 0 0 X"
@@ -668,7 +679,8 @@ class ComponentObservationTests(unittest.TestCase):
                     ["guest", "identity-siblings-before", "unused", "identity"],
                 ),
                 mock.patch.dict(
-                    os.environ, {"PRODUCT_ROOT": str(home), "DELIVERIES": str(deliveries)}
+                    os.environ,
+                    {"PRODUCT_ROOT": str(home), "DELIVERIES": str(deliveries)},
                 ),
             ):
                 self.assertEqual(code["observe"]()["trust"], sorted(rows))

@@ -313,30 +313,41 @@ class RegistryTests(unittest.TestCase):
                 return "2026-10-13T10:00:00Z\n", ""
             elif args in (registry.BUNDLE, registry.FAILING_BUNDLE):
                 assert cwd is not None and env is not None
-                image = yaml.safe_load((cwd / registry.MANIFEST).read_text())[
-                    "spec"
-                ]["containers"][0]["image"]
+                image = yaml.safe_load((cwd / registry.MANIFEST).read_text())["spec"][
+                    "containers"
+                ][0]["image"]
                 log = Path(env["REGISTRY_COMMAND_LOG"])
                 build = args[args.index("--build") + 1]
                 release = registry.RELEASE[: -len("-1")] + "-" + build
-                archive = cwd / "dist" / (release + "-offline.tar.gz")
-                if archive.exists():
-                    # bundle.py's guard: a build is published once.
-                    self.assertTrue(expected_failure)
-                    log.write_text("")
-                    return "", "ERROR: " + archive.name + " already exists\n"
+                # The stand-in RPM is a tar of its release tree.
+                rpm = cwd / "dist/rpm" / (release + "-0.0.0-" + build + ".noarch.rpm")
+                self.assertFalse(rpm.exists())  # Each build number once.
                 if "/acceptance/missing:" in image or not server.running:
                     self.assertTrue(expected_failure)
                     log.write_text("pull\n")
                     return "", "ERROR: Cannot pull " + image + "; check podman login\n"
                 cache.add(image)
                 log.write_text("pull\nsave\n")
-                archive.parent.mkdir(exist_ok=True)
-                listing = (image + "\n").encode()
-                with tarfile.open(str(archive), "w:gz") as tar:
-                    info = tarfile.TarInfo(release + "/images/images.txt")
-                    info.size = len(listing)
-                    tar.addfile(info, io.BytesIO(listing))
+                rpm.parent.mkdir(parents=True, exist_ok=True)
+                with tarfile.open(str(rpm), "w") as tar:
+                    for name, value in (
+                        ("images.txt", (image + "\n").encode()),
+                        ("images.tar", b"saved images"),
+                    ):
+                        info = tarfile.TarInfo(release + "/images/" + name)
+                        info.size = len(value)
+                        tar.addfile(info, io.BytesIO(value))
+            elif args[:2] == ["sh", "-c"] and "rpm2cpio" in args[2]:
+                # rpm2cpio | cpio of the stand-in RPM, into the named file.
+                self.assertTrue(args[4].endswith("/registry-fixture/" + registry.RPM))
+                member = args[5].split("/releases/", 1)[1]
+                with tarfile.open(args[4]) as tar:
+                    stream = tar.extractfile(member)
+                    assert stream is not None
+                    Path(args[6]).write_bytes(stream.read())
+            elif args[:1] == ["sha256sum"]:
+                assert cwd is not None
+                return "".join("0" * 64 + "  " + name + "\n" for name in args[1:]), ""
             elif args == ["bash", "dev/pull-images.sh"]:
                 assert env is not None
                 Path(env["REGISTRY_COMMAND_LOG"]).write_text("pull\n")
@@ -404,7 +415,12 @@ class RegistryTests(unittest.TestCase):
                 "python3",
                 "-B",
                 "-c",
-                "import bundle, json; print(json.dumps(bundle.manifest_images()))",
+                (
+                    "import bundle, json, rpms; from deployment import catalog; "
+                    "descriptor = catalog.source_descriptors(bundle.ROOT)['registry']; "
+                    "print(json.dumps([bundle.manifest_images(), "
+                    "rpms.rpm_file(dict(descriptor, build=1))]))"
+                ),
             ],
             cwd=str(fixture),
             capture_output=True,
@@ -412,15 +428,15 @@ class RegistryTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [image])
-        # The controller and PROD expect the archive bundle.py names.
+        # The copied bundle.py and rpms.py name the RPM registry_test.py reads.
+        self.assertEqual(
+            json.loads(result.stdout), [[image], registry.RPM[len("dist/rpm/") :]]
+        )
+        # The controller copies the images directory registry_test.py writes.
         root = Path(registry.__file__).parent
         self.assertIn(
-            '"' + registry.RELEASE + '-offline.tar.gz"',
+            '"/registry-fixture/' + registry.IMAGES + '/"',
             (root / "acceptance.py").read_text(),
-        )
-        self.assertIn(
-            "release=" + registry.RELEASE + "\n", (root / "remote.sh").read_text()
         )
 
 

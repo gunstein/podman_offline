@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import tarfile
 import tempfile
 import types
 import unittest
@@ -188,10 +189,22 @@ class InitSecretHarnessTests(unittest.TestCase):
             root = Path(directory)
             stub = root / "bin/podman"
             stub.parent.mkdir()
+            tests = Path(__file__).resolve().parents[1] / "tests"
+            prelude = (
+                "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
+                f"sys.path[:0] = [{str(tests.parent)!r}, {str(tests)!r}]\n"
+                "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
+            )
             stub.write_text(
-                "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\nif sys.argv[1] == 'save': Path(sys.argv[sys.argv.index('-o')+1]).write_bytes(b'archive')\n"
+                prelude + "if sys.argv[1] == 'save':\n"
+                "    write_image_archive(Path(sys.argv[sys.argv.index('-o') + 1]),\n"
+                "                        {image: image for image in sys.argv[5:]})\n"
             )
             stub.chmod(0o755)
+            # rpmbuild stands in first on PATH: the RPM is a tar of its tree.
+            rpmbuild = stub.parent / "rpmbuild"
+            rpmbuild.write_text(prelude + "stand_in_rpmbuild(sys.argv)\n")
+            rpmbuild.chmod(0o755)
             runtime = root / "runtime"
             runtime.mkdir()
             calls, observed = [], []
@@ -208,6 +221,13 @@ class InitSecretHarnessTests(unittest.TestCase):
                     return types.SimpleNamespace(
                         returncode=0, stdout="systemd 252\n", stderr=""
                     )
+                if arguments[:2] == ["sh", "-c"] and "rpm2cpio" in arguments[2]:
+                    # cpio -idm of the stand-in RPM: the release under var/lib.
+                    releases = Path(arguments[5]) / "var/lib/fixture/releases"
+                    releases.mkdir(parents=True)
+                    with tarfile.open(arguments[4]) as rpm:
+                        rpm.extractall(str(releases), filter="data")
+                    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
                 if arguments[0].endswith("/deploy.sh") or (
                     arguments[2:3] and arguments[2].endswith("/bundle.py")
                 ):

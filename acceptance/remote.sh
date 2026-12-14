@@ -1182,10 +1182,35 @@ runtime_completed() {
     printf '%s\n' "$output"
     [[ $status == 0 ]] || { echo "FAIL: $product_name $* exited $status"; exit 1; }
 }
-# A file of a built release, read from its archive: <dist> <release> <path>.
-# The build's staging directory is private to it and removed.
+# The one RPM of a built release in <dist>/rpm/: <dist> <release>.
+release_rpm_file() {
+    local files=("$1/rpm/$2-"*.noarch.rpm)
+    [[ ${#files[@]} == 1 && -f ${files[0]} ]] || { echo "FAIL: no single RPM of $2 in $1/rpm" >&2; return 1; }
+    printf '%s\n' "${files[0]}"
+}
+# A file of a built release, read from its RPM: <dist> <release> <path>.
+# The build's staging directory is private to it and removed; DEV has
+# rpm2cpio and cpio with rpm-build (the clone action).
 release_file() {
-    tar -xzOf "$1/$2-offline.tar.gz" "$2/$3"
+    local rpm content
+    rpm=$(release_rpm_file "$1" "$2") || return 1
+    content=$(rpm2cpio "$rpm" | cpio --quiet -i --to-stdout "./var/lib/$product_name/releases/$2/$3") || return 1
+    [[ -n $content ]] || { echo "FAIL: $3 is missing from $rpm" >&2; return 1; }
+    printf '%s\n' "$content"
+}
+# The release RPMs of a delivery directory, one file name a line; the tools
+# RPM must be there too (backlog 95.3).
+delivered_releases() {
+    local path name tool_rpms=0
+    for path in "$1"/*; do
+        name=${path##*/}
+        if [[ $name =~ ^"$product_name"-tools-[0-9]+\.[0-9]+\.[0-9]+-1\.noarch\.rpm$ ]]; then
+            tool_rpms=$((tool_rpms + 1))
+        else
+            printf '%s\n' "$name"
+        fi
+    done
+    [[ $tool_rpms == 1 ]] || { echo "FAIL: no single tools RPM in $1" >&2; return 1; }
 }
 # The Name of the one installed release package of a component: it must be
 # <product>-<component>-<version>-<build>, with its Version the version (~ for
@@ -1209,7 +1234,7 @@ expect_refusal() {
 case "$action" in
 readiness)
     profile
-    for command in bash podman python3 openssl curl tar sha256sum timeout gpg gpgv; do command -v "$command"; done
+    for command in bash podman python3 openssl curl tar sha256sum timeout; do command -v "$command"; done
     sudo -n true
     python3 -c 'import yaml'
     test -d "${XDG_RUNTIME_DIR:?}"
@@ -1293,6 +1318,10 @@ clone)
     test -z "$output"
     git rev-parse HEAD
     cat components/app1/VERSION
+    # DEV is the build machine: ./build-bundle.sh wraps each release in an
+    # RPM (backlog 95.3), and release_file reads it with rpm2cpio and cpio.
+    command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
+    command -v rpmbuild rpm2cpio cpio
     ;;
 unit) cd "$src"; python3 -B tests/run.py all;;
 status-retry)
@@ -1523,7 +1552,7 @@ renamed-generate)
     (cd "$src" && python3 acceptance/secret_templates_test.py && python3 acceptance/init_secret_test.py)
     # Only YAML, descriptors and runtime settings change; deploy code stays as checked out.
     python3 "$src/acceptance/renamed_product.py" generate "$src" "$renamed"
-    for path in deployment bundle.py dev scripts quadlet deploy.sh build-bundle.sh; do
+    for path in deployment bundle.py rpms.py tools dev scripts quadlet deploy.sh build-bundle.sh; do
         diff -r -x __pycache__ "$src/$path" "$renamed/$path"
     done
     echo 'PASS: generic deploy, bundle, dev and script files are identical to the source'
@@ -1563,7 +1592,7 @@ renamed-dev-down)
     output=$(podman pod ps -q)
     test -z "$output"
     ;;
-bundle-list) cat "$src/dist/current-bundles.txt";;
+bundle-list) delivered_releases "$src/dist/delivery";;
 whoami-environment)
     # Backlog 85: the demo's environment file with app3's registration, on
     # the target as the runtime account (the manual's step 6).
@@ -1788,17 +1817,18 @@ if __name__ == "__main__":
         raise SystemExit("FAIL: " + (str(error) if isinstance(error, RuntimeError) else "registration files unreadable"))
 WHOAMI_API
     ;;
-renamed-bundle-list) cat "$renamed/dist/current-bundles.txt";;
+renamed-bundle-list) delivered_releases "$renamed/dist/delivery";;
 renamed-bundle)
     cd "$renamed"
     # The generated tree is no Git checkout: its builds record $src's hash.
     ./build-bundle.sh --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)"
+    releases=$(delivered_releases dist/delivery)
     while IFS= read -r name; do
-        [[ $name =~ ^"$product_name"-(gateway|login-service|orders|inventory|manual)-[0-9]+\.[0-9]+\.[0-9]+-1-offline\.tar\.gz$ ]]
-        (cd dist && sha256sum -c "$name.sha256")
-    done < dist/current-bundles.txt
-    test "$(wc -l < dist/current-bundles.txt)" = 5
-    cat dist/current-bundles.txt
+        [[ $name =~ ^"$product_name"-(gateway|login-service|orders|inventory|manual)-([0-9]+\.[0-9]+\.[0-9]+)-1-([0-9]+\.[0-9]+\.[0-9]+)-1\.noarch\.rpm$ ]]
+        [[ ${BASH_REMATCH[2]} == "${BASH_REMATCH[3]}" ]]
+        rpm -qp --queryformat '%{NAME} %{VERSION} %{RELEASE}\n' "dist/delivery/$name"
+    done <<< "$releases"
+    test "$(wc -l <<< "$releases")" = 5
     ;;
 renamed-remove-manual)
     # Documented removal: dev down first (done), then drop the catalog entry and directory.
@@ -1825,10 +1855,11 @@ REMOVE_MANUAL
     ./dev/dev.sh down
     # Build 1 of each version is already built: the next product build is 2.
     ./build-bundle.sh --build 2 --git-hash "$(git -C "$src" rev-parse --short HEAD)"
-    test "$(wc -l < dist/current-bundles.txt)" = 4
-    if grep -q manual dist/current-bundles.txt; then echo 'FAIL: manual still in the product' >&2; exit 1; fi
-    ls dist/"$product_name"-manual-*-offline.tar.gz
-    echo 'PASS: manual removed from dev and new bundles; its earlier archive is retained'
+    releases=$(delivered_releases dist/delivery)
+    test "$(wc -l <<< "$releases")" = 4
+    if grep -q manual <<< "$releases"; then echo 'FAIL: manual still in the product' >&2; exit 1; fi
+    ls dist/rpm/"$product_name"-manual-*.noarch.rpm
+    echo 'PASS: manual removed from dev and the new delivery; its earlier RPM is retained'
     ;;
 renamed-inventory-drop)
     # A newer inventory release without a route or a client. The catalog derives
@@ -1853,8 +1884,9 @@ pathlib.Path("components/inventory/VERSION").write_text(f"{major}.{minor}.{int(p
 DROP_REGISTRATIONS
     rm components/inventory/route.conf components/inventory/client.yaml
     ./build-bundle.sh inventory --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)" >&2
-    name="$product_name-inventory-$(cat components/inventory/VERSION)-1-offline.tar.gz"
-    (cd dist && sha256sum -c "$name.sha256" >&2)
+    version=$(cat components/inventory/VERSION)
+    name="$product_name-inventory-$version-1-$version-1.noarch.rpm"
+    test "$(delivered_releases dist/delivery)" = "$name"
     echo "$name"
     ;;
 renamed-registrations-removed)
@@ -1962,12 +1994,9 @@ if requirement != expected:
     raise SystemExit(f"FAIL: app1's recorded Identity range is {requirement}, expected {expected}")
 print("PASS: app1 requires Identity " + requirement["min"] + " up to " + requirement["before"])
 IDENTITY_RANGE
-    cd dist
-    sha256sum -c ./*.sha256
-    cd ..
-    while read -r archive; do
-        release_file dist "${archive%-offline.tar.gz}" images/images.txt
-    done < dist/current-bundles.txt
+    while IFS= read -r name; do
+        release_file dist "$(rpm -qp --queryformat '%{NAME}' "dist/delivery/$name")" images/images.txt
+    done < <(delivered_releases dist/delivery)
     ;;
 upgrade-bundle)
     cd "$src"
@@ -1976,30 +2005,25 @@ upgrade-bundle)
     [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
     # VERSION and the reference SQL change only inside the isolated build checkout.
     python3 acceptance/seed_upgrade.py "$src" "$requested_version" "$revision" "$product_name"
-    (cd dist && sha256sum -c "$product_name-app1-$requested_version-1-offline.tar.gz.sha256")
     release_file dist "$product_name-app1-$requested_version-1" images/images.txt
     ;;
 help-upgrade-bundle|platform-upgrade-bundle|identity-upgrade-bundle|app3-upgrade-bundle|identity-other-content)
     cd "$src"
     [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
     # identity-other-content: Identity with another payload under a build
-    # number already built, into a separate dist/ (a clean build job).
-    release_dist="$src/dist"
+    # number already built: the build refuses it (dist/rpm/ records each
+    # build's content).
     kind=$bundle
-    if [[ $action == identity-other-content ]]; then
-        release_dist=$(mktemp -d)
-        kind=identity
-    fi
+    if [[ $action == identity-other-content ]]; then kind=identity; fi
     export HELP_RELEASE_VERSION="$requested_version" RELEASE_BUILD="$build" RELEASE_KIND="$kind" \
-        SOURCE_REVISION="$revision" RELEASE_DIST="$release_dist" RELEASE_ACTION="$action"
+        SOURCE_REVISION="$revision" RELEASE_ACTION="$action"
     python3 - <<'HELP_BUILD'
 import os
-import shutil
 import subprocess
-import tarfile
 import tempfile
 from pathlib import Path
 import bundle
+import rpms
 import yaml
 
 version = os.environ["HELP_RELEASE_VERSION"]
@@ -2053,42 +2077,38 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
                     "commit", "-q", "--allow-empty", "-am", "acceptance " + kind + " " + version + " build " + build], check=True)
     bundle.ROOT = release
     bundle.STAGE = source / "build/help-upgrade"
-    bundle.DIST = release / "dist"
+    # The source's dist/: one build machine's dist/rpm/ with every build's record.
+    bundle.DIST = source / "dist"
+    other_content = os.environ["RELEASE_ACTION"] == "identity-other-content"
     # The ordinary component-only build: ./build-bundle.sh <kind> --build <n> --version <kind>=<version>.
-    (archive,) = bundle.build([kind], build=build, versions={kind: version})
-    # The stamp names this build's own commit (the build read it from the checkout).
-    head = subprocess.run(["git", "-C", str(release), "rev-parse", "--short=8", "HEAD"],
-                          stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.strip()
-    root = archive.name[: -len("-offline.tar.gz")]
-    with tarfile.open(str(archive)) as tar:
-        member = tar.extractfile(root + "/" + kind + "_version.txt")
-        stamp = member.read().decode().splitlines()[0] if member else ""
-    if stamp != version + "." + head:
-        raise SystemExit("FAIL: " + kind + "_version.txt names " + stamp + ", not " + version + "." + head)
-    target = Path(os.environ["RELEASE_DIST"])
-    target.mkdir(exist_ok=True)
-    for path in (archive, Path(str(archive) + ".sha256")):
-        shutil.copy2(str(path), str(target / path.name))
+    try:
+        (rpm,) = bundle.build([kind], build=build, versions={kind: version})
+    except rpms.RpmError as error:
+        if not other_content or "already exists with other content; one build has one content" not in str(error):
+            raise
+        print("PASS: other content under " + kind + " " + version + " build " + build + " refused: " + str(error))
+    else:
+        if other_content:
+            raise SystemExit("FAIL: other content under " + kind + " " + version + " build " + build + " was built")
+        # The stamp names this build's own commit (the build read it from the checkout).
+        head = subprocess.run(["git", "-C", str(release), "rev-parse", "--short=8", "HEAD"],
+                              stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.strip()
+        product = yaml.safe_load((release / "bundles.yaml").read_text())["product"]
+        name = product + "-" + kind + "-" + version + "-" + build
+        member = "./var/lib/" + product + "/releases/" + name + "/" + kind + "_version.txt"
+        stamp = subprocess.run(["sh", "-c", 'rpm2cpio "$1" | cpio --quiet -i --to-stdout "$2"', "sh", str(rpm), member],
+                               stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split("\n")[0]
+        if stamp != version + "." + head:
+            raise SystemExit("FAIL: " + kind + "_version.txt names " + stamp + ", not " + version + "." + head)
 
 HELP_BUILD
-    (cd "$release_dist" && sha256sum -c "$product_name-$kind-$requested_version-$build-offline.tar.gz.sha256")
-    stamp=$(tar -xzOf "$release_dist/$product_name-$kind-$requested_version-$build-offline.tar.gz" \
-        "$product_name-$kind-$requested_version-$build/${kind}_version.txt")
-    [[ $stamp =~ ^"$requested_version".[0-9a-f]{4,40}$'\n'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$ ]] \
-        || { echo "FAIL: unexpected ${kind}_version.txt"; exit 1; }
-    printf '%s\n' "$stamp"
-    if [[ $action == identity-other-content ]]; then
-        # dist/rpm/ is the publication record: other content under build
-        # $build of Identity $requested_version is refused.
-        expect_refusal ./build-rpms.sh "$release_dist/$product_name-identity-$requested_version-$build-offline.tar.gz"
-        grep -Fq "already exists with other content; one build has one content" <<< "$refusal_output"
-        # The bundle step refuses the same build number in its own dist/.
-        expect_refusal ./build-bundle.sh identity --build "$build" --version "identity=$requested_version"
-        grep -Fq "already exists: one build number has one content" <<< "$refusal_output"
-        rm -rf -- "$release_dist"
-        echo "PASS: other content under Identity $requested_version build $build refused"
-    else
-        release_file "$release_dist" "$product_name-$kind-$requested_version-$build" images/images.txt
+    if [[ $action != identity-other-content ]]; then
+        release="$product_name-$kind-$requested_version-$build"
+        stamp=$(release_file dist "$release" "${kind}_version.txt")
+        [[ $stamp =~ ^"$requested_version".[0-9a-f]{4,40}$'\n'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$ ]] \
+            || { echo "FAIL: unexpected ${kind}_version.txt"; exit 1; }
+        printf '%s\n' "$stamp"
+        release_file dist "$release" images/images.txt
     fi
     ;;
 help-upgrade|platform-upgrade|identity-upgrade)
@@ -2504,56 +2524,14 @@ publish-release)
     cat "$base/version-$bundle"
     ;;
 registry-offline)
-    # acceptance/registry_test.py RELEASE: the one-component fixture's bundle root.
-    release=myproduct-registry-0.0.0-1
+    # acceptance/registry_test.py: the images of the one-component fixture's
+    # release, read from its RPM on DEV, with their checksums; this fixture
+    # consumes only images, so nothing of the release is executed here.
     cd "$base/registry"
-    sha256sum -c "$release-offline.tar.gz.sha256"
-    # Even an unprivileged checksum reader cannot open untrusted Python under
-    # fapolicyd. Verify every member from compressed archive streams instead.
-    python3 - "$release" <<'REGISTRY_CHECKSUMS'
-import hashlib
-from pathlib import PurePosixPath
-import re
-import sys
-import tarfile
-
-root = sys.argv[1]
-with tarfile.open(root + "-offline.tar.gz", "r:gz") as archive:
-    members = archive.getmembers()
-    names = [member.name for member in members]
-    if len(names) != len(set(names)) or any(
-        not (member.isdir() or member.isreg()) or member.issparse()
-        or not re.fullmatch(r"[A-Za-z0-9_+@./-]+", member.name)
-        or any(part in ("", ".", "..") for part in member.name.split("/"))
-        or PurePosixPath(member.name).parts[0] != root
-        for member in members
-    ):
-        raise SystemExit("FAIL: unsafe registry fixture archive")
-    expected = {}
-    with archive.extractfile(root + "/checksums.sha256") as checksums:
-        for line in checksums.read().decode("utf-8").splitlines():
-            match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
-            if match is None or match.group(2) in expected:
-                raise SystemExit("FAIL: invalid registry fixture checksum list")
-            expected[match.group(2)] = match.group(1)
-    observed = {}
-    for member in members:
-        if not member.isreg() or member.name == root + "/checksums.sha256":
-            continue
-        digest = hashlib.sha256()
-        with archive.extractfile(member) as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-        observed[str(PurePosixPath(member.name).relative_to(root))] = digest.hexdigest()
-    if expected != observed:
-        raise SystemExit("FAIL: registry fixture checksum inventory mismatch")
-print("PASS: complete registry fixture checksums verified from archive streams")
-REGISTRY_CHECKSUMS
-    # This fixture consumes only images; never extract or execute its Python.
-    tar xzf "$release-offline.tar.gz" -- \
-        "$release/images/images.tar" "$release/images/images.txt"
-    as_product podman load -i /dev/stdin < "$release/images/images.tar"
-    image=$(cat "$release/images/images.txt")
+    sha256sum -c SHA256SUMS
+    test "$(awk '{print $2}' SHA256SUMS | sort | tr '\n' ' ')" = 'images.tar images.txt '
+    as_product podman load -i /dev/stdin < images.tar
+    image=$(cat images.txt)
     [[ $image =~ ^127\.0\.0\.1:[0-9]+/acceptance/busybox:1\.37\.0$ ]]
     as_product podman image exists "$image"
     as_product podman images --format '{{.Repository}}:{{.Tag}}'
@@ -3526,12 +3504,17 @@ audit|audit-check|launch-audit-check)
     test "$diagnostic_status" = 0
     ;;
 rpms)
-    # Backlog 69 WP2: release RPMs of two components and the tools RPM from the
-    # bundles just built. DEV is the build machine and may install rpm-build.
-    command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
+    # Backlog 69 WP2: a delivery of two components and the tools RPM. The
+    # bundle step built build 1 of both from this checkout: the same content
+    # again, so ./build-bundle.sh reuses their RPMs (backlog 95.3).
     cd "$src"
     help=$(cat components/help/VERSION) platform=$(cat components/platform/VERSION)
-    ./build-rpms.sh "dist/$product_name-platform-$platform-1-offline.tar.gz" "dist/$product_name-help-$help-1-offline.tar.gz"
+    output=$(./build-bundle.sh platform help --build 1 2>&1)
+    printf '%s\n' "$output"
+    for release in "$product_name-platform-$platform-1-$platform-1" "$product_name-help-$help-1-$help-1"; do
+        grep -Fqx "[OK] dist/rpm/$release.noarch.rpm (built before, same content)" <<< "$output" \
+            || { echo "FAIL: $release was not reused" >&2; exit 1; }
+    done
     # The delivery (backlog 85): exactly these two release RPMs and the tools.
     test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$help-1-$help-1.noarch.rpm $product_name-platform-$platform-1-$platform-1.noarch.rpm $product_name-tools-$(cat tools/VERSION)-1.noarch.rpm "
     ls -l dist/delivery
@@ -3558,30 +3541,25 @@ admin-erase-guard)
     echo "PASS: plain dnf remove and rpm -e refused; packages intact"
     ;;
 release-rpm)
-    # Backlog 69: the RPM of one built bundle, beside the others in dist/rpm,
-    # and the tools RPM of the same tree, as a supplier would deliver them:
-    # dist/release-<bundle>-<version>-<build>/ holds exactly those two
-    # (backlog 85; dist/rpm also keeps earlier RPMs and their .bundle.sha256
-    # records). ./build-rpms.sh wraps exactly this archive (backlog 88), or
-    # reuses its RPM, and refuses other content under the same build.
-    command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
-    archive="$product_name-$bundle-$requested_version-$build-offline.tar.gz"
+    # Backlog 69: the RPM of one built release from dist/rpm/, where its
+    # build put it, and the tools RPM of the same tree, as a supplier would
+    # deliver them: dist/release-<bundle>-<version>-<build>/ holds exactly
+    # those two (backlog 85; dist/rpm also keeps earlier RPMs and their
+    # .bundle.sha256 records). Deliveries that mix builds are assembled from
+    # dist/rpm/ (backlog 95 decision 8).
+    rpm_version=${requested_version//-/\~}
+    rpm_name="$product_name-$bundle-$requested_version-$build-$rpm_version-$build.noarch.rpm"
     tree=$src
-    if [[ -f $renamed/dist/$archive ]]; then tree=$renamed; fi
+    if [[ -f $renamed/dist/rpm/$rpm_name ]]; then tree=$renamed; fi
     cd "$tree"
-    (cd dist && sha256sum -c "$archive.sha256")
     # No earlier delivery of this release survives a failed step.
     delivery="dist/release-$bundle-$requested_version-$build"
     rm -rf "$delivery"
-    ./build-rpms.sh "dist/$archive"
-    rpm_version=${requested_version//-/\~}
-    rpm_file="dist/delivery/$product_name-$bundle-$requested_version-$build-$rpm_version-$build.noarch.rpm"
-    tools="dist/delivery/$product_name-tools-$(cat tools/VERSION)-1.noarch.rpm"
-    delivered=(dist/delivery/*)
-    [[ -f $rpm_file && -f $tools && ${#delivered[@]} == 2 ]] \
-        || { echo "FAIL: unexpected dist/delivery for $archive" >&2; exit 1; }
+    tools="dist/rpm/$product_name-tools-$(cat tools/VERSION)-1.noarch.rpm"
+    [[ -f dist/rpm/$rpm_name && -f $tools ]] \
+        || { echo "FAIL: no RPM of $bundle $requested_version build $build or no tools RPM in $tree/dist/rpm" >&2; exit 1; }
     mkdir -p "$delivery"
-    cp "$rpm_file" "$tools" "$delivery/"
+    cp "dist/rpm/$rpm_name" "$tools" "$delivery/"
     ls "$delivery"
     ;;
 rpm-nothing-changed)
