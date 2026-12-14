@@ -120,9 +120,12 @@ class ComponentHarnessTests(unittest.TestCase):
             # record from the isolated checkout (ROOT) into the source's dist/.
             (source / "bundle.py").write_text(
                 "import tarfile\n"
+                "from pathlib import Path\n"
                 "ROOT = STAGE = DIST = None\n"
                 "def build(selected, build):\n"
                 "    assert (list(selected), build) == (['app1'], '1')\n"
+                "    # Published into the source's own dist/, never copied there.\n"
+                "    assert DIST == Path.cwd().resolve() / 'dist', DIST\n"
                 "    sql = ROOT / 'components/app1/files/sql/010-reference.sql'\n"
                 "    assert 'release-v2' in sql.read_text()\n"
                 "    version = (ROOT / 'components/app1/VERSION').read_text().strip()\n"
