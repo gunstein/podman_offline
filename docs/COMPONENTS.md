@@ -1170,8 +1170,8 @@ POSTGRES_VER: '17.11'
   `config/dev.yaml` and the operator's `config.yaml` never fill an image.
   Plain literal images need no variables and no file.
 - The resolved image must not contain `@@`, whitespace or a URL scheme
-  (`https://`); give only the registry host and path. A literal image with a
-  URL scheme is refused as well.
+  (`https://`); give only the registry host and path. The same holds for a
+  literal image.
 - Every reader of source manifests resolves the same way: `./deploy.sh
   validate`, `prepare`, `dev/dev.sh up`, `dev/pull-images.sh`,
   `dev/build-images.sh` and `./build-bundle.sh`. A bundle's manifests are

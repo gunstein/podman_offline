@@ -8,7 +8,7 @@ import shutil
 
 import bundle
 import yaml
-from deployment import catalog, common, deploy
+from deployment import catalog, common, deploy, validation
 from deployment import render as rendering
 
 from helpers.product_fixture import ProductFixture, pod
@@ -228,6 +228,24 @@ class ImageVariableTests(ProductFixture):
             with self.subTest(value=value):
                 self.variables.write_text("ARTIFACTORY_2: '" + value + "'\n")
                 self.refused(message, images="@@ARTIFACTORY_2@@/web:1")
+
+    def test_invalid_literal_references_are_refused_by_every_reader(self):
+        """validate, dev prepare and the bundle build, before any output (95.2)."""
+        for image, message in (
+            ("https://registry.example.test/team/web:1", "has a URL scheme"),
+            ("registry.example.test/team/web:bad tag", "not a valid reference"),
+        ):
+            with self.subTest(image=image):
+                self.refused(message, images=image)
+                for command in (validation.validate, deploy.prepare):
+                    with self.assertRaisesRegex(common.DeployError, message):
+                        command()
+                self.assertFalse((common.BUILD / "install.yaml").exists())
+                self.process.reset_mock()
+                with self.assertRaisesRegex(bundle.BundleError, message):
+                    bundle.build(["worker", "web"], build=1, git_hash="abc1234")
+                self.process.assert_not_called()
+                self.assertFalse(bundle.DIST.exists())
 
     def test_image_variable_outside_an_image_field_is_refused(self):
         self.refused(

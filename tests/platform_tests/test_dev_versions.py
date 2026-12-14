@@ -8,6 +8,7 @@ components' images.
 
 import copy
 import os
+import shutil
 import subprocess
 import tarfile
 from unittest import mock
@@ -242,6 +243,9 @@ class DevVersionTests(ProductFixture):
 
     def assert_the_last_built_component_stops_the_build(self, documents, message):
         """feeds is built first (catalog order), orders last; nothing is written."""
+        # Each case starts without output, also after an earlier case failed.
+        for directory in ("dist", "build/bundle"):
+            shutil.rmtree(str(self.source / directory), ignore_errors=True)
         orders = self.source / "components/orders/manifests"
         for path in orders.glob("*.yaml"):
             path.unlink()
