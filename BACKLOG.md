@@ -56,11 +56,11 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
-Status: **mapped and proposed, not implemented** (2026-12-14). Mapped
+Status: **decided, not implemented** (product owner, 2026-12-14: the eight
+decisions at the end, after an independent review of the mapping). Mapped
 against `main` at `bbc3fdf` (backlog 93 merged and lab-verified); every code
-reference below is from that revision and will move. The product owner's
-revised decisions are recorded under each part; the proposals are not
-decided until the questions at the end are answered. Deliver in three
+reference below is from that revision and will move. Where a part below
+says "proposal", the decision at the end settles it. Deliver in three
 separately reviewed parts (95.1–95.3), in that order.
 
 ### Background (product owner, 2026-12-14)
@@ -139,16 +139,29 @@ in the release root:
 ```
 
 Line 1 is `<effective version>.<git hash>`, line 2 the build's local time as
-`date +"%Y-%m-%dT%T"`. One difference from the offline copy's scripts:
-without `--git-hash`, `bundle.checkout_hash()` runs `git rev-parse --short
-HEAD`, whose length is Git's automatic abbreviation (at least 7 and growing
-with the repository), while the offline scripts use `--short=8`. Proposal:
-`--short=8` (one line in `checkout_hash`), so both give the same text; the
-accepted `--git-hash` grammar (`[0-9a-f]{4,40}`) stays. Whether the offline
-scripts' time format is exactly `%Y-%m-%dT%T` is to be confirmed by the
-product owner (question 1).
+`date +"%Y-%m-%dT%T"`. Two possible differences from the offline copy's
+scripts, settled by decision 1:
 
-**Dev.** After the removal dev writes no version files; the offline copy's
+- Line 1: backlog 88 writes the version and the hash
+  (`1.2.3.a1b2c3d4`); the background above only says the offline scripts
+  write "the Git hash and a time". Decided: backlog 88's format stays; the
+  offline format need not be copied exactly unless another system depends
+  on it.
+- Hash length: without `--git-hash`, `bundle.checkout_hash()` runs `git
+  rev-parse --short HEAD`, whose length follows `core.abbrev` (by default
+  Git's automatic, unique abbreviation; no fixed minimum is guaranteed),
+  while the offline scripts use `--short=8`. Decided: `--short=8` (one line
+  in `checkout_hash`), so both give the same text; the accepted
+  `--git-hash` grammar (`[0-9a-f]{4,40}`) stays. The harness's expectations
+  change in the same commit: `acceptance/remote.sh`
+  (`rev-parse --short HEAD` beside the component-only build, about line
+  2066) and `acceptance/test_release_builders.py` (its fake `git rev-parse
+  --short HEAD`, about line 60).
+
+**Dev.** After the removal dev neither creates, reads nor removes
+`build/versions/`; a directory left by an earlier checkout stays as an
+inert, ignored file tree (no cleanup or migration code, AGENTS.md). Dev
+writes no version files; the offline copy's
 existing scripts generate them if wanted. Dev keeps working without Git and
 without `VERSION` files where no manifest uses `@@COMPONENT_VERSION@@`
 (backlogs 89, 90); `dev/dev.sh up` works directly once the variables its
@@ -163,7 +176,7 @@ Acceptance criteria:
 | `./dev/dev.sh up` | `prepare`, network, `kube play`; no `build/versions/`, no image inspection |
 | `./dev/build-images.sh` without Git | Builds the demo images (no labels) |
 | Dev without Git and `VERSION` files (backlog 90 steps) | Unchanged |
-| Bundle build | `<component>_version.txt` unchanged in format and content; with `--short=8` if decided |
+| Bundle build | `<component>_version.txt` unchanged in format; the hash from the checkout has 8 characters (`--short=8`) |
 | Every other annotation, health check and image check | Unchanged |
 
 Size: about 330 production lines and 7 manifest lines removed, no new code;
@@ -208,13 +221,15 @@ or variables.
 So today `app1` alone needs a version for app2, app3, help, identity and
 platform, and `APP2_*` variables if app2's manifests use `@@$NAME@@`.
 
-Proposal:
+Decided design (decisions 6 and the revised decision above):
 
 - `source_descriptors` takes the selected components (all for a full
   build) and returns their descriptors; it reads the effective version of
   each selected component and each of their **direct** dependencies only
   (`requires`), as `--version` or `VERSION`. Unknown `--version` names stay
-  refused, and every given `--version` stays checked against the grammar.
+  refused, and every given `--version` stays checked against the grammar;
+  a valid `--version` for a known but unrelated component is accepted, and
+  a missing version of an unrelated component is ignored (decision 6).
 - The pre-check before any output resolves the images of the selected
   components only (`manifest_images` for those components), so a missing
   variable or invalid reference of the built component is still an error
@@ -257,6 +272,8 @@ Acceptance criteria:
 | `app1` alone, app2/app3/help without `VERSION` and their `@@$NAME@@` variables unset | Built; descriptor ranges for identity and platform from their `--version` or `VERSION` |
 | `app1` alone, a direct dependency without a valid version | Refused before any output, naming the dependency and `--version` |
 | `app1` alone, `APP1_CLIENT_IMAGE` unset or invalid | Refused before any pull or output, naming the container and variable |
+| `app1` alone, a direct dependency (identity) with a valid version but its own `@@$NAME@@` variables unset | Built: a dependency's images are not resolved |
+| `app1 app2`, an invalid image reference in app2 (the last selected) | Refused before the first pull and before any output |
 | Full build, any component without a version or with an unresolvable image | Refused before any output, as today |
 | Catalog structure error in an unselected component | Refused, as today |
 | `--version` for an unknown component, or an invalid one | Refused, as today |
@@ -275,11 +292,13 @@ required, and keeping it as an alternative for hypothetical users is not
 wanted. `images/images.tar` (`podman save`) stays; the tar archives for
 Podman volume imports and registrations are out of scope.
 
-What already holds: production on the lab and in the manual installs only
-RPMs since backlog 69 (`tools/admin.py`, `acceptance/remote.sh`
-`prepare_release`); nothing on the target reads the archive, its `.sha256`,
-its `.asc` or the release's inner `checksums.sha256` (`admin.content`
-compares `rpm --dump` digests). The archive exists only between
+What already holds: the ordinary production installation, in the lab and
+in the manual, installs only RPMs since backlog 69 (`tools/admin.py`,
+`acceptance/remote.sh` `prepare_release`); it reads neither the archive,
+its `.sha256`, its `.asc` nor the release's inner `checksums.sha256`
+(`admin.content` compares `rpm --dump` digests). The exception is a lab
+fixture: the registry scenario loads `images/images.tar` from the archive
+on PROD (below). Otherwise the archive exists only between
 `./build-bundle.sh` and `./build-rpms.sh`.
 
 Code map (`bbc3fdf`):
@@ -288,7 +307,7 @@ Code map (`bbc3fdf`):
 | --- | --- | --- |
 | Validate, versions, images (pre-check) | `bundle.build` | Stays (95.2 form) |
 | Refuse an existing archive; complete an interrupted publication | `bundle.build`, `existing`, `completed_publication` | Replaced by the RPM content record (below) |
-| Assemble the release in `build/bundle/run-*/<name>/` with the secret guard; `podman save -m`; `images.txt`; `checksums.sha256` | `bundle.build_release` | Stays, except the inner `checksums.sha256` (question 3) |
+| Assemble the release in `build/bundle/run-*/<name>/` with the secret guard; `podman save -m`; `images.txt`; `checksums.sha256` | `bundle.build_release` | Stays, except the inner `checksums.sha256` (removed, decision 3) |
 | tar.gz (level 6), `.sha256`, `.asc` (`BUNDLE_SIGNING_KEY`, gpg), hard-link publication | `build_release`, `write_checksum`, `sign` | Removed |
 | `dist/current-bundles.txt` (full build only) | `bundle.build` | Removed: the same run writes `dist/delivery/` |
 | Check name, `.sha256`, `bundle.yaml` of the archive; unpack with layout checks; compare files with `checksums.sha256` | `rpms.archive_descriptor`, `unpack`, `check_release` | Removed: the tree is the one this run assembled |
@@ -298,6 +317,22 @@ Code map (`bbc3fdf`):
 | Tools RPM, `dist/rpm/` record, `dist/delivery/` with exactly this run's RPMs | `prepare_tools`, `write_delivery` | Stays |
 | Archive arguments, default from `current-bundles.txt` | `rpms.parser`, `current_archives`, `build(archives)` | Removed |
 
+**What the archive checks protect, and what replaces them.** `rpms` trusts
+an archive only after `archive_descriptor`, `unpack` and `check_release`;
+without an archive each check is either redundant or kept at its source:
+
+| Check today | Protects against | After 95.3 |
+| --- | --- | --- |
+| Archive name and `.sha256` match | A damaged or renamed file between the two commands | Redundant: there is no file between two commands |
+| `catalog.check_descriptor` of the archive's `bundle.yaml`; product, name, version and build match the file name | A descriptor from another release or a hand-edited archive | The descriptor is the one `source_descriptors` compiled in this run (checked there, 95.2); the RPM name is derived from it (`rpm_file`), so the two cannot differ. A test keeps "the RPM's `bundle.yaml` equals the compiled descriptor" |
+| One top directory, only regular files and directories (`unpack`) | Links, devices or extra trees in an archive | Kept at the source: `build_release` copies only named entries, `rendering.check_component_file_tree` refuses links and special files in `files/`, and the secret guard runs before every copy; `normalize_modes` stays |
+| Files equal `checksums.sha256` (`check_release`) | Content changed after the archive was written | Redundant: the content identity is computed from the staged tree just before `rpmbuild` reads it, in the same run |
+| All of the above before the build number is claimed | A claim for content that later fails a check | Kept: every check of steps 1–4 below, and the content identity, run before the claim |
+
+An ordinary component file named `checksums.sha256` (for example under
+`files/`) stays an ordinary file: a test keeps that it is shipped and does
+not take part in any check, as today.
+
 Proposed flow of one command:
 
 1. Validate catalog, selected components, versions and declarations (95.2).
@@ -306,9 +341,17 @@ Proposed flow of one command:
    (secret guard unchanged).
 4. Write `bundle.yaml`, `<component>_version.txt`, `images/images.tar` and
    `images.txt`; compute the content identity.
-5. Build the RPM from the directory (`rpmbuild`; modes normalized as today).
-6. Publish record and RPM in `dist/rpm/` (one build, one content), build or
-   reuse the tools RPM, and write `dist/delivery/`.
+5. For each release, `rpms.built_or_reused` in today's order: an existing
+   RPM with the same record is reused unchanged; otherwise the content
+   record `<rpm>.bundle.sha256` is claimed (hard link; other content under
+   the name is refused), `rpmbuild` builds from the directory (modes
+   normalized as today) and the RPM is published by hard link.
+6. Build or reuse the tools RPM, then write `dist/delivery/`.
+
+`dist/delivery/` is removed at the start of the run, before any check, as
+`rpms.build` does today: a refused or interrupted run leaves no delivery
+that looks current, while `dist/rpm/` keeps every RPM and record already
+published (by this run or earlier ones).
 
 `rpmbuild` is needed on the build machine only (it is already for
 `./build-rpms.sh`; the lab DEV installs `rpm-build`). The target is
@@ -326,16 +369,18 @@ reuse the same finished artifact"). Without the archive, a retry assembles
 the release again with a new build time, so its content differs from the
 claim and the build number would be refused for good.
 
-Proposal (question 2): on the build side, the content identity leaves out
+Decided (decision 2): on the build side, the content identity leaves out
 the time line of `<component>_version.txt` (it keeps its first line,
 version and Git hash, and everything else). The rule "one build, one
 content" then means: same name, same release apart from the build time.
 Consequences:
 
-- A retry after an interruption anywhere before the RPM is published
-  builds the RPM again; its record matches, so it is published (the
-  delivered bytes carry the retry's time; no RPM with another time was ever
-  published).
+- A retry after an interruption between the claim and the RPM's
+  publication (during `rpmbuild`, for example) finds the claim, whose
+  record matches the new content apart from the time, builds the RPM and
+  publishes it (the delivered bytes carry the retry's time; no RPM with
+  another time was ever published). No new state is needed: the record is
+  today's.
 - A rerun with an existing published RPM and the same content reuses that
   RPM unchanged (re-delivery: the original bytes and date), as
   `./build-rpms.sh` does today.
@@ -344,32 +389,75 @@ Consequences:
   target) does not arise: the build host never publishes a second RPM for
   one name, and the target keeps comparing real file digests of RPMs.
 
-Alternative kept for the decision: keep the date in the identity, build the
-RPM before claiming, and accept that an interruption between claim and RPM
-publication needs a new build number; or record the build time in the claim
-so a retry reproduces it (a second datum in the record). The proposal is
-the simplest of the three.
+Rejected alternatives: keep the date in the identity and accept that an
+interruption between claim and RPM publication needs a new build number; or
+record the build time beside the claim so a retry reproduces it (a second
+datum, a new file).
 
-Further proposals:
+**Dependency ranges and reuse (found in review, decision 7).** The record
+leaves out the dependency version ranges by backlog 85 decision 2 ("a
+dependency's new version changes those ranges, and an earlier release of
+this component stays a valid delivery"). The ranges are not RPM `Requires`;
+they are in the release's `bundle.yaml`, which the target checks
+(`check_dependencies_installed`). Reproduced on `bbc3fdf` with the product
+fixture and a stand-in `rpmbuild`: `orders` 1.0.0 build 42 with identity
+1.1.0 (range `>=1.1.0,<2.0.0`), then the same build with identity 2.1.0
+(range `>=2.1.0,<3.0.0`): the record is identical, so the first RPM is
+reused and delivered, and its `bundle.yaml` refuses the identity 2.1.0 the
+second build named. Today this needs two archives with one build number;
+with 95.3 an ordinary rerun of the one command reaches it. Decided: the
+record includes the ranges, so changed ranges under one build number are
+refused ("give it a new build number") like any other content change, with
+a regression test; this revises backlog 85 decision 2. Rejected: reuse
+only after checking the existing RPM's ranges against this run's versions
+(more code, a second rule).
 
-- **Command (question 4):** one command, `./build-bundle.sh [<component>
-  ...] --build <n> [--version ...] [--git-hash ...]`, ends with the RPMs in
-  `dist/rpm/` and `dist/delivery/` (the components' and the tools RPM).
-  `./build-rpms.sh` goes, except for building the tools RPM alone; either
-  `./build-rpms.sh --tools` stays as that one command, or `./build-bundle.sh
-  --tools` without components and `--build`.
+**Deliveries of RPMs with different build numbers (decision 8).** Today
+`./build-rpms.sh` wraps any set of existing archives, so one delivery can
+hold platform build 12, identity build 42 and app1 build 17. With one
+command and one `--build`, `dist/delivery/` holds this run's RPMs (the
+selected components and the tools RPM); every earlier RPM stays in
+`dist/rpm/`. A customer delivery mixing builds is then the chosen files of
+`dist/rpm/` (the `<product>-admin` command installs every product RPM of
+the directory it is given). Decided: the offline copy's build system,
+which already assembles its Kubernetes deliveries, copies the chosen RPMs
+into its delivery directory; this repository adds no selection command.
+Backlog 85 decision 2 ("every run writes `dist/delivery/` with exactly the
+chosen components' current RPMs") then reads "this run's RPMs".
+
+Further decisions and proposals:
+
+- **Command (decision 4):** `./build-bundle.sh` is the one build command;
+  the name stays (a bundle is still what is built, delivered as RPM).
+  `./build-rpms.sh` is removed.
+
+  ```sh
+  ./build-bundle.sh --build 42                          # every component
+  ./build-bundle.sh app1 --build 42                     # one component
+  ./build-bundle.sh app1 app2 --build 42                # several
+  ./build-bundle.sh app1 --version app1=1.2.3 --build 42
+  ./build-bundle.sh --tools                             # the tools RPM alone
+  ```
+
+  A component build ends with its RPMs and the tools RPM in `dist/rpm/` and
+  exactly those in `dist/delivery/`; `--tools` takes no components and no
+  `--build`.
 - **Modules:** keep `bundle.py` (catalog, versions, images, release
   assembly, content identity input) and `rpms.py` (spec, `rpmbuild`, record,
   publication, tools, delivery) separate, with `bundle.build` calling
   `rpms` for step 5–6. Merging them gives one 1,000-line module with two
   responsibilities; nothing requires it.
-- **Inner `checksums.sha256` (question 3):** its consumers are
+- **Inner `checksums.sha256` (decision 3):** its consumers are
   `rpms.check_release` (gone) and the lab's registry fixture; integrity on
-  the target is RPM's file digests. Proposal: remove it and compute the
-  content identity from the files directly. Keeping it costs a few lines.
-- **Signing:** `BUNDLE_SIGNING_KEY`, `sign` and the `.asc` go (the target
-  never checked them; backlog 69 phase 2 signs RPMs). Phase 2 then signs the
-  RPM in the private directory before publication.
+  the target is RPM's file digests. Decided: remove it and compute the
+  content identity from the files directly; the build-time checks above and
+  the RPM content records stay.
+- **Signing:** `BUNDLE_SIGNING_KEY`, `sign` and the `.asc` of the archive
+  go with the archive (the target never checked them). RPM signing is
+  unchanged: backlog 69 phase 1 delivers unsigned RPMs and
+  `<product>-admin` installs them as today; phase 2 (signed RPMs, the
+  target's check) stays planned, and would sign the RPM in the private
+  directory before publication.
 - **Concurrent builds:** unchanged principle: private stage per run, the
   record published by hard link decides; a concurrent run with other
   content is refused, with the same content it reuses.
@@ -378,12 +466,14 @@ Risks and failure scenarios to test:
 
 | Scenario | Expected |
 | --- | --- |
-| Interrupted before the record | Nothing published; a rerun with the same build number builds |
-| Interrupted after the record, before the RPM | Rerun with the same content publishes the RPM; with other content refused |
+| Interrupted before the claim (checks, pull, `podman save`, assembly) | No record, no RPM; private directories removed; a rerun with the same build number builds |
+| Interrupted during `rpmbuild` (after the claim) | Record present, RPM missing; a rerun with the same content (apart from the time) builds and publishes the RPM |
+| Rerun after the claim with other content | Refused ("one build has one content"); nothing published |
 | RPM published, delivery not written | Rerun reuses the RPM and writes `dist/delivery/` |
+| Successful run, then a refused run (missing image variable, invalid version, failed pull, a failure in the second selected component) | `dist/delivery/` absent after the refused run; `dist/rpm/` keeps the first run's RPMs and records; for the failure in the second component, the first component's RPM may be published (its own build, its own content) but no delivery is written |
+| Same version and build, changed dependency range | Refused ("give it a new build number"; regression test that fails on `bbc3fdf`, where it is reused) |
 | Rerun with changed source, same build number | Refused ("one build has one content"), nothing published |
 | Two concurrent builds of one name | One publishes; the other reuses (same content) or is refused |
-| Interrupted `rpmbuild`, `podman save` or pull | No record, no RPM; private directories removed |
 | A credential or generated secret reachable from a component | Refused before any copy (secret guard, unchanged) |
 | `dist/rpm/` lost on a clean build job | Reuse of a build number is not detected on the build side, as today (backlog 88 decision 5); `<product>-admin` refuses other content under an installed name |
 | `rpmbuild` missing | Refused before any pull or publication |
@@ -394,59 +484,81 @@ tools RPMs in `dist/rpm/` and exactly those in `dist/delivery/`, no
 payload equals today's release tree for the same inputs except the removed
 `checksums.sha256` (if decided) and the time line; `<product>-admin` and
 `<product>` install, upgrade, reinstall and uninstall it unchanged; the
-failure table above; the lab matrix.
+failure table above; `dist/rpm/` (every published RPM and record) and
+`dist/delivery/` (exactly one successful run's RPMs, absent after a
+refused run) are distinct and documented as such; the lab matrix.
 
 Size: about 150–200 production lines removed (`bundle.py` tar, checksum,
 signature and list publication; `rpms.py` archive reading, unpacking,
 checks and archive CLI), about 50–100 new or changed (tree-based content,
 the combined command); `tests/platform_tests/test_signing.py` (123 lines)
 removed; `test_bundle.py`, `test_rpms.py`, `test_wrappers.py` and
-`test_environment_components.py` (`stub_rpms`) reworked, about 300–500
-lines; harness about 200–400 lines changed.
+`test_environment_components.py` (`stub_rpms`) reworked, about 400–700
+lines; harness about 300–500 lines changed. The test and harness work is
+the least certain estimate of item 95.
 
 ### Tests and acceptance harness
 
-- `tests/helpers/product_fixture.py` `build_and_unpack` (28 test modules use
-  it) builds tar.gz archives and extracts them as "unpacked releases". It
+- `tests/helpers/product_fixture.py` `build_and_unpack` (28 files refer to
+  it: its definition, 26 test modules and one helper) builds tar.gz archives and extracts them as "unpacked releases". It
   keeps its role, but gets the release tree the RPM would install: a stand-in
   `rpmbuild` copies the tree it is given to the releases directory (product
   tests need no `rpmbuild`); `test_rpms.py` keeps real `rpmbuild` (skipped
   without it).
 - Expected values written out in the tests, not computed by the code under
   test; regression tests for 95.2 fail on `bbc3fdf`.
-- Harness: `acceptance/remote.sh` (24 places: `04-bundle`, `04-bundle-list`,
+- Harness: `acceptance/remote.sh` (24 matches for the archive name,
+  `current-bundles.txt` and `build-rpms.sh`, and the checks around them:
+  `04-bundle`, `04-bundle-list`,
   `release-rpm`, the Identity builds 41/42 and their refusal of other
   content, the registry fixture that loads `images.tar` from the archive on
   PROD), `acceptance/acceptance.py` (`current-bundles.txt`),
+  `acceptance/test_acceptance.py` (registry transfer of the archive and
+  its checksum; the registry fixture's checksums),
   `acceptance/test_renamed.py` (20), `test_release_builders.py`,
   `test_components.py`, `test_registry.py`, `seed_upgrade.py`,
   `registry_test.py`, `init_secret_test.py`; removed concepts added to
   `acceptance/test_removed_concepts.py` (`version-container`,
   `build/versions`, `offline.tar.gz`, `current-bundles.txt`,
   `BUNDLE_SIGNING_KEY`).
+- The lab DEV installs `rpm-build` only in the later RPM steps
+  (`remote.sh`, `command -v rpmbuild || dnf install rpm-build`); with 95.3
+  the first bundle step builds RPMs, so the installation moves before it.
+- The registry fixture takes `images/images.tar` from the RPM's payload (or
+  the staged release) instead of the archive.
 
-### Lab verification (proposal, question 5)
+### Lab verification (decision 5)
 
-| Part | Runs | Why |
+| Part | Verification | Why |
 | --- | --- | --- |
-| 95.1 | normal, `--whoami` | Dev steps (`03-dev-up`, versionless, whoami dev); bundles unchanged |
-| 95.2 | normal, `--renamed-product`, `--identity-only` | Partial builds (Identity 41/42 alone, renamed) |
-| 95.3 | full matrix of `acceptance/RESULTS.md` | Every scenario builds and delivers |
+| 95.1 | Lab runs normal and `--whoami` | Dev steps (`03-dev-up`, versionless, whoami dev); bundles unchanged |
+| 95.2 | Local regression tests and its own review; no lab run of its own | Build-side selection only; the 95.3 matrix exercises it (Identity 41/42 alone, renamed, every component build) |
+| 95.3 | Full matrix of `acceptance/RESULTS.md` on the finished 95.3 | Every scenario builds and delivers; also the real verification of 95.2 |
 
-No new scenario. 95.2 and 95.3 may share one full matrix on the finished
-95.3 if the product owner prefers.
+No new scenario. Until the 95.3 matrix passes, 95.2 counts as verified by
+product and harness tests only; no known-gap row that depends on real
+Podman is removed for it earlier.
 
 ### Dependencies and scope
 
 - Backlog 92: part 1 reverted by 95.1, part 2 dropped (its status says so).
-- Backlog 88: kept; decision 4 is refined by 95.3 if question 2 is decided
-  as proposed. Backlog 89 requirement 9: replaced for partial builds by
+- Backlog 88: kept; decision 4 is refined on the build side by 95.3
+  (decision 2). Backlog 89 requirement 9: replaced for partial builds by
   95.2. Backlogs 86 and 63: reused unchanged. Backlog 90: its steps stay;
   only the 92 check inside them goes.
 - Backlog 93: its simplifications stay; its acceptance rows on backlog 92
   are void.
 - Backlog 69 phase 2 (RPM signatures) and its "do not make phase 2 harder"
-  rule stay; nothing in 95 signs or turns off a signature check.
+  rule stay; nothing in 95 signs or turns off a signature check. Its
+  "kept as necessary" list names `checksums.sha256` (the release's
+  file list), which decision 3 removes.
+- Backlog 85 decision 2: the record's exclusion of dependency ranges
+  (decision 7) and "exactly the chosen components' current RPMs" in
+  `dist/delivery/` (decision 8) are revised by 95.3.
+- Backlog 91: owns the related gap that the tools record misses generated
+  files (`WRAPPER`, `TOOLS_SPEC`, `GUARD`) and asks to check the same for
+  component RPMs; 95.3 changes the component record's input (tree instead
+  of archive), so whichever lands second keeps both fixes.
 - Backlog 68: its trial commands (`./build-bundle.sh` without `--build`,
   `./build-rpms.sh platform help --tools`) are already outdated and change
   again with 95.3; update them when the trial is prepared.
@@ -465,22 +577,32 @@ No new scenario. 95.2 and 95.3 may share one full matrix on the finished
    staged tree and remove the archive path, (b) the combined command, the
    CLI and documentation; one lab matrix at the end.
 
-### Questions for the product owner
+### Decisions (product owner, 2026-12-14)
 
-1. Version file: keep backlog 88's format, and use `git rev-parse
-   --short=8` by default to match the offline scripts? Is their time line
-   exactly `date +"%Y-%m-%dT%T"` (local time)?
-2. Build-side content identity without the build time line (95.3
-   proposal), replacing backlog 88 decision 4's "the date line is not
-   excluded from any content comparison" on the build side?
-3. Remove the release's inner `checksums.sha256`?
-4. Command: one `./build-bundle.sh` that ends with RPMs; the tools RPM alone
-   through `./build-rpms.sh --tools` or `./build-bundle.sh --tools`? Keep the
-   name `build-bundle.sh`?
-5. Lab plan per part, or one matrix for 95.2 and 95.3 together?
-6. `--version` for a catalog component that is neither built nor a direct
-   dependency: accept and check it (proposal; lets the offline scripts pass
-   all versions), or refuse it?
+1. **Version file:** backlog 88's format stays (`<version>.<git hash>`,
+   then the local time as `date +"%Y-%m-%dT%T"`); the hash from the checkout
+   is `git rev-parse --short=8`. The offline format is not copied exactly
+   unless another system depends on it.
+2. **Build time out of the content identity (build side only):** the time
+   is informative. A new attempt with otherwise identical content completes
+   with the same build number; a published RPM is always reused unchanged,
+   with its original time. Revises backlog 88 decision 4 on the build side.
+3. **The release's inner `checksums.sha256` is removed.** RPM's file
+   digests give integrity on the target; the build-time checks and the RPM
+   content records stay.
+4. **Command:** `./build-bundle.sh` for every build, including `--tools`
+   for the tools RPM alone; `./build-rpms.sh` is removed.
+5. **Lab:** 95.1 normal and `--whoami`; 95.2 local regression tests and
+   its own review; 95.3 the full matrix, which also covers 95.2.
+6. **`--version` for unrelated components:** a known component with a
+   valid version is accepted and checked; an unknown component or an
+   invalid version is refused; a missing version of an unrelated component
+   is ignored.
+7. **Changed dependency ranges need a new build number:** the ranges enter
+   the content record (revises backlog 85 decision 2).
+8. **Deliveries mixing build numbers** are assembled by the offline build
+   system from `dist/rpm/`; this repository produces self-contained RPMs
+   that can be combined as needed.
 
 ## 94. Sanitized failures from every YAML reader
 
@@ -644,7 +766,8 @@ flow; Python 3.6 where it applies today. A check may move or disappear only
 when the same failure is still caught at the required lifecycle boundary,
 and the change says which boundary that is. Backlog 92's selection rule
 (`render.version_container` on the manifests as written) and dev
-application files stay as decided.
+application files stay as decided. (Until backlog 95.1, which removes
+them.)
 
 ### 93.1 Configuration: one validation owner, the dev.yaml defect, small redundancies
 
@@ -877,8 +1000,8 @@ Implemented (2026-12-13), for the review:
 | Missing Secret key, MOUNTS secret file | Same refusals and MOUNTS-first message |
 | `@@$NAME@@`, `@@@@` in ENVIRONMENT, MOUNTS, ConfigMaps | Resolved once; escapes stay literal |
 | Dev without `VERSION` or Git (backlogs 89, 90) | Unchanged |
-| Backlog 92 in dev | `build/install.yaml` keeps the annotation on the same Pod with unchanged Pod and container names; the same `<component>_version.txt` files; none for a component without the annotation |
-| Backlog 92 in bundles | An invalid version-container annotation in an unselected component still refuses a partial bundle build before any output (void since backlog 95: 92 is reverted and partial builds read only the built components) |
+| Backlog 92 in dev (void once backlog 95.1 reverts 92) | `build/install.yaml` keeps the annotation on the same Pod with unchanged Pod and container names; the same `<component>_version.txt` files; none for a component without the annotation |
+| Backlog 92 in bundles | An invalid version-container annotation in an unselected component still refuses a partial bundle build before any output (void once backlog 95.1 and 95.2 are implemented: 92 reverted, partial builds read only the built components) |
 | Interrupted install and uninstall, resumed in a new process | Unchanged pending, owner and completion behaviour |
 | Builds of one version (88), target environments (85), configuration-only upgrade | Unchanged |
 
@@ -1362,9 +1485,9 @@ the manifest and the container that need it. Components with and without
    missing, invalid or dangling file (as today); an invalid `--version` is
    refused without falling back to the file. A missing or invalid version
    is refused before any output, also in a partial build for a component
-   that is not selected. (Backlog 95.2 proposes to replace this for partial
-   builds: only the built components and their direct dependencies, whose
-   versions enter the ranges, need a version.)
+   that is not selected. (Replaced for partial builds by backlog 95.2,
+   decided 2026-12-14: only the built components and their direct
+   dependencies, whose versions enter the ranges, need a version.)
 10. The GitHub demo works as before; its `VERSION` files stay.
 11. Backlog 88's behaviour is unchanged: its test cases, expected results and
     lab scenarios stay valid. Test source may change only where a moved name
@@ -1904,8 +2027,10 @@ take the smallest variant that keeps today's mechanisms.
    Retry and re-delivery reuse the same finished artifact; bytes that change
    get a new build number. The same rule holds on the build host and the
    target, so the date line is not excluded from any content comparison.
-   (Backlog 95.3 asks the product owner to refine this on the build side
-   once the archive is gone: see its question 2.)
+   (Refined by backlog 95 decision 2, to take effect with 95.3: on the
+   build side the time line is left out of the content identity, so a retry
+   with otherwise identical content completes under the same build number;
+   a published RPM is still reused unchanged. The target is unaffected.)
 5. **Where published artifacts are kept.** `dist/rpm/` stays the
    publication record, as today: it keeps every RPM ever built with its
    content record, and the RPM step refuses other content under an existing
@@ -2308,7 +2433,12 @@ force:**
    An unfinished uninstall is never reinstalled by the runtime command. The
    runtime command reads `state/uninstalled/` itself: its status report may
    come from an older release that does not know the record.
-2. A delivery is `dist/delivery/` (revised from `dist/<environment>/delivery/`):
+2. (Revised by backlog 95 decisions 7 and 8, to take effect with 95.3: the
+   record includes the dependency version ranges, so changed ranges need a
+   new build number; `dist/delivery/` holds one run's RPMs, and a delivery
+   mixing build numbers is assembled by the offline build system from
+   `dist/rpm/`.)
+   A delivery is `dist/delivery/` (revised from `dist/<environment>/delivery/`):
    every `./build-rpms.sh` run writes it again with exactly the chosen
    components' current RPMs and the current tools RPM, and the supplier
    delivers that directory. `dist/rpm/` keeps every RPM ever built (one
@@ -4453,7 +4583,8 @@ manual from one commit.
    ./dev/pull-images.sh && ./build-bundle.sh`, then
    `sudo dnf -y install rpm-build xorriso && ./build-rpms.sh platform help --tools`.
    (Outdated: builds need `--build` since backlog 88, and backlog 95.3
-   proposes one command that ends with the RPMs; update before the trial.)
+   (decision 4) makes `./build-bundle.sh` the one command that ends with the
+   RPMs and removes `./build-rpms.sh`; update before the trial.)
 2. **First medium.** The demo CA stays outside the medium; only the
    component folder goes in:
    `bash dev/generate-certificates.sh --root ~/pki platform <PROD_HOST> &&
@@ -4884,7 +5015,8 @@ Kept as necessary: tools RPM and admin command, the `%preun` guard (with a
 single-use record naming the package), the `setpriv` boundary, `host.conf` as
 the one source of the port, preflight naming who acts, prompts with options
 for the harness, the certificate name check, the existing pending-record
-retry and `checksums.sha256`.
+retry and `checksums.sha256` (the last removed by backlog 95 decision 3,
+with 95.3: RPM's file digests give integrity on the target).
 
 Decisions for the product owner: (a) admin command and plain directory;
 (b) retirement rule 1; (c) immutability as in 2; (d) fapolicyd as in 5;
