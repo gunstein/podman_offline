@@ -158,8 +158,10 @@ scripts, settled by decision 1:
   change in the same commit: `acceptance/remote.sh`
   (`rev-parse --short HEAD` beside the component-only build, about line
   2066) and `acceptance/test_release_builders.py` (its fake `git rev-parse
-  --short HEAD`, about line 60). No product test covers `checkout_hash`
-  today; 95.1 adds one that expects `rev-parse --short=8 HEAD`. The
+  --short HEAD`, about line 60). `test_bundle.py`'s
+  `test_the_git_hash_comes_from_the_checkout_or_the_option` already covers
+  the hash from the checkout; 95.1 extends it to check the exact Git
+  arguments (`rev-parse --short=8 HEAD`). The
   `git_hash="abc1234"` values in `test_bundle.py` are explicit hashes
   (`--git-hash`) and stay valid.
 
@@ -1084,7 +1086,7 @@ by 95.1's implementation.** The need was
 misunderstood: the offline copy needs traceability of the component
 delivery (backlog 88's `<component>_version.txt` with the deployment
 repository's Git hash), not the application's revision and build time from
-image labels. Part 1 is to be reverted (95.1 lists what goes); part 2 is
+image labels. Part 1 was reverted by 95.1 (95.1 lists what went); part 2 is
 dropped. Decisions D1–D3, the application file, the selection annotation,
 the label rules and the dev startup steps below no longer apply; backlog 88
 is unchanged. The text below is the history of this item.
