@@ -33,8 +33,8 @@ import bundle
 import rpms
 from deployment import catalog
 
-sys.path.insert(0, str(ROOT / "tests"))
-from helpers.product_fixture import stand_in_rpmbuild, write_image_archive
+sys.path.insert(0, str(ROOT / "tests"))  # product_fixture imports helpers.*
+from tests.helpers.product_fixture import stand_in_rpmbuild, write_image_archive
 
 HELP_BUILD = base.shell_code(
     Path(__file__).with_name("remote.sh").read_text(), heredoc="HELP_BUILD"
@@ -48,22 +48,30 @@ class ReleaseBuilderTests(unittest.TestCase):
         self.source = directory / "source"
         renamed_product.copy_tracked_files(ROOT, self.source)
 
-    def build(
-        self,
-        kind,
-        version="9.9.9",
-        build="1",
-        heads=("c0ffee12", "c0ffee12"),
-        action=None,
-    ):
-        """Run HELP_BUILD for one kind; return (release tree, podman builds).
+    def build(self, kind, version="9.9.9", build="1", heads=("c0ffee12", "c0ffee12")):
+        """Run HELP_BUILD for one kind; return (release tree, podman builds)."""
+        _, builds = self.run_help_build(kind, version, build, heads)
+        product = catalog.product_name(self.source)
+        name = f"{product}-{kind}-{version}-{build}"
+        # Built into the source's dist/rpm/, beside its other builds.
+        rpm = self.source / "dist/rpm" / f"{name}-{version}-{build}.noarch.rpm"
+        with tarfile.open(str(rpm)) as tar:
+            tar.extractall(str(self.directory / "release"), filter="data")
+        release = self.directory / "release" / name
+        self.assertEqual(
+            (release / f"{kind}_version.txt").read_text().splitlines()[0],
+            f"{version}.c0ffee12",
+        )
+        return release, builds
+
+    def run_help_build(self, kind, version, build, heads, action=None):
+        """Run HELP_BUILD; return (its output, podman builds).
 
         heads: what git rev-parse answers, first to the build, then to the
         check. rpmbuild stands in (stand_in_rpmbuild: the RPM is a tar of
         its tree), and so does rpm2cpio | cpio reading the stamp from it.
         """
         answers = iter(heads)
-        directory = self.directory
         source = self.source
         builds = []
         commits = []
@@ -129,20 +137,7 @@ class ReleaseBuilderTests(unittest.TestCase):
         ):
             exec(compile(HELP_BUILD, "HELP_BUILD", "exec"), {})  # noqa: S102 - repository action under test
         self.assertEqual(len(commits), 1)  # Each build has its own Git hash.
-        if action == "identity-other-content":
-            return output.getvalue()
-        product = catalog.product_name(source)
-        name = f"{product}-{kind}-{version}-{build}"
-        # Built into the source's dist/rpm/, beside its other builds.
-        rpm = source / "dist/rpm" / f"{name}-{version}-{build}.noarch.rpm"
-        with tarfile.open(str(rpm)) as tar:
-            tar.extractall(str(directory / "release"), filter="data")
-        release = directory / "release" / name
-        self.assertEqual(
-            (release / f"{kind}_version.txt").read_text().splitlines()[0],
-            f"{version}.c0ffee12",
-        )
-        return release, builds
+        return output.getvalue(), builds
 
     def check_release(self, release, kind, version, build=1):
         """The built release is a valid bundle whose images match its manifests."""
@@ -196,8 +191,8 @@ class ReleaseBuilderTests(unittest.TestCase):
     def test_other_content_under_a_built_build_number_is_refused(self):
         """identity-other-content: another payload under Identity build 42."""
         self.build("identity", build="42")
-        output = self.build(
-            "identity", build="42", heads=("c0ffee12",), action="identity-other-content"
+        output, _ = self.run_help_build(
+            "identity", "9.9.9", "42", ("c0ffee12",), "identity-other-content"
         )
         self.assertIn(
             "PASS: other content under identity 9.9.9 build 42 refused: "
@@ -207,11 +202,8 @@ class ReleaseBuilderTests(unittest.TestCase):
         )
         # Not refused: the same action is a lab failure.
         with self.assertRaisesRegex(SystemExit, "FAIL: other content .* was built"):
-            self.build(
-                "identity",
-                build="43",
-                heads=("c0ffee12",),
-                action="identity-other-content",
+            self.run_help_build(
+                "identity", "9.9.9", "43", ("c0ffee12",), "identity-other-content"
             )
 
     def test_platform_builder_changes_only_the_version(self):

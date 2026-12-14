@@ -57,7 +57,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
 Status: **95.1 implemented, reviewed and merged (product and harness tests
-only); 95.2 implemented, awaiting review; 95.3 decided, not implemented. Lab verification of the
+only); 95.2 implemented and reviewed; 95.3 implemented, awaiting review (product and harness tests only). Lab verification of the
 whole item is one full matrix after 95.3** (product owner, 2026-12-14:
 the eight decisions at the end, after an independent review of the
 mapping; decision 5 revised the same day). Mapped
@@ -4608,12 +4608,10 @@ manual from one commit.
 1. **Delivery on DEV.** Roll DEV back to `clean-dev`. On the laptop:
    `git bundle create /tmp/trial.bundle HEAD` and copy it to DEV. On DEV:
    `git clone trial.bundle trial && cd trial && ./dev/build-images.sh &&
-   ./dev/pull-images.sh && ./build-bundle.sh`, then
-   `sudo dnf -y install rpm-build xorriso && ./build-rpms.sh platform help --tools`.
-   (Outdated: builds need `--build` since backlog 88, and backlog 95.3
-   (decision 4) makes `./build-bundle.sh` the one command that ends with the
-   RPMs and removes `./build-rpms.sh`; update this and the upgrade medium's
-   command in step 3 before the trial.)
+   ./dev/pull-images.sh`, then
+   `sudo dnf -y install rpm-build xorriso && ./build-bundle.sh --build 1`
+   (backlog 88), which ends with the release RPMs and the tools RPM in
+   `dist/rpm/` (backlog 95.3).
 2. **First medium.** The demo CA stays outside the medium; only the
    component folder goes in:
    `bash dev/generate-certificates.sh --root ~/pki platform <PROD_HOST> &&
@@ -4626,7 +4624,7 @@ manual from one commit.
    the browser or `curl --cacert` check.
 3. **Upgrade medium** (help one patch version newer, no credentials): in a
    second clone, `echo 0.4.14 > components/help/VERSION && ./dev/build-images.sh
-   && ./build-bundle.sh help && ./build-rpms.sh help --tools`; the tools and
+   && ./build-bundle.sh --build 1 help`; the tools and
    help RPMs go into `~/medium2` and `~/delivery2.iso` the same way.
 4. **Proxmox.** Upload both ISOs to the `local` storage in the web UI; the
    observer attaches and swaps the CD (*Hardware → CD/DVD Drive*): the lab

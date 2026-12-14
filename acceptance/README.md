@@ -152,8 +152,8 @@ controller as the runtime user's laptop (`scp`), or as a declared substitute
 (the lab copies the delivery to a directory instead of mounting a medium,
 which the manual allows). A block runs literally; only the manual's example
 values are replaced, and a changed step ID or example table stops the run.
-The RPMs come from `./build-rpms.sh` given the platform and help archives
-(build 1): its `dist/delivery/` must
+The RPMs come from `./build-bundle.sh platform help --build 1` (built once
+before, so both are reused with the same content): its `dist/delivery/` must
 hold exactly those two release RPMs and the tools RPM, and `05-transfer-rpms`
 delivers that directory (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
@@ -311,8 +311,8 @@ dependency range built for an explicit Identity prerelease version
 recorded range must be exactly that version's), then upgrades Identity to
 that version as build 41 and to build 42 of the same version, each built the
 ordinary component-only way (`--build`, `--version`) from its own commit,
-whose short hash its `identity_version.txt` must name, and wrapped with
-`./build-rpms.sh <archive>`, without any config edit (backlog 88). The
+whose short hash its `identity_version.txt` (read from the RPM) must name,
+without any config edit (backlog 88). The
 ordinary `<product>` command, run as the runtime account, is first
 interrupted (Ctrl+C to its process group) once build 42's descriptor is
 published; the run fails if the descriptor is never seen or the command ends
@@ -322,7 +322,7 @@ an Identity install pending, and the administrator command run then must
 print `kept: an installation of identity is unfinished` for build 41 and
 keep both releases; a fresh `<product>` run finishes 42, which must
 report `<version> build 42` in status and marker. Another content under
-build 42 is refused by both `./build-rpms.sh` and `./build-bundle.sh`; the
+build 42 is refused by `./build-bundle.sh` before any RPM is written; the
 build 41 delivery is then reported as installed while its release is
 present, that run retires 41 and only 41, and delivered again it is refused
 as older than build 42 (decision 6). Credential bytes,

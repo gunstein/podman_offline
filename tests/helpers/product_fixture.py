@@ -244,7 +244,9 @@ def stand_in_rpmbuild(arguments):
     spec = Path(arguments[-1]).read_text()
     topdir = next(a for a in arguments if a.startswith("_topdir "))[len("_topdir ") :]
     fields = dict(re.findall(r"^(Name|Version|Release): (\S+)$", spec, re.MULTILINE))
-    source = Path(re.search(r"^cp -a (\S+) ", spec, re.MULTILINE)[1])
+    copy = re.search(r"^cp -a (\S+) ", spec, re.MULTILINE)
+    assert copy is not None, spec
+    source = Path(copy[1])
     tree = (
         source if source.is_dir() and fields["Name"] == source.name else source.parent
     )

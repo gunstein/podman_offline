@@ -21,14 +21,16 @@ Adding, renaming or removing a component changes only those files. See
 [components and the catalog](docs/COMPONENTS.md) for the schema, the installed
 metadata and complete add/remove examples. The shipped demo product is:
 
-| Bundle | Components | Dependencies | Public paths |
+| Bundle (release) | Components | Dependencies | Public paths |
 | --- | --- | --- | --- |
-| `myproduct-platform-<v>-<build>-offline.tar.gz` | platform | none | HTTPS proxy and routing |
-| `myproduct-identity-<v>-<build>-offline.tar.gz` | identity | platform | `/identity/` |
-| `myproduct-app1-<v>-<build>-offline.tar.gz` | app1 | platform + identity | `/app1/` |
-| `myproduct-app2-<v>-<build>-offline.tar.gz` | app2 | platform + identity | `/app2/` |
-| `myproduct-app3-<v>-<build>-offline.tar.gz` | app3 (.NET/TypeScript whoami, backlog 71; not in the fixed acceptance matrix) | platform + identity | `/app3/` |
-| `myproduct-help-<v>-<build>-offline.tar.gz` | help | platform | `/help/` |
+| `myproduct-platform-<v>-<build>` | platform | none | HTTPS proxy and routing |
+| `myproduct-identity-<v>-<build>` | identity | platform | `/identity/` |
+| `myproduct-app1-<v>-<build>` | app1 | platform + identity | `/app1/` |
+| `myproduct-app2-<v>-<build>` | app2 | platform + identity | `/app2/` |
+| `myproduct-app3-<v>-<build>` | app3 (.NET/TypeScript whoami, backlog 71; not in the fixed acceptance matrix) | platform + identity | `/app3/` |
+| `myproduct-help-<v>-<build>` | help | platform | `/help/` |
+
+Each release is delivered as one RPM (see [Release RPMs](#release-rpms-backlog-69-phase-1)).
 
 ### Product name
 
@@ -39,7 +41,7 @@ host then follows it:
 
 | What | Name |
 | --- | --- |
-| Bundle archives and release folders | `hubbabubba-<component>-<version>-<build>-offline.tar.gz` |
+| Releases, their RPMs and release folders | `hubbabubba-<component>-<version>-<build>` |
 | Installation root (state, Quadlets, storage, releases) | `/var/lib/hubbabubba` |
 | Bootstrap file in the runtime account's home | `~/.hubbabubba/hubbabubba.env` |
 | Component units and Quadlet files | `hubbabubba-<component>.service`, `.kube`, `.yaml` |
@@ -413,7 +415,7 @@ unreleased version; published release tags must remain immutable.
 
 ```sh
 ./build-bundle.sh --build 7
-(cd dist && sha256sum -c ./*.sha256)
+ls dist/delivery/        # this run's release RPMs and the tools RPM
 ```
 
 A delivery is identified by component, version and build (backlog 88). The
@@ -438,64 +440,66 @@ accepted and checked; one for an unknown component, or an invalid one, is
 refused.
 `--git-hash <hash>` (default: `git rev-parse --short=8 HEAD`, at least 8
 characters) goes into the
-bundle's `<component>_version.txt`, two lines: `<version>.<git hash>` and
-the build time. The archive is
-`dist/<product>-<component>-<version>-<build>-offline.tar.gz`; an existing
-archive is never replaced, so a rebuild needs a new build number. A
-published image tag is immutable: the archive and its RPM record the image
-content of that build.
+release's `<component>_version.txt`, two lines: `<version>.<git hash>` and
+the build time. A published image tag is immutable: the release RPM records
+the image content of its build.
 
 A hotfix of one component, here Identity, built without CI:
 
 ```sh
 ls dist/rpm/ | grep identity-1.2.1-rc.2-        # builds 41 and older exist
 ./build-bundle.sh identity --build 42 --version identity=1.2.1-rc.2
-./build-rpms.sh dist/myproduct-identity-1.2.1-rc.2-42-offline.tar.gz
 ```
 
-`dist/delivery/` then holds that release and the tools RPM. A build job that
-starts from a clean checkout restores `dist/rpm/` first, the record of what
-each build contains. If `./build-rpms.sh` stopped (for example rpmbuild
-failed), run it again with the same archive: the same content completes the
-build. A new `./build-bundle.sh` run of the same build number is refused; its
-archive would have another build time, and so other content. If
-`./build-bundle.sh` was interrupted after publishing an archive, that run
-completes its checksum (and signature) and still refuses the build number;
-wrap the archive or give a new `--build`. `dist/` must be on a file system
-with hard links (for example ext4 or XFS, not exFAT): a build is published
-with a link that never replaces an existing file.
+`dist/delivery/` then holds that release's RPM and the tools RPM. A build
+has one content (backlog 95.3): `dist/rpm/` records the content of every
+build, a rerun of the same build with the same content reuses its RPM, and
+other content under a built build number is refused ("give it a new build
+number"), including changed dependency ranges. The build time is not part
+of that content, so a run interrupted after it claimed the build number
+(for example during `rpmbuild`) is completed by running the same command
+again. A build job that starts from a clean checkout restores `dist/rpm/`
+first. `dist/` must be on a file system with hard links (for example ext4
+or XFS, not exFAT): a build is published with a link that never replaces an
+existing file.
 
-One invocation creates one bundle per catalog component and lists them in
-`dist/current-bundles.txt`; older archives in `dist/` are retained, for example
-for uninstalling a removed component. `./build-bundle.sh --build 7 app1 help` builds only
-the named components, after validating the whole catalog's structure, and leaves
-`dist/current-bundles.txt` unchanged. Bundles are environment-neutral: a
+`./build-bundle.sh --build 7` builds the release RPM of every catalog
+component; `./build-bundle.sh --build 7 app1 help` builds only the named
+components, after validating the whole catalog's structure. `dist/rpm/`
+keeps every RPM ever built, for example for uninstalling a removed
+component; `dist/delivery/` holds exactly the last successful run's RPMs and
+is removed at the start of every run, so a refused run leaves none. Runs
+that share a `dist/` run one after another. A delivery that mixes builds of
+different runs is assembled from `dist/rpm/` by the build system that
+delivers it (backlog 95 decision 8). Bundles are environment-neutral: a
 target's environment file selects its components and overrides at
 deployment ([environment overrides](docs/COMPONENTS.md#environment-overrides-the-targets-environment-file)).
 The demo's `config/whoami.yaml` is such a file (platform, identity and app3,
 with app3's Identity registration). Only catalog components are scanned for
-images. Each bundle contains its component's `config.defaults.yaml`, only its
+images. Each release contains its component's `config.defaults.yaml`, only its
 component,
 `deploy.sh`/`deployment/`, scripts, Quadlet templates, the compiled `bundle.yaml`,
 an informational `VERSION`, `<component>_version.txt` and its own
 `images/images.tar` (standard docker-archive, `podman save -m`) and `images.txt`.
-Checksums cover all shipped files. Apps/dev/tests/acceptance and local
+Only regular files and directories are shipped. Apps/dev/tests/acceptance and local
 config, passwords and keys are not shipped. Optional component `files/` is for
 public product payloads. Declarations in common/component defaults and local/materialized dev config prevent generated
-secrets from being copied into bundles, including through symlink aliases. Keep
+secrets from being copied into releases, including through symlink aliases. Keep
 private files out of shipped directories and retain their declarations.
 
 ### Release RPMs (backlog 69, phase 1)
 
-After `./build-bundle.sh`, `./build-rpms.sh [<archive> ...]` wraps each
-given archive (by default those of `dist/current-bundles.txt`) in an unsigned
-RPM, `dist/rpm/<product>-<component>-<version>-<build>-<rpm version>-<build>.noarch.rpm`
+`./build-bundle.sh` assembles each release in a private directory and wraps
+it in an unsigned RPM,
+`dist/rpm/<product>-<component>-<version>-<build>-<rpm version>-<build>.noarch.rpm`
 (RPM Version is the version with a prerelease `-` written `~`, so `1.3.0-rc.2`
 sorts before `1.3.0`; RPM Release is the build), or reuses one that already wraps
 the same content, and writes `dist/delivery/`
 with exactly this run's RPMs and the tools RPM: deliver that directory, with all
 components or only those a customer needs ([deliveries](docs/COMPONENTS.md#deliveries)).
-It needs `rpmbuild` (package `rpm-build`) on the build machine. The RPM
+It needs `rpmbuild` (package `rpm-build`) on the build machine; without it
+the build stops before pulling any image. RPM is the only delivery format
+(backlog 95.3): there is no separate archive. The RPM
 installs the release unchanged under
 `/var/lib/<product>/releases/<product>-<component>-<version>-<build>/`; version
 and build are part of the package name, so builds install side by side, and a
@@ -539,7 +543,9 @@ stops there. The runtime account and port are not changed after the first
 preparation. `--credentials` copies `<directory>/<component>/credentials/...`
 into `/var/lib/<product>/incoming/` with the same layout as the runtime
 account (0600 files); a file that already exists with other content stops the
-copy. Signature checking is off in phase 1 (`DNF` in `tools/admin.py`).
+copy. Signature checking is off in phase 1 (`DNF` in `tools/admin.py`);
+phase 2 of backlog 69 signs the RPMs and checks them against the product's
+own key before installation.
 
 Last, each run removes the older releases the runtime account no longer needs
 (WP4): a release older than the component's completed version, when no
@@ -604,36 +610,14 @@ the lifecycle before generation, output or host commands; install checks them
 before querying the user manager, also on a repeated same-version install.
 See [verification](acceptance/RESULTS.md).
 
-### Signed bundles
-
-`.sha256` files detect a damaged archive, but whoever can replace an archive can
-replace its checksum too. With `BUNDLE_SIGNING_KEY` set to an OpenPGP key ID or
-fingerprint in the build machine's GnuPG keyring, `./build-bundle.sh` also
-writes a detached signature `<archive>.asc` for every archive (gpg must be able
-to use the key without a prompt, for example through gpg-agent). Without it the
-build prints `WARNING: ... is unsigned` on stderr and writes no `.asc`; a rebuilt archive
-never keeps an older signature.
-
-```sh
-export BUNDLE_SIGNING_KEY=<fingerprint>
-./build-bundle.sh --build 7
-gpg --export "$BUNDLE_SIGNING_KEY" > bundle-signing.gpg   # once; give it to operators
-```
-
-In phase 1 of backlog 69 the target installs unsigned release RPMs built
-from these bundles (see [Release RPMs](#release-rpms-backlog-69-phase-1)) and
-checks no bundle signature; the archive signature is kept for phase 2, in
-which the RPMs are signed and checked against the product's own key before
-installation. The `.asc` file is not part of a phase 1 delivery.
-
 ## Proxy from YAML
 
 Platform uses `docker.io/library/nginx:1.28-alpine` directly, the same nginx
 series/base tag previously used for the custom proxy image. There is no
 `apps/proxy/` build recipe. The other application images still use the existing
 `dev/build-images.sh`; `dev/pull-images.sh` fetches standard nginx, and the bundle
-builder includes it in the platform offline archive. Production loads the
-archive and uses `imagePullPolicy: Never`.
+builder includes it in the platform release's `images/images.tar`. Production
+loads it and uses `imagePullPolicy: Never`.
 
 `components/platform/manifests/20-proxy-config.yaml` holds the public nginx
 template in ConfigMap `platform-proxy-config`. The pod mounts it read-only at
@@ -853,14 +837,14 @@ run an explicit list of expected files or record applied migrations in a history
 table, rather than executing every file found in the volume. The demo's wildcard
 is acceptable only because its files are idempotent.
 
-After the usual signature/checksum verification and unpacking, run as the service
-user (the release directories may be anywhere accessible):
+With the releases installed from their RPMs, run as the service user (the
+release directories may be anywhere accessible):
 
 ```sh
 /var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh init-config sts
 /var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh validate
 /var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh install
-# A later verified/unpacked release, with the same persistent config:
+# A later installed release, with the same persistent config:
 /var/lib/myproduct/releases/myproduct-sts-1.0.1-1/deploy.sh validate
 /var/lib/myproduct/releases/myproduct-sts-1.0.1-1/deploy.sh install
 ```
@@ -1484,7 +1468,7 @@ database/credential setup, retry the same dev or bundle install command.
 App2 still creates its own Todo table from backend startup. Both apps use
 `localhost/demo-todo-backend:0.2.2`; rebuild it on the build machine with
 `dev/build-images.sh`. Existing manifest discovery includes it once in each
-app's offline archive, covering both app1 init and backend. No packages or images
+app's release (`images/images.tar`), covering both app1 init and backend. No packages or images
 are fetched on the target. Other images, component dependencies, data ownership
 and platform/Identity services are unchanged. See
 [init verification](acceptance/RESULTS.md) for local evidence and pending lab checks.
