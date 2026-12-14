@@ -2536,7 +2536,9 @@ registry-offline)
     cd "$base/registry"
     sha256sum -c SHA256SUMS
     test "$(awk '{print $2}' SHA256SUMS | sort | tr '\n' ' ')" = 'images.tar images.txt '
-    as_product podman load -i /dev/stdin < images.tar
+    # From the stdin this shell opened: podman copies it, so the runtime
+    # account needs no access to the file (-i /dev/stdin opens it again).
+    as_product podman load < images.tar
     image=$(cat images.txt)
     [[ $image =~ ^127\.0\.0\.1:[0-9]+/acceptance/busybox:1\.37\.0$ ]]
     as_product podman image exists "$image"

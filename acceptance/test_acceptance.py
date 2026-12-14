@@ -1038,7 +1038,8 @@ done
         """Require offline load/name validation and a temporary run with pull=never."""
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        self.assertIn("as_product podman load -i /dev/stdin", block)
+        self.assertIn("as_product podman load < images.tar", block)
+        self.assertNotIn("podman load -i", block)
         self.assertIn('as_product podman image exists "$image"', block)
         self.assertIn('podman run --rm --pull=never --network=none "$image"', block)
         self.assertIn("audit_events check", block)
@@ -1079,6 +1080,7 @@ healthy() { :; }
 audit_events() { :; }
 as_product() {
     printf '%s\\n' "$*" >> "$base/podman-calls"
+    if [[ $2 == load ]]; then cat > "$base/loaded"; fi
     if [[ $2 == run ]]; then printf registry-offline-ok; fi
 }
 """
@@ -1095,6 +1097,10 @@ as_product() {
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("podman load", (base / "podman-calls").read_text())
+                    # The archive reaches podman on stdin, not by its path.
+                    self.assertEqual(
+                        (base / "loaded").read_bytes(), files["images.tar"]
+                    )
 
     def test_launcher_denial_stops_before_markers_hang_or_reboot(self):
         """Stop immediately at the first pre-reboot launcher audit failure."""
