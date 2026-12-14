@@ -14,12 +14,8 @@ case "${1:-}" in
         # The shared network carries the product name from bundles.yaml.
         product=$(python3 -B -c 'from deployment import catalog, common; print(catalog.product_name(common.ROOT))')
         podman network exists "$product" || podman network create "$product"
-        # Only generated application files (backlog 92): a failed start leaves none.
-        rm -rf build/versions
         CONTAINERS_CONF_OVERRIDE="$hosts_policy" \
             podman kube play --replace --network "$product" build/install.yaml
-        # Each selected container's image labels -> build/versions/<component>_version.txt.
-        python3 -B dev/image_versions.py
         ;;
     restart)
         # A plain `podman pod restart` would copy the host's /etc/hosts lines in again.

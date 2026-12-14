@@ -112,14 +112,9 @@ def manifest_images(manifests=None, versions=None):
                 (ROOT / "components" / name / "manifests").glob("*.yaml")
             )
         ]
-    by_component = {}
-    for path, path_documents in resolved_manifests(paths, versions).items():
+    for path_documents in resolved_manifests(paths, versions).values():
         documents.extend(path_documents)
-        by_component.setdefault(path.parent.parent.name, []).extend(path_documents)
     try:
-        # Each component's version container (backlog 92), as validate checks it.
-        for component, component_documents in by_component.items():
-            rendering.version_container(component_documents, component)
         return rendering.find_images(documents)
     except common.DeployError as error:
         raise BundleError(str(error)) from None
@@ -415,10 +410,14 @@ def sign(archive):
 
 
 def checkout_hash():
-    """The short Git hash of the checkout's HEAD, when --git-hash is not given."""
+    """The checkout's HEAD as `git rev-parse --short=8`, when --git-hash is not given.
+
+    At least 8 characters, as the offline copy's scripts write it; Git
+    lengthens it only when 8 are ambiguous (backlog 95.1).
+    """
     try:
         result = subprocess.run(  # noqa: UP022 - Python 3.6 lacks capture_output
-            ["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+            ["git", "-C", str(ROOT), "rev-parse", "--short=8", "HEAD"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,  # noqa: UP021 - text= needs Python 3.7

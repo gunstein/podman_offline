@@ -52,7 +52,7 @@ python3 -B tests/run.py platform
 
 The export contains the runner, platform tests/helpers/declarative fixtures,
 `deployment/`, bundle/entry-point scripts, the production manual (its bootstrap
-block is executable regression input), Quadlet/examples and the dev
+block is executable regression input), Quadlet/examples and the three dev
 helpers tested by the platform group. Its root catalog/components/version files
 come from synthetic fixtures. It contains neither `apps/`, `demo_tests/` nor the
 shipped demo component tree. `--isolate` builds and runs the same copy temporarily;

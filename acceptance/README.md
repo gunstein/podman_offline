@@ -76,20 +76,6 @@ pair (the documented remedy for another public host). The dev run itself
 uses `myproduct-proxy` (every DEV action exports it), as the dev smoke tests
 expect, and its config and web certificate use the exported name.
 
-After `./dev/dev.sh up`, `03-dev-up` (normal and `--whoami`) and `03-versionless-dev-up`
-check `build/versions/` (backlog 92, part 1) with
-`acceptance/application_files.py`: exactly the files of identity, app1, app2,
-app3 and help (platform runs stock nginx and has none); each starts with the
-image tag the scenario chose (help's and Identity's `VERSION`,
-`TODO_BACKEND_VER`, `WHOAMI_BACKEND_VER` in `config/images.yaml`), a dot and
-the run's revision's first 12 characters, written by `03-build-images`
-(`dev/build-images.sh` labels the demo images), then a UTC build time no
-earlier than the run's start (less 300 seconds for the two clocks) and not in
-the future; app1's and app2's files are equal (one image). In the copy this
-shows the files need no Git, sources or `VERSION`. `test_application_files.py`
-plants one wrong file at a time and requires each to fail. Images without
-labels (a `WARNING:` and no file) are covered by product tests only.
-
 `03-dev-seed` (normal, backlog 81) runs `./dev/seed-db.sh app1` with files
 written under `$base/dev seed/` (a path with a space). It first removes the
 step's own keys, so an earlier attempt's rows never count. An insert of

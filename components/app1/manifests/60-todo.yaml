@@ -3,7 +3,6 @@ kind: Pod
 metadata:
   name: app1-todo
   annotations:
-    podman-offline.local/version-container: backend
     io.podman.annotations.init.container.type: always
 spec:
   restartPolicy: Always

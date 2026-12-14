@@ -303,13 +303,8 @@ nothing, generates no secret, reads no credential contents and runs no Podman
 or systemd command; `prepare` and `install` start with the same checks. In an
 unpacked bundle it runs as the service user, reads the bootstrap file and checks
 the prepared installation root, but needs no runtime directory. `dev/dev.sh up` runs `./deploy.sh prepare` for the catalog's
-components in dependency order, followed by `podman kube play`. Then it
-writes `build/versions/<component>_version.txt`, the application version,
-source commit and image build time of each component that names a version
-container, from its started image's OCI labels; an image without valid labels
-gives a `WARNING:` and no file ([the application's
-version](docs/COMPONENTS.md#the-applications-version-image-labels-and-the-version-container)).
-Run `dev/dev.sh down` before removing a component from the catalog: it stops what
+components in dependency order, followed by `podman kube play`. Run
+`dev/dev.sh down` before removing a component from the catalog: it stops what
 the last prepare rendered.
 
 ### Seed a development database
@@ -434,7 +429,8 @@ leading zeros. The effective version is used twice: in each dependent's
 recorded dependency range (app1 built with `--version identity=1.4.0-rc.2`
 requires Identity `1.4.0-rc.2` up to `2.0.0`), and for
 `@@COMPONENT_VERSION@@` in the component's own image fields.
-`--git-hash <hash>` (default: the checkout's short `HEAD`) goes into the
+`--git-hash <hash>` (default: `git rev-parse --short=8 HEAD`, at least 8
+characters) goes into the
 bundle's `<component>_version.txt`, two lines: `<version>.<git hash>` and
 the build time. The archive is
 `dist/<product>-<component>-<version>-<build>-offline.tar.gz`; an existing

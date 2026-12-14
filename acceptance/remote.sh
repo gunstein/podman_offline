@@ -1356,9 +1356,6 @@ dev-up)
     ./dev/dev.sh up
     config_layers dev
     seed_content dev
-    # Backlog 92: each selected container's application file.
-    python3 acceptance/application_files.py build/versions config/images.yaml "$revision" \
-        "$run_started" "$(cat components/help/VERSION)" "$(cat components/identity/VERSION)"
     # The certificate and the deployment resolved the same exported name.
     grep -Fqx "PUBLIC_ORIGIN: https://$DEV_PUBLIC_HOST:8443" build/dev/platform/config.yaml
     openssl x509 -in build/dev/platform/credentials/web/web.crt -noout -checkhost "$DEV_PUBLIC_HOST" | grep -q ' does match certificate'
@@ -1487,9 +1484,6 @@ versionless-dev-up)
     pods=$(podman pod ps --format '{{.Name}}' | sort | tr '\n' ' ')
     [[ $pods == 'app1-postgres app1-todo app2-postgres app2-todo app3-whoami help-web identity-postgres identity-server platform-proxy ' ]] \
         || { echo "FAIL: the copy's dev pods are $pods"; exit 1; }
-    # Backlog 92: the application files also without Git, sources or VERSION.
-    python3 "$src/acceptance/application_files.py" build/versions "$src/config/images.yaml" \
-        "$revision" "$run_started" "$help_version" "$identity_version"
     echo "PASS: dev started from the copy without Git, apps/ or VERSION; pods $pods"
     ;;
 versionless-refusal)
@@ -2063,7 +2057,7 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
     # The ordinary component-only build: ./build-bundle.sh <kind> --build <n> --version <kind>=<version>.
     (archive,) = bundle.build([kind], build=build, versions={kind: version})
     # The stamp names this build's own commit (the build read it from the checkout).
-    head = subprocess.run(["git", "-C", str(release), "rev-parse", "--short", "HEAD"],
+    head = subprocess.run(["git", "-C", str(release), "rev-parse", "--short=8", "HEAD"],
                           stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.strip()
     root = archive.name[: -len("-offline.tar.gz")]
     with tarfile.open(str(archive)) as tar:

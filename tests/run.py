@@ -55,7 +55,6 @@ def export_platform(target):
         "dev.sh",
         "seed-db.sh",
         "seed_db.py",
-        "image_versions.py",
     ):
         shutil.copy2(str(ROOT / "dev" / name), str(target / "dev" / name))
     fixture = TESTS / "fixtures/catalog"

@@ -56,8 +56,10 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
-Status: **decided, not implemented** (product owner, 2026-12-14: the eight
-decisions at the end, after an independent review of the mapping). Mapped
+Status: **95.1 implemented, awaiting review and its lab runs (normal,
+`--whoami`); 95.2 and 95.3 decided, not implemented** (product owner,
+2026-12-14: the eight decisions at the end, after an independent review of
+the mapping). Mapped
 against `main` at `bbc3fdf` (backlog 93 merged and lab-verified); every code
 reference below is from that revision and will move. Deliver in three
 separately reviewed parts (95.1–95.3), in that order.
@@ -786,8 +788,7 @@ flow; Python 3.6 where it applies today. A check may move or disappear only
 when the same failure is still caught at the required lifecycle boundary,
 and the change says which boundary that is. Backlog 92's selection rule
 (`render.version_container` on the manifests as written) and dev
-application files stay as decided. (Until backlog 95.1, which removes
-them.)
+application files stay as decided. (Removed since by backlog 95.1.)
 
 ### 93.1 Configuration: one validation owner, the dev.yaml defect, small redundancies
 
@@ -1020,8 +1021,8 @@ Implemented (2026-12-13), for the review:
 | Missing Secret key, MOUNTS secret file | Same refusals and MOUNTS-first message |
 | `@@$NAME@@`, `@@@@` in ENVIRONMENT, MOUNTS, ConfigMaps | Resolved once; escapes stay literal |
 | Dev without `VERSION` or Git (backlogs 89, 90) | Unchanged |
-| Backlog 92 in dev (void once backlog 95.1 reverts 92) | `build/install.yaml` keeps the annotation on the same Pod with unchanged Pod and container names; the same `<component>_version.txt` files; none for a component without the annotation |
-| Backlog 92 in bundles | An invalid version-container annotation in an unselected component still refuses a partial bundle build before any output (void once backlog 95.1 removes the annotation check) |
+| Backlog 92 in dev (void since backlog 95.1 removed 92 part 1) | `build/install.yaml` keeps the annotation on the same Pod with unchanged Pod and container names; the same `<component>_version.txt` files; none for a component without the annotation |
+| Backlog 92 in bundles | An invalid version-container annotation in an unselected component still refuses a partial bundle build before any output (void since backlog 95.1 removed the annotation check) |
 | Interrupted install and uninstall, resumed in a new process | Unchanged pending, owner and completion behaviour |
 | Builds of one version (88), target environments (85), configuration-only upgrade | Unchanged |
 
@@ -1078,7 +1079,8 @@ The estimates are guidance; no net line reduction is required.
 
 ## 92. Trace the application image build in dev and component bundles
 
-**Superseded by backlog 95.1 (product owner, 2026-12-14).** The need was
+**Superseded by backlog 95.1 (product owner, 2026-12-14); part 1 removed
+by 95.1's implementation.** The need was
 misunderstood: the offline copy needs traceability of the component
 delivery (backlog 88's `<component>_version.txt` with the deployment
 repository's Git hash), not the application's revision and build time from
