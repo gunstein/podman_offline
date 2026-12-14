@@ -58,13 +58,7 @@ def write_product(source, name, alias):
     for entry in ("deployment", "quadlet", "scripts"):
         command(["cp", "-a", str(repo / entry), str(source / entry)])
     (source / "dev").mkdir()
-    for entry in (
-        "deploy.sh",
-        "bundle.py",
-        "README.md",
-        "dev/dev.sh",
-        "dev/image_versions.py",
-    ):
+    for entry in ("deploy.sh", "bundle.py", "README.md", "dev/dev.sh"):
         command(["cp", "-a", str(repo / entry), str(source / entry)])
     private_yaml(source / "bundles.yaml", {"product": name, "components": [name]})
     component = source / "components" / name

@@ -796,16 +796,24 @@ data: {image: ignored}
         self.assertFalse(bundle.DIST.exists())
         with self.assertRaisesRegex(bundle.BundleError, "Invalid Git hash 'HEAD'"):
             bundle.build(["help"], build=1, git_hash="HEAD")
-        found = subprocess.CompletedProcess([], 0, "f00dcaf\n", "")
+        found = subprocess.CompletedProcess([], 0, "f00dcafe\n", "")
+        asked = []
 
         def git_or_save(args, **kwargs):
-            return found if args[0] == "git" else self.save(args, **kwargs)
+            if args[0] != "git":
+                return self.save(args, **kwargs)
+            asked.append([str(arg) for arg in args])
+            return found
 
         self.process.side_effect = git_or_save
         (archive,) = bundle.build(["help"], build=1)
+        # At least 8 characters, as the offline copy's scripts write it (backlog 95.1).
+        self.assertEqual(
+            asked, [["git", "-C", str(bundle.ROOT), "rev-parse", "--short=8", "HEAD"]]
+        )
         with tarfile.open(str(archive)) as tar:
             stamp = member(tar, "myproduct-help-1.2.3-1/help_version.txt")
-        self.assertTrue(stamp.startswith(b"1.2.3.f00dcaf\n"))
+        self.assertTrue(stamp.startswith(b"1.2.3.f00dcafe\n"))
         # One build number is built once.
         with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
             bundle.build(["help"], build=1)

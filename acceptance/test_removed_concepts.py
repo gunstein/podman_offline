@@ -27,6 +27,10 @@ REMOVED = {
         "backlog 69 WP6: releases are RPMs installed by <product>-admin"
     ),
     r"--host-setup|--admin-rpm": "backlog 69 WP6: --rpm-manual runs the manual",
+    r"version-container|build/versions|image_versions|application_files": (
+        "backlog 95.1: no application image version; <component>_version.txt "
+        "describes the component delivery (backlog 88)"
+    ),
 }
 
 
