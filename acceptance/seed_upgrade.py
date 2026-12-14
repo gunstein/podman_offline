@@ -1,14 +1,22 @@
-"""Build app1's changed public SQL in an isolated checkout, retaining source state."""
+"""Build app1's changed public SQL in an isolated checkout, retaining source state.
+
+The isolated checkout supplies only the sources; the source checkout's own
+bundle.build publishes into its dist/, so dist/rpm/'s rules apply: a build
+is built once and the same content reuses its RPM (as HELP_BUILD in
+remote.sh).
+"""
 
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
-def build_upgrade(source, version, revision, product):
+def build_upgrade(source, version, revision):
+    sys.path.insert(0, str(source))
+    import bundle
+
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise RuntimeError("Invalid seed upgrade version")
     with tempfile.TemporaryDirectory(prefix="seed-upgrade-") as directory:
@@ -39,18 +47,13 @@ def build_upgrade(source, version, revision, product):
             raise RuntimeError(
                 "Seed upgrade must change exactly app1 VERSION and reference SQL"
             )
-        subprocess.run(
-            ["bash", "./build-bundle.sh", "app1", "--build", "1"],
-            cwd=str(release),
-            check=True,
-        )
-        # Build 1 of the new version (backlog 88), beside the source's RPMs
-        # with its content record, as one build machine's dist/rpm/ holds it.
-        name = product + "-app1-" + version + "-1-" + version + "-1.noarch.rpm"
-        (source / "dist/rpm").mkdir(parents=True, exist_ok=True)
-        for suffix in ("", ".bundle.sha256"):
-            artifact = release / "dist/rpm" / (name + suffix)
-            shutil.copy2(str(artifact), str(source / "dist/rpm" / artifact.name))
+        bundle.ROOT = release
+        bundle.STAGE = Path(directory) / "stage"
+        # The source's dist/: one build machine's dist/rpm/ with every build's record.
+        bundle.DIST = source / "dist"
+        # The ordinary component-only build: ./build-bundle.sh app1 --build 1
+        # (build 1 of the new version, backlog 88).
+        bundle.build(["app1"], build="1")
     print("PASS: isolated app1 SQL upgrade; source checkout unchanged")
 
 

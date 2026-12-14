@@ -233,6 +233,29 @@ class ReleaseRpmTests(ProductFixture):
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
         self.assertIn("PASS: ./build-bundle.sh completed", self.stdout.getvalue())
 
+    def test_a_delivery_that_cannot_be_removed_stops_the_run(self):
+        delivery = self.source / "dist/delivery"
+        delivery.mkdir(parents=True)
+        (delivery / "earlier.rpm").write_text("earlier")
+        rmtree = shutil.rmtree
+
+        def refuse(path, *args, **kwargs):
+            if Path(path) == delivery:
+                if kwargs.get("ignore_errors"):
+                    return None  # As rmtree does: the failure is not reported.
+                raise PermissionError(13, "Permission denied", str(delivery))
+            return rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(rpms.shutil, "rmtree", refuse):
+            self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
+            self.assertEqual(bundle.main(["--tools"]), 1)
+        self.assertIn(
+            f"ERROR: Cannot remove {delivery} of an earlier run", self.stderr.getvalue()
+        )
+        self.assertEqual(self.commands(), [])  # No pull, no rpmbuild.
+        self.assertFalse((self.source / "dist/rpm").exists())
+        self.assertEqual(sorted(p.name for p in delivery.iterdir()), ["earlier.rpm"])
+
 
 class PublicationTests(unittest.TestCase):
     """dist/rpm/ publication: the record claims a build; nothing is replaced."""
@@ -339,6 +362,7 @@ class PublicationTests(unittest.TestCase):
             with self.subTest(umask=oct(umask)):
                 previous = os.umask(umask)
                 try:
+                    rpms.clear_delivery(self.root / "dist")
                     with mock.patch.object(rpms.shutil, "copy2", copy):
                         rpms.write_delivery([self.rpm], self.root / "dist")
                 finally:

@@ -837,6 +837,7 @@ class DeliveryTests(ProductFixture):
                 raise OSError("disk full")
             return shutil.copyfile(source, target)
 
+        rpms.clear_delivery(bundle.DIST)  # As at the start of a run.
         with mock.patch.object(rpms.shutil, "copy2", copy), self.assertRaises(OSError):
             rpms.write_delivery(built, bundle.DIST)
         self.assertFalse((bundle.DIST / "delivery").exists())

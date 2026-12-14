@@ -464,6 +464,13 @@ def main(command_line=None):
         if not args.tools and args.build is None:
             command.error("the following arguments are required: --build")
     except arguments.UsageError as error:
+        if error.code:
+            # A refused command leaves no delivery that looks current either;
+            # --help changes nothing.
+            try:
+                rpms.clear_delivery(DIST)
+            except rpms.RpmError as clear_error:
+                log.error(f"ERROR: {clear_error}")
         return error.code
     output.configure(verbose=args.verbose)
     try:

@@ -1,6 +1,8 @@
 """Build real bundle archives with only the Podman subprocess stubbed."""
 
+import contextlib
 import hashlib
+import io
 import subprocess
 import tarfile
 import unittest
@@ -465,21 +467,31 @@ data: {image: ignored}
             [c[0][0][0] for c in self.process.call_args_list], ["rpmbuild"]
         )
 
-    def test_usage_errors_build_nothing(self):
+    def test_usage_errors_build_nothing_and_remove_the_delivery(self):
+        """A refused command leaves no earlier delivery; --help changes nothing."""
+        delivery = bundle.DIST / "delivery"
         for arguments, message in (
             ([], "the following arguments are required: --build"),
+            (["--build"], "--build: expected one argument"),
+            (["--build", "1", "--version", "app"], "--version"),
             (["--tools", "app"], "--tools takes no components"),
             (["--tools", "--build", "1"], "--tools takes no components"),
             (["--tools", "--version", "app=1.2.3"], "--tools takes no components"),
             (["--tools", "--git-hash", "abc1234"], "--tools takes no components"),
         ):
             with self.subTest(arguments=arguments):
+                delivery.mkdir(parents=True, exist_ok=True)
+                (delivery / "earlier.rpm").write_text("earlier")
                 self.errors.seek(0)
                 self.errors.truncate()
                 self.assertEqual(bundle.main(arguments), 2)
                 self.assertIn(message, self.errors.getvalue())
+                self.assertFalse(delivery.exists())
+        delivery.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bundle.main(["--help"]), 0)
+        self.assertTrue(delivery.is_dir())
         self.process.assert_not_called()
-        self.assertFalse(bundle.DIST.exists())
 
     def test_registry_pulls_are_sorted_and_localhost_names_are_preserved(self):
         """Pull each remote name once, including localhost:port, and never build."""

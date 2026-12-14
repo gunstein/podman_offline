@@ -386,8 +386,21 @@ def require_rpmbuild():
 
 
 def clear_delivery(dist):
-    """Remove dist/delivery/ first: a refused run leaves no delivery that looks current."""
-    shutil.rmtree(str(dist / "delivery"), ignore_errors=True)
+    """Remove dist/delivery/ first: a refused run leaves no delivery that looks current.
+
+    Only a missing delivery is fine; one that cannot be removed stops the run
+    before any pull or RPM build.
+    """
+    delivery = dist / "delivery"
+    try:
+        shutil.rmtree(str(delivery))
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        raise RpmError(
+            f"Cannot remove {delivery} of an earlier run ({error}); "
+            "remove it and run again"
+        ) from None
 
 
 def check_release_tree(release):
@@ -458,8 +471,7 @@ def write_delivery(rpms, dist):
     every RPM ever built. It is filled beside it and renamed when complete,
     so a failed copy never leaves a smaller delivery that looks intended.
     """
-    delivery = dist / "delivery"
-    shutil.rmtree(str(delivery), ignore_errors=True)
+    delivery = dist / "delivery"  # Removed at the start of the run (clear_delivery).
     # Private to this run (mkdtemp: 0700), so a concurrent run never removes
     # it and nobody else reads it while it is filled; once complete it gets
     # the mode a directory made by the caller would have.

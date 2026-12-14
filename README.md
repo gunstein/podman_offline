@@ -468,7 +468,9 @@ component; `./build-bundle.sh --build 7 app1 help` builds only the named
 components, after validating the whole catalog's structure. `dist/rpm/`
 keeps every RPM ever built, for example for uninstalling a removed
 component; `dist/delivery/` holds exactly the last successful run's RPMs and
-is removed at the start of every run, so a refused run leaves none. Runs
+is removed at the start of every run, also one refused for its command
+line (`--help` changes nothing), so a refused run leaves none; if it cannot
+be removed, the run stops before building anything. Runs
 that share a `dist/` run one after another. A delivery that mixes builds of
 different runs is assembled from `dist/rpm/` by the build system that
 delivers it (backlog 95 decision 8). Bundles are environment-neutral: a

@@ -1320,8 +1320,14 @@ clone)
     cat components/app1/VERSION
     # DEV is the build machine: ./build-bundle.sh wraps each release in an
     # RPM (backlog 95.3), and release_file reads it with rpm2cpio and cpio.
-    command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
-    command -v rpmbuild rpm2cpio cpio
+    if ! command -v rpmbuild >/dev/null || ! command -v cpio >/dev/null; then
+        sudo -n dnf -y -q install rpm-build cpio
+    fi
+    # One at a time: command -v with several names succeeds if any is found.
+    for command_name in rpmbuild rpm2cpio cpio; do
+        command -v "$command_name" >/dev/null \
+            || { echo "FAIL: $command_name is missing on DEV"; exit 1; }
+    done
     ;;
 unit) cd "$src"; python3 -B tests/run.py all;;
 status-retry)
@@ -2004,7 +2010,7 @@ upgrade-bundle)
     test -z "$output"
     [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
     # VERSION and the reference SQL change only inside the isolated build checkout.
-    python3 acceptance/seed_upgrade.py "$src" "$requested_version" "$revision" "$product_name"
+    python3 acceptance/seed_upgrade.py "$src" "$requested_version" "$revision"
     release_file dist "$product_name-app1-$requested_version-1" images/images.txt
     ;;
 help-upgrade-bundle|platform-upgrade-bundle|identity-upgrade-bundle|app3-upgrade-bundle|identity-other-content)

@@ -116,26 +116,31 @@ class ComponentHarnessTests(unittest.TestCase):
             source = Path(directory)
             (source / "components/app1").mkdir(parents=True)
             (source / "components/app1/VERSION").write_text("0.2.0\n")
-            build = source / "build-bundle.sh"
-            build.write_text(
-                "#!/usr/bin/env bash\n"
-                "# Build only app1's RPM and its record, as ./build-bundle.sh does.\n"
-                "set -euo pipefail\n"
-                'test "$*" = "app1 --build 1"\n'
-                "version=$(cat components/app1/VERSION)\n"
-                "stage=$(mktemp -d)\n"
-                'release="myproduct-app1-$version-1"\n'
-                'mkdir -p dist/rpm "$stage/$release/images"\n'
-                "printf 'localhost/upgrade-fixture:1\\n' > \"$stage/$release/images/images.txt\"\n"
+            # bundle.build stands in: app1's RPM (a tar of its tree) and its
+            # record from the isolated checkout (ROOT) into the source's dist/.
+            (source / "bundle.py").write_text(
+                "import tarfile\n"
+                "ROOT = STAGE = DIST = None\n"
+                "def build(selected, build):\n"
+                "    assert (list(selected), build) == (['app1'], '1')\n"
+                "    sql = ROOT / 'components/app1/files/sql/010-reference.sql'\n"
+                "    assert 'release-v2' in sql.read_text()\n"
+                "    version = (ROOT / 'components/app1/VERSION').read_text().strip()\n"
+                "    release = 'myproduct-app1-' + version + '-1'\n"
+                "    (STAGE / release / 'images').mkdir(parents=True)\n"
+                "    (STAGE / release / 'images/images.txt').write_text(\n"
+                "        'localhost/upgrade-fixture:1\\n')\n"
+                "    rpm = DIST / 'rpm' / (release + '-' + version + '-1.noarch.rpm')\n"
+                "    rpm.parent.mkdir(parents=True, exist_ok=True)\n"
                 + (
-                    ""
+                    "    return []\n"
                     if missing
-                    else 'tar -cf "dist/rpm/$release-$version-1.noarch.rpm" -C "$stage" "$release"\n'
-                    'echo record > "dist/rpm/$release-$version-1.noarch.rpm.bundle.sha256"\n'
+                    else "    with tarfile.open(str(rpm), 'w') as tar:\n"
+                    "        tar.add(str(STAGE / release), release)\n"
+                    "    rpm.with_name(rpm.name + '.bundle.sha256').write_text('record')\n"
+                    "    return [rpm]\n"
                 )
-                + 'rm -rf "$stage"\n'
             )
-            build.chmod(0o700)
             (source / "components/app1/files/sql").mkdir(parents=True)
             sql = source / "components/app1/files/sql/010-reference.sql"
             sql.write_text("SELECT 'release-v1';\n")
@@ -204,7 +209,7 @@ class ComponentHarnessTests(unittest.TestCase):
                 ),
                 b"",
             )
-            # The RPM and its content record join the source's dist/rpm/.
+            # bundle.build published the RPM and its record into the source's dist/rpm/.
             if not missing:
                 self.assertEqual(
                     sorted(p.name for p in (source / "dist/rpm").iterdir()),

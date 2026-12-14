@@ -261,8 +261,10 @@ refuses missing/stale rows or a dev row in production. An installed app missing
 its consumer is still rejected by the item 56 checks.
 
 `upgrade-bundle` now uses `seed_upgrade.py`: an isolated checkout changes exactly
-app1 VERSION plus reference SQL, builds only its (neutral) bundle, transfers it
-as a release RPM, and leaves the operator's checkout unchanged. On PROD the
+app1 VERSION plus reference SQL and supplies the sources; the source
+checkout's own `bundle.build` builds only app1's release RPM into its
+`dist/rpm/` (built once; the same content is reused, never replaced). It is
+transferred as a release RPM, and the operator's checkout stays unchanged. On PROD the
 `upgrade` step places the target environment file `state/lab.yaml` (all five
 components, an override of app1's `DEMO_CONFIG_LAYER`, backlog 85) and
 deploys with `--environment lab`, as every later install of the run does. Upgrade explicitly requires `release-v2` in the

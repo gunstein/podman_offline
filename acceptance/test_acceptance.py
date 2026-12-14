@@ -1311,6 +1311,31 @@ systemctl() {
                     result.returncode, expected, result.stdout + result.stderr
                 )
 
+    def test_dev_checks_each_build_tool_on_its_own(self):
+        """command -v with several names succeeds when any is found."""
+        remote = Path(__file__).with_name("remote.sh").read_text()
+        code = shell_code(remote, action="clone")
+        with tempfile.TemporaryDirectory() as directory:
+            tools = Path(directory)
+            for name in ("git", "rpmbuild", "rpm2cpio", "sudo"):
+                (tools / name).write_text("#!/bin/sh\n")
+                (tools / name).chmod(0o755)
+            result = subprocess.run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    "set -euo pipefail\ngit() { :; }\ncat() { :; }\n"
+                    "src=.\nbase=.\nrevision=HEAD\n" + code,
+                ],
+                cwd=directory,
+                env={"PATH": str(tools)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("FAIL: cpio is missing on DEV", result.stdout)
+
 
 class HealthTests(unittest.TestCase):
     """Test manifest-driven health and a strict inventory check without Podman."""
