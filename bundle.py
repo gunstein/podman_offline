@@ -454,8 +454,10 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     # Validate the whole catalog, and the built components' versions and
     # images, before any output.
     descriptors = catalog.source_descriptors(ROOT, versions, selected)
-    effective = {name: d["version"] for name, d in descriptors.items()}
-    manifest_images(versions=effective)
+    # Each built component on its own: one without images, or with an
+    # invalid one, stops the build before the first bundle is written.
+    for name, descriptor in descriptors.items():
+        manifest_images(versions={name: descriptor["version"]})
     git_hash = git_hash or checkout_hash()
     if not re.fullmatch(r"[0-9a-f]{4,40}", git_hash):
         raise BundleError(f"Invalid Git hash {git_hash!r}: use lowercase hex digits")

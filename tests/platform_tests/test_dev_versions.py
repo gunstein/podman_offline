@@ -240,16 +240,87 @@ class DevVersionTests(ProductFixture):
             bundle.build(["login-service"], build=1, git_hash="abc1234")
         self.process.assert_not_called()
 
-    def test_the_last_selected_components_bad_image_stops_before_any_pull(self):
-        self.unrelated_without_versions_or_variables()
-        self.version("feeds").write_text("2.1.0\n")
+    def assert_the_last_built_component_stops_the_build(self, documents, message):
+        """feeds is built first (catalog order), orders last; nothing is written."""
+        orders = self.source / "components/orders/manifests"
+        for path in orders.glob("*.yaml"):
+            path.unlink()
+        (orders / "10-resources.yaml").write_text(yaml.safe_dump_all(documents))
         self.process.reset_mock()
         with mock.patch.object(common, "ENVIRON", {}), self.assertRaisesRegex(
-            bundle.BundleError, "FEEDS_IMAGE"
+            (bundle.BundleError, common.DeployError), message
         ):
-            bundle.build(["orders", "feeds"], build=1, git_hash="abc1234")
+            bundle.build(["feeds", "orders"], build=1, git_hash="abc1234")
         self.process.assert_not_called()
         self.assertFalse((self.source / "dist").exists())
+        self.assertFalse((self.source / "build/bundle").exists())
+
+    def test_the_last_built_components_images_are_checked_before_any_output(self):
+        """Each built component's own images, before the first pull or bundle."""
+        self.unrelated_without_versions_or_variables()
+        self.version("feeds").write_text("2.1.0\n")
+        feeds = self.source / "components/feeds/manifests/10-resources.yaml"
+        feeds.write_text(yaml.safe_dump(pod("feeds-job", "registry.example.test/f:1")))
+        for documents, message in (
+            ([pod("orders-web", "@@$ORDERS_IMAGE@@")], "ORDERS_IMAGE"),
+            (
+                [
+                    {
+                        "apiVersion": "v1",
+                        "kind": "ConfigMap",
+                        "metadata": {"name": "orders-settings"},
+                        "data": {"A": "b"},
+                    }
+                ],
+                "No images found",
+            ),
+            (
+                [pod("orders-web", "https://registry.example.test/team/orders:1")],
+                "has a URL scheme",
+            ),
+        ):
+            with self.subTest(message=message):
+                self.assert_the_last_built_component_stops_the_build(documents, message)
+
+    def test_image_variables_of_unbuilt_components_need_no_export(self):
+        """config/images.yaml may name exported variables; only used ones are read."""
+        (self.source / "config/images.yaml").write_text(
+            VARIABLES
+            + "LOGIN_IMAGE: '@@$LOGIN_IMAGE_OVERRIDE@@'\n"
+            + "INVENTORY_IMAGE: '@@$INVENTORY_IMAGE_OVERRIDE@@'\n"
+        )
+        for name, image in (
+            ("login-service", "@@LOGIN_IMAGE@@"),  # A direct dependency of orders.
+            ("inventory", "@@INVENTORY_IMAGE@@"),  # Unrelated to orders.
+        ):
+            manifest = self.source / "components" / name / "manifests/10-resources.yaml"
+            manifest.write_text(yaml.safe_dump(pod(name + "-server", image)))
+        with mock.patch.object(common, "ENVIRON", {}):
+            (archive,) = bundle.build(["orders"], build=1, git_hash="abc1234")
+            self.assertEqual(self.bundled_descriptor(archive)["name"], "orders")
+            self.process.reset_mock()
+            with self.assertRaisesRegex(
+                bundle.BundleError,
+                "config/images.yaml: LOGIN_IMAGE: environment variable "
+                "LOGIN_IMAGE_OVERRIDE is not set",
+            ):
+                bundle.build(["login-service"], build=1, git_hash="abc1234")
+            self.process.assert_not_called()
+        # Exported, it is resolved once into the bundled manifest.
+        environ = {"LOGIN_IMAGE_OVERRIDE": "registry.example.test/login:7"}
+        with mock.patch.object(common, "ENVIRON", environ):
+            (archive,) = bundle.build(["login-service"], build=1, git_hash="abc1234")
+        with tarfile.open(str(archive)) as tar:
+            member = next(
+                m
+                for m in tar.getmembers()
+                if m.name.endswith(
+                    "components/login-service/manifests/10-resources.yaml"
+                )
+            )
+            stream = tar.extractfile(member)
+            assert stream is not None
+            self.assertIn("registry.example.test/login:7", stream.read().decode())
 
     def test_a_given_version_of_an_unrelated_component_is_checked(self):
         """Decision 6: accepted when valid, refused when invalid or unknown."""

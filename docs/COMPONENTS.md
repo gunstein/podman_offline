@@ -1158,7 +1158,10 @@ POSTGRES_VER: '17.11'
   component. In dev it is the component's `VERSION`, which it then requires.
 - `@@$NAME@@` (an image field, or inside a `config/images.yaml` value) is the
   variable of the building process ([environment variables](#environment-variables-name)):
-  the bundle ships the literal result.
+  the bundle ships the literal result. A `config/images.yaml` value is
+  resolved only when an image of a component being built, pulled or run in
+  dev uses it, so building one component needs only its own exported
+  variables (backlog 95.2).
 - Several registries are ordinary variables. Changing one changes only the
   images that use it; literal images are never changed.
 - Placeholders work only in the `image` of `containers` and
@@ -1167,7 +1170,8 @@ POSTGRES_VER: '17.11'
   `config/dev.yaml` and the operator's `config.yaml` never fill an image.
   Plain literal images need no variables and no file.
 - The resolved image must not contain `@@`, whitespace or a URL scheme
-  (`https://`); give only the registry host and path.
+  (`https://`); give only the registry host and path. A literal image with a
+  URL scheme is refused as well.
 - Every reader of source manifests resolves the same way: `./deploy.sh
   validate`, `prepare`, `dev/dev.sh up`, `dev/pull-images.sh`,
   `dev/build-images.sh` and `./build-bundle.sh`. A bundle's manifests are

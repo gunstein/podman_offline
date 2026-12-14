@@ -1727,7 +1727,7 @@ Product tests in temporary checkouts (existing fixtures), at least:
 | `dev/build-images.sh` and `dev/pull-images.sh` (recording Podman stub, a registry image and a local demo image) with and without `VERSION` | identical nonempty image lists and commands |
 | The same helpers with a needed version missing | refused before any image operation |
 | Bundle without `VERSION` and without `--version` | refused before any output |
-| Partial bundle, an unselected component without a valid version | refused before any output; then built with `--version` for it |
+| Partial bundle, an unselected component without a valid version | refused before any output; then built with `--version` for it (replaced by backlog 95.2: built, unless the component is a direct dependency of a built one) |
 | Valid `--version`, `VERSION` missing, invalid or dangling | built with the `--version` value |
 | Invalid `--version`, `VERSION` valid | refused, no fallback |
 | The demo with its `VERSION` files | unchanged (existing suite, renamed-product harness tests) |

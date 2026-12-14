@@ -58,9 +58,12 @@ IMAGE_RESERVED = (
 
 
 def image_variables(root):
-    """The variables of root/config/images.yaml; {} without the file.
+    """The variables of root/config/images.yaml as written; {} without the file.
 
-    A release has no such file: its manifests hold literal references.
+    A release has no such file: its manifests hold literal references. Names
+    and value types are checked here; a value's @@$NAME@@ is resolved only
+    when an image uses the variable (image_value), so a build never needs
+    the exported variables of images it does not build (backlog 95.2).
     """
     path = root / IMAGE_VARIABLES
     if not path.is_file():
@@ -77,15 +80,24 @@ def image_variables(root):
             )
         if name in IMAGE_RESERVED:
             raise common.DeployError(f"{path}: {name} is a reserved name; rename it")
-        if isinstance(value, str):
-            # Build time: the building process's variables.
-            value = data[name] = templates.setting_text(value, f"{path}: {name}")
         if not isinstance(value, str) or not value:
-            raise common.DeployError(
-                f"{path}: {name} must be a nonempty text value; quote numbers "
-                "such as '17.11'"
-            )
+            raise common.DeployError(nonempty(path, name))
     return data
+
+
+def nonempty(path, name):
+    return (
+        f"{path}: {name} must be a nonempty text value; quote numbers such as '17.11'"
+    )
+
+
+def image_value(root, variables, name):
+    """One image variable's text, its @@$NAME@@ resolved once at build time."""
+    path = root / IMAGE_VARIABLES
+    value = templates.setting_text(variables[name], f"{path}: {name}")
+    if not value:
+        raise common.DeployError(nonempty(path, name))
+    return value
 
 
 def load_manifest(path, version=None):
@@ -159,12 +171,13 @@ def resolve_images(documents, variables, component, path, version=None):
                         f"{where}: image uses @@{field}@@, which is not in "
                         f"{IMAGE_VARIABLES}; add it there or fix the name"
                     )
-                if "@@" in variables[field]:
+                text = image_value(component.parent.parent, variables, field)
+                if "@@" in text:
                     raise common.DeployError(
                         f"{where}: @@{field}@@ gives no valid reference "
                         f"after {IMAGE_VARIABLES}; check its values"
                     )
-                return variables[field]
+                return text
 
             # One pass, as every template (templates.substitute): @@@@ is a
             # literal @@, which the reference check below then refuses.
@@ -1626,6 +1639,13 @@ def find_images(documents):
             if "@@" in image:
                 raise common.DeployError(
                     f"Image {image}: placeholders are not supported in {where}"
+                )
+            if "://" in image:
+                # A resolved image was checked in resolve_images; this is one
+                # written literally.
+                raise common.DeployError(
+                    f"Image {image} has a URL scheme in {where}; give only the "
+                    "registry host and path"
                 )
             if not qualified(image):
                 raise common.DeployError(
