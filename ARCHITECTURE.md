@@ -310,9 +310,9 @@ sequenceDiagram
     participant FS as build/ and dist/
 
     Dev->>B: ./build-bundle.sh --build <n>
-    B->>C: source_descriptors (bundles.yaml, versions, role files)
-    C-->>B: descriptors in dependency order
-    B->>R: manifest_images (catalog components only)
+    B->>C: source_descriptors (bundles.yaml, role files; versions of the built components and their direct dependencies)
+    C-->>B: the built components' descriptors in dependency order
+    B->>R: manifest_images (the built components only)
     B->>G: guard every catalog component's secrets
     B->>FS: private stage build/bundle/run-*, removed afterwards
     loop each descriptor

@@ -87,12 +87,13 @@ def resolved_manifests(paths, versions=None):
 
 
 def manifest_images(manifests=None, versions=None):
-    """Find images in the given manifests, or in every catalog component.
+    """Find images in the given manifests, the given versions' components or the catalog.
 
     Directories under components/ that the catalog does not list are never read.
     Image variables are resolved, so pull, build and bundle see the same names;
     versions as for resolved_manifests. A production build gives the versions
-    of every catalog component it already resolved, which name them.
+    of the components it builds, which name them: only their images are
+    resolved (backlog 95.2).
     """
     documents = []
     if manifests:
@@ -436,9 +437,11 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     """Build one bundle per selected catalog component, all of them by default.
 
     build is the build number of every bundle built (required); versions
-    gives {component: version} for any catalog component, built or a
-    dependency, and every other one uses its VERSION file; git_hash defaults
-    to the checkout's HEAD. The whole catalog is still validated. A partial
+    gives {component: version} for any catalog component; a built component
+    or a direct dependency of one without it uses its VERSION file, and
+    other components need no version and no image variables (backlog 95.2);
+    git_hash defaults to the checkout's HEAD. The whole catalog's structure
+    is still validated. A partial
     build leaves dist/current-bundles.txt unchanged, because that list names
     the complete current product; it returns the archives it wrote.
     """
@@ -448,23 +451,15 @@ def build(selected=(), build=None, versions=None, git_hash=None):
         build = catalog.build_number(build, "--build")
     except common.DeployError as error:
         raise BundleError(str(error)) from None
-    # Validate the whole catalog and its selected images before any output.
-    descriptors = catalog.source_descriptors(ROOT, versions=versions)
-    unknown = sorted(set(selected) - set(descriptors))
-    if unknown:
-        raise BundleError(
-            "Unknown component " + ", ".join(unknown) + "; see bundles.yaml"
-        )
+    # Validate the whole catalog, and the built components' versions and
+    # images, before any output.
+    descriptors = catalog.source_descriptors(ROOT, versions, selected)
     effective = {name: d["version"] for name, d in descriptors.items()}
     manifest_images(versions=effective)
     git_hash = git_hash or checkout_hash()
     if not re.fullmatch(r"[0-9a-f]{4,40}", git_hash):
         raise BundleError(f"Invalid Git hash {git_hash!r}: use lowercase hex digits")
-    chosen = [
-        dict(descriptor, build=build)
-        for name, descriptor in descriptors.items()
-        if not selected or name in selected
-    ]
+    chosen = [dict(descriptor, build=build) for descriptor in descriptors.values()]
     for descriptor in chosen:
         archive = DIST / f"{catalog.release_name(descriptor)}-offline.tar.gz"
         if archive.exists():

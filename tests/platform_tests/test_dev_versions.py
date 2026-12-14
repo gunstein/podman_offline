@@ -1,14 +1,16 @@
-"""Dev without component VERSION files; a production build still needs versions (backlog 89).
+"""Dev without component VERSION files; a production build needs some (backlogs 89, 95.2).
 
 Dev reads a component's VERSION only for @@COMPONENT_VERSION@@; a production
-build needs an effective version (--version, else VERSION) for every catalog
-component, built or not.
+build needs an effective version (--version, else VERSION) for each built
+component and each direct dependency of one, and resolves only the built
+components' images.
 """
 
 import copy
 import os
 import subprocess
 import tarfile
+from unittest import mock
 
 import bundle
 import yaml
@@ -141,7 +143,7 @@ class DevVersionTests(ProductFixture):
             assert stream is not None
             return yaml.safe_load(stream.read())
 
-    def test_a_production_build_needs_every_components_version(self):
+    def test_a_built_component_and_its_dependencies_need_versions(self):
         dist, stage = self.source / "dist", self.source / "build/bundle"
         self.version("login-service").unlink()
         for selected in ([], ["orders"]):
@@ -192,3 +194,81 @@ class DevVersionTests(ProductFixture):
                 versions={"login-service": "3.0"},
                 git_hash="abc1234",
             )
+
+    def unrelated_without_versions_or_variables(self):
+        """manual, inventory and feeds: no VERSION, unset image variables."""
+        for name in ("manual", "inventory", "feeds"):
+            self.version(name).unlink()
+            manifest = self.source / "components" / name / "manifests/10-resources.yaml"
+            manifest.write_text(
+                yaml.safe_dump(pod(name + "-job", "@@$" + name.upper() + "_IMAGE@@"))
+            )
+
+    def test_a_partial_build_ignores_unrelated_components(self):
+        """Backlog 95.2: neither versions nor image variables of other components."""
+        self.unrelated_without_versions_or_variables()
+        with mock.patch.object(common, "ENVIRON", {}):
+            (archive,) = bundle.build(["orders"], build=1, git_hash="abc1234")
+        descriptor = self.bundled_descriptor(archive)
+        self.assertEqual(
+            (descriptor["name"], descriptor["version"], sorted(descriptor["requires"])),
+            ("orders", "1.0.0", ["gateway", "login-service"]),
+        )
+        self.assertEqual(
+            descriptor["requires"]["login-service"], {"min": "1.0.0", "before": "2.0.0"}
+        )
+        # A full build still needs every component's version.
+        with mock.patch.object(common, "ENVIRON", {}), self.assertRaisesRegex(
+            common.DeployError, "Component (feeds|inventory|manual) needs a version"
+        ):
+            bundle.build(build=2, git_hash="abc1234")
+
+    def test_a_partial_build_resolves_only_the_built_components_images(self):
+        """A direct dependency's own image variables are not needed."""
+        manifest = self.source / "components/login-service/manifests/10-resources.yaml"
+        manifest.write_text(
+            yaml.safe_dump(pod("login-service-server", "@@$LOGIN_IMAGE@@"))
+        )
+        with mock.patch.object(common, "ENVIRON", {}):
+            (archive,) = bundle.build(["orders"], build=1, git_hash="abc1234")
+        self.assertEqual(self.bundled_descriptor(archive)["name"], "orders")
+        # Built itself, the variable is needed, before any Podman command.
+        self.process.reset_mock()
+        with mock.patch.object(common, "ENVIRON", {}), self.assertRaisesRegex(
+            bundle.BundleError, "LOGIN_IMAGE"
+        ):
+            bundle.build(["login-service"], build=1, git_hash="abc1234")
+        self.process.assert_not_called()
+
+    def test_the_last_selected_components_bad_image_stops_before_any_pull(self):
+        self.unrelated_without_versions_or_variables()
+        self.version("feeds").write_text("2.1.0\n")
+        self.process.reset_mock()
+        with mock.patch.object(common, "ENVIRON", {}), self.assertRaisesRegex(
+            bundle.BundleError, "FEEDS_IMAGE"
+        ):
+            bundle.build(["orders", "feeds"], build=1, git_hash="abc1234")
+        self.process.assert_not_called()
+        self.assertFalse((self.source / "dist").exists())
+
+    def test_a_given_version_of_an_unrelated_component_is_checked(self):
+        """Decision 6: accepted when valid, refused when invalid or unknown."""
+        self.unrelated_without_versions_or_variables()
+        with mock.patch.object(common, "ENVIRON", {}):
+            (archive,) = bundle.build(
+                ["orders"],
+                build=1,
+                versions={"manual": "2.0.0", "orders": "1.4.0"},
+                git_hash="abc1234",
+            )
+            self.assertEqual(self.bundled_descriptor(archive)["version"], "1.4.0")
+            for versions, message in (
+                ({"manual": "2.0"}, "--version manual: Invalid"),
+                ({"reports": "1.0.0"}, "--version reports: not a component"),
+            ):
+                with self.subTest(versions=versions), self.assertRaisesRegex(
+                    common.DeployError, message
+                ):
+                    bundle.build(
+                        ["orders"], build=2, versions=versions, git_hash="abc1234"
+                    )

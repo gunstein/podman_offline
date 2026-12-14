@@ -835,7 +835,9 @@ data: {image: ignored}
 
     def test_unknown_selected_component_builds_nothing(self):
         self.write_component_catalog()
-        with self.assertRaisesRegex(bundle.BundleError, "Unknown component reports"):
+        with self.assertRaisesRegex(
+            common.DeployError, "Unknown component reports; see bundles.yaml"
+        ):
             bundle.build(["app1", "reports"], build=1, git_hash="abc1234")
         self.process.assert_not_called()
         self.assertFalse(bundle.DIST.exists())

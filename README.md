@@ -80,8 +80,9 @@ receivers; the apps and help register with them through their `route.conf`,
 `client.yaml` and Identity's API secret line ([the catalog](docs/COMPONENTS.md#the-catalog-bundlesyaml)). Each demo component has
 its own `components/<id>/VERSION` (`1.2.3`, or a prerelease such as
 `1.2.1-rc.2`). The file is optional: dev needs it only for
-`@@COMPONENT_VERSION@@`, and a build needs a version for every component,
-from `--version` or this file.
+`@@COMPONENT_VERSION@@`, and a build needs a version for each component it
+builds and each of their direct dependencies, from `--version` or this
+file.
 Every install renders
 the component again; an older version than the installed one is refused. All Pod, Secret, PVC and ConfigMap
 names must start with their component prefix; the renderer rejects other names
@@ -428,7 +429,13 @@ way. Versions are `X.Y.Z` or `X.Y.Z-<label>.<n>`, every number without
 leading zeros. The effective version is used twice: in each dependent's
 recorded dependency range (app1 built with `--version identity=1.4.0-rc.2`
 requires Identity `1.4.0-rc.2` up to `2.0.0`), and for
-`@@COMPONENT_VERSION@@` in the component's own image fields.
+`@@COMPONENT_VERSION@@` in the component's own image fields. A build needs
+the versions of the components it builds and of their direct dependencies
+only, and resolves only the built components' images: `./build-bundle.sh app1
+--build 42 --version app1=1.2.3` needs no version or `@@$NAME@@` variable of
+app2, app3 or help. A `--version` for any other catalog component is
+accepted and checked; one for an unknown component, or an invalid one, is
+refused.
 `--git-hash <hash>` (default: `git rev-parse --short=8 HEAD`, at least 8
 characters) goes into the
 bundle's `<component>_version.txt`, two lines: `<version>.<git hash>` and
@@ -461,7 +468,7 @@ with a link that never replaces an existing file.
 One invocation creates one bundle per catalog component and lists them in
 `dist/current-bundles.txt`; older archives in `dist/` are retained, for example
 for uninstalling a removed component. `./build-bundle.sh --build 7 app1 help` builds only
-the named components, after validating the whole catalog, and leaves
+the named components, after validating the whole catalog's structure, and leaves
 `dist/current-bundles.txt` unchanged. Bundles are environment-neutral: a
 target's environment file selects its components and overrides at
 deployment ([environment overrides](docs/COMPONENTS.md#environment-overrides-the-targets-environment-file)).

@@ -57,7 +57,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
 Status: **95.1 implemented, reviewed and merged (product and harness tests
-only); 95.2 and 95.3 decided, not implemented. Lab verification of the
+only); 95.2 implemented, awaiting review; 95.3 decided, not implemented. Lab verification of the
 whole item is one full matrix after 95.3** (product owner, 2026-12-14:
 the eight decisions at the end, after an independent review of the
 mapping; decision 5 revised the same day). Mapped
@@ -1512,7 +1512,7 @@ the manifest and the container that need it. Components with and without
    refused without falling back to the file. A missing or invalid version
    is refused before any output, also in a partial build for a component
    that is not selected. (Replaced for partial builds by backlog 95.2,
-   decided 2026-12-14, to take effect with 95.2: only the built components and their direct
+   decided and implemented 2026-12-14: only the built components and their direct
    dependencies, whose versions enter the ranges, need a version.)
 10. The GitHub demo works as before; its `VERSION` files stay.
 11. Backlog 88's behaviour is unchanged: its test cases, expected results and

@@ -122,7 +122,8 @@ A component's source version is its optional `components/<id>/VERSION`, one
 version such as `1.2.3` or `1.2.1-rc.2`; `version_file` is not accepted in
 `bundles.yaml`.
 The file is needed only where the version is used (backlog 89): by a
-production build without `--version` for that component, and in dev only by
+production build without `--version` for that component when it builds it
+or one of its direct dependents (backlog 95.2), and in dev only by
 `@@COMPONENT_VERSION@@`. A component whose images have explicit tags or come
 from `config/images.yaml` works in dev without it. `./build-bundle.sh --version
 <component>=<version>` replaces it for one build, for example a prerelease
@@ -133,8 +134,10 @@ spelling), ordered as `rc.2 < rc.10 <
 delivery identity is component, version and build, and builds are ordered by
 version, then build (backlog 88). Components released together keep the same
 number in their separate files. A build refuses a missing or invalid version
-of any catalog component, also one it does not build, before any output; a
-used `VERSION` must be a regular file, not a link. Each bundle retains an informational root `VERSION`
+of a component it builds or of a direct dependency of one, and an invalid
+`--version` for any component, before any output; other components need no
+version and their image variables are not resolved. A used `VERSION` must be
+a regular file, not a link. Each bundle retains an informational root `VERSION`
 and `<component>_version.txt` (`<version>.<git hash>`, then the build time);
 installed metadata stores its compiled version, so existing installations need
 no migration.
