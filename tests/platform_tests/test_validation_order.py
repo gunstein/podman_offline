@@ -10,7 +10,7 @@ import shutil
 from unittest import mock
 
 import yaml
-from deployment import catalog, common, deploy
+from deployment import catalog, common, deploy, layout
 from deployment import render as rendering
 
 from helpers.deploy_fixture import DeployFixture, document
@@ -111,6 +111,31 @@ class ProductValidationOrderTests(ProductFixture):
         self.assertTrue(added)
         self.assertTrue(all(path.startswith("orders/credentials/") for path in added))
         self.assertEqual(self.files_under(common.QUADLET_DIR), quadlets)
+
+    def test_lifecycle_commands_query_the_user_manager_of_the_selected_root(self):
+        # The root service_user selects is the one production_environment
+        # checks the user manager for; install passes it on (backlog 93.3).
+        releases = self.build_and_unpack()
+        shutil.rmtree(self.source)
+        self.provide_credentials(RENAMED, common.STATE)
+        for name in ("gateway", "login-service"):
+            self.install(releases[name])
+        self.use_root(releases["orders"])
+        selected = self.root / "selected-root"
+        commands = {
+            "init-config": lambda: deploy.init_config("orders"),
+            "install": deploy.install,
+            "uninstall": deploy.uninstall,
+        }
+        with mock.patch.object(layout, "select", return_value=selected):
+            for label, command in commands.items():
+                with self.subTest(command=label):
+                    with mock.patch.object(layout, "check_user_manager") as manager:
+                        command()
+                    self.assertTrue(manager.called)
+                    self.assertEqual(
+                        {call[0] for call in manager.call_args_list}, {(selected,)}
+                    )
 
     def test_dev_prepare_serializes_before_archives_and_registrations(self):
         dev = common.BUILD / "dev"

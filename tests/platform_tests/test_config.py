@@ -189,7 +189,7 @@ class ConfigTests(ConfigFixture):
         self.assertNotIn("HTTPS_PORT", config)
         self.assertEqual(config["CHOICE"], "component")
         # Install reads them from platform's config.yaml.
-        settings = deploy.install_checks()[2]
+        settings = deploy.install_checks(deploy.bundle_descriptor())[2]
         self.assertEqual(settings["PUBLIC_ORIGIN"], "https://installed.test:9443")
         self.assertEqual(settings["HTTPS_PORT"], 9443)
 
@@ -229,7 +229,7 @@ class ConfigTests(ConfigFixture):
             "components/app1/config.defaults.yaml",
             "CHOICE: release\nNEW_SETTING: release-default\nHTTPS_PORT: 1\n",
         )
-        config = deploy.install_checks()[2]
+        config = deploy.install_checks(deploy.bundle_descriptor())[2]
         self.assertEqual(config["CHOICE"], "operator")
         self.assertEqual(config["NEW_SETTING"], "release-default")
         self.assertEqual(config["HTTPS_PORT"], 8443)
@@ -249,7 +249,7 @@ class ConfigTests(ConfigFixture):
             "SECRET_FILES:\n  app1-existing:\n  - path: release/path\n"
             "  app1-new:\n  - path: credentials/new\n    generate: [value]\n",
         )
-        sources = deploy.install_checks()[2]["SECRET_FILES"]
+        sources = deploy.install_checks(deploy.bundle_descriptor())[2]["SECRET_FILES"]
         self.assertEqual(sources["app1-existing"], [{"path": "operator/path"}])
         self.assertEqual(
             sources["app1-new"], [{"path": "credentials/new", "generate": ["value"]}]

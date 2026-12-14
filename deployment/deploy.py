@@ -68,7 +68,7 @@ def init_config(component, settings=None, environment_name=None):
     with that target environment's overrides; nothing of it is written to
     config.yaml.
     """
-    production_environment()
+    production_environment(service_user())
     descriptor = bundle_descriptor()
     env_overrides = target_environment(environment_name, component)
     if component != descriptor["name"]:
@@ -104,8 +104,10 @@ def init_config(component, settings=None, environment_name=None):
     descriptor = catalog.environment_descriptor(
         descriptor, env_overrides, catalog.load_installed_metadata(common.STATE)
     )
+    effective = rendering.effective_config(config, target, component, env_overrides)
+    check_quadlet_templates(component)
     validate_component(
-        rendering.effective_config(config, target, component, env_overrides),
+        effective,
         target,
         common.ROOT / "components" / component / "manifests",
         component,
@@ -451,16 +453,18 @@ def validate_component(
 ):
     """Validate one component's manifests from declarations; no writes or host commands.
 
-    Quadlet templates, kinds, names, placeholders, pull policy, mounts and links
-    (effective documents) and the supported PostgreSQL layout. Returns the effective
+    Kinds, names, placeholders, pull policy, mounts and links (effective
+    documents) and the supported PostgreSQL layout. Returns the effective
     documents. Every lifecycle path and ./deploy.sh validate start with this; a
     new declaration check belongs here or in install_checks, so that the
     command and the lifecycle cannot disagree. Prepare and install call
     database_preflight next, so declarations are validated before any Podman
-    command. env_overrides (environment.Overrides) is dev's overrides block,
-    or the target environment file of --environment; None without either.
+    command. The Quadlet templates are checked by each caller
+    (check_quadlet_templates): install does it in install_checks, before the
+    user-manager query that precedes this function. env_overrides
+    (environment.Overrides) is dev's overrides block, or the target
+    environment file of --environment; None without either.
     """
-    check_quadlet_templates(component)
     documents = rendering.effective_documents(
         config,
         config_path,
@@ -509,6 +513,7 @@ def check_dev_components(known, settings, env_overrides):
         config = rendering.effective_config(
             component_settings, path, component, env_overrides
         )
+        check_quadlet_templates(component)
         documents = validate_component(
             config,
             path,
@@ -651,13 +656,12 @@ def init_layout():
     layout.initialize(descriptor["product"])
 
 
-def production_environment():
-    """Validate the service user, paths and runtime before rendering or commands.
+def production_environment(root):
+    """Check the runtime directory and user manager for root (service_user's result).
 
     The user manager check (systemctl --user show-environment) is a read-only
     host query; it confirms services use the same storage as this process.
     """
-    root = service_user()
     runtime = Path(f"/run/user/{os.geteuid()}")
     configured_runtime = os.environ.get("XDG_RUNTIME_DIR")
     if configured_runtime is not None and configured_runtime != str(runtime):
@@ -813,41 +817,34 @@ def check_shared_network():
     return network, network_text
 
 
-def materialize_component_manifests(checked, imports, known):
-    """Render the validated components; missing secrets may be created here.
+def materialize_component_manifests(name, config, documents, imports, known):
+    """Render the validated component; missing secrets may be created here.
 
-    Returns component -> (install YAML, import volumes); nothing else is written.
-    The YAML text is serialized here, before the images are loaded and the
+    Returns (install YAML, import volumes); nothing else is written. The YAML
+    text is serialized here, before the images are loaded and the
     installation attempt is persisted, so a document that cannot be written
     stops the install before any of that.
     """
-    rendered = {}
-    for component, (config, documents) in checked.items():
-        config_path, files, _, _ = catalog.component_paths(component)
-        rendered_documents, volumes = rendering.materialize(
-            config,
-            config_path,
-            documents,
-            files,
-            registrations.component_imports(component, imports, known),
-            component=component,
-            extra_secrets=registrations.owner_secrets(component, imports, known),
-        )
-        rendered[component] = (
-            yaml.safe_dump_all(rendered_documents, sort_keys=False),
-            volumes,
-        )
-    return rendered
+    config_path, files, _, _ = catalog.component_paths(name)
+    rendered, volumes = rendering.materialize(
+        config,
+        config_path,
+        documents,
+        files,
+        registrations.component_imports(name, imports, known),
+        component=name,
+        extra_secrets=registrations.owner_secrets(name, imports, known),
+    )
+    return yaml.safe_dump_all(rendered, sort_keys=False), volumes
 
 
-def load_and_verify_images(archive, checked):
+def load_and_verify_images(archive, documents):
     """Load this bundle and verify every required image before persistent service changes.
 
-    The images are those of the checked documents: materialize adds only
+    The images are those of the validated documents: materialize adds only
     Secrets and volume claims, so the rendered Pods have the same images.
     """
     run("podman", "load", "-i", archive)
-    documents = [doc for _, docs in checked.values() for doc in docs]
     for image in rendering.find_images(documents):
         try:
             run("podman", "image", "exists", image)
@@ -857,27 +854,29 @@ def load_and_verify_images(archive, checked):
             ) from None
 
 
-def write_component_units_and_imports(rendered, network, network_text):
-    """Write selected imports/YAML/Quadlets, retaining the existing shared network."""
+def write_component_units_and_imports(
+    name, text, volumes, unit_text, network, network_text
+):
+    """Write the component's imports, YAML and Quadlet; keep an existing shared network.
+
+    unit_text is the rendered .kube template (apply_component_install renders
+    it before generation, as check_shared_network renders the network).
+    """
     common.QUADLET_DIR.mkdir(parents=True, exist_ok=True)
     if not network.exists():
         network.write_text(network_text, encoding="utf-8")
         network.chmod(0o644)
-    for component, (text, volumes) in rendered.items():
-        _, files, output, quadlet = catalog.component_paths(component)
-        rendering.write_file_archives(volumes, files)
-        rendering.write_private(output, text)
-        quadlet.write_text(
-            quadlet_text(".kube", catalog.product_name(common.ROOT), output.stem),
-            encoding="utf-8",
-        )
-        quadlet.chmod(0o644)
+    _, files, output, quadlet = catalog.component_paths(name)
+    rendering.write_file_archives(volumes, files)
+    rendering.write_private(output, text)
+    quadlet.write_text(unit_text, encoding="utf-8")
+    quadlet.chmod(0o644)
 
 
-def write_changed_owner_imports(components, changed, imports, known):
-    """Rebuild imports for registration owners outside the selected component."""
+def write_changed_owner_imports(name, changed, imports, known):
+    """Rebuild imports for the changed registration owners other than name."""
     for owner in sorted(changed):
-        if owner not in components:
+        if owner != name:
             rendering.write_file_archives(
                 registrations.component_imports(owner, imports, known) or {},
                 catalog.component_paths(owner)[1],
@@ -931,14 +930,14 @@ def restart_order(known, names):
     return list(reversed(catalog.dependency_order(known, names)))
 
 
-def restart_component_services(components, changed, pending, known):
-    """Restart the selected component and changed owners in restart_order.
+def restart_component_services(name, changed, pending, known):
+    """Restart the installed component and the changed owners in restart_order.
 
     Each owner is acknowledged in the pending record only after its restart
     and active check succeed, so a retry repeats exactly the unfinished owners.
     """
     run("systemctl", "--user", "daemon-reload")
-    for component in restart_order(known, set(components) | changed):
+    for component in restart_order(known, {name} | changed):
         restart_service(component)
         if pending and component in pending["owners"]:
             registrations.acknowledge_owner(pending, component)
@@ -1033,22 +1032,23 @@ def write_installed_marker(descriptor, effect, environment_name=None):
         record.unlink()
 
 
-def install_preconditions(checked):
+def install_preconditions(documents):
     """Install's checks after the manifests and before generation; read-only.
 
     The shared network matches the bundle, the image archive exists and every
-    image of the rendered component is fully qualified. ./deploy.sh validate
-    runs this too.
+    image of the component's effective documents is fully qualified.
+    ./deploy.sh validate runs this too.
     """
     network, network_text = check_shared_network()
     archive = image_archive()
-    rendering.find_images([doc for _, docs in checked.values() for doc in docs])
+    rendering.find_images(documents)
     return network, network_text, archive
 
 
 def apply_component_install(
     descriptor,
-    checked,
+    config,
+    documents,
     known,
     imports,
     updates,
@@ -1057,33 +1057,40 @@ def apply_component_install(
     environment_name=None,
 ):
     """Execute a checked, staged install: load images, persist the install state,
-    restart services and mark the install complete, in that order."""
+    restart services and mark the install complete, in that order.
+
+    config and documents are the component's effective config and documents
+    (validate_component). Owners, pending work and restarts can involve
+    other components; the rendered component is always descriptor's.
+    """
     name = descriptor["name"]
-    components = list(checked)
     owners = catalog.role_owners(known, "registration owners")
-    network, network_text, archive = install_preconditions(checked)
-    rendered = materialize_component_manifests(checked, imports, known)
+    network, network_text, archive = install_preconditions(documents)
+    # Rendered here, before generation, like the network: a template changed
+    # after install_checks stops the install before any write.
+    unit_text = quadlet_text(
+        ".kube", catalog.product_name(common.ROOT), catalog.unit_name(name)
+    )
+    text, volumes = materialize_component_manifests(
+        name, config, documents, imports, known
+    )
     updates = dict(updates)
     updates.update(
         registrations.api_updates(
-            [name],
-            known,
-            imports,
-            {
-                component: (config, catalog.component_paths(component)[0])
-                for component, (config, _) in checked.items()
-            },
+            [name], known, imports, {name: (config, catalog.component_paths(name)[0])}
         )
     )
-    load_and_verify_images(archive, checked)
+    load_and_verify_images(archive, documents)
     registrations.begin_install(name, descriptor)
     write_installed_metadata(descriptor)
     changed, pending = registrations.apply_registration_updates(
         name, descriptor, updates, removals, owners
     )
-    write_component_units_and_imports(rendered, network, network_text)
-    write_changed_owner_imports(components, changed, imports, known)
-    restart_component_services(components, changed, pending, known)
+    write_component_units_and_imports(
+        name, text, volumes, unit_text, network, network_text
+    )
+    write_changed_owner_imports(name, changed, imports, known)
+    restart_component_services(name, changed, pending, known)
     write_installed_marker(
         descriptor,
         environment_effect(descriptor, env_overrides, known),
@@ -1093,20 +1100,20 @@ def apply_component_install(
     run("podman", "ps", "--all", "--pod")
 
 
-def install_checks(env_overrides=None):
+def install_checks(release, env_overrides=None):
     """Decide everything install needs before staging; no writes, no host commands.
 
-    The bundle descriptor in the target environment (environment_descriptor;
-    the bundle's own without one), the installed set with this descriptor (ID
+    Both Quadlet templates (here, before production_environment's user-manager
+    query), the release descriptor (bundle_descriptor, read once by the
+    caller) in the target environment (environment_descriptor; the release's
+    own without one), the installed set with this descriptor (ID
     prefixes, role owners, pending owner work), dependency and dependent
     ranges, and the persistent config with the gateway's public settings.
     Returns (descriptor, known, config, config_path). ./deploy.sh validate
     runs this too.
     """
     installed = catalog.load_installed_metadata(common.STATE)
-    descriptor = catalog.environment_descriptor(
-        bundle_descriptor(), env_overrides, installed
-    )
+    descriptor = catalog.environment_descriptor(release, env_overrides, installed)
     name = descriptor["name"]
     check_quadlet_templates(name)
     pending = registrations.check_pending("install", name, descriptor["product"])
@@ -1151,8 +1158,8 @@ def install_checks(env_overrides=None):
 def install_components(environment_name=None):
     """Validate the bundle, installed state and config before writing anything.
 
-    Order: service_user selects paths, an install without an environment is
-    refused for a component its environment changed
+    Order: service_user checks the account and selects paths, an install
+    without an environment is refused for a component its environment changed
     (check_installed_without_environment), the target environment file is
     read (target_environment), install_checks validates declarations (including
     both Quadlet templates), production_environment checks runtime and the
@@ -1160,8 +1167,9 @@ def install_components(environment_name=None):
     database preflight, and apply_component_install.
     """
     # Pure declaration checks precede even the user-manager host query.
-    service_user()
-    product, name = bundle_descriptor()["product"], bundle_descriptor()["name"]
+    root = service_user()
+    release = bundle_descriptor()
+    product, name = release["product"], release["name"]
     # The record is checked with or without an environment: an invalid one
     # stops here, before any change, not at its write after the restart.
     if environment_name is None:
@@ -1169,9 +1177,8 @@ def install_components(environment_name=None):
     else:
         recorded_environment(name)
     env_overrides = target_environment(environment_name, name)
-    descriptor, known, config, config_path = install_checks(env_overrides)
-    production_environment()
-    name = descriptor["name"]
+    descriptor, known, config, config_path = install_checks(release, env_overrides)
+    production_environment(root)
     with tempfile.TemporaryDirectory(
         prefix=descriptor["product"] + "-install-", dir=os.environ["XDG_RUNTIME_DIR"]
     ) as directory:
@@ -1196,7 +1203,8 @@ def install_components(environment_name=None):
         check_selected_keys(effective, config_path, documents, name)
         apply_component_install(
             descriptor,
-            {name: (effective, documents)},
+            effective,
+            documents,
             known,
             imports,
             updates,
@@ -1511,7 +1519,7 @@ def uninstall(component=None, delete_data=False):
     Returns the installed (version, build) that was removed, which can differ
     from this bundle's (the journal records both).
     """
-    production_environment()
+    production_environment(service_user())
     descriptor = bundle_descriptor()
     own = descriptor["name"]
     component = component or own

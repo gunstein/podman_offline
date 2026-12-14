@@ -141,6 +141,45 @@ class QuadletBundleTests(ProductFixture):
             (common.STATE / "processor/credentials/database/password").exists()
         )
 
+    def test_unit_template_changed_after_the_first_check_stops_before_generation(
+        self,
+    ):
+        # install_checks checks the templates before the user-manager query;
+        # the unit text is rendered again before generation, so a template
+        # changed after that check refuses before any persistent change.
+        release = self.build_and_unpack()["processor"]
+        self.use_root(release)
+        deploy.init_config("processor")
+        template = common.QUADLET_TEMPLATE.with_suffix(".kube")
+        before = snapshot(common.STATE)
+        self.process.reset_mock()
+
+        def change_template(root):
+            template.write_text("[Kube]\nYaml=@@BAD@@.yaml\n")
+
+        with mock.patch.object(
+            layout, "check_user_manager", side_effect=change_template
+        ):
+            with self.assertRaisesRegex(common.DeployError, "unknown Quadlet token"):
+                deploy.install()
+        self.assertEqual(snapshot(common.STATE), before)
+        self.assertNotIn("load", [args[1] for args in self.commands()])
+        self.assertFalse(
+            (common.STATE / "processor/credentials/database/password").exists()
+        )
+
+    def test_init_config_refuses_before_writing_the_config(self):
+        release = self.build_and_unpack()["processor"]
+        self.use_root(release)
+        common.QUADLET_TEMPLATE.with_suffix(".network").write_text(
+            "[Network]\nNetworkName=@@BAD@@\n"
+        )
+        before = snapshot(self.root)
+        with self.assertRaisesRegex(common.DeployError, "unknown Quadlet token"):
+            deploy.init_config("processor")
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse((common.STATE / "processor/config.yaml").exists())
+
     def test_relocated_bundle_repeat_and_sibling_preservation(self):
         self.write_catalog({"processor": {}, "observer": {}})
         releases = self.build_and_unpack()
