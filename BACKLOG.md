@@ -56,10 +56,11 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
-Status: **95.1 implemented, awaiting review and its lab runs (normal,
-`--whoami`); 95.2 and 95.3 decided, not implemented** (product owner,
-2026-12-14: the eight decisions at the end, after an independent review of
-the mapping). Mapped
+Status: **95.1 implemented, reviewed and merged (product and harness tests
+only); 95.2 and 95.3 decided, not implemented. Lab verification of the
+whole item is one full matrix after 95.3** (product owner, 2026-12-14:
+the eight decisions at the end, after an independent review of the
+mapping; decision 5 revised the same day). Mapped
 against `main` at `bbc3fdf` (backlog 93 merged and lab-verified); every code
 reference below is from that revision and will move. Deliver in three
 separately reviewed parts (95.1–95.3), in that order.
@@ -552,15 +553,15 @@ the least certain estimate of item 95.
 
 ### Lab verification (decision 5)
 
-| Part | Verification | Why |
+| Part | Verification | What the final matrix exercises |
 | --- | --- | --- |
-| 95.1 | Lab runs normal and `--whoami` | Dev steps (`03-dev-up`, versionless, whoami dev); bundles unchanged except the expected hash from the checkout (`--short=8`) |
-| 95.2 | Local regression tests and its own review; no lab run of its own | Build-side selection only; the 95.3 matrix exercises it (Identity 41/42 alone, renamed, every component build) |
-| 95.3 | Full matrix of `acceptance/RESULTS.md` on the finished 95.3 | Every scenario builds and delivers; also the real verification of 95.2 |
+| 95.1 | Local tests and review; merged without a lab run | Dev steps (`03-dev-up`, versionless, whoami dev); bundles unchanged except the hash from the checkout (`--short=8`) |
+| 95.2 | Local regression tests and review | Build-side selection (Identity 41/42 alone, renamed, every component build) |
+| 95.3 | Local tests and review, then the full matrix of `acceptance/RESULTS.md` | Every scenario builds and delivers RPMs |
 
-No new scenario. Until the 95.3 matrix passes, 95.2 counts as verified by
-product and harness tests only; no known-gap row that depends on real
-Podman is removed for it earlier.
+No new scenario. Until the matrix passes, item 95 counts as verified by
+product and harness tests only (the review guide's known gap says so); no
+known-gap row that depends on real Podman is removed for it earlier.
 
 ### Dependencies and scope
 
@@ -616,8 +617,9 @@ Podman is removed for it earlier.
    content records stay.
 4. **Command:** `./build-bundle.sh` for every build, including `--tools`
    for the tools RPM alone; `./build-rpms.sh` is removed.
-5. **Lab:** 95.1 normal and `--whoami`; 95.2 local regression tests and
-   its own review; 95.3 the full matrix, which also covers 95.2.
+5. **Lab:** each part gets local tests and its own review; one full
+   matrix after 95.3 verifies the whole item (revised the same day; the
+   first plan ran normal and `--whoami` after 95.1).
 6. **`--version` for unrelated components:** a known component with a
    valid version is accepted and checked; an unknown component or an
    invalid version is refused; a missing version of an unrelated component
