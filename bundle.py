@@ -1,26 +1,26 @@
-"""Build the offline bundles: dist/<product>-<component>-<version>-<build>-offline.tar.gz (+ .sha256).
+"""Build the components' releases as RPMs and write dist/delivery/ (./build-bundle.sh).
 
-<product> is bundles.yaml's product name. <version> is the component version
-(--version, else components/<id>/VERSION) and <build> the build number
-(--build); one product, component, version and build is one delivery, so an
-existing archive is never replaced.
+Each release <product>-<component>-<version>-<build> is assembled in a
+private stage and wrapped as dist/rpm/<release>-<rpm version>-<build>.noarch.rpm
+(rpms.py); there is no archive (backlog 95.3). <product> is bundles.yaml's
+product name, <version> the component version (--version, else
+components/<id>/VERSION) and <build> the build number (--build); one product,
+component, version and build is one delivery with one content.
 """
 
 import argparse
-import hashlib
 import logging
-import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 from pathlib import Path
 
 import yaml
 
+import rpms
 from deployment import arguments, catalog, common, output
 from deployment import render as rendering
 
@@ -30,9 +30,6 @@ log = logging.getLogger("deployment.bundle")
 ROOT = Path(__file__).resolve().parent
 STAGE = ROOT / "build" / "bundle"
 DIST = ROOT / "dist"
-# OpenPGP key (ID or fingerprint) that signs each archive (<archive>.asc). The
-# target verifies it with gpgv before unpacking; see README, "Signed bundles".
-SIGNING_KEY = "BUNDLE_SIGNING_KEY"
 
 
 class BundleError(Exception):
@@ -47,24 +44,6 @@ def run(*args):
     """Show and run a command; stop on a failing status."""
     log.debug("+ " + " ".join(map(str, args)))
     subprocess.run(list(map(str, args)), check=True)
-
-
-def sha256(path):
-    """Compute a file's SHA256 without reading the whole file into memory."""
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for block in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def owner_root(info):
-    """Set the tar member's owner to root without changing the file mode."""
-    info.uid = 0
-    info.gid = 0
-    info.uname = "root"
-    info.gname = "root"
-    return info
 
 
 def resolved_manifests(paths, versions=None):
@@ -222,9 +201,10 @@ def guarded_directories():
 
 
 def build_release(descriptor, git_hash, built_at, stage):
-    """Package one compiled component descriptor with its build number set.
+    """Assemble one release from its compiled descriptor (build number set).
 
-    stage is this invocation's private directory under STAGE.
+    stage is this invocation's private directory under STAGE; returns the
+    release directory, stage/<product>-<component>-<version>-<build>.
     """
     component = str(descriptor["name"])
     version = descriptor["version"]
@@ -312,102 +292,7 @@ def build_release(descriptor, git_hash, built_at, stage):
     run("podman", "save", "-m", "-o", image_dir / "images.tar", *images)
     (image_dir / "images.txt").write_text("\n".join(images) + "\n", encoding="utf-8")
 
-    checksums = [
-        f"{sha256(path)}  {path.relative_to(target)}"
-        for path in sorted(target.rglob("*"))
-        # Only the list itself; a component file may have the same name.
-        if path.is_file() and path != target / "checksums.sha256"
-    ]
-    (target / "checksums.sha256").write_text(
-        "\n".join(checksums) + "\n",
-        encoding="utf-8",
-    )
-
-    DIST.mkdir(exist_ok=True)
-    archive = DIST / f"{name}-offline.tar.gz"
-    # The archive and its .sha256 and .asc are written privately in dist/.
-    # The archive is published with a hard link, which never replaces one
-    # another run published meanwhile, and its files follow it; an
-    # interruption before the link leaves nothing, one after it leaves an
-    # archive whose files the next run completes (completed_publication).
-    with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(DIST)) as private:
-        partial = Path(private) / archive.name
-        # gzip level 6 compresses about three times faster than tarfile's
-        # default 9, for archives under 1 % larger (measured on 3 GB of binaries).
-        with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
-            tar.add(target, arcname=name, filter=owner_root)
-        write_checksum(partial)
-        sign(partial)
-        try:
-            os.link(str(partial), str(archive))
-        except FileExistsError:
-            raise BundleError(existing(archive)) from None
-        for suffix in (".sha256", ".asc"):
-            sidecar, published = (
-                Path(str(partial) + suffix),
-                Path(str(archive) + suffix),
-            )
-            if sidecar.exists():
-                os.replace(str(sidecar), str(published))
-            elif published.exists():
-                published.unlink()  # Never an earlier archive's signature.
-
-    log.info(f"[OK] {archive}")
-    return archive
-
-
-def write_checksum(archive):
-    """<archive>.sha256 beside it, naming it as sha256sum -c expects."""
-    Path(str(archive) + ".sha256").write_text(
-        f"{sha256(archive)}  {archive.name}\n", encoding="utf-8"
-    )
-
-
-def completed_publication(archive):
-    """Write the .sha256 and .asc an interrupted run left out after publishing archive.
-
-    The archive is published only complete (build_release), so its files can
-    be made from it. Returns whether anything was missing.
-    """
-    signature = Path(str(archive) + ".asc")
-    unsigned = os.environ.get(SIGNING_KEY, "").strip() and not signature.exists()
-    if Path(str(archive) + ".sha256").exists() and not unsigned:
-        return False
-    write_checksum(archive)
-    sign(archive)
-    return True
-
-
-def sign(archive):
-    """Write a detached OpenPGP signature beside the archive, or say it is unsigned.
-
-    The checksum only detects corruption; whoever can replace the archive can
-    replace it too. The signature, checked with the organisation's public key on
-    the target, shows who built it. An old signature is removed first, so a
-    rebuilt archive is never left beside a signature of an earlier one.
-    """
-    signature = archive.with_name(archive.name + ".asc")
-    if signature.exists():
-        signature.unlink()
-    key = os.environ.get(SIGNING_KEY, "").strip()
-    if not key:
-        log.warning(
-            f"WARNING: {archive.name} is unsigned; set {SIGNING_KEY} to sign bundles"
-        )
-        return None
-    run(
-        "gpg",
-        "--batch",
-        "--yes",
-        "--local-user",
-        key,
-        "--armor",
-        "--output",
-        signature,
-        "--detach-sign",
-        archive,
-    )
-    return signature
+    return target
 
 
 def checkout_hash():
@@ -434,73 +319,61 @@ def checkout_hash():
 
 
 def build(selected=(), build=None, versions=None, git_hash=None):
-    """Build one bundle per selected catalog component, all of them by default.
+    """Build the RPMs of the selected catalog components, all of them by default.
 
-    build is the build number of every bundle built (required); versions
+    build is the build number of every release built (required); versions
     gives {component: version} for any catalog component; a built component
     or a direct dependency of one without it uses its VERSION file, and
     other components need no version and no image variables (backlog 95.2);
     git_hash defaults to the checkout's HEAD. The whole catalog's structure
-    is still validated. A partial
-    build leaves dist/current-bundles.txt unchanged, because that list names
-    the complete current product; it returns the archives it wrote.
+    is still validated. Each release is assembled in a private stage and
+    wrapped as its RPM in dist/rpm/ (rpms.release_rpm); the tools RPM
+    follows, and dist/delivery/ then holds exactly this run's RPMs. Returns
+    the release RPMs, in build order.
     """
+    # Removed first: after a refused run there is no delivery that looks current.
+    rpms.clear_delivery(DIST)
     if not (ROOT / "bundles.yaml").exists():
         raise BundleError(f"Missing {ROOT / 'bundles.yaml'}")
     try:
         build = catalog.build_number(build, "--build")
     except common.DeployError as error:
         raise BundleError(str(error)) from None
+    rpms.require_rpmbuild()
     # Validate the whole catalog, and the built components' versions and
     # images, before any output.
     descriptors = catalog.source_descriptors(ROOT, versions, selected)
     # Each built component on its own: one without images, or with an
-    # invalid one, stops the build before the first bundle is written.
+    # invalid one, stops the build before the first release is assembled.
     for name, descriptor in descriptors.items():
         manifest_images(versions={name: descriptor["version"]})
     git_hash = git_hash or checkout_hash()
     if not re.fullmatch(r"[0-9a-f]{4,40}", git_hash):
         raise BundleError(f"Invalid Git hash {git_hash!r}: use lowercase hex digits")
     chosen = [dict(descriptor, build=build) for descriptor in descriptors.values()]
-    for descriptor in chosen:
-        archive = DIST / f"{catalog.release_name(descriptor)}-offline.tar.gz"
-        if archive.exists():
-            note = ""
-            if completed_publication(archive):
-                note = "; its interrupted publication was completed now"
-            raise BundleError(existing(archive) + note)
     guard = generated_secret_guard(guarded_directories())
     guard(ROOT, ["scripts", "quadlet"])
     # Local time, as date +"%Y-%m-%dT%T" in the offline environment.
     built_at = time.strftime("%Y-%m-%dT%H:%M:%S")
     STAGE.mkdir(parents=True, exist_ok=True)
+    built = []
     # Private to this invocation, so concurrent builds never share a tree.
     with tempfile.TemporaryDirectory(prefix="run-", dir=str(STAGE)) as stage:
-        current = [
-            build_release(descriptor, git_hash, built_at, Path(stage))
-            for descriptor in chosen
-        ]
-    if selected:
-        log.info(
-            "[OK] wrap them as RPMs with: ./build-rpms.sh "
-            + " ".join(str(path.relative_to(ROOT)) for path in current)
-        )
-        return current
-    # dist/ also keeps earlier archives, for example of a removed component that
-    # is still installed somewhere; this list names only the current product.
-    # Replaced whole, so ./build-rpms.sh never reads a partly written list.
-    partial = DIST / f".current-bundles.txt.{os.getpid()}"
-    partial.write_text("".join(path.name + "\n" for path in current), encoding="utf-8")
-    os.replace(str(partial), str(DIST / "current-bundles.txt"))
-    return current
+        for descriptor in chosen:
+            release = build_release(descriptor, git_hash, built_at, Path(stage))
+            built.append(rpms.release_rpm(release, descriptor, DIST))
+    tools = rpms.tools_rpm(catalog.product_name(ROOT), ROOT, DIST)
+    rpms.write_delivery(built + [tools], DIST)
+    return built
 
 
-def existing(archive):
-    """The refusal for an archive that is already published."""
-    return (
-        f"{archive.name} already exists: one build number has one content. "
-        f"Give a new --build, or wrap it: ./build-rpms.sh dist/{archive.name}"
-    )
+def build_tools():
+    """./build-bundle.sh --tools: only the tools RPM, and dist/delivery/ with it."""
+    rpms.clear_delivery(DIST)
+    rpms.require_rpmbuild()
+    built = [rpms.tools_rpm(catalog.product_name(ROOT), ROOT, DIST)]
+    rpms.write_delivery(built, DIST)
+    return built
 
 
 def version_option(value):
@@ -515,7 +388,8 @@ def version_option(value):
 
 USAGE = (
     "./build-bundle.sh [<component> ...] --build <number> "
-    "[--version <component>=<version> ...] [--git-hash <hash>] [--verbose]"
+    "[--version <component>=<version> ...] [--git-hash <hash>] [--verbose]\n"
+    "       ./build-bundle.sh --tools [--verbose]"
 )
 
 
@@ -524,12 +398,15 @@ def parser():
     result = arguments.Parser(
         prog="./build-bundle.sh",
         usage=USAGE,
-        description="Build offline bundles; without components, every catalog component.",
+        description=(
+            "Build the components' release RPMs, without components every catalog "
+            "component, and the tools RPM; dist/delivery/ then holds exactly "
+            "this run's RPMs: deliver it. --tools builds only the tools RPM."
+        ),
         allow_abbrev=False,
     )
     result.add_argument(
         "--build",
-        required=True,
         metavar="<number>",
         help="the build number of these bundles: CI's run number, or the next "
         "unused number",
@@ -547,6 +424,12 @@ def parser():
         "--git-hash",
         metavar="<hash>",
         help="the Git hash in <component>_version.txt (default: the checkout's HEAD)",
+    )
+    result.add_argument(
+        "--tools",
+        action=arguments.Once,
+        default=False,
+        help="build only the tools RPM (the administrator and runtime commands)",
     )
     result.add_argument(
         "--verbose",
@@ -574,14 +457,24 @@ def main(command_line=None):
         versions = dict(args.version)
         if len(versions) != len(args.version):
             command.error("--version names a component more than once")
+        if args.tools and (args.components or args.build or versions or args.git_hash):
+            command.error(
+                "--tools takes no components, --build, --version or --git-hash"
+            )
+        if not args.tools and args.build is None:
+            command.error("the following arguments are required: --build")
     except arguments.UsageError as error:
         return error.code
     output.configure(verbose=args.verbose)
     try:
-        build(args.components, args.build, versions, args.git_hash)
+        if args.tools:
+            build_tools()
+        else:
+            build(args.components, args.build, versions, args.git_hash)
     except (
         OSError,
         BundleError,
+        rpms.RpmError,
         common.DeployError,
         yaml.YAMLError,
         subprocess.CalledProcessError,

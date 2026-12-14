@@ -24,6 +24,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import bundle
 import rpms
 
 from helpers.product_fixture import WORKER, ProductFixture
@@ -191,13 +192,9 @@ class AdminFixture(ProductFixture):
         product: dict = copy.deepcopy(WORKER)
         product["worker"]["files"] = {"notes.txt": "public\n"}
         self.write_product(product, version="1.2.3")
-        self.build_and_unpack()
-        self.stack.enter_context(
-            mock.patch.multiple(rpms, ROOT=self.source, DIST=self.source / "dist")
-        )
         self.host = FakeHost(self.root, self.host_command)
         self.process.side_effect = self.host.command
-        self.release_rpm, self.tools_rpm = rpms.build()
+        self.release_rpm, self.tools_rpm = self.build_rpms()
         self.delivery = self.root / "mnt"
         self.delivery.mkdir()
         for path in (self.release_rpm, self.tools_rpm):
@@ -248,6 +245,14 @@ class AdminFixture(ProductFixture):
             (admin.os, "execv", mock.Mock(side_effect=Restarted)),
         ):  # fmt: skip
             self.stack.enter_context(mock.patch.object(target, name, value))
+
+    def build_rpms(self, build=1, versions=None):
+        """./build-bundle.sh with the real rpmbuild: (release RPM, tools RPM)."""
+        (release,) = bundle.build(build=build, versions=versions, git_hash="abc1234")
+        (tools,) = set((self.source / "dist/delivery").iterdir()) - {
+            self.source / "dist/delivery" / release.name
+        }
+        return release, tools
 
     def admin(self, *arguments):
         self.stdout.seek(0)
@@ -447,10 +452,7 @@ class AdminInstallTests(AdminFixture):
         notes.write_text("changed without a new build number\n")
         # A build job without the earlier dist/: nothing on the build side sees it.
         shutil.rmtree(str(self.source / "dist"))
-        self.build_and_unpack()
-        archive = self.source / "dist/cedar-worker-1.2.3-1-offline.tar.gz"
-        descriptor = rpms.archive_descriptor(archive, "cedar")
-        other = rpms.build_rpm(archive, descriptor, self.root / "other")
+        other, _ = self.build_rpms()
         self.host.install(other)
         self.assertEqual(
             self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
@@ -548,10 +550,7 @@ class AdminRetirementTests(AdminFixture):
         super().setUp()
         self.first_install()
         (self.source / "components/worker/VERSION").write_text("1.3.0\n")
-        self.build_and_unpack()
-        (self.newer_rpm, _) = rpms.build(
-            [self.source / "dist/cedar-worker-1.3.0-1-offline.tar.gz"]
-        )
+        self.newer_rpm, _ = self.build_rpms()
         shutil.copyfile(str(self.newer_rpm), str(self.delivery / self.newer_rpm.name))
         self.record = self.host.run / "cedar/erase-authorization"
 
@@ -1005,16 +1004,13 @@ class ToolsRpmTests(ProductFixture):
         super().setUp()
         self.product_name = "cedar"
         self.write_product(copy.deepcopy(WORKER), version="1.2.3")
-        self.stack.enter_context(
-            mock.patch.multiple(rpms, ROOT=self.source, DIST=self.source / "dist")
-        )
         self.process.side_effect = RUN
 
     def query(self, rpm, *args):
         return real(["rpm", "-qp", *args, str(rpm)]).stdout
 
     def test_tools_package_holds_the_command_and_what_it_imports(self):
-        (rpm,) = rpms.build(tools=True)
+        (rpm,) = bundle.build_tools()
         version = (self.source / "tools/VERSION").read_text().strip()
         self.assertEqual(rpm.name, f"cedar-tools-{version}-1.noarch.rpm")
         requires = self.query(rpm, "--requires").split()
@@ -1039,11 +1035,11 @@ class ToolsRpmTests(ProductFixture):
         self.assertEqual(dump[libexec + "admin.py"][4], "0100644")
         self.assertIn(libexec + "bundle.yaml", dump)
         # The same content again is reused; other content needs a new tools/VERSION.
-        self.assertEqual(rpms.build(tools=True), [rpm])
+        self.assertEqual(bundle.build_tools(), [rpm])
         admin_py = self.source / "tools/admin.py"
         admin_py.write_text(admin_py.read_text() + "# changed\n")
         with self.assertRaisesRegex(rpms.RpmError, "give tools a new tools/VERSION"):
-            rpms.build(tools=True)
+            bundle.build_tools()
 
     def test_the_packaged_files_are_enough_to_run_the_command(self):
         """The same layout as /usr/libexec/<product>-tools, run the way the wrapper runs it."""

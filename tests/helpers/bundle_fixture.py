@@ -1,4 +1,4 @@
-"""Build real bundle archives with only the Podman subprocess stubbed."""
+"""Build real releases and stand-in RPMs with Podman and rpmbuild stubbed."""
 
 import contextlib
 import io
@@ -10,9 +10,11 @@ from pathlib import Path
 from unittest import mock
 
 import bundle
+import rpms
 import yaml
 
 from helpers.catalog_fixture import DEMO_COMPONENTS
+from helpers.product_fixture import stand_in_rpmbuild, write_image_archive
 
 
 class BundleFixture(unittest.TestCase):
@@ -20,9 +22,14 @@ class BundleFixture(unittest.TestCase):
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
         self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
-        # Builds sign only when the operator asks; the caller's key is not ours.
-        self.stack.enter_context(mock.patch.dict(os.environ))
-        os.environ.pop(bundle.SIGNING_KEY, None)
+        # The build's rpmbuild check finds this stand-in last on PATH; save()
+        # stands in for the command itself.
+        bin_directory = self.root / "stand-in-bin"
+        bin_directory.mkdir()
+        (bin_directory / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
+        (bin_directory / "rpmbuild").chmod(0o755)
+        path = os.environ.get("PATH", "") + os.pathsep + str(bin_directory)
+        self.stack.enter_context(mock.patch.dict(os.environ, PATH=path))
         self.stack.enter_context(
             mock.patch.multiple(
                 bundle,
@@ -58,6 +65,11 @@ class BundleFixture(unittest.TestCase):
             "components/app/manifests/app.yaml": "kind: Pod\nspec:\n  initContainers:\n  - image: localhost/init:1\n  containers:\n  - name: app\n    image: localhost/app:1\n    imagePullPolicy: Never\n",
         }.items():
             self.write(name, text)
+        # The tools RPM every component build delivers with its releases.
+        self.write("tools/VERSION", "1.0.0\n")
+        for source in rpms.TOOLS_FILES.values():
+            if not (self.root / source).exists():
+                self.write(source, "# tools fixture\n")
 
     def write(self, name, text):
         path = self.root / name
@@ -68,6 +80,9 @@ class BundleFixture(unittest.TestCase):
     def save(self, args, check, **kwargs):
         """Stub registry pulls and write deterministic bytes for the multi-image save."""
         self.assertTrue(check)
+        if args[:1] == ["rpmbuild"]:
+            stand_in_rpmbuild(args)
+            return
         if args[:2] == ["podman", "pull"]:
             self.assertEqual(args[2], "--policy=always")
             self.assertEqual(
@@ -75,7 +90,12 @@ class BundleFixture(unittest.TestCase):
             )
             return
         self.assertEqual(args[:4], ["podman", "save", "-m", "-o"])
-        Path(args[4]).write_bytes(("stub images " + " ".join(args[5:])).encode("utf-8"))
+        write_image_archive(Path(args[4]), {image: image for image in args[5:]})
+
+    def release_rpm(self, release):
+        """dist/rpm/<release>-<version>-<build>.noarch.rpm: a tar (stand_in_rpmbuild)."""
+        (rpm,) = (bundle.DIST / "rpm").glob(release + "-*.noarch.rpm")
+        return rpm
 
     def archive_bytes(self, archive, name):
         stream = archive.extractfile("myproduct-app-1.2.3-1/" + name)

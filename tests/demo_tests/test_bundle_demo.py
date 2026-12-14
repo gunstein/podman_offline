@@ -1,6 +1,5 @@
 """Build real bundle archives with only the Podman subprocess stubbed."""
 
-import hashlib
 import os
 import re
 import shutil
@@ -15,7 +14,7 @@ from helpers.bundle_fixture import BundleFixture
 
 
 class DemoBundleTests(BundleFixture):
-    def test_actual_platform_bundle_ships_yaml_proxy_and_stock_image_with_checksums(
+    def test_actual_platform_bundle_ships_yaml_proxy_and_stock_image(
         self,
     ):
         repo = Path(__file__).resolve().parents[2]
@@ -33,7 +32,7 @@ class DemoBundleTests(BundleFixture):
             ["podman", "pull", "--policy=always", image],
         )
         self.assertEqual(self.process.call_args_list[1].args[0][-1], image)
-        path = bundle.DIST / "myproduct-platform-1.2.4-1-offline.tar.gz"
+        path = self.release_rpm("myproduct-platform-1.2.4-1")
         with tarfile.open(str(path)) as archive:
             prefix = "myproduct-platform-1.2.4-1/"
             images = archive.extractfile(prefix + "images/images.txt")
@@ -46,16 +45,6 @@ class DemoBundleTests(BundleFixture):
                     archive.getnames(),
                 )
             self.assertFalse(any("apps/proxy" in name for name in archive.getnames()))
-            checksums = archive.extractfile(prefix + "checksums.sha256")
-            assert checksums is not None
-            with checksums:
-                rows = checksums.read().decode().splitlines()
-            for row in rows:
-                digest, filename = row.split("  ", 1)
-                content = archive.extractfile(prefix + filename)
-                assert content is not None
-                with content:
-                    self.assertEqual(hashlib.sha256(content.read()).hexdigest(), digest)
 
     def test_actual_app1_bundle_includes_init_image_once_and_retains_init_command(self):
         repo = Path(__file__).resolve().parents[2]
@@ -68,9 +57,7 @@ class DemoBundleTests(BundleFixture):
         self.write("components/app1/VERSION", "1.2.3\n")
         bundle.build(build=1, git_hash="abc1234")
         image = "localhost/demo-todo-backend:0.2.2"
-        with tarfile.open(
-            str(bundle.DIST / "myproduct-app1-1.2.3-1-offline.tar.gz")
-        ) as archive:
+        with tarfile.open(str(self.release_rpm("myproduct-app1-1.2.3-1"))) as archive:
             prefix = "myproduct-app1-1.2.3-1/"
             image_list = archive.extractfile(prefix + "images/images.txt")
             assert image_list is not None

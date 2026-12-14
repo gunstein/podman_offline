@@ -200,14 +200,13 @@ class ComponentDevTests(ProductFixture):
         )
         release = self.build_and_unpack()["worker"]
         self.assertFalse((release / "config/dev.yaml").exists())
-        archive_path = next((self.source / "dist").glob("*-offline.tar.gz"))
-        with tarfile.open(str(archive_path)) as archive:
-            self.assertFalse(
-                any(
-                    name.endswith(("config/dev.yaml", "external-local-file"))
-                    for name in archive.getnames()
-                )
+        # The unpacked release is the whole RPM tree (stand_in_rpmbuild).
+        self.assertFalse(
+            any(
+                str(path).endswith(("config/dev.yaml", "external-local-file"))
+                for path in release.rglob("*")
             )
+        )
         (release / "config").mkdir(exist_ok=True)
         (release / "config/dev.yaml").write_text("invalid: [private-value\n")
         self.use_root(release)

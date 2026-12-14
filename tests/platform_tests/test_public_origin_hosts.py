@@ -74,9 +74,6 @@ class HostsPolicyTests(ProductFixture):
         policy = self.override_from_unit(unit.read_text())
         self.assertEqual(policy, release / "quadlet/containers-hosts.conf")
         self.check_policy(policy)
-        self.assertIn(
-            "quadlet/containers-hosts.conf", (release / "checksums.sha256").read_text()
-        )
         self.assertEqual(user_config.read_text(), "retained")
         self.assertEqual(self.restarts(), ["processor"])
 

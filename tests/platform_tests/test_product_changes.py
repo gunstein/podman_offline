@@ -2,8 +2,6 @@
 
 import copy
 import shutil
-import tarfile
-import warnings
 from unittest import mock
 
 import bundle
@@ -86,8 +84,11 @@ class ProductNameTests(ProductFixture):
         deploy.prepare()
         releases = self.build_and_unpack()
         self.assertEqual(
-            (self.source / "dist/current-bundles.txt").read_text(),
-            "hubbabubba-worker-1.0.0-1-offline.tar.gz\n",
+            self.delivered(),
+            [
+                "hubbabubba-tools-" + self.tools_version() + "-1.noarch.rpm",
+                "hubbabubba-worker-1.0.0-1-1.0.0-1.noarch.rpm",
+            ],
         )
         shutil.rmtree(self.source)
         self.assertEqual(self.install(releases["worker"]), ["worker"])
@@ -284,8 +285,7 @@ class ServiceChangeTests(ProductFixture):
             self.assertIn("reports-web", text)
             self.assertIn("reports.conf", routes)
         bundle.build(build=1, git_hash="abc1234")
-        current = (self.source / "dist/current-bundles.txt").read_text().split()
-        self.assertIn("myproduct-reports-1.0.0-1-offline.tar.gz", current)
+        self.assertIn("myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm", self.delivered())
 
         self.remove_reports()
         for _ in range(2):
@@ -293,11 +293,14 @@ class ServiceChangeTests(ProductFixture):
             self.assertEqual(self.dev_output(), (before, routes_before))
         self.assertNotIn("reports", (common.BUILD / "install.yaml").read_text())
         bundle.build(build=2, git_hash="abc1234")
-        current = (self.source / "dist/current-bundles.txt").read_text().split()
-        self.assertNotIn("myproduct-reports-1.0.0-1-offline.tar.gz", current)
-        # The earlier archive is retained for a target that still runs reports.
+        self.assertNotIn(
+            "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm", self.delivered()
+        )
+        # The earlier RPM is retained for a target that still runs reports.
         self.assertTrue(
-            (self.source / "dist/myproduct-reports-1.0.0-1-offline.tar.gz").is_file()
+            (
+                self.source / "dist/rpm/myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm"
+            ).is_file()
         )
         # Every build's stage is private and removed.
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
@@ -329,9 +332,7 @@ class ServiceChangeTests(ProductFixture):
         self.assertFalse((common.BUILD / "dev/stray").exists())
         self.assertNotIn("not-qualified-image", bundle.manifest_images())
         bundle.build(build=1, git_hash="abc1234")
-        self.assertNotIn(
-            "stray", (self.source / "dist/current-bundles.txt").read_text()
-        )
+        self.assertFalse(any("stray" in name for name in self.delivered()))
 
     def test_removed_source_keeps_installed_service_until_explicit_uninstall(self):
         self.add_reports()
@@ -350,19 +351,14 @@ class ServiceChangeTests(ProductFixture):
             "routes/reports.conf",
         ):
             self.assertTrue((common.STATE / path).is_file(), path)
-        current = (self.source / "dist/current-bundles.txt").read_text().split()
-        orders = [name for name in current if name.startswith("myproduct-orders-")]
+        orders = [
+            name for name in self.delivered() if name.startswith("myproduct-orders-")
+        ]
         self.assertEqual(len(orders), 1)
         # Reinstalling a sibling from the new build keeps the reports registration.
-        new_orders = self.root / "new-orders"
-        new_orders.mkdir()
-        path = self.source / "dist" / orders[0]
-        # Built by this test; keep the Python 3.6 extract API.
-        with tarfile.open(str(path)) as archive:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                archive.extractall(str(new_orders))
-        (release,) = new_orders.iterdir()
+        release = self.unpack_rpms([self.source / "dist/delivery" / orders[0]])[
+            "orders"
+        ]
         self.use_root(release)
         self.process.reset_mock()
         deploy.install()
