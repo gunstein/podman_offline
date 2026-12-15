@@ -1198,19 +1198,43 @@ release_file() {
     [[ -n $content ]] || { echo "FAIL: $3 is missing from $rpm" >&2; return 1; }
     printf '%s\n' "$content"
 }
-# The release RPMs of a delivery directory, one file name a line; the tools
-# RPM must be there too (backlog 95.3).
+# The release RPMs of <tree>/dist/delivery, one file name a line, in the
+# tree's dependency order (deployment.catalog.dependency_order, as the build
+# and install use it): the harness installs them in this order. A directory
+# listing is alphabetical and puts inventory before login-service. The tools
+# RPM must be there too (backlog 95.3); every other file must be a release
+# of a catalog component.
 delivered_releases() {
-    local path name tool_rpms=0
+    local path name component components listed=0 releases=0 tool_rpms=0
     for path in "$1"/*; do
         name=${path##*/}
         if [[ $name =~ ^"$product_name"-tools-[0-9]+\.[0-9]+\.[0-9]+-1\.noarch\.rpm$ ]]; then
             tool_rpms=$((tool_rpms + 1))
         else
-            printf '%s\n' "$name"
+            releases=$((releases + 1))
         fi
     done
     [[ $tool_rpms == 1 ]] || { echo "FAIL: no single tools RPM in $1" >&2; return 1; }
+    components=$(python3 -B - "$1/../.." <<'DEPENDENCY_ORDER'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from deployment import catalog  # noqa: E402
+
+print("\n".join(catalog.dependency_order(catalog.load_catalog(Path(sys.argv[1])))))
+DEPENDENCY_ORDER
+) || return 1
+    # Component IDs are never prefixes of each other (backlog 31), so the
+    # version digit after the ID names one component.
+    for component in $components; do
+        for path in "$1/$product_name-$component-"[0-9]*.noarch.rpm; do
+            [[ -f $path ]] || continue
+            printf '%s\n' "${path##*/}"
+            listed=$((listed + 1))
+        done
+    done
+    [[ $listed == "$releases" ]] || { echo "FAIL: an RPM in $1 is not a component of bundles.yaml" >&2; return 1; }
 }
 # The Name of the one installed release package of a component: it must be
 # <product>-<component>-<version>-<build>, with its Version the version (~ for

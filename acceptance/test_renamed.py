@@ -32,7 +32,8 @@ def rpm_name(product, component, version, build=1):
 
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
-# The generated product's dependency order; the harness reads it from the build.
+# The generated product's dependency order; the harness reads it from the build
+# listing (delivered_releases), never from a directory listing.
 RENAMED_ORDER = ("gateway", "login-service", "orders", "inventory", "manual")
 OLD_PREFIX = re.compile(r"^(platform|identity|app1|app2|help)(-|$)")
 
@@ -424,6 +425,53 @@ class GeneratorTests(unittest.TestCase):
         delivered = sorted(p.name for p in (self.target / "dist/delivery").iterdir())
         self.assertEqual(len(delivered), 5)
         self.assertTrue(delivered[-1].startswith("shop-tools-"), delivered)
+
+    def test_delivered_releases_follow_dependency_order(self):
+        """The harness installs in this order: login-service before inventory.
+
+        The directory lists alphabetically (inventory first); lab run
+        renamed-fcd1680-r2 installed inventory before login-service and failed.
+        """
+        delivery = self.target / "dist/delivery"
+        delivery.mkdir(parents=True)
+        for name in sorted(RENAMED_ORDER):
+            (delivery / rpm_name("shop", name, "1.0.0")).touch()
+        tools = delivery / "shop-tools-1.0.0-1.noarch.rpm"
+        tools.touch()
+
+        def listing():
+            return subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    "set -euo pipefail\n"
+                    + shell_code(REMOTE, function="delivered_releases")
+                    + "delivered_releases dist/delivery\n",
+                ],
+                cwd=str(self.target),
+                env=dict(os.environ, product_name="shop"),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        result = listing()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [rpm_name("shop", name, "1.0.0") for name in RENAMED_ORDER],
+        )
+        # A release of no catalog component, or no tools RPM, is an error.
+        stray = delivery / rpm_name("shop", "other", "1.0.0")
+        stray.touch()
+        result = listing()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not a component of bundles.yaml", result.stderr)
+        stray.unlink()
+        tools.unlink()
+        result = listing()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no single tools RPM", result.stderr)
 
     def test_existing_target_is_never_overwritten(self):
         with self.assertRaisesRegex(SystemExit, "already exists"):
