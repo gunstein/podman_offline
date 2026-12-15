@@ -80,6 +80,18 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   likely `app1-todo-backend` (inference; confirm with `podman ps --no-trunc`).
 - Effect: one healthcheck run did not happen; no health status was recorded,
   nothing restarted, and the next check passed.
+- Later runs (2026-12-15, all ten on `2a87271`, CLEAN PASS, no FANOTIFY or
+  AVC event): `11-prod-audit` showed early subject cache evictions in
+  `normal-2a87271-r3` (3), `status-retry-2a87271-r3` (2) and
+  `app2-2a87271-r3` (1), the three runs with the full step 09, and 0 in the
+  other seven ([RESULTS](acceptance/RESULTS.md#fapolicyd-subject-cache-in-these-runs-backlog-96)).
+  Fact: early evictions happen in ordinary lab runs with the cache at
+  16381, and an early eviction does not always end in a denial. Unconfirmed
+  hypothesis: whether the reappearing process is denied depends on how far
+  its start had come when it was evicted (only then can it look like a
+  standalone `ld.so` run). These counts are consistent with the analysis below but do not
+  confirm it: the PIDs were not recorded, and a passing rerun is no
+  evidence that the denial is gone.
 
 ### Analysis
 
@@ -146,9 +158,11 @@ cache size further without measurements. A passing rerun is no evidence.
 
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
-Status: **95.1 implemented, reviewed and merged (product and harness tests
-only); 95.2 implemented and reviewed; 95.3 implemented, awaiting review (product and harness tests only). Lab verification of the
-whole item is one full matrix after 95.3** (product owner, 2026-12-14:
+Status: **done; 95.1–95.3 implemented and reviewed, merged to `main` as
+`6b5b149`, and lab-verified by the full matrix of `acceptance/RESULTS.md` on
+`2a87271` (2026-12-15, ten runs CLEAN PASS).** Two harness defects found by
+earlier attempts are fixed (`fcd1680`, `2a87271`); a fapolicyd denial in one
+attempt was not caused by item 95 and is item 96 (product owner, 2026-12-14:
 the eight decisions at the end, after an independent review of the
 mapping; decision 5 revised the same day). Mapped
 against `main` at `bbc3fdf` (backlog 93 merged and lab-verified); every code
@@ -649,9 +663,9 @@ the least certain estimate of item 95.
 | 95.2 | Local regression tests and review | Build-side selection (Identity 41/42 alone, renamed, every component build) |
 | 95.3 | Local tests and review, then the full matrix of `acceptance/RESULTS.md` | Every scenario builds and delivers RPMs |
 
-No new scenario. Until the matrix passes, item 95 counts as verified by
-product and harness tests only (the review guide's known gap says so); no
-known-gap row that depends on real Podman is removed for it earlier.
+No new scenario. The matrix passed on `2a87271` (2026-12-15); what it
+exercised and what has product and harness tests only is in
+`acceptance/RESULTS.md` and the review guide's known gap.
 
 ### Dependencies and scope
 
