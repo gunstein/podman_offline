@@ -673,16 +673,26 @@ def component_directory(root, name):
     return directory
 
 
-def source_descriptors(root, versions=None):
-    """Compile every catalog entry into a production build's descriptor.
+def source_descriptors(root, versions=None, selected=()):
+    """Compile the selected catalog entries, all by default, into build descriptors.
 
-    versions: {component: version} given to the build; every
-    other component's version is its components/<id>/VERSION. Dependency
-    ranges come from the same versions. The build number is None here;
-    bundle.py sets it. Dev uses load_catalog's entries instead.
+    versions: {component: version} given to the build, for any catalog
+    component; each is checked. A component needs a version only when it is
+    built or is a direct dependency of a built one (its version enters the
+    dependency range); without a given one, its components/<id>/VERSION is
+    read. Other components need none (backlog 95.2). The whole catalog is
+    still loaded and checked (load_catalog, dependency_order). The build
+    number is None here; bundle.py sets it. Dev uses load_catalog's entries
+    instead.
     """
     catalog = load_catalog(root)
     product = catalog_document(root)[1]["product"]
+    unknown = sorted(set(selected) - set(catalog))
+    if unknown:
+        raise common.DeployError(
+            "Unknown component " + ", ".join(unknown) + "; see bundles.yaml"
+        )
+    built = [name for name in catalog if not selected or name in selected]
     given = dict(versions or {})
     for name in sorted(set(given) - set(catalog)):
         raise common.DeployError(
@@ -694,8 +704,11 @@ def source_descriptors(root, versions=None):
             version_number(version)
         except common.DeployError as error:
             raise common.DeployError(f"--version {name}: {error}") from None
+    needed = set(built).union(*(catalog[name]["requires"] for name in built))
     versions = {}
     for name in catalog:
+        if name not in needed:
+            continue
         if name in given:
             versions[name] = given[name]
             continue
@@ -709,6 +722,8 @@ def source_descriptors(root, versions=None):
             ) from None
     descriptors = {}
     for name in dependency_order(catalog):
+        if name not in built:
+            continue
         entry = catalog[name]
         descriptors[name] = {
             "name": name,

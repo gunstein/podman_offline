@@ -1,8 +1,9 @@
-"""The lab's release builders on the real product, with only git and Podman stubbed (backlog 78).
+"""The lab's release builders on the real product, with only git, Podman and rpmbuild stubbed (backlog 78).
 
 The help, identity and platform upgrade builders in remote.sh (HELP_BUILD) edit
 a checkout of the product, commit the change and build one bundle with the
-ordinary component-only build (--build, --version; backlog 88). They never
+ordinary component-only build (--build, --version; backlog 88), whose RPM
+joins the checkout's dist/rpm/ (backlog 95.3). They never
 change a manifest: help and identity tag their image @@COMPONENT_VERSION@@
 (backlog 63). These tests run that code on a
 copy of the files Git tracks, so a builder that no longer fits the product's
@@ -29,7 +30,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # bundle.py lives at the repository root.
 
 import bundle
+import rpms
 from deployment import catalog
+
+sys.path.insert(0, str(ROOT / "tests"))  # product_fixture imports helpers.*
+from tests.helpers.product_fixture import stand_in_rpmbuild, write_image_archive
 
 HELP_BUILD = base.shell_code(
     Path(__file__).with_name("remote.sh").read_text(), heredoc="HELP_BUILD"
@@ -37,15 +42,37 @@ HELP_BUILD = base.shell_code(
 
 
 class ReleaseBuilderTests(unittest.TestCase):
-    def build(self, kind, version="9.9.9", build="1", heads=("c0ffee12", "c0ffee12")):
-        """Run HELP_BUILD for one kind; return (release tree, podman builds).
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.directory = directory
+        self.source = directory / "source"
+        renamed_product.copy_tracked_files(ROOT, self.source)
 
-        heads: what git rev-parse answers, first to the build, then to the check.
+    def build(self, kind, version="9.9.9", build="1", heads=("c0ffee12", "c0ffee12")):
+        """Run HELP_BUILD for one kind; return (release tree, podman builds)."""
+        _, builds = self.run_help_build(kind, version, build, heads)
+        product = catalog.product_name(self.source)
+        name = f"{product}-{kind}-{version}-{build}"
+        # Built into the source's dist/rpm/, beside its other builds.
+        rpm = self.source / "dist/rpm" / f"{name}-{version}-{build}.noarch.rpm"
+        with tarfile.open(str(rpm)) as tar:
+            tar.extractall(str(self.directory / "release"), filter="data")
+        release = self.directory / "release" / name
+        self.assertEqual(
+            (release / f"{kind}_version.txt").read_text().splitlines()[0],
+            f"{version}.c0ffee12",
+        )
+        return release, builds
+
+    def run_help_build(self, kind, version, build, heads, action=None):
+        """Run HELP_BUILD; return (its output, podman builds).
+
+        heads: what git rev-parse answers, first to the build, then to the
+        check. rpmbuild stands in (stand_in_rpmbuild: the RPM is a tar of
+        its tree), and so does rpm2cpio | cpio reading the stamp from it.
         """
         answers = iter(heads)
-        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        source = directory / "source"
-        renamed_product.copy_tracked_files(ROOT, source)
+        source = self.source
         builds = []
         commits = []
 
@@ -70,7 +97,23 @@ class ReleaseBuilderTests(unittest.TestCase):
             elif args[:2] == ["podman", "pull"]:
                 pass
             elif args[:2] == ["podman", "save"]:
-                Path(args[args.index("-o") + 1]).write_bytes(b"stub images")
+                # An image built here has the code it was built from.
+                built = {arguments[arguments.index("-t") + 1]: code
+                         for arguments, code in builds}  # fmt: skip
+                write_image_archive(
+                    Path(args[args.index("-o") + 1]),
+                    {image: image + built.get(image, "") for image in args[5:]},
+                )
+            elif args[:1] == ["rpmbuild"]:
+                stand_in_rpmbuild(args)
+            elif args[:2] == ["sh", "-c"] and "rpm2cpio" in args[2]:
+                member = args[5].split("/releases/", 1)[1]
+                with tarfile.open(args[4]) as tar:
+                    stream = tar.extractfile(member)
+                    assert stream is not None, member
+                    return subprocess.CompletedProcess(
+                        args, 0, stream.read().decode(), ""
+                    )
             else:
                 raise AssertionError("Unexpected external command: " + str(args))
             return subprocess.CompletedProcess(args, 0, b"", b"")
@@ -81,30 +124,20 @@ class ReleaseBuilderTests(unittest.TestCase):
             mock.patch.multiple(
                 bundle, ROOT=source, STAGE=source / "unused", DIST=source / "dist"
             ),
+            mock.patch.object(rpms.shutil, "which", return_value="/usr/bin/rpmbuild"),
             mock.patch.dict(
                 os.environ,
                 HELP_RELEASE_VERSION=version,
                 RELEASE_BUILD=build,
                 RELEASE_KIND=kind,
-                RELEASE_DIST=str(source / "dist"),
-                RELEASE_ACTION=kind + "-upgrade-bundle",
+                RELEASE_ACTION=action or kind + "-upgrade-bundle",
                 SOURCE_REVISION="f" * 40,
             ),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             exec(compile(HELP_BUILD, "HELP_BUILD", "exec"), {})  # noqa: S102 - repository action under test
         self.assertEqual(len(commits), 1)  # Each build has its own Git hash.
-        product = catalog.product_name(source)
-        name = f"{product}-{kind}-{version}-{build}"
-        archive = source / "dist" / f"{name}-offline.tar.gz"
-        with tarfile.open(str(archive)) as tar:
-            tar.extractall(str(directory / "release"), filter="data")
-        release = directory / "release" / name
-        self.assertEqual(
-            (release / f"{kind}_version.txt").read_text().splitlines()[0],
-            f"{version}.c0ffee12",
-        )
-        return release, builds
+        return output.getvalue(), builds
 
     def check_release(self, release, kind, version, build=1):
         """The built release is a valid bundle whose images match its manifests."""
@@ -121,7 +154,9 @@ class ReleaseBuilderTests(unittest.TestCase):
         return images
 
     def test_a_stamp_of_another_commit_stops_the_build(self):
-        with self.assertRaisesRegex(SystemExit, "names 9.9.9.c0ffee12, not 9.9.9.badbad12"):
+        with self.assertRaisesRegex(
+            SystemExit, "names 9.9.9.c0ffee12, not 9.9.9.badbad12"
+        ):
             self.build("identity", build="41", heads=("c0ffee12", "badbad12"))
 
     def test_help_and_identity_builders_tag_the_new_image_and_build_one_bundle(self):
@@ -152,6 +187,24 @@ class ReleaseBuilderTests(unittest.TestCase):
                 self.assertEqual(
                     sorted(p.name for p in (release / "components").iterdir()), [kind]
                 )
+
+    def test_other_content_under_a_built_build_number_is_refused(self):
+        """identity-other-content: another payload under Identity build 42."""
+        self.build("identity", build="42")
+        output, _ = self.run_help_build(
+            "identity", "9.9.9", "42", ("c0ffee12",), "identity-other-content"
+        )
+        self.assertIn(
+            "PASS: other content under identity 9.9.9 build 42 refused: "
+            "myproduct-identity-9.9.9-42-9.9.9-42.noarch.rpm already exists with "
+            "other content; one build has one content",
+            output,
+        )
+        # Not refused: the same action is a lab failure.
+        with self.assertRaisesRegex(SystemExit, "FAIL: other content .* was built"):
+            self.run_help_build(
+                "identity", "9.9.9", "43", ("c0ffee12",), "identity-other-content"
+            )
 
     def test_platform_builder_changes_only_the_version(self):
         release, builds = self.build("platform")
@@ -210,45 +263,32 @@ class ExpectedImageTests(unittest.TestCase):
 class ReleaseRpmDeliveryTests(unittest.TestCase):
     """release-rpm: an upgrade's own delivery directory, not dist/rpm (backlog 85).
 
-    ./build-rpms.sh <archive> stands in (backlog 88): it writes dist/delivery/
-    with the archive's release RPM and this tree's tools RPM, or exits with
-    build_status (rpms.py refusing other content).
+    The build put the release RPM and the tree's tools RPM into dist/rpm/
+    (backlog 95.3), beside earlier RPMs and their records; the step copies
+    exactly those two.
     """
 
-    def run_release_rpm(
-        self, version="0.3.2", build="1", build_status=0, earlier=False, extra=False
-    ):
+    def run_release_rpm(self, version="0.3.2", build="1", missing=None, earlier=False):
         tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (tree / "dist/rpm").mkdir(parents=True)
+        built = tree / "dist/rpm"
+        built.mkdir(parents=True)
         (tree / "tools").mkdir()
         (tree / "tools/VERSION").write_text("0.3.6\n")
-        archive = f"myproduct-help-{version}-{build}-offline.tar.gz"
-        (tree / "dist" / archive).write_text("bundle")
-        subprocess.run(
-            "sha256sum " + archive + " > " + archive + ".sha256",
-            shell=True,
-            cwd=str(tree / "dist"),
-            check=True,
-        )
+        rpm_version = version.replace("-", "~")
+        for name in (
+            f"myproduct-help-{version}-{build}-{rpm_version}-{build}.noarch.rpm",
+            "myproduct-tools-0.3.6-1.noarch.rpm",
+        ):
+            if missing is None or missing not in name:
+                (built / name).write_text("rpm")
+                (built / (name + ".bundle.sha256")).write_text("record\n")
+        # Another build of help and older tools: never part of this delivery.
+        (built / "myproduct-help-0.3.1-1-0.3.1-1.noarch.rpm").write_text("rpm")
+        (built / "myproduct-tools-0.3.5-1.noarch.rpm").write_text("rpm")
         delivery = tree / f"dist/release-help-{version}-{build}"
         if earlier:  # A delivery an earlier run of this step left.
             delivery.mkdir()
             (delivery / "old.noarch.rpm").write_text("old")
-        rpm_version = version.replace("-", "~")
-        (tree / "build-rpms.sh").write_text(
-            "#!/bin/sh\nset -e\n"
-            f'[ "$1" = dist/{archive} ] && [ $# = 1 ] || exit 9\n'
-            f"[ {build_status} = 0 ] || exit {build_status}\n"
-            "rm -rf dist/delivery && mkdir dist/delivery\n"
-            f"touch dist/delivery/myproduct-help-{version}-{build}-{rpm_version}-{build}.noarch.rpm\n"
-            "touch dist/delivery/myproduct-tools-$(cat tools/VERSION)-1.noarch.rpm\n"
-            + ("touch dist/delivery/other.noarch.rpm\n" if extra else "")
-        )
-        (tree / "build-rpms.sh").chmod(0o755)
-        binaries = tree / "bin"
-        binaries.mkdir()
-        (binaries / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
-        (binaries / "rpmbuild").chmod(0o755)
         script = (
             "set -euo pipefail\n"
             + base.shell_code(
@@ -260,7 +300,6 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
             ["bash", "-c", script],
             env=dict(
                 os.environ,
-                PATH=str(binaries) + os.pathsep + os.environ["PATH"],
                 product_name="myproduct",
                 bundle="help",
                 requested_version=version,
@@ -292,16 +331,16 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
                     [rpm, "myproduct-tools-0.3.6-1.noarch.rpm"],
                 )
 
-    def test_a_refused_or_unexpected_delivery_stops_the_step(self):
-        for earlier in (False, True):
-            with self.subTest(earlier=earlier):
-                result, delivery = self.run_release_rpm(build_status=1, earlier=earlier)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(delivery.exists())
-        result, delivery = self.run_release_rpm(extra=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("FAIL: unexpected dist/delivery", result.stderr)
-        self.assertFalse(delivery.exists())
+    def test_a_missing_rpm_stops_the_step(self):
+        for missing in ("help", "tools"):
+            for earlier in (False, True):
+                with self.subTest(missing=missing, earlier=earlier):
+                    result, delivery = self.run_release_rpm(
+                        missing=missing, earlier=earlier
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("FAIL: no RPM of help 0.3.2 build 1", result.stderr)
+                    self.assertFalse(delivery.exists())
 
 
 if __name__ == "__main__":

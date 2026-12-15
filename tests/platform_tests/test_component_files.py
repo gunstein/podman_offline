@@ -353,12 +353,8 @@ class ComponentFileTests(ProductFixture):
         )
         deploy.prepare()
         release = self.build_and_unpack()["processor"]
-        with tarfile.open(
-            str(next((self.source / "dist").glob("*.tar.gz")))
-        ) as archive:
-            self.assertFalse(
-                any("local-dev-seed" in member.name for member in archive.getmembers())
-            )
+        # The unpacked release is the whole RPM tree (stand_in_rpmbuild).
+        self.assertFalse(any("local-dev-seed" in str(p) for p in release.rglob("*")))
         external.unlink()
         shutil.rmtree(self.source)
         self.install(release)

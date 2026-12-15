@@ -11,7 +11,6 @@ import re
 import shlex
 import stat
 import subprocess
-import tarfile
 import tempfile
 import types
 import unittest
@@ -954,7 +953,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             self.harness.guest.call_args_list.count(mock.call("PROD", "check")), 4
         )
 
-    def test_registry_transfer_moves_archive_and_checksum_without_credentials(self):
+    def test_registry_transfer_moves_images_and_checksums_without_credentials(self):
         """Keep the registry fixture transfer separate from the product version and credentials."""
         self.harness.cfg = {
             "SSH_USER": "lab",
@@ -966,12 +965,21 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         def copy(arguments):
             """Simulate scp downloads to the requested controller artifact path."""
             if isinstance(arguments[-1], Path):
-                arguments[-1].write_bytes(b"public fixture bundle")
+                arguments[-1].write_bytes(b"public fixture images")
 
         self.harness.command = mock.Mock(side_effect=copy)
         self.harness.registry_transfer()
-        self.assertEqual(self.harness.command.call_count, 4)
-        self.assertIn("registry_bundle_sha256", self.harness.meta)
+        # images.tar, images.txt and SHA256SUMS: from DEV, then to PROD.
+        self.assertEqual(self.harness.command.call_count, 6)
+        self.assertEqual(
+            sorted(
+                str(call.args[0][-1]).rsplit("/", 1)[-1]
+                for call in self.harness.command.call_args_list
+                if not isinstance(call.args[0][-1], Path)
+            ),
+            ["SHA256SUMS", "images.tar", "images.txt"],
+        )
+        self.assertIn("registry_images_sha256", self.harness.meta)
         self.assertNotIn("version", self.harness.meta)
         self.assertEqual(
             (self.harness.folder / "registry").stat().st_mode & 0o777, 0o700
@@ -1030,16 +1038,17 @@ done
         """Require offline load/name validation and a temporary run with pull=never."""
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        self.assertIn("as_product podman load -i /dev/stdin", block)
+        self.assertIn("as_product podman load < images.tar", block)
+        self.assertNotIn("podman load -i", block)
         self.assertIn('as_product podman image exists "$image"', block)
         self.assertIn('podman run --rm --pull=never --network=none "$image"', block)
         self.assertIn("audit_events check", block)
         self.assertNotIn("podman pull", block)
 
-    def test_registry_fixture_checksums_stream_python_and_extract_only_images(self):
+    def test_registry_images_are_loaded_only_after_their_checksums(self):
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        for failure in (None, "modified-python", "unlisted-python", "missing-image"):
+        for failure in (None, "modified-image", "missing-list", "extra-file"):
             with (
                 self.subTest(failure=failure),
                 tempfile.TemporaryDirectory() as directory,
@@ -1048,33 +1057,22 @@ done
                 registry = base / "registry"
                 registry.mkdir()
                 files = {
-                    "scripts/tool.py": b"untrusted Python must never be opened",
-                    "images/images.tar": b"image archive",
-                    "images/images.txt": b"127.0.0.1:5000/acceptance/busybox:1.37.0\n",
+                    "images.tar": b"image archive",
+                    "images.txt": b"127.0.0.1:5000/acceptance/busybox:1.37.0\n",
                 }
-                checksums = "".join(
+                if failure == "extra-file":
+                    files["tool.py"] = b"never part of the fixture images"
+                sums = "".join(
                     hashlib.sha256(value).hexdigest() + "  " + name + "\n"
                     for name, value in files.items()
                 )
-                if failure == "modified-python":
-                    files["scripts/tool.py"] = b"changed after checksums"
-                elif failure == "unlisted-python":
-                    files["scripts/extra.py"] = b"unlisted"
-                elif failure == "missing-image":
-                    del files["images/images.tar"]
-                files["checksums.sha256"] = checksums.encode()
-                archive = registry / "myproduct-registry-0.0.0-1-offline.tar.gz"
-                with tarfile.open(str(archive), "w:gz") as output:
-                    for name, value in files.items():
-                        member = tarfile.TarInfo("myproduct-registry-0.0.0-1/" + name)
-                        member.size = len(value)
-                        output.addfile(member, io.BytesIO(value))
-                archive.with_name(archive.name + ".sha256").write_text(
-                    hashlib.sha256(archive.read_bytes()).hexdigest()
-                    + "  "
-                    + archive.name
-                    + "\n"
-                )
+                if failure == "modified-image":
+                    files["images.tar"] = b"changed after checksums"
+                elif failure == "missing-list":
+                    del files["images.txt"]
+                for name, value in files.items():
+                    (registry / name).write_bytes(value)
+                (registry / "SHA256SUMS").write_text(sums)
                 prefix = """set -euo pipefail
 base=$1
 run_started=0
@@ -1082,6 +1080,7 @@ healthy() { :; }
 audit_events() { :; }
 as_product() {
     printf '%s\\n' "$*" >> "$base/podman-calls"
+    if [[ $2 == load ]]; then cat > "$base/loaded"; fi
     if [[ $2 == run ]]; then printf registry-offline-ok; fi
 }
 """
@@ -1094,20 +1093,13 @@ as_product() {
                 )
                 if failure:
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("checksum inventory mismatch", result.stderr)
                     self.assertFalse((base / "podman-calls").exists())
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn(
-                        "checksums verified from archive streams", result.stdout
-                    )
-                    self.assertTrue(
-                        (
-                            registry / "myproduct-registry-0.0.0-1/images/images.tar"
-                        ).is_file()
-                    )
-                    self.assertFalse(
-                        (registry / "myproduct-registry-0.0.0-1/scripts").exists()
+                    self.assertIn("podman load", (base / "podman-calls").read_text())
+                    # The archive reaches podman on stdin, not by its path.
+                    self.assertEqual(
+                        (base / "loaded").read_bytes(), files["images.tar"]
                     )
 
     def test_launcher_denial_stops_before_markers_hang_or_reboot(self):
@@ -1324,6 +1316,31 @@ systemctl() {
                 self.assertEqual(
                     result.returncode, expected, result.stdout + result.stderr
                 )
+
+    def test_dev_checks_each_build_tool_on_its_own(self):
+        """command -v with several names succeeds when any is found."""
+        remote = Path(__file__).with_name("remote.sh").read_text()
+        code = shell_code(remote, action="clone")
+        with tempfile.TemporaryDirectory() as directory:
+            tools = Path(directory)
+            for name in ("git", "rpmbuild", "rpm2cpio", "sudo"):
+                (tools / name).write_text("#!/bin/sh\n")
+                (tools / name).chmod(0o755)
+            result = subprocess.run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    "set -euo pipefail\ngit() { :; }\ncat() { :; }\n"
+                    "src=.\nbase=.\nrevision=HEAD\n" + code,
+                ],
+                cwd=directory,
+                env={"PATH": str(tools)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("FAIL: cpio is missing on DEV", result.stdout)
 
 
 class HealthTests(unittest.TestCase):

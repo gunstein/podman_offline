@@ -23,7 +23,6 @@ def export_platform(target):
         "rpms.py",
         "deploy.sh",
         "build-bundle.sh",
-        "build-rpms.sh",
         "README.md",
     ):
         shutil.copy2(str(ROOT / name), str(target / name))

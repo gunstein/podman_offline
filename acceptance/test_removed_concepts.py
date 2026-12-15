@@ -31,6 +31,10 @@ REMOVED = {
         "backlog 95.1: no application image version; <component>_version.txt "
         "describes the component delivery (backlog 88)"
     ),
+    r"offline\.tar\.gz|current-bundles|BUNDLE_SIGNING_KEY|build-rpms|checksums\.sha256": (
+        "backlog 95.3: ./build-bundle.sh writes the release RPMs to dist/rpm/ "
+        "and this run's RPMs to dist/delivery/; rpm -V verifies installed files"
+    ),
 }
 
 

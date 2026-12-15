@@ -36,7 +36,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 26 | Make reserved configuration names and shared settings visible | done |
 | 27 | Declare the product name instead of hardcoding `myproduct` | done |
 | 28 | Clarify the `install_standalone` docstring | done |
-| 29 | fapolicyd denies systemd's Podman launch just after a trust update | done |
+| 29 | fapolicyd denies systemd's Podman launch just after a trust update | done; the remedy leaves a residual risk, see item 96 |
 | 31 | Refuse component IDs that are prefixes of each other | done |
 | 32 | Move registration and pending-record code out of deploy.py | done |
 | 33 | Refuse Secret item keys that no source provides | done |
@@ -54,10 +54,100 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 96. fapolicyd ld_so denials from subject cache slot collisions above PID `subj_cache_size`
+
+Status: **open; root cause analysed, not yet confirmed on PROD.** Found in the
+backlog 95 lab run `normal-fcd1680` (revision `fcd1680`, 2026-12-14). Not
+caused by backlog 95: nothing in 95 changes process launches or healthchecks.
+
+### Observation
+
+Step `09-launch-audit-crash` failed on the only FANOTIFY/AVC event of the run:
+
+```text
+20:58:29.090 syscall=execve exit=EPERM pid=16988 comm=(podman) exe=/usr/lib/systemd/systemd
+FANOTIFY resp=deny fan_info=5 subj_trust=unknown obj_trust=yes
+Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
+```
+
+- The signature is item 29's (`git show 0d18f54 2589710 6bd6c4a`), although the
+  lab's prepare-host step had set `subj_cache_size = 16381`.
+- Timing, reconstructed from the report's step durations (they sum to the
+  recorded run start within 0.5 s): the denial fell about 14 s into
+  `09-restart` (about 20:58:15–20:58:43), not in `09-crash`.
+- The unit was a Podman healthcheck (`cb0402…-20838fc1….service`). The same
+  container got a new healthcheck unit during `09-crash`, so it was most
+  likely `app1-todo-backend` (inference; confirm with `podman ps --no-trunc`).
+- Effect: one healthcheck run did not happen; no health status was recorded,
+  nothing restarted, and the next check passed.
+
+### Analysis
+
+Facts from the fapolicyd source (upstream v1.4.5):
+
+- A subject's cache slot is `pid % subj_cache_size` (`compute_subject_key`,
+  `lru.c`); one slot holds one process.
+- An event from another PID in an occupied slot evicts the cached subject. If
+  that subject is still being built (pattern detection incomplete), it is
+  counted as an early eviction, and when the process reappears the dynamic
+  loader looks like a standalone execution: rule `pattern=ld_so` denies it
+  (`subject_evict_warn` documents this).
+- Upstream fixed this in fapolicyd 2.0 (commit `ef93474`, "Defer subject cache
+  collisions while building"): such events wait instead of evicting.
+
+Most likely cause (medium to high confidence): a slot collision. PID 16988
+shares slot 607 with PID 607. Below PID `subj_cache_size` every PID has its own
+slot, so collisions are impossible; the lab starts PROD from a snapshot with
+low PIDs. Item 29's verification run probably stayed below 16381, so it could
+not show the residual risk. In this run PROD passed 16381 shortly before
+`09-restart`. Longer PROD runs since item 29 reach that point earlier.
+
+Alternatives considered: a trust update just before (no package was installed
+during `09-restart`), a full event queue (item 29 measured depth 6 of 800), or
+a changed `/proc/<pid>` inode during execve (unconfirmed; it would count the
+same way).
+
+### Production risk
+
+On a host with normal uptime, PIDs are far above 16381 (`pid_max` 4194304),
+so collisions are always possible while fapolicyd 1.4.x runs. The product's
+healthchecks (about one Podman launch per second with ten containers) make a
+product launch the most likely victim. A denied healthcheck loses one check.
+A denied service start during install, upgrade or restart fails with
+`203/EXEC`; rerunning `./deploy.sh install` completes the pending work.
+Crash recovery being denied is an unconfirmed hypothesis. A reboot is the
+least exposed case: services start while PIDs are low.
+
+### Task
+
+1. Before the next lab run, keep the evidence of `normal-fcd1680` and read on
+   PROD (same `boot_id`): `Early subject cache evictions` and queue depth from
+   `11-prod-audit`, `rpm -q fapolicyd`, rule 5 (`fapolicyd-cli --list`), the
+   effective `subj_cache_size`, fapolicyd's journal warning "evicted from the
+   subject cache before pattern detection completes", the process with PID
+   607 and the container with ID `cb0402…`. Zero early evictions rejects the
+   analysis above.
+2. Compare the highest PROD PID at step 09 in earlier runs (`ExecMainPID` in
+   `09-launch-audit-*` logs) with 16381.
+3. If the evidence is not conclusive, reproduce on the lab PROD VM: a process
+   with a low PID P opening files continuously, and a loop starting a dynamic
+   binary at PID P + `subj_cache_size` (set with `ns_last_pid`). Expect
+   `pattern=ld_so` denials and rising early evictions; the same loop at a
+   non-colliding PID is the control.
+4. Decide from that evidence: whether Oracle ships the upstream fix (or a
+   backport), what README and the operator guide say about the risk and the
+   recovery, how the lab gate handles such a denial while fapolicyd 1.4.x is
+   in use, and the README statement from item 29 that the cache size avoids
+   the denial.
+
+Constraints: do not weaken fapolicyd rules, SELinux or the acceptance gate;
+no retry, sleep or other mechanism that hides the denial; do not raise the
+cache size further without measurements. A passing rerun is no evidence.
+
 ## 95. Simplify version reporting, independent component builds and RPM-only delivery
 
 Status: **95.1 implemented, reviewed and merged (product and harness tests
-only); 95.2 and 95.3 decided, not implemented. Lab verification of the
+only); 95.2 implemented and reviewed; 95.3 implemented, awaiting review (product and harness tests only). Lab verification of the
 whole item is one full matrix after 95.3** (product owner, 2026-12-14:
 the eight decisions at the end, after an independent review of the
 mapping; decision 5 revised the same day). Mapped
@@ -1512,7 +1602,7 @@ the manifest and the container that need it. Components with and without
    refused without falling back to the file. A missing or invalid version
    is refused before any output, also in a partial build for a component
    that is not selected. (Replaced for partial builds by backlog 95.2,
-   decided 2026-12-14, to take effect with 95.2: only the built components and their direct
+   decided and implemented 2026-12-14: only the built components and their direct
    dependencies, whose versions enter the ranges, need a version.)
 10. The GitHub demo works as before; its `VERSION` files stay.
 11. Backlog 88's behaviour is unchanged: its test cases, expected results and
@@ -1727,7 +1817,7 @@ Product tests in temporary checkouts (existing fixtures), at least:
 | `dev/build-images.sh` and `dev/pull-images.sh` (recording Podman stub, a registry image and a local demo image) with and without `VERSION` | identical nonempty image lists and commands |
 | The same helpers with a needed version missing | refused before any image operation |
 | Bundle without `VERSION` and without `--version` | refused before any output |
-| Partial bundle, an unselected component without a valid version | refused before any output; then built with `--version` for it |
+| Partial bundle, an unselected component without a valid version | refused before any output; then built with `--version` for it (replaced by backlog 95.2: built, unless the component is a direct dependency of a built one) |
 | Valid `--version`, `VERSION` missing, invalid or dangling | built with the `--version` value |
 | Invalid `--version`, `VERSION` valid | refused, no fallback |
 | The demo with its `VERSION` files | unchanged (existing suite, renamed-product harness tests) |
@@ -4608,12 +4698,10 @@ manual from one commit.
 1. **Delivery on DEV.** Roll DEV back to `clean-dev`. On the laptop:
    `git bundle create /tmp/trial.bundle HEAD` and copy it to DEV. On DEV:
    `git clone trial.bundle trial && cd trial && ./dev/build-images.sh &&
-   ./dev/pull-images.sh && ./build-bundle.sh`, then
-   `sudo dnf -y install rpm-build xorriso && ./build-rpms.sh platform help --tools`.
-   (Outdated: builds need `--build` since backlog 88, and backlog 95.3
-   (decision 4) makes `./build-bundle.sh` the one command that ends with the
-   RPMs and removes `./build-rpms.sh`; update this and the upgrade medium's
-   command in step 3 before the trial.)
+   ./dev/pull-images.sh`, then
+   `sudo dnf -y install rpm-build xorriso && ./build-bundle.sh --build 1`
+   (backlog 88), which ends with the release RPMs and the tools RPM in
+   `dist/rpm/` (backlog 95.3).
 2. **First medium.** The demo CA stays outside the medium; only the
    component folder goes in:
    `bash dev/generate-certificates.sh --root ~/pki platform <PROD_HOST> &&
@@ -4626,7 +4714,7 @@ manual from one commit.
    the browser or `curl --cacert` check.
 3. **Upgrade medium** (help one patch version newer, no credentials): in a
    second clone, `echo 0.4.14 > components/help/VERSION && ./dev/build-images.sh
-   && ./build-bundle.sh help && ./build-rpms.sh help --tools`; the tools and
+   && ./build-bundle.sh --build 1 help`; the tools and
    help RPMs go into `~/medium2` and `~/delivery2.iso` the same way.
 4. **Proxmox.** Upload both ISOs to the `local` storage in the web UI; the
    observer attaches and swaps the CD (*Hardware → CD/DVD Drive*): the lab

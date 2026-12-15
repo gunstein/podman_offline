@@ -26,6 +26,7 @@ class ImageHelperFixture(unittest.TestCase):
         (self.root / "dev").mkdir()
         for name in (
             "bundle.py",
+            "rpms.py",
             "dev/build-images.sh",
             "dev/pull-images.sh",
         ):

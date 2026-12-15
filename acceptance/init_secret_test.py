@@ -12,11 +12,9 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import uuid
-import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -110,13 +108,13 @@ def fixture(source, name, probe_image):
     """A minimal renamed product: no demo app, gateway, database or registry."""
     repo = Path(__file__).resolve().parents[1]
     source.mkdir()
-    for entry in ("deployment", "quadlet", "scripts"):
+    for entry in ("deployment", "quadlet", "scripts", "tools"):
         shutil.copytree(
             repo / entry,
             source / entry,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
-    for entry in ("deploy.sh", "bundle.py", "README.md"):
+    for entry in ("deploy.sh", "bundle.py", "rpms.py", "README.md"):
         shutil.copy2(repo / entry, source / entry)
     private_yaml(source / "bundles.yaml", {"product": name, "components": [name]})
     component = source / "components" / name
@@ -352,14 +350,23 @@ def run(probe_image=None):
                     # Build 1; the copied source is not a Git checkout.
                     command([sys.executable, "-B", str(source / "bundle.py"),
                              "--build", "1", "--git-hash", "0000000"])  # fmt: skip
-                    archive = next((source / "dist").glob("*-offline.tar.gz"))
+                    (rpm,) = [
+                        path
+                        for path in (source / "dist/delivery").iterdir()
+                        if "-tools-" not in path.name
+                    ]
+                    unpacked = root / "unpacked"
+                    unpacked.mkdir()
+                    # Our own freshly built release RPM, unpacked as dnf would.
+                    command(["sh", "-c", 'cd "$2" && rpm2cpio "$1" | cpio --quiet -idm',
+                             "sh", str(rpm), str(unpacked)])  # fmt: skip
+                    (installed,) = (unpacked / "var/lib").iterdir()
+                    (built,) = (installed / "releases").iterdir()
                     release_parent = root / "relocated"
                     release_parent.mkdir()
-                    with tarfile.open(str(archive)) as bundle:
-                        with warnings.catch_warnings():
-                            warnings.simplefilter("ignore", DeprecationWarning)
-                            bundle.extractall(str(release_parent))  # noqa: S202 - our own freshly built archive
-                    release = next(release_parent.iterdir())
+                    release = release_parent / built.name
+                    shutil.move(str(built), str(release))
+                    shutil.rmtree(str(unpacked))
                     shutil.rmtree(source)
                 config_path = root / "persistent/config.yaml"
                 target_password = config_path.parent / "credentials/password"

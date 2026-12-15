@@ -58,9 +58,12 @@ IMAGE_RESERVED = (
 
 
 def image_variables(root):
-    """The variables of root/config/images.yaml; {} without the file.
+    """The variables of root/config/images.yaml as written; {} without the file.
 
-    A release has no such file: its manifests hold literal references.
+    A release has no such file: its manifests hold literal references. Names
+    and value types are checked here; a value's @@$NAME@@ is resolved only
+    when an image uses the variable (image_value), so a build never needs
+    the exported variables of images it does not build (backlog 95.2).
     """
     path = root / IMAGE_VARIABLES
     if not path.is_file():
@@ -77,15 +80,24 @@ def image_variables(root):
             )
         if name in IMAGE_RESERVED:
             raise common.DeployError(f"{path}: {name} is a reserved name; rename it")
-        if isinstance(value, str):
-            # Build time: the building process's variables.
-            value = data[name] = templates.setting_text(value, f"{path}: {name}")
         if not isinstance(value, str) or not value:
-            raise common.DeployError(
-                f"{path}: {name} must be a nonempty text value; quote numbers "
-                "such as '17.11'"
-            )
+            raise common.DeployError(nonempty(path, name))
     return data
+
+
+def nonempty(path, name):
+    return (
+        f"{path}: {name} must be a nonempty text value; quote numbers such as '17.11'"
+    )
+
+
+def image_value(root, variables, name):
+    """One image variable's text, its @@$NAME@@ resolved once at build time."""
+    path = root / IMAGE_VARIABLES
+    value = templates.setting_text(variables[name], f"{path}: {name}")
+    if not value:
+        raise common.DeployError(nonempty(path, name))
+    return value
 
 
 def load_manifest(path, version=None):
@@ -130,8 +142,8 @@ def resolve_images(documents, variables, component, path, version=None):
             c for group in groups if isinstance(group, list) for c in group
         ]:
             image = container.get("image") if isinstance(container, dict) else None
-            if not isinstance(image, str) or "@@" not in image:
-                continue
+            if not isinstance(image, str) or not image:
+                continue  # find_images names a missing image.
             where = f"{path}: container {container.get('name')!r}"
 
             def value(group, field, where=where):
@@ -159,27 +171,34 @@ def resolve_images(documents, variables, component, path, version=None):
                         f"{where}: image uses @@{field}@@, which is not in "
                         f"{IMAGE_VARIABLES}; add it there or fix the name"
                     )
-                if "@@" in variables[field]:
+                text = image_value(component.parent.parent, variables, field)
+                if "@@" in text:
                     raise common.DeployError(
                         f"{where}: @@{field}@@ gives no valid reference "
                         f"after {IMAGE_VARIABLES}; check its values"
                     )
-                return variables[field]
+                return text
 
             # One pass, as every template (templates.substitute): @@@@ is a
             # literal @@, which the reference check below then refuses.
-            resolved = templates.substitute(image, value, where)
+            # A literal image gets the same reference checks (backlog 95.2).
+            templated = "@@" in image
+            resolved = templates.substitute(image, value, where) if templated else image
+            source = (
+                f"{IMAGE_VARIABLES}, the variable or the manifest"
+                if templated
+                else "the manifest"
+            )
             # The image as written, never the result: an exported variable's
             # value is never shown.
             if "@@" in resolved or any(c.isspace() for c in resolved):
                 raise common.DeployError(
-                    f"{where}: image {image!r} is not a valid reference after "
-                    f"{IMAGE_VARIABLES} and the environment; check their values"
+                    f"{where}: image {image!r} is not a valid reference; check {source}"
                 )
             if "://" in resolved:
                 raise common.DeployError(
                     f"{where}: image {image!r} has a URL scheme; give only the "
-                    f"registry host and path in {IMAGE_VARIABLES} or the variable"
+                    f"registry host and path in {source}"
                 )
             if not qualified(resolved):
                 # Checked here, while the image as written is known, so that

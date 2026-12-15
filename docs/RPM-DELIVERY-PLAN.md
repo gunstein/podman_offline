@@ -1,5 +1,9 @@
 # Item 69 implementation plan: signed RPM delivery, one command per role
 
+**Partly superseded by backlog 95.3:** the bundle archive, its checksum and
+signature, the release's `checksums.sha256` and `./build-rpms.sh` are gone;
+`./build-bundle.sh` builds the release and tools RPMs itself. Kept as history.
+
 Status: plan, revision 3.3 (2026-10-25), after AI reviews of revision 1
 (`7a9f9cf`), revision 2 (`f05f63b`) and revision 3 (`05fb034`, which cleared
 WP0 to start as a bounded investigation), and a first WP0 attempt that

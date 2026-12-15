@@ -15,8 +15,8 @@
 # product names the whole installation: the installation root
 # /var/lib/<product> and bootstrap file ~/.<product>/<product>.env of the
 # runtime account (prepare-host.sh --user), units <product>-<id>.service,
-# the shared network <product>, Quadlet files and the bundle archives
-# <product>-<id>-<version>-<build>-offline.tar.gz. Lowercase letters, digits and inner
+# the shared network <product>, Quadlet files and the release RPMs
+# <product>-<id>-<version>-<build>-*.noarch.rpm. Lowercase letters, digits and inner
 # hyphens, a letter first, at most 32 characters.
 product: myproduct
 gateway: platform

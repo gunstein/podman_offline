@@ -47,30 +47,31 @@ COMPONENT_VERSION = (
 
 
 def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
-    """Map each component to its built version, in the order bundle.py listed them.
+    """Map each component to its built version, in the order listed.
 
-    Each line of dist/current-bundles.txt is
-    <product>-<id>-<version>-<build>-offline.tar.gz, with build the one this
-    harness gave (backlog 88). The step prints that listing alone: every
+    Each line is a release RPM of dist/delivery/ (remote.sh
+    delivered_releases): <product>-<id>-<version>-<build>-<rpm version>-<build>.noarch.rpm,
+    with build the one this harness gave (backlog 88) and the RPM version the
+    version with "~" for "-". The step prints that listing alone: every
     other nonempty line, and a component listed twice, is an error, never
     skipped.
     """
-    archive = re.compile(
+    rpm = re.compile(
         re.escape(product)
         + "-(" + COMPONENT_ID + ")-(" + COMPONENT_VERSION + ")-"
-        + str(build)
-        + r"-offline\.tar\.gz"
+        + str(build) + r"-(\S+)-" + str(build)
+        + r"\.noarch\.rpm"
     )  # fmt: skip
     versions = {}
     for line in filter(None, (line.strip() for line in listing.splitlines())):
-        match = archive.fullmatch(line)
-        if not match:
+        match = rpm.fullmatch(line)
+        if not match or match.group(3) != match.group(2).replace("-", "~"):
             raise RuntimeError("Unexpected line in the build list: " + line)
         if match.group(1) in versions:
             raise RuntimeError("Component listed twice in the build list: " + line)
         versions[match.group(1)] = match.group(2)
     if not versions:
-        raise RuntimeError("No bundles listed in dist/current-bundles.txt")
+        raise RuntimeError("No release RPMs listed in dist/delivery/")
     return versions
 
 
@@ -515,36 +516,32 @@ class Run:
         return boot
 
     def registry_transfer(self):
-        """Transfer the small registry fixture bundle through the controller with its checksum."""
+        """Transfer the registry fixture release's images and their checksums.
+
+        acceptance/registry_test.py IMAGES: read from the fixture's RPM on DEV.
+        """
         base = "podman-offline-acceptance/" + self.id
         folder = self.folder / "registry"
         folder.mkdir(mode=0o700)
         self.ssh("PROD", "mkdir -p " + shlex.quote(base + "/registry"))
-        # acceptance/registry_test.py RELEASE: the one-component fixture bundle.
-        archive = "myproduct-registry-0.0.0-1-offline.tar.gz"
-        for suffix in ("", ".sha256"):
-            local = folder / (archive + suffix)
+        for name in ("images.tar", "images.txt", "SHA256SUMS"):
+            local = folder / name
             self.command(
                 SCP
                 + [
                     self.host("DEV")
                     + ":"
                     + base
-                    + "/registry-fixture/dist/"
-                    + archive
-                    + suffix,
+                    + "/registry-fixture/registry-images/"
+                    + name,
                     local,
                 ]
             )
             self.command(
-                SCP
-                + [
-                    local,
-                    self.host("PROD") + ":" + base + "/registry/" + archive + suffix,
-                ]
+                SCP + [local, self.host("PROD") + ":" + base + "/registry/" + name]
             )
-        self.meta["registry_bundle_sha256"] = hashlib.sha256(
-            (folder / archive).read_bytes()
+        self.meta["registry_images_sha256"] = hashlib.sha256(
+            (folder / "images.tar").read_bytes()
         ).hexdigest()
 
     def persistent_state(self, phase, allowed_changes=()):
@@ -1198,8 +1195,8 @@ class Run:
     def transfer_rpms(self, directory="dist/delivery"):
         """Copy the RPMs built on DEV through the controller into PROD's delivery.
 
-        dist/delivery/ is what ./build-rpms.sh wrote for its components and the
-        supplier delivers (backlog 85); an upgrade built outside the checkout's
+        dist/delivery/ is what ./build-bundle.sh wrote for its components and
+        the supplier delivers (backlog 85); an upgrade built outside the checkout's
         catalog is delivered from dist/release-<bundle>-<version>/ (the
         release-rpm action). Never dist/rpm/: it keeps every RPM ever built
         and their .bundle.sha256 records.

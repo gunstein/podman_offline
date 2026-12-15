@@ -1,6 +1,8 @@
 """Build real bundle archives with only the Podman subprocess stubbed."""
 
+import contextlib
 import hashlib
+import io
 import subprocess
 import tarfile
 import unittest
@@ -8,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import bundle
+import rpms
 import yaml
 from deployment import common
 
@@ -23,29 +26,29 @@ def member(tar, name):
 
 
 class BundleTests(BundleFixture):
-    def test_host_preparation_ships_real_helper_with_checksum(self):
+    def test_host_preparation_ships_the_real_helper(self):
         source = Path(__file__).resolve().parents[2] / "scripts"
         for name in ("prepare-host.sh",):
             (bundle.ROOT / "scripts" / name).write_bytes((source / name).read_bytes())
         bundle.build(build=1, git_hash="abc1234")
-        with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
-        ) as archive:
-            checksums = self.archive_bytes(archive, "checksums.sha256").decode()
+        with tarfile.open(str(self.release_rpm("myproduct-app-1.2.3-1"))) as archive:
             for name in ("prepare-host.sh",):
                 contents = self.archive_bytes(archive, "scripts/" + name)
                 self.assertEqual(contents, (source / name).read_bytes())
-                self.assertIn(
-                    hashlib.sha256(contents).hexdigest() + "  scripts/" + name,
-                    checksums,
-                )
 
-    def test_build_contents_modes_ownership_and_all_checksums(self):
-        bundle.build(build=1, git_hash="abc1234")
-        path = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
-        self.assertTrue(path.exists())
-        ((command,), options) = self.process.call_args
-        self.assertEqual(self.process.call_count, 1)
+    def test_build_contents_and_modes(self):
+        built = bundle.build(build=1, git_hash="abc1234")
+        path = self.release_rpm("myproduct-app-1.2.3-1")
+        self.assertEqual(path.name, "myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm")
+        self.assertEqual(built, [path])
+        # The delivery: exactly this run's release RPM and the tools RPM.
+        self.assertEqual(
+            sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
+            [path.name, "myproduct-tools-1.0.0-1.noarch.rpm"],
+        )
+        podman = [c for c in self.process.call_args_list if c[0][0][0] == "podman"]
+        self.assertEqual(len(podman), 1)
+        ((command,), options) = podman[0]
         self.assertEqual(options, {"check": True})
         self.assertEqual(
             command[:4] + command[5:],
@@ -78,6 +81,9 @@ class BundleTests(BundleFixture):
                     "deploy.sh",
                     "deployment/__init__.py",
                     "deployment/__main__.py",
+                    # The tools RPM's modules (BundleFixture) are in the package.
+                    "deployment/arguments.py",
+                    "deployment/output.py",
                     "README.md",
                     "scripts/prepare-host.sh",
                     "quadlet/template.kube",
@@ -85,7 +91,6 @@ class BundleTests(BundleFixture):
                     "images/images.tar",
                     "images/images.txt",
                     "components/app/manifests/app.yaml",
-                    "checksums.sha256",
                     "app_version.txt",
                 },
             )
@@ -99,31 +104,10 @@ class BundleTests(BundleFixture):
                 self.archive_bytes(archive, "images/images.txt"),
                 b"localhost/app:1\nlocalhost/init:1\n",
             )
-            for member in archive.getmembers():
-                self.assertEqual(
-                    (member.uid, member.gid, member.uname, member.gname),
-                    (0, 0, "root", "root"),
-                )
+            # Ownership is the spec's (tests/platform_tests/test_rpms.py).
             for name in ("deploy.sh", "scripts/prepare-host.sh"):
                 self.assertEqual(archive.getmember(prefix + name).mode, 0o755)
-            seen = set()
-            for line in (
-                self.archive_bytes(archive, "checksums.sha256")
-                .decode("utf-8")
-                .splitlines()
-            ):
-                digest, name = line.split("  ", 1)
-                self.assertEqual(
-                    hashlib.sha256(self.archive_bytes(archive, name)).hexdigest(),
-                    digest,
-                )
-                seen.add(name)
-            self.assertEqual(seen, regular - {"checksums.sha256"})
-        digest, filename = (
-            Path(str(path) + ".sha256").read_text().strip().split("  ", 1)
-        )
-        self.assertEqual(filename, path.name)
-        self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertEqual(archive.getmember(prefix + "bundle.yaml").mode, 0o644)
 
     def test_real_package_and_nested_files_ship_without_bytecode_or_old_module(self):
         source = Path(__file__).resolve().parents[2] / "deployment"
@@ -132,9 +116,7 @@ class BundleTests(BundleFixture):
         self.write("deployment/__pycache__/cached.cpython-312.pyc", "bytecode excluded")
         self.write("deployment/stray.pyo", "bytecode excluded")
         bundle.build(build=1, git_hash="abc1234")
-        with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
-        ) as archive:
+        with tarfile.open(str(self.release_rpm("myproduct-app-1.2.3-1"))) as archive:
             names = {member.name for member in archive.getmembers()}
             for path in source.glob("*.py"):
                 self.assertIn("myproduct-app-1.2.3-1/deployment/" + path.name, names)
@@ -195,18 +177,12 @@ class BundleTests(BundleFixture):
     def test_optional_files_tree_is_included(self):
         self.write("components/app/files/templates/nested/example.txt", "example\n")
         bundle.build(build=1, git_hash="abc1234")
-        with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
-        ) as archive:
+        with tarfile.open(str(self.release_rpm("myproduct-app-1.2.3-1"))) as archive:
             self.assertEqual(
                 self.archive_bytes(
                     archive, "components/app/files/templates/nested/example.txt"
                 ),
                 b"example\n",
-            )
-            self.assertIn(
-                b"components/app/files/templates/nested/example.txt",
-                self.archive_bytes(archive, "checksums.sha256"),
             )
 
     def test_generated_secret_under_shipped_files_is_rejected(self):
@@ -402,69 +378,120 @@ data: {image: ignored}
         self.assertIn("ERROR:", self.errors.getvalue())
         self.assertFalse(bundle.DIST.exists())
 
-    def test_an_archive_published_meanwhile_is_never_replaced(self):
-        """A concurrent build of the same build number publishes first."""
-        archive = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
+    def test_an_interrupted_rpm_build_is_completed_by_the_retry(self):
+        """The retry has another build time; it is the same build (backlog 95)."""
 
-        def save(arguments, **kwargs):
-            bundle.DIST.mkdir(exist_ok=True)
-            archive.write_text("first")
+        def at(built_at):
+            clock = mock.Mock(strftime=mock.Mock(return_value=built_at))
+            return mock.patch.object(bundle, "time", clock)
 
-        self.process.side_effect = save
-        with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
-            bundle.build(build=1, git_hash="abc1234")
-        self.assertEqual(archive.read_text(), "first")
-        # The loser's checksum never names the winner's archive.
-        self.assertEqual(sorted(p.name for p in bundle.DIST.iterdir()), [archive.name])
+        with at("2026-12-14T10:00:00"), mock.patch.object(
+            rpms, "rpmbuild", side_effect=KeyboardInterrupt
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                bundle.build(build=1, git_hash="abc1234")
+        # The build is claimed for this content; no RPM and no delivery yet.
+        self.assertEqual(
+            [p.name for p in (bundle.DIST / "rpm").iterdir()],
+            ["myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm" + rpms.BUNDLE_SUFFIX],
+        )
+        self.assertFalse((bundle.DIST / "delivery").exists())
+        with at("2026-12-14T11:30:00"):
+            (rpm,) = bundle.build(build=1, git_hash="abc1234")
+        self.assertEqual(rpm, self.release_rpm("myproduct-app-1.2.3-1"))
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
 
-    def test_an_interrupted_archive_write_leaves_nothing_that_blocks_a_retry(self):
-        with mock.patch.object(bundle, "owner_root", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                bundle.build(build=1, git_hash="abc1234")
-        self.assertEqual(list(bundle.DIST.iterdir()), [])
-        bundle.build(build=1, git_hash="abc1234")
-        self.assertTrue(
-            (bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz").is_file()
-        )
-
-    def test_an_interruption_after_publishing_is_completed_by_the_retry(self):
-        """The archive is published; its .sha256 is not yet (backlog 88)."""
-        archive = bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz"
-        checksum = Path(str(archive) + ".sha256")
-        replace = bundle.os.replace
-
-        def interrupted(source, target):
-            if target == str(checksum):
-                raise KeyboardInterrupt
-            replace(source, target)
-
-        with mock.patch.object(bundle.os, "replace", side_effect=interrupted):
-            with self.assertRaises(KeyboardInterrupt):
-                bundle.build(build=1, git_hash="abc1234")
-        self.assertTrue(archive.is_file())
-        self.assertFalse(checksum.exists())
-        before = archive.read_bytes()
-        with self.assertRaisesRegex(
-            bundle.BundleError,
-            "already exists.*build-rpms.sh dist/myproduct-app-1.2.3-1-offline.tar.gz; "
-            "its interrupted publication was completed now",
-        ):
-            bundle.build(build=1, git_hash="abc1234")
-        self.assertEqual(archive.read_bytes(), before)
+    def test_other_content_needs_a_new_build_number(self):
+        """Other files, images or dependency ranges are other content (decision 7)."""
+        self.write_component_catalog()
+        versions = {"app1": "1.2.3", "platform": "1.0.0"}
+        (rpm,) = bundle.build(["app1"], build=1, versions=versions, git_hash="abc1234")
+        before = rpm.read_bytes()
+        delivery = bundle.DIST / "delivery"
+        # The same content again: reused.
         self.assertEqual(
-            checksum.read_text(),
-            f"{hashlib.sha256(before).hexdigest()}  {archive.name}\n",
+            bundle.build(["app1"], build=1, versions=versions, git_hash="abc1234"),
+            [rpm],
         )
-        # Nothing more to complete: the plain refusal.
-        with self.assertRaises(bundle.BundleError) as refused:
-            bundle.build(build=1, git_hash="abc1234")
-        self.assertNotIn("completed now", str(refused.exception))
-        self.assertEqual(sorted(p.name for p in bundle.DIST.iterdir()),
-                         sorted([archive.name, checksum.name]))  # fmt: skip
+        changes = {
+            "a dependency range": lambda: versions.update(platform="1.1.0"),
+            "an image": lambda: self.write(
+                "components/app1/manifests/pod.yaml",
+                "kind: Pod\nspec: {containers: [{image: 'localhost/app1:2'}]}\n",
+            ),
+            "a file": lambda: self.write(
+                "components/app1/config.defaults.yaml", "HTTPS_PORT: 9443\n"
+            ),
+        }
+        for change, apply in changes.items():
+            with self.subTest(change=change):
+                saved = dict(versions)
+                pod = (self.root / "components/app1/manifests/pod.yaml").read_text()
+                defaults = (
+                    self.root / "components/app1/config.defaults.yaml"
+                ).read_text()
+                apply()
+                with self.assertRaisesRegex(
+                    rpms.RpmError,
+                    "already exists with other content.*app1 a new build number",
+                ):
+                    bundle.build(
+                        ["app1"], build=1, versions=versions, git_hash="abc1234"
+                    )
+                self.assertEqual(rpm.read_bytes(), before)
+                self.assertFalse(delivery.exists())
+                versions.clear()
+                versions.update(saved)
+                self.write("components/app1/manifests/pod.yaml", pod)
+                self.write("components/app1/config.defaults.yaml", defaults)
+        (rpm_2,) = bundle.build(
+            ["app1"], build=2, versions=dict(versions, platform="1.1.0"),
+            git_hash="abc1234",
+        )  # fmt: skip
+        self.assertEqual(rpm_2.name, "myproduct-app1-1.2.3-2-1.2.3-2.noarch.rpm")
 
     def test_main_success(self):
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
+        self.assertIn("PASS: ./build-bundle.sh completed", self.output.getvalue())
+
+    def test_tools_builds_only_the_tools_rpm(self):
+        """--tools: the one other build (backlog 95 decision 4)."""
+        (bundle.DIST / "delivery").mkdir(parents=True)
+        (bundle.DIST / "delivery/myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm").touch()
+        self.assertEqual(bundle.main(["--tools"]), 0)
+        self.assertEqual(
+            [p.name for p in (bundle.DIST / "delivery").iterdir()],
+            ["myproduct-tools-1.0.0-1.noarch.rpm"],
+        )
+        self.assertEqual(
+            [c[0][0][0] for c in self.process.call_args_list], ["rpmbuild"]
+        )
+
+    def test_usage_errors_build_nothing_and_remove_the_delivery(self):
+        """A refused command leaves no earlier delivery; --help changes nothing."""
+        delivery = bundle.DIST / "delivery"
+        for arguments, message in (
+            ([], "the following arguments are required: --build"),
+            (["--build"], "--build: expected one argument"),
+            (["--build", "1", "--version", "app"], "--version"),
+            (["--tools", "app"], "--tools takes no components"),
+            (["--tools", "--build", "1"], "--tools takes no components"),
+            (["--tools", "--version", "app=1.2.3"], "--tools takes no components"),
+            (["--tools", "--git-hash", "abc1234"], "--tools takes no components"),
+        ):
+            with self.subTest(arguments=arguments):
+                delivery.mkdir(parents=True, exist_ok=True)
+                (delivery / "earlier.rpm").write_text("earlier")
+                self.errors.seek(0)
+                self.errors.truncate()
+                self.assertEqual(bundle.main(arguments), 2)
+                self.assertIn(message, self.errors.getvalue())
+                self.assertFalse(delivery.exists())
+        delivery.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bundle.main(["--help"]), 0)
+        self.assertTrue(delivery.is_dir())
+        self.process.assert_not_called()
 
     def test_registry_pulls_are_sorted_and_localhost_names_are_preserved(self):
         """Pull each remote name once, including localhost:port, and never build."""
@@ -492,7 +519,7 @@ data: {image: ignored}
             ],
         )
 
-    def test_registry_pull_precedes_save_and_archive_checksums_verify(self):
+    def test_registry_pull_precedes_save(self):
         """Bundle a registry image with its exact full name after a successful pull."""
         self.write(
             "components/app/manifests/remote.yaml",
@@ -516,9 +543,7 @@ data: {image: ignored}
                 "registry.example.test/app:2",
             ],
         )
-        with tarfile.open(
-            str(bundle.DIST / "myproduct-app-1.2.3-1-offline.tar.gz")
-        ) as archive:
+        with tarfile.open(str(self.release_rpm("myproduct-app-1.2.3-1"))) as archive:
             self.assertIn(
                 b"registry.example.test/app:2\n",
                 self.archive_bytes(archive, "images/images.txt"),
@@ -527,16 +552,6 @@ data: {image: ignored}
                 b"registry.example.test/app:2",
                 self.archive_bytes(archive, "images/images.tar"),
             )
-            for line in (
-                self.archive_bytes(archive, "checksums.sha256")
-                .decode("utf-8")
-                .splitlines()
-            ):
-                digest, name = line.split("  ", 1)
-                self.assertEqual(
-                    hashlib.sha256(self.archive_bytes(archive, name)).hexdigest(),
-                    digest,
-                )
 
     def test_failed_pull_reports_only_image_and_login_hint_without_save_or_build(self):
         """Suppress registry diagnostic credentials and refuse cached/build fallback."""
@@ -595,7 +610,7 @@ data: {image: ignored}
     def test_component_bundles_include_only_selected_components_and_images(self):
         """Build three independent archives with matching platform versions and no local state."""
         self.write_component_catalog()
-        bundle.build(build=1, git_hash="abc1234")
+        built = bundle.build(build=1, git_hash="abc1234")
         for name, components in (
             ("platform", ("platform",)),
             ("identity", ("identity",)),
@@ -603,29 +618,15 @@ data: {image: ignored}
             ("app2", ("app2",)),
             ("help", ("help",)),
         ):
-            with tarfile.open(
-                str(
-                    bundle.DIST
-                    / (
-                        "myproduct-"
-                        + name
-                        + "-"
-                        + (
-                            {"platform": "1.0.0", "identity": "1.1.0"}.get(
-                                name, "1.2.3"
-                            )
-                        )
-                        + "-1-offline.tar.gz"
-                    )
-                )
-            ) as archive:
-                prefix = (
-                    "myproduct-"
-                    + name
-                    + "-"
-                    + ({"platform": "1.0.0", "identity": "1.1.0"}.get(name, "1.2.3"))
-                    + "-1/"
-                )
+            release = (
+                "myproduct-"
+                + name
+                + "-"
+                + ({"platform": "1.0.0", "identity": "1.1.0"}.get(name, "1.2.3"))
+                + "-1"
+            )
+            with tarfile.open(str(self.release_rpm(release))) as archive:
+                prefix = release + "/"
                 members = {
                     member.name[len(prefix) :] for member in archive.getmembers()
                 }
@@ -678,40 +679,30 @@ data: {image: ignored}
                     if name == "platform"
                     else {"platform": {"min": "1.0.0", "before": "2.0.0"}},
                 )
-                checksum = archive.extractfile(prefix + "checksums.sha256")
-                assert checksum is not None
-                lines = checksum.read().decode().splitlines()
-                for line in lines:
-                    digest, filename = line.split("  ", 1)
-                    data = archive.extractfile(prefix + filename)
-                    assert data is not None
-                    self.assertEqual(hashlib.sha256(data.read()).hexdigest(), digest)
-                self.assertEqual(
-                    {line.split("  ", 1)[1] for line in lines},
-                    {
-                        member.name[len(prefix) :]
-                        for member in archive.getmembers()
-                        if member.isfile()
-                        and member.name != prefix + "checksums.sha256"
-                    },
-                )
+                self.assertNotIn("checksums.sha256", members)
 
+        # In dependency order, and delivered with the tools RPM.
         self.assertEqual(
-            (bundle.DIST / "current-bundles.txt").read_text().splitlines(),
+            [rpm.name for rpm in built],
             [
-                "myproduct-platform-1.0.0-1-offline.tar.gz",
-                "myproduct-identity-1.1.0-1-offline.tar.gz",
-                "myproduct-app1-1.2.3-1-offline.tar.gz",
-                "myproduct-app2-1.2.3-1-offline.tar.gz",
-                "myproduct-help-1.2.3-1-offline.tar.gz",
+                "myproduct-platform-1.0.0-1-1.0.0-1.noarch.rpm",
+                "myproduct-identity-1.1.0-1-1.1.0-1.noarch.rpm",
+                "myproduct-app1-1.2.3-1-1.2.3-1.noarch.rpm",
+                "myproduct-app2-1.2.3-1-1.2.3-1.noarch.rpm",
+                "myproduct-help-1.2.3-1-1.2.3-1.noarch.rpm",
             ],
+        )
+        self.assertEqual(
+            sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
+            sorted(
+                [rpm.name for rpm in built] + ["myproduct-tools-1.0.0-1.noarch.rpm"]
+            ),
         )
 
     def test_selected_components_build_only_those_bundles(self):
         """A partial build validates the catalog but writes only the named bundles."""
         self.write_component_catalog()
         bundle.build(build=1, git_hash="abc1234")
-        current = (bundle.DIST / "current-bundles.txt").read_text()
         self.write("components/app1/VERSION", "1.2.4\n")
         self.process.reset_mock()
         bundle.build(["app1"], build=1, git_hash="abc1234")
@@ -722,17 +713,15 @@ data: {image: ignored}
         ]
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0][-1], "localhost/app1:1")
-        self.assertTrue(
-            (bundle.DIST / "myproduct-app1-1.2.4-1-offline.tar.gz").is_file()
+        # The delivery: only this run's RPMs; dist/rpm/ keeps the full build's.
+        self.assertEqual(
+            sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
+            [
+                "myproduct-app1-1.2.4-1-1.2.4-1.noarch.rpm",
+                "myproduct-tools-1.0.0-1.noarch.rpm",
+            ],
         )
-        for name in ("app2", "help"):
-            self.assertFalse(
-                (
-                    bundle.DIST / ("myproduct-" + name + "-1.2.4-1-offline.tar.gz")
-                ).exists()
-            )
-        # The complete product list is written only by a full build.
-        self.assertEqual((bundle.DIST / "current-bundles.txt").read_text(), current)
+        self.assertTrue(self.release_rpm("myproduct-app2-1.2.3-1").is_file())
 
     def test_a_component_version_is_given_per_component(self):
         """Backlog 88: --version sets a version, a dependency's range and its tag."""
@@ -764,7 +753,9 @@ data: {image: ignored}
             versions={"app1": "1.3.0-rc.2", "identity": "1.4.0"},
             git_hash="a1b2c3d",
         )
-        self.assertEqual(archive.name, "myproduct-app1-1.3.0-rc.2-7-offline.tar.gz")
+        self.assertEqual(
+            archive.name, "myproduct-app1-1.3.0-rc.2-7-1.3.0~rc.2-7.noarch.rpm"
+        )
         saved = [c[0][0] for c in self.process.call_args_list if "save" in c[0][0]]
         self.assertEqual(saved[0][-1], "localhost/app1:1.3.0-rc.2")
         root = "myproduct-app1-1.3.0-rc.2-7/"
@@ -814,28 +805,18 @@ data: {image: ignored}
         with tarfile.open(str(archive)) as tar:
             stamp = member(tar, "myproduct-help-1.2.3-1/help_version.txt")
         self.assertTrue(stamp.startswith(b"1.2.3.f00dcafe\n"))
-        # One build number is built once.
-        with self.assertRaisesRegex(bundle.BundleError, "already exists.*new --build"):
-            bundle.build(["help"], build=1)
+        # The same content under the same build number is reused.
+        self.assertEqual(bundle.build(["help"], build=1), [archive])
         for bad in ("0", "01", "1.0", "x"):
             with self.subTest(build=bad):
                 with self.assertRaisesRegex(bundle.BundleError, "invalid build number"):
                     bundle.build(["help"], build=bad, git_hash="abc1234")
 
-    def test_archives_use_gzip_level_6(self):
-        """Level 9 is about three times slower for under 1 % smaller archives."""
-        self.write_component_catalog()
-        bundle.build(["help"], build=1, git_hash="abc1234")
-        header = (bundle.DIST / "myproduct-help-1.2.3-1-offline.tar.gz").read_bytes()[
-            :10
-        ]
-        # XFL is 2 for level 9, 4 for level 1 and 0 for the levels in between.
-        self.assertEqual(header[:2], b"\x1f\x8b")
-        self.assertEqual(header[8], 0)
-
     def test_unknown_selected_component_builds_nothing(self):
         self.write_component_catalog()
-        with self.assertRaisesRegex(bundle.BundleError, "Unknown component reports"):
+        with self.assertRaisesRegex(
+            common.DeployError, "Unknown component reports; see bundles.yaml"
+        ):
             bundle.build(["app1", "reports"], build=1, git_hash="abc1234")
         self.process.assert_not_called()
         self.assertFalse(bundle.DIST.exists())
@@ -844,7 +825,7 @@ data: {image: ignored}
         path = self.root / "large.bin"
         data = bytes(range(256)) * 8193
         path.write_bytes(data)
-        self.assertEqual(bundle.sha256(path), hashlib.sha256(data).hexdigest())
+        self.assertEqual(rpms.sha256(path), hashlib.sha256(data).hexdigest())
 
 
 if __name__ == "__main__":

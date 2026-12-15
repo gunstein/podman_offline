@@ -55,6 +55,11 @@ if "FIXTURE_ANCHOR" in os.environ:
     layout.os = RealOs()
 
 def command(args, **kwargs):
+    if args[0] == "rpmbuild":
+        sys.path.append(os.environ["FIXTURE_TESTS"])
+        from helpers.product_fixture import stand_in_rpmbuild
+        stand_in_rpmbuild(args)
+        return subprocess.CompletedProcess(args, 0)
     if args[0] not in ("podman", "systemctl"):
         raise AssertionError("Unexpected host command")
     with open(os.environ["FIXTURE_COMMANDS"], "a") as stream:
@@ -66,7 +71,9 @@ def command(args, **kwargs):
     if args[:3] == ["systemctl", "--user", "is-active"]:
         return subprocess.CompletedProcess(args, 0, stdout="active\\n", stderr="")
     if args[:2] == ["podman", "save"]:
-        Path(args[4]).write_bytes(b"fixture image archive")
+        sys.path.append(os.environ["FIXTURE_TESTS"])
+        from helpers.product_fixture import write_image_archive
+        write_image_archive(Path(args[4]), {image: image for image in args[5:]})
     if args[:3] == ["podman", "container", "inspect"]:
         healthy = '[{"State": {"Status": "running", "Health": {"Status": "healthy"}}}]'
         return subprocess.CompletedProcess(args, 0, stdout=healthy, stderr="")
@@ -110,11 +117,12 @@ class WrapperTests(unittest.TestCase):
             for name in (
                 "deploy.sh",
                 "bundle.py",
+                "rpms.py",
                 "build-bundle.sh",
                 "README.md",
             ):
                 shutil.copy2(ROOT / name, source / name)
-            for name in ("deployment", "quadlet", "scripts"):
+            for name in ("deployment", "quadlet", "scripts", "tools"):
                 shutil.copytree(
                     ROOT / name,
                     source / name,
@@ -184,8 +192,14 @@ class WrapperTests(unittest.TestCase):
             )
             (shim / "sitecustomize.py").write_text(HOST_STUB)
             commands = root / "commands.jsonl"
+            # The build's rpmbuild check finds this stand-in last on PATH;
+            # HOST_STUB stands in for the command itself.
+            (shim / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
+            (shim / "rpmbuild").chmod(0o755)
             env = dict(
                 os.environ,
+                PATH=os.environ.get("PATH", "") + os.pathsep + str(shim),
+                FIXTURE_TESTS=str(ROOT / "tests"),
                 HOME=str(home),
                 FIXTURE_HOME=str(home),
                 FIXTURE_UID=str(uid),
@@ -195,7 +209,6 @@ class WrapperTests(unittest.TestCase):
                 XDG_RUNTIME_DIR=str(root / "runtime"),
             )
             env.pop("PYTHONDONTWRITEBYTECODE", None)
-            env.pop("BUNDLE_SIGNING_KEY", None)  # Unsigned unless a test asks.
             # A tempting, invalid caller config must never be read or overwritten.
             (caller / "config.yaml").write_text("invalid: [\n")
             before = (caller / "config.yaml").read_bytes()
@@ -233,31 +246,34 @@ class WrapperTests(unittest.TestCase):
             version = (source / "components/app1/VERSION").read_text().strip()
             extracted = root / "extracted"
             extracted.mkdir()
-            bundle_path = (
-                source / "dist" / ("myproduct-app1-" + version + "-1-offline.tar.gz")
-            )
-            # Generated here from our fixture, with no external tar members.
-            # Keep the Python 3.6 API; newer Python warns about its default.
-            with tarfile.open(str(bundle_path)) as archive:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", DeprecationWarning)
-                    archive.extractall(str(extracted))
-            release = extracted / ("myproduct-app1-" + version + "-1")
             platform_version = (
                 (source / "components/platform/VERSION").read_text().strip()
             )
-            platform_tar = (
-                source
-                / "dist"
-                / ("myproduct-platform-" + platform_version + "-1-offline.tar.gz")
+            identity_version = (
+                (source / "components/identity/VERSION").read_text().strip()
             )
-            with tarfile.open(str(platform_tar)) as archive:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", DeprecationWarning)
-                    archive.extractall(str(extracted))
-            platform_release = extracted / (
-                "myproduct-platform-" + platform_version + "-1"
-            )
+            releases = {}
+            for name, release_version in (
+                ("app1", version),
+                ("platform", platform_version),
+                ("identity", identity_version),
+            ):
+                release_name = f"myproduct-{name}-{release_version}-1"
+                rpm = (
+                    source
+                    / "dist/delivery"
+                    / (f"{release_name}-{release_version}-1.noarch.rpm")
+                )
+                # The stand-in RPM is a tar of the release tree, generated
+                # here from our fixture. Keep the Python 3.6 extract API.
+                with tarfile.open(str(rpm)) as archive:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", DeprecationWarning)
+                        archive.extractall(str(extracted))
+                releases[name] = extracted / release_name
+            release = releases["app1"]
+            platform_release = releases["platform"]
+            identity_release = releases["identity"]
             # The operator guide is delivered inside every component release.
             self.assertEqual(
                 (platform_release / "docs/PRODUCTION-INSTALL.md").read_text(),
@@ -266,21 +282,6 @@ class WrapperTests(unittest.TestCase):
             self.assertEqual(
                 (platform_release / "docs/PFX-CREDENTIALS.md").read_text(),
                 "# PFX guide\n",
-            )
-            identity_version = (
-                (source / "components/identity/VERSION").read_text().strip()
-            )
-            identity_tar = (
-                source
-                / "dist"
-                / ("myproduct-identity-" + identity_version + "-1-offline.tar.gz")
-            )
-            with tarfile.open(str(identity_tar)) as archive:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", DeprecationWarning)
-                    archive.extractall(str(extracted))
-            identity_release = extracted / (
-                "myproduct-identity-" + identity_version + "-1"
             )
             wrapper_bytes = (source / "deploy.sh").read_bytes()
             self.assertFalse(list(source.rglob("__pycache__")))

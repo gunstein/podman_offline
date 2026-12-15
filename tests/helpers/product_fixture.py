@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -232,6 +233,31 @@ def write_image_archive(path, images):
         archive.addfile(info, io.BytesIO(manifest))
 
 
+def stand_in_rpmbuild(arguments):
+    """What rpmbuild -bb writes, without rpmbuild: the RPM is a tar of its tree.
+
+    The spec's first `cp -a <source>` names the tree: a release directory, or
+    a file of the tools tree, whose directory is then the tree. Product tests
+    read the release from it (build_and_unpack); tests/platform_tests/test_rpms.py
+    runs the real rpmbuild.
+    """
+    spec = Path(arguments[-1]).read_text()
+    topdir = next(a for a in arguments if a.startswith("_topdir "))[len("_topdir ") :]
+    fields = dict(re.findall(r"^(Name|Version|Release): (\S+)$", spec, re.MULTILINE))
+    copy = re.search(r"^cp -a (\S+) ", spec, re.MULTILINE)
+    assert copy is not None, spec
+    source = Path(copy[1])
+    tree = (
+        source if source.is_dir() and fields["Name"] == source.name else source.parent
+    )
+    rpm = Path(
+        topdir, "RPMS/noarch", "{Name}-{Version}-{Release}.noarch.rpm".format(**fields)
+    )
+    rpm.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(str(rpm), "w") as archive:
+        archive.add(str(tree), arcname=tree.name)
+
+
 class ProductFixture(DeployFixture):
     """A source checkout, its dist/ output, unpacked releases and a target home."""
 
@@ -254,6 +280,14 @@ class ProductFixture(DeployFixture):
         self.stack.enter_context(
             mock.patch.object(tempfile, "TemporaryDirectory", side_effect=staging)
         )
+        # The build's rpmbuild check finds this one last on PATH: the real one
+        # comes first where it is installed (test_rpms.py runs it).
+        bin_directory = self.root / "stand-in-bin"
+        bin_directory.mkdir()
+        (bin_directory / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
+        (bin_directory / "rpmbuild").chmod(0o755)
+        path = os.environ.get("PATH", "") + os.pathsep + str(bin_directory)
+        self.stack.enter_context(mock.patch.dict(os.environ, PATH=path))
 
     def host_command(self, arguments, **kwargs):
         """Record Podman/systemd; save writes an archive, volumes come from self.volumes."""
@@ -267,6 +301,8 @@ class ProductFixture(DeployFixture):
             )
         elif args[:3] == ["podman", "volume", "exists"]:
             status = 0 if args[-1] in self.volumes else 1
+        elif args[:1] == ["rpmbuild"]:
+            stand_in_rpmbuild(args)
         return subprocess.CompletedProcess(args, status, b"", b"")
 
     def commands(self):
@@ -358,21 +394,36 @@ class ProductFixture(DeployFixture):
                 path.write_text(text)
 
     def build_and_unpack(self, build=1, versions=None):
-        """Build every catalog bundle, then unpack them where no source exists."""
+        """Build every catalog component's RPM, then unpack each release as installed.
+
+        The stand-in rpmbuild's RPM is a tar of the release tree, which is what
+        the RPM installs under /var/lib/<product>/releases/; here it lands
+        where no source exists.
+        """
         self.use_root(self.source)
-        bundle.build(build=build, versions=versions, git_hash="abc1234")
-        dist = self.source / "dist"
-        current = (dist / "current-bundles.txt").read_text().split()
+        built = bundle.build(build=build, versions=versions, git_hash="abc1234")
+        return self.unpack_rpms(built)
+
+    def delivered(self):
+        """The file names in dist/delivery/: exactly the last build's RPMs."""
+        return sorted(path.name for path in (bundle.DIST / "delivery").iterdir())
+
+    def tools_version(self):
+        return (self.source / "tools/VERSION").read_text().strip()
+
+    def unpack_rpms(self, rpms):
+        """{component: release directory} of stand-in RPMs (stand_in_rpmbuild)."""
         self.releases.mkdir(exist_ok=True)
         unpacked = {}
-        for archive_name in current:
-            path = dist / archive_name
-            # Archives built by this test; keep the Python 3.6 extract API.
-            with tarfile.open(str(path)) as archive:
+        for rpm in rpms:
+            # RPMs built by this test; keep the Python 3.6 extract API.
+            with tarfile.open(str(rpm)) as archive:
+                top = archive.getnames()[0].split("/")[0]
+                shutil.rmtree(str(self.releases / top), ignore_errors=True)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", DeprecationWarning)
                     archive.extractall(str(self.releases))
-            release = self.releases / archive_name[: -len("-offline.tar.gz")]
+            release = self.releases / top
             unpacked[deploy.catalog.load_bundle_descriptor(release)["name"]] = release
         return unpacked
 

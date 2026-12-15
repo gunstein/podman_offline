@@ -23,7 +23,7 @@ build entrypoint and also uses `-B`.
 | `deployment/health.py` | Waits after each restart until the unit's app containers run and are healthy (podman inspect state only) |
 | `deployment/registrations.py` | Public route and client registrations (staging, comparison, writing) and the pending-operation record (retry state); used by install and uninstall, imports neither |
 | `deployment/deploy.py` | Initialization, DB/host checks, dependency/version checks, Quadlet/systemd and component lifecycle |
-| `tools/admin.py`, `tools/runtime.py`, `rpms.py` | Backlog 69 RPM delivery: `rpms.py` wraps each built bundle as an unsigned release RPM and builds the tools RPM; `<product>-admin` (root) preflights the host, installs the delivered RPMs with dnf, prepares the host with `prepare-host.sh` and removes releases the runtime account no longer needs; `<product>` (runtime account) installs the newest release of each component through its own `deploy.sh`. |
+| `tools/admin.py`, `tools/runtime.py`, `rpms.py` | Backlog 69 RPM delivery: `rpms.py` wraps each release `./build-bundle.sh` assembled as an unsigned release RPM (one build, one content: `dist/rpm/` records it), builds the tools RPM and writes `dist/delivery/` (backlog 95.3); `<product>-admin` (root) preflights the host, installs the delivered RPMs with dnf, prepares the host with `prepare-host.sh` and removes releases the runtime account no longer needs; `<product>` (runtime account) installs the newest release of each component through its own `deploy.sh`. |
 | `scripts/prepare-host.sh` | Explicit root host setup for an existing login account (`--user`): root-owned `/var/lib/<product>`, the account's `state/`/`config/`/`storage/`, subordinate IDs, SELinux equivalence, linger, port and the `user@<uid>` drop-in with `XDG_CONFIG_HOME`/`XDG_DATA_HOME`; drops to the account's UID/GID without groups/capabilities before descendant directory/lock preparation and relabeling. Its embedded Python helper (a here-document, because fapolicyd denies reading untrusted Python files before trust) uses directory descriptors and exclusive lock creation; it does not inspect application data. |
 
 `common.ROOT` is the directory above the package, both in source and unpacked
@@ -294,8 +294,11 @@ number to every descriptor and writes `<component>_version.txt` with
 version and build (backlog 88). Installed metadata keeps this version independently
 of the source files. Component names as arguments
 (`./build-bundle.sh --build 7 app1`) build only those releases after the same catalog
-validation and do not rewrite `dist/current-bundles.txt`. Without
-`bundles.yaml`, `bundle.build()` refuses to build.
+validation. Every release is delivered as an RPM (backlog 95.3):
+`dist/rpm/` keeps every RPM and its content record, `dist/delivery/` exactly
+this run's RPMs, removed at the start of a run. Without `bundles.yaml`,
+`bundle.build()` refuses to build; without `rpmbuild` it stops before any
+pull. `./build-bundle.sh --tools` builds only the tools RPM.
 
 ```mermaid
 sequenceDiagram
@@ -307,12 +310,15 @@ sequenceDiagram
     participant G as generated_secret_guard
     participant BR as bundle.build_release
     participant H as Podman
+    participant P as rpms
     participant FS as build/ and dist/
 
     Dev->>B: ./build-bundle.sh --build <n>
-    B->>C: source_descriptors (bundles.yaml, versions, role files)
-    C-->>B: descriptors in dependency order
-    B->>R: manifest_images (catalog components only)
+    B->>FS: remove dist/delivery/
+    B->>P: require_rpmbuild
+    B->>C: source_descriptors (bundles.yaml, role files; versions of the built components and their direct dependencies)
+    C-->>B: the built components' descriptors in dependency order
+    B->>R: manifest_images (the built components only)
     B->>G: guard every catalog component's secrets
     B->>FS: private stage build/bundle/run-*, removed afterwards
     loop each descriptor
@@ -321,9 +327,12 @@ sequenceDiagram
         BR->>FS: write bundle.yaml (compiled descriptor), VERSION and <component>_version.txt
         BR->>H: podman pull --policy=always (registry images)
         BR->>H: podman save -m images.tar
-        BR->>FS: checksums.sha256; tar.gz written privately, hard-linked into dist/<br/>(never replacing one), then .sha256 and .asc when BUNDLE_SIGNING_KEY is set (gpg)
+        B->>P: release_rpm(release, descriptor)
+        P->>P: check bundle.yaml and file types; content identity<br/>(files without the build time, descriptor with ranges, image IDs)
+        P->>FS: reuse dist/rpm/<rpm> of the same content, else claim the build<br/>(<rpm>.bundle.sha256), rpmbuild, hard-link the RPM (never replacing one)
     end
-    B->>FS: dist/current-bundles.txt
+    B->>P: tools_rpm, then write_delivery
+    P->>FS: dist/delivery/ with exactly this run's RPMs
 ```
 
 ## Persistent state and trust
@@ -335,9 +344,9 @@ and images are disposable; production never writes release defaults into
 existing config or credentials, and uses them only for names the config lacks
 (`catalog.operator_config`).
 
-Each offline bundle ships the complete `deployment/` package with checksums and
-only its own resources/images. Bytecode and private state, including aliases to
-declared secrets/credential files, stay out of archives.
+Each release ships the complete `deployment/` package and only its own
+resources/images. Bytecode and private state, including aliases to
+declared secrets/credential files, stay out of releases.
 
 Each release reaches the target as an RPM (backlog 69, phase 1 unsigned) that
 installs the bundle unchanged at

@@ -23,8 +23,17 @@ from test_acceptance import runner, shell_code
 from deployment import catalog, common, environment
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def rpm_name(product, component, version, build=1):
+    """A release RPM file name as dist/delivery/ lists it (backlog 95.3)."""
+    rpm_version = version.replace("-", "~")
+    return f"{product}-{component}-{version}-{build}-{rpm_version}-{build}.noarch.rpm"
+
+
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
-# The generated product's dependency order; the harness reads it from the build.
+# The generated product's dependency order; the harness reads it from the build
+# listing (delivered_releases), never from a directory listing.
 RENAMED_ORDER = ("gateway", "login-service", "orders", "inventory", "manual")
 OLD_PREFIX = re.compile(r"^(platform|identity|app1|app2|help)(-|$)")
 
@@ -270,9 +279,10 @@ class GeneratorTests(unittest.TestCase):
             "#!/usr/bin/env bash\nset -euo pipefail\n"
             # The source checkout's hash: the generated tree is no checkout.
             'test "$*" = "inventory --build 1 --git-hash abc1234"\n'
-            "mkdir -p dist && cd dist\n"
-            'name="shop-$1-$(cat ../components/$1/VERSION)-1-offline.tar.gz"\n'
-            'touch "$name" && sha256sum "$name" > "$name.sha256"\n'
+            "mkdir -p dist/delivery && cd dist/delivery\n"
+            "version=$(cat ../../components/$1/VERSION)\n"
+            'touch "shop-$1-$version-1-$version-1.noarch.rpm"\n'
+            'touch "shop-tools-$(cat ../../tools/VERSION)-1.noarch.rpm"\n'
         )
         stubs = self.target.parent / "stubs"
         stubs.mkdir()
@@ -287,6 +297,7 @@ class GeneratorTests(unittest.TestCase):
                 "bash",
                 "-c",
                 "set -euo pipefail\n"
+                + shell_code(REMOTE, function="delivered_releases")
                 + shell_code(REMOTE, action="renamed-inventory-drop"),
             ],
             env=dict(
@@ -305,7 +316,8 @@ class GeneratorTests(unittest.TestCase):
         major, minor, patch = before["version"].split(".")
         version = ".".join((major, minor, str(int(patch) + 1)))
         self.assertEqual(
-            result.stdout, "shop-inventory-" + version + "-1-offline.tar.gz\n"
+            result.stdout,
+            "shop-inventory-" + version + "-1-" + version + "-1.noarch.rpm\n",
         )
         self.assertEqual(after["inventory"]["version"], version)
         self.assertEqual(
@@ -334,9 +346,15 @@ class GeneratorTests(unittest.TestCase):
     def test_manual_removal_action_leaves_a_valid_product(self):
         """The lab action on the generated tree; Podman, curl, dev.sh and smoke stubbed.
 
-        The real bundle.py builds the remaining bundles, so a removal that
-        leaves a reference to manual (catalog, route, ENVIRONMENT) fails here.
+        The real bundle.py builds the remaining releases, so a removal that
+        leaves a reference to manual (catalog, route, ENVIRONMENT) fails here;
+        rpmbuild stands in (stand_in_rpmbuild: the RPM is a tar of its tree).
         """
+        helpers = (
+            "import sys\nfrom pathlib import Path\n"
+            f"sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / 'tests')!r}]\n"
+            "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
+        )
         root = self.target.parent
         stubs = root / "bin"
         stubs.mkdir()
@@ -350,9 +368,22 @@ class GeneratorTests(unittest.TestCase):
                 (
                     'case "$1 $2" in\n'
                     f"  'pod ps') printf '{pods}';;\n"
-                    '  save*) shift 3; : > "$1";;\n'
+                    '  save*) shift 3; "$(dirname "$0")/save" "$@";;\n'
                     "esac\n"
                 ),
+            ),
+            (
+                "save",
+                "exec python3 - \"$@\" <<'SAVE'\n"
+                + helpers
+                + "write_image_archive(Path(sys.argv[1]), {i: i for i in sys.argv[2:]})\n"
+                "SAVE\n",
+            ),
+            (
+                "rpmbuild",
+                "exec python3 - \"$@\" <<'RPMBUILD'\n"
+                + helpers
+                + "stand_in_rpmbuild(sys.argv)\nRPMBUILD\n",
             ),
             ("curl", "printf 404\n"),
             ("git", "printf 'abc1234\\n'\n"),
@@ -364,14 +395,15 @@ class GeneratorTests(unittest.TestCase):
         smoke.parent.mkdir(parents=True)
         smoke.write_text("#!/bin/sh\nexit 0\n")
         smoke.chmod(0o755)
-        # The earlier manual archive, which the action keeps.
-        (self.target / "dist").mkdir()
-        (self.target / "dist/shop-manual-1.0.0-1-offline.tar.gz").touch()
+        # The earlier manual RPM, which the action keeps.
+        (self.target / "dist/rpm").mkdir(parents=True)
+        (self.target / "dist/rpm/shop-manual-1.0.0-1-1.0.0-1.noarch.rpm").touch()
         result = subprocess.run(
             [
                 "bash",
                 "-c",
                 "set -euo pipefail\n"
+                + shell_code(REMOTE, function="delivered_releases")
                 + shell_code(REMOTE, action="renamed-remove-manual"),
             ],
             env=dict(
@@ -390,9 +422,56 @@ class GeneratorTests(unittest.TestCase):
         descriptors = catalog.source_descriptors(self.target)
         self.assertNotIn("manual", descriptors)
         self.assertFalse((self.target / "components/manual").exists())
+        delivered = sorted(p.name for p in (self.target / "dist/delivery").iterdir())
+        self.assertEqual(len(delivered), 5)
+        self.assertTrue(delivered[-1].startswith("shop-tools-"), delivered)
+
+    def test_delivered_releases_follow_dependency_order(self):
+        """The harness installs in this order: login-service before inventory.
+
+        The directory lists alphabetically (inventory first); lab run
+        renamed-fcd1680-r2 installed inventory before login-service and failed.
+        """
+        delivery = self.target / "dist/delivery"
+        delivery.mkdir(parents=True)
+        for name in sorted(RENAMED_ORDER):
+            (delivery / rpm_name("shop", name, "1.0.0")).touch()
+        tools = delivery / "shop-tools-1.0.0-1.noarch.rpm"
+        tools.touch()
+
+        def listing():
+            return subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    "set -euo pipefail\n"
+                    + shell_code(REMOTE, function="delivered_releases")
+                    + "delivered_releases dist/delivery\n",
+                ],
+                cwd=str(self.target),
+                env=dict(os.environ, product_name="shop"),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        result = listing()
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            len((self.target / "dist/current-bundles.txt").read_text().split()), 4
+            result.stdout.splitlines(),
+            [rpm_name("shop", name, "1.0.0") for name in RENAMED_ORDER],
         )
+        # A release of no catalog component, or no tools RPM, is an error.
+        stray = delivery / rpm_name("shop", "other", "1.0.0")
+        stray.touch()
+        result = listing()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not a component of bundles.yaml", result.stderr)
+        stray.unlink()
+        tools.unlink()
+        result = listing()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no single tools RPM", result.stderr)
 
     def test_existing_target_is_never_overwritten(self):
         with self.assertRaisesRegex(SystemExit, "already exists"):
@@ -562,11 +641,10 @@ class ScenarioTests(unittest.TestCase):
             self.calls.append((role, action, kwargs.get("bundle")))
             if action == "renamed-bundle-list":
                 return "".join(
-                    "shop-" + name + "-0.4.9-1-offline.tar.gz\n"
-                    for name in RENAMED_ORDER
+                    rpm_name("shop", name, "0.4.9") + "\n" for name in RENAMED_ORDER
                 )
             if action == "renamed-inventory-drop":
-                return "shop-inventory-0.4.10-1-offline.tar.gz\n"
+                return rpm_name("shop", "inventory", "0.4.10") + "\n"
             return ""
 
         self.harness.guest = mock.Mock(side_effect=guest)
@@ -621,7 +699,7 @@ class ScenarioTests(unittest.TestCase):
         def guest(role, action, *args, **kwargs):
             self.calls.append((role, action, kwargs.get("bundle")))
             if action in ("renamed-bundle-list", "renamed-inventory-drop"):
-                return "shop-inventory-0.4.9-1-offline.tar.gz\n"
+                return rpm_name("shop", "inventory", "0.4.9") + "\n"
             return ""
 
         self.harness.guest = mock.Mock(side_effect=guest)
@@ -646,9 +724,9 @@ class ScenarioTests(unittest.TestCase):
 
     def test_bundle_versions_come_from_the_build_listing_in_order(self):
         listing = (
-            "myproduct-gateway-0.4.9-1-offline.tar.gz\n"
-            "myproduct-login-service-0.4.8-1-offline.tar.gz\n"
-            "myproduct-orders-1.2.3-rc.2-1-offline.tar.gz\n"
+            "myproduct-gateway-0.4.9-1-0.4.9-1.noarch.rpm\n"
+            "myproduct-login-service-0.4.8-1-0.4.8-1.noarch.rpm\n"
+            "myproduct-orders-1.2.3-rc.2-1-1.2.3~rc.2-1.noarch.rpm\n"
         )
         self.assertEqual(
             list(runner.bundle_versions(listing).items()),
@@ -658,34 +736,37 @@ class ScenarioTests(unittest.TestCase):
                 ("orders", "1.2.3-rc.2"),
             ],
         )
-        with self.assertRaisesRegex(RuntimeError, "No bundles listed"):
+        with self.assertRaisesRegex(RuntimeError, "No release RPMs listed"):
             runner.bundle_versions("\n")
-        # The renamed product's archives carry its own product name.
+        # The renamed product's RPMs carry its own product name.
+        orders = rpm_name("shop", "orders", "1.2.3")
         self.assertEqual(
-            runner.bundle_versions("shop-orders-1.2.3-1-offline.tar.gz\n", "shop"),
-            {"orders": "1.2.3"},
+            runner.bundle_versions(orders + "\n", "shop"), {"orders": "1.2.3"}
         )
-        # Backlog 88: an archive of another form is an error, never skipped.
+        # Backlog 88: a line of another form is an error, never skipped.
         for other in (
-            "myproduct-orders-1.2.3-1-offline.tar.gz",  # another product
-            "shop-orders-1.2.3-offline.tar.gz",  # no build
-            "shop-orders-1.2.3-2-offline.tar.gz",  # another build
-            "shop-orders-1.2-1-offline.tar.gz",  # no supported version
-            "truncated-entry",  # not an archive name
+            rpm_name("myproduct", "orders", "1.2.3"),  # another product
+            "shop-orders-1.2.3-1.2.3.noarch.rpm",  # no build
+            rpm_name("shop", "orders", "1.2.3", build=2),  # another build
+            rpm_name("shop", "orders", "1.2"),  # no supported version
+            "shop-orders-1.2.3-1-1.2.4-1.noarch.rpm",  # another RPM version
+            "shop-orders-1.2.3-rc.2-1-1.2.3-rc.2-1.noarch.rpm",  # no ~
+            "shop-tools-1.0.0-1.noarch.rpm",  # delivered_releases omits it
+            "truncated-entry",  # not an RPM name
             "build failed",
         ):
             with (
                 self.subTest(other=other),
                 self.assertRaisesRegex(RuntimeError, "Unexpected line"),
             ):
-                runner.bundle_versions("shop-orders-1.2.3-1-offline.tar.gz\n" + other + "\n", "shop")
+                runner.bundle_versions(orders + "\n" + other + "\n", "shop")
         # The product's grammar: an ID with inner hyphens, canonical numbers.
         self.assertEqual(
-            runner.bundle_versions("myproduct-my--app-1.2.3-1-offline.tar.gz\n"),
+            runner.bundle_versions(rpm_name("myproduct", "my--app", "1.2.3") + "\n"),
             {"my--app": "1.2.3"},
         )
         with self.assertRaisesRegex(RuntimeError, "Unexpected line"):
-            runner.bundle_versions("myproduct-app-01.2.3-1-offline.tar.gz\n")
+            runner.bundle_versions(rpm_name("myproduct", "app", "01.2.3") + "\n")
         for value in ("my--app", "a", "app-1", "-app", "app-", "App"):
             with self.subTest(component=value):
                 self.assertEqual(
@@ -699,7 +780,9 @@ class ScenarioTests(unittest.TestCase):
                     bool(common.VERSION.fullmatch(value)),
                 )
         with self.assertRaisesRegex(RuntimeError, "listed twice"):
-            runner.bundle_versions(listing + "myproduct-orders-1.2.4-1-offline.tar.gz\n")
+            runner.bundle_versions(
+                listing + rpm_name("myproduct", "orders", "1.2.4") + "\n"
+            )
 
     def test_renamed_scenario_runs_under_the_generated_product_name(self):
         """The harness and the generator name the same product and service user."""
@@ -731,9 +814,7 @@ class ScenarioTests(unittest.TestCase):
         # release-rpm's directory: this RPM and the tree's tools RPM (backlog 85).
         harness.ssh = mock.Mock(return_value=rpm + "\nshop-tools-0.3.2-1.noarch.rpm\n")
         (harness.folder / rpm).write_bytes(b"rpm")
-        harness.meta["bundles_built"] = runner.bundle_versions(
-            "shop-gateway-0.4.7-1-offline.tar.gz\n", "shop"
-        )
+        harness.meta["bundles_built"] = runner.bundle_versions(rpm + "\n", "shop")
         harness.transfer(bundle="gateway", tree="renamed")
         sources = [str(call.args[0][-2]) for call in harness.command.call_args_list]
         # Demo provisioning travels separately; product bundles do not carry it.
