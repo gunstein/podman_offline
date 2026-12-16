@@ -6,7 +6,7 @@ spec:
   restartPolicy: Always
   containers:
   - name: backend
-    image: localhost/demo-whoami-backend:@@WHOAMI_BACKEND_VER@@
+    image: '@@LOCAL_REGISTRY@@/@@WHOAMI_BACKEND_IMAGE@@'
     imagePullPolicy: Never
     livenessProbe:
       initialDelaySeconds: 10
@@ -29,7 +29,7 @@ spec:
       mountPath: /data/protection
     # The environment's CA files: MOUNTS in config.defaults.yaml.
   - name: frontend
-    image: localhost/demo-whoami-frontend:0.1.0
+    image: '@@LOCAL_REGISTRY@@/@@WHOAMI_FRONTEND_IMAGE@@'
     imagePullPolicy: Never
     livenessProbe:
       initialDelaySeconds: 10

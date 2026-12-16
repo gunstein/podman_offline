@@ -34,7 +34,7 @@ class DemoConfigTests(ConfigFixture):
             target_dir = self.root / "components" / component
             shutil.rmtree(target_dir / "manifests", ignore_errors=True)
             shutil.copytree(source.parent / "manifests", target_dir / "manifests")
-            for name in ("client.yaml", "route.conf"):
+            for name in ("client.yaml", "route.conf", "component.yaml"):
                 if (source.parent / name).exists():
                     shutil.copy2(source.parent / name, target_dir / name)
             if not (self.root / "components" / component / "VERSION").exists():

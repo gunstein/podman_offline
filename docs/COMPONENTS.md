@@ -1179,7 +1179,8 @@ POSTGRES_VER: '17.11'
   images that use it; literal images are never changed.
 - Placeholders work only in the `image` of `containers` and
   `initContainers`. An image variable anywhere else in a manifest is refused,
-  and so is an image name that is not in `config/images.yaml`: settings,
+  and so is an image name that is neither in `config/images.yaml` nor
+  [declared by the component](#a-components-own-images-componentyaml): settings,
   `config/dev.yaml` and the operator's `config.yaml` never fill an image.
   Plain literal images need no variables and no file.
 - The resolved image must not contain `@@`, whitespace or a URL scheme
@@ -1192,11 +1193,56 @@ POSTGRES_VER: '17.11'
   `images.txt` lists the same images. `config/images.yaml` is not shipped;
   production config never holds image values.
 
-To change an image, edit `config/images.yaml` (or `VERSION` for a
-`@@COMPONENT_VERSION@@` image), then run `dev/pull-images.sh` and
+To change an image, edit `config/images.yaml` or the component's
+`component.yaml` (or `VERSION` for a `@@COMPONENT_VERSION@@` image), then run `dev/pull-images.sh` and
 `dev/dev.sh up`. A release whose images changed is delivered as a new build:
 the build refuses changed image content for a build that already exists, so
 a published image tag must stay immutable.
+
+### A component's own images: `component.yaml`
+
+A component may name its own images in an optional
+`components/<id>/component.yaml` (backlog 97.2). Use it when one image must be
+replaceable on its own, for example a developer's local build. A component with
+one own image can keep `@@COMPONENT_VERSION@@` directly in its manifest
+instead.
+
+```yaml
+# components/orders/component.yaml
+images:
+  ORDERS_WEB_IMAGE: team/orders-web:@@COMPONENT_VERSION@@
+  ORDERS_REPORTS_IMAGE: team/orders-reports:2.3.0
+```
+
+```yaml
+# components/orders/manifests/60-web.yaml
+    image: '@@ARTIFACTORY_2@@/@@ORDERS_WEB_IMAGE@@'
+```
+
+```sh
+ORDERS_WEB_IMAGE_OVERRIDE=team/orders-web:local ./dev/dev.sh up
+```
+
+- The file holds only `images:`, a map of name to a relative image
+  `<path>:<tag>`: no registry (the manifest gives it, from
+  `config/images.yaml`), a tag, no digest. A value may use only
+  `@@COMPONENT_VERSION@@`. Names follow the rules of `config/images.yaml`;
+  a name may not also be a `config/images.yaml` variable, a setting of the
+  component, or a name another component declares.
+- A declaration is visible only to its own component's manifests, only in
+  an `image` field, and is resolved only when an image uses it, so an
+  unused one needs no version.
+- `<NAME>_OVERRIDE`, when exported, replaces that one declaration in dev and
+  in builds alike; the manifest's registry stays. It must be a relative
+  `<path>:<tag>` as well, and is refused, naming the variable but not its
+  value, otherwise. Only declared names have an override, and nothing scans
+  the environment, so a misspelt override is not detected.
+- `./build-bundle.sh` names each override it used
+  (`orders: image override ORDERS_WEB_IMAGE_OVERRIDE used`), because a
+  leftover export changes the release. Releases do not contain
+  `component.yaml`: their manifests and `images.txt` hold the resolved images.
+- An empty file, another top-level key, an invalid name or value, or a
+  link is refused by every command; delete the file to declare nothing.
 
 ## Manifest resource kinds
 

@@ -96,12 +96,13 @@ project runs it: prebuilt images, no Git and no application sources.
 
 - `03-versionless-generate` prepares `$base/versionless`: the tracked files
   of `$src`'s HEAD (`git archive`, so no `.git`), without `apps/` and every
-  `components/*/VERSION`. Help's image gets a literal tag and Identity's the
-  image variable `@@IDENTITY_TAG@@`, added to `config/images.yaml`; both
+  `components/*/VERSION`. Help's image gets a literal tag in its manifest and
+  Identity's a literal tag in its `component.yaml` declaration; both
   versions are read from `$src`'s `VERSION` files first, so the harness names
   none. It copies `$src`'s `config/dev.yaml` and `build/dev` (the developer's
   existing dev state: its database passwords fit the dev volumes the plain run
-  kept). It fails if another manifest still uses `@@COMPONENT_VERSION@@`.
+  kept). It fails if another manifest or `component.yaml` still uses
+  `@@COMPONENT_VERSION@@`.
 - `03-versionless-dev-up` checks that the copy has no `.git`, `apps/` or
   `VERSION`, then runs `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
   `./deploy.sh validate` and `prepare` and `./dev/dev.sh up` with a `git` first
@@ -132,12 +133,21 @@ project runs it: prebuilt images, no Git and no application sources.
   succeed and `help-web-web` must run `localhost/demo-help:97.1.0`. The
   manifest, the missing `VERSION` and the extra tag are restored also when a
   check fails, so the step can run again.
+- `03-versionless-image-override` (backlog 97.2): Identity's image is declared
+  in its `component.yaml`. `./deploy.sh prepare` with
+  `IDENTITY_IMAGE_OVERRIDE` holding a reference with a registry part must exit
+  1 with exactly one `ERROR:` line naming the manifest and the variable,
+  without the value, and leave `build/install.yaml` unchanged. Identity's
+  image is then tagged `demo-identity:97.2.0`, and with that override
+  `dev/dev.sh up` must run `identity-server-app` on
+  `localhost/demo-identity:97.2.0` (the manifest's registry once) while help
+  keeps its image. The extra tag is removed also when a check fails.
 - `03-versionless-dev-down` stops the copy's pods; the volumes stay, as after
   the plain run. `$src` is never changed, so the bundle that follows is built
   as before; the copy stays under `$base` until the next run's reset.
 
-`test_versionless.py` runs the generation, the refusal and the version
-variable on a committed copy
+`test_versionless.py` runs the generation, the refusal, the version
+variable and the image override on a committed copy
 of this checkout with the product's own `deploy.sh` and image resolution,
 and the product's startup commands in that copy with no `git` on `PATH` at
 all (Podman a stand-in). The startup, smoke-test and whoami steps run

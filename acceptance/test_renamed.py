@@ -174,6 +174,34 @@ class GeneratorTests(unittest.TestCase):
         self.assertIn("@@secret:orders-report-password/password@@", text)
         self.assertNotIn("app1", text)
 
+    def test_declared_images_are_copied_and_resolve_the_same(self):
+        """Backlog 97.2: component.yaml is copied, and each component's images resolve as before."""
+        self.assertEqual(
+            (self.target / "components/login-service/component.yaml").read_bytes(),
+            (ROOT / "components/identity/component.yaml").read_bytes(),
+        )
+        script = (
+            "import sys, bundle\n"
+            "for name in sys.argv[1:]:\n"
+            "    print(name, *bundle.manifest_images(versions={name: '9.8.7'}))\n"
+        )
+
+        def resolved(root, names):
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", script, *names],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return [line.split()[1:] for line in result.stdout.splitlines()]
+
+        self.assertEqual(
+            resolved(self.target, renamed_product.NAMES.values()),
+            resolved(ROOT, renamed_product.NAMES),
+        )
+
     def test_images_and_generic_files_are_unchanged(self):
         self.assertEqual(images(self.target), images(ROOT, renamed_product.NAMES))
         for name in ("deployment", "dev", "scripts", "quadlet", "apps"):

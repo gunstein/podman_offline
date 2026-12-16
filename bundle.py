@@ -46,18 +46,21 @@ def run(*args):
     subprocess.run(list(map(str, args)), check=True)
 
 
-def resolved_manifests(paths, versions=None):
+def resolved_manifests(paths, versions=None, overrides=None):
     """{path: documents} with image variables resolved (render.load_manifest).
 
     The component is the directory above manifests/ (components/<id>/manifests).
     versions: {component: version} of a production build, for
     @@COMPONENT_VERSION@@; a component not in it uses its VERSION file.
+    overrides, a set, receives the <NAME>_OVERRIDE names used.
     """
     result = {}
     try:
         for path in paths:
             component = path.parent.parent.name
-            documents = rendering.load_manifest(path, (versions or {}).get(component))
+            documents = rendering.load_manifest(
+                path, (versions or {}).get(component), overrides
+            )
             rendering.pod_specs(documents, str(path))  # Kinds, named by file.
             result[path] = documents
     except common.DeployError as error:
@@ -213,9 +216,15 @@ def build_release(descriptor, git_hash, built_at, stage):
 
     directory = ROOT / "components" / component
     # One resolution for the image list and the shipped manifests.
+    overrides = set()
     manifests = resolved_manifests(
-        sorted((directory / "manifests").glob("*.yaml")), {component: version}
+        sorted((directory / "manifests").glob("*.yaml")),
+        {component: version},
+        overrides,
     )
+    # Backlog 97.2 (D4): a leftover export changes a release, so it is named.
+    for name in sorted(overrides):
+        log.info(f"{component}: image override {name} used")
     try:
         images = rendering.find_images(
             [doc for documents in manifests.values() for doc in documents]

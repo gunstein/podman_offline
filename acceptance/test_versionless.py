@@ -27,6 +27,7 @@ assert DEV_TREE_MATCH, "remote.sh no longer defines $versionless and $dev_tree"
 DEV_TREE = DEV_TREE_MATCH.group(0)
 HELP = "components/help/manifests/70-help.yaml"
 IDENTITY = "components/identity/manifests/50-identity.yaml"
+IDENTITY_IMAGES = "components/identity/component.yaml"
 VALIDATED = "[OK] validated platform, identity, app1, app2, app3, help; nothing written"
 PODS = (
     "platform-proxy\nidentity-postgres\nidentity-server\napp1-postgres\napp1-todo\n"
@@ -64,15 +65,21 @@ def run_step(action, work, env=None, path=None):
     )
 
 
-# A podman stand-in for versionless-version-variable: it records its calls,
-# has no volumes, and "runs" the help image that build/install.yaml names.
+# A podman stand-in for versionless-version-variable and -image-override: it
+# records its calls, has no volumes, and "runs" the help and Identity images
+# that build/install.yaml names (FAULT=oldimage: the earlier ones).
 VARIABLE_PODMAN = (
     'echo "$*" >> "$W/podman-calls"\n'
     'case "$1" in\n'
     "  volume) [[ $2 != exists ]];;\n"
     "  inspect)\n"
-    '    [[ $FAULT != oldimage ]] || { echo "localhost/demo-help:0.4.13"; exit 0; }\n'
-    "    grep -o 'localhost/demo-help:[^\" ]*' build/install.yaml | head -n 1;;\n"
+    '    case "$4" in\n'
+    "      help-web-web) name=demo-help old=0.4.13;;\n"
+    "      identity-server-app) name=demo-identity old=0.4.15;;\n"
+    "      *) exit 125;;\n"
+    "    esac\n"
+    '    [[ $FAULT != oldimage ]] || { echo "localhost/$name:$old"; exit 0; }\n'
+    '    grep -o "localhost/$name:[^\\" ]*" build/install.yaml | head -n 1;;\n'
     "esac\n"
 )
 
@@ -155,8 +162,14 @@ class VersionlessCopyTests(unittest.TestCase):
 
     def test_the_product_resolves_both_image_forms_in_the_copy(self):
         self.generate()
-        manifest = (self.copy / IDENTITY).read_text()
-        self.assertIn("image: localhost/demo-identity:@@IDENTITY_TAG@@\n", manifest)
+        self.assertIn(
+            "image: '@@LOCAL_REGISTRY@@/@@IDENTITY_IMAGE@@'\n",
+            (self.copy / IDENTITY).read_text(),
+        )
+        self.assertIn(
+            f"IDENTITY_IMAGE: demo-identity:{self.versions['identity']}\n",
+            (self.copy / IDENTITY_IMAGES).read_text(),
+        )
         self.assertIn(
             f"image: localhost/demo-help:{self.versions['help']}\n",
             (self.copy / HELP).read_text(),
@@ -185,7 +198,9 @@ class VersionlessCopyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
     def test_another_component_version_user_fails_the_generation(self):
-        manifest = self.src / "components/app3/manifests/60-whoami.yaml"
+        # app3 declares its images in component.yaml (backlog 97.2), which
+        # the generation's check reads as well as the manifests.
+        manifest = self.src / "components/app3/component.yaml"
         text = manifest.read_text()
         manifest.write_text(
             re.sub(
@@ -208,7 +223,9 @@ class VersionlessCopyTests(unittest.TestCase):
         )
         result = run_step("versionless-generate", self.work)
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("FAIL: a manifest of the copy still uses", result.stdout)
+        self.assertIn(
+            "FAIL: a manifest or component.yaml of the copy still uses", result.stdout
+        )
 
     @unittest.skipUnless(shutil.which("openssl"), "OpenSSL is required")
     def test_the_startup_runs_with_git_absent_from_path(self):
@@ -315,6 +332,39 @@ class VersionlessCopyTests(unittest.TestCase):
         self.assertEqual(calls[-1], "untag localhost/demo-help:97.1.0")
         self.assertEqual((self.copy / HELP).read_text(), before)
         self.assertFalse((self.copy / "components/help/VERSION").exists())
+
+    def test_the_product_overrides_identitys_declared_image(self):
+        """versionless-image-override with the real deploy.sh and dev/dev.sh up."""
+        self.generate()
+        stubs = self.work / "bin"
+        executable(stubs / "podman", VARIABLE_PODMAN)
+        env = {"W": str(self.work), "FAULT": ""}
+        path = os.pathsep.join([str(stubs), os.environ["PATH"]])
+        for command in (["./dev/demo-credentials.sh"], ["./deploy.sh", "prepare"]):
+            result = subprocess.run(
+                command,
+                cwd=str(self.copy),
+                env=dict(os.environ, PATH=path, **env),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = run_step(
+            "versionless-image-override", self.work, env=env, path=[str(stubs)]
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("demo-identity:97.2.0 runs", result.stdout)
+        install = (self.copy / "build/install.yaml").read_text()
+        self.assertIn("image: localhost/demo-identity:97.2.0\n", install)
+        self.assertIn(f"image: localhost/demo-help:{self.versions['help']}\n", install)
+        calls = (self.work / "podman-calls").read_text().splitlines()
+        self.assertIn(
+            f"tag localhost/demo-identity:{self.versions['identity']} "
+            "localhost/demo-identity:97.2.0",
+            calls,
+        )
+        self.assertEqual(calls[-1], "untag localhost/demo-identity:97.2.0")
 
 
 class VersionlessStartupTests(unittest.TestCase):
@@ -616,6 +666,74 @@ class VersionVariableTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(message, result.stdout)
                 self.assert_restored(copy, work)
+
+
+class ImageOverrideTests(unittest.TestCase):
+    """versionless-image-override against stand-ins, one fault at a time."""
+
+    def run_override(self, fault=""):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        copy = work / "versionless"
+        (copy / "build").mkdir(parents=True)
+        (copy / "build/install.yaml").write_text("earlier dev up\n")
+        (work / "versionless-images").write_text("0.4.13 0.4.15\n")
+        message = (
+            f"ERROR: {IDENTITY}: container 'app': environment variable "
+            "IDENTITY_IMAGE_OVERRIDE must be an image <path>:<tag> without a "
+            "registry or digest"
+        )
+        executable(
+            copy / "deploy.sh",
+            f'message="{message}"\n'
+            "if [[ $IDENTITY_IMAGE_OVERRIDE == registry.* ]]; then\n"
+            "  [[ $FAULT != accept ]] || exit 0\n"
+            '  [[ $FAULT != shown ]] || message+=" $IDENTITY_IMAGE_OVERRIDE"\n'
+            "  [[ $FAULT != traceback ]] "
+            '|| echo "Traceback (most recent call last):" >&2\n'
+            "  [[ $FAULT != write ]] || echo changed > build/install.yaml\n"
+            '  echo "$message" >&2; exit 1\n'
+            "fi\n"
+            "printf '    image: localhost/%s\\n    image: localhost/demo-help:0.4.13\\n' "
+            '"$IDENTITY_IMAGE_OVERRIDE" > build/install.yaml\n',
+        )
+        executable(copy / "dev/dev.sh", "./deploy.sh prepare\n")
+        executable(work / "bin/podman", VARIABLE_PODMAN)
+        result = run_step(
+            "versionless-image-override",
+            work,
+            env={"FAULT": fault, "W": str(work)},
+            path=[str(work / "bin")],
+        )
+        calls = work / "podman-calls"
+        return result, calls.read_text().splitlines() if calls.exists() else []
+
+    def test_the_step_passes_and_removes_its_tag(self):
+        result, calls = self.run_override()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls[-1], "untag localhost/demo-identity:97.2.0")
+
+    def test_each_wrong_answer_fails_the_step_and_removes_its_tag(self):
+        for fault, message in (
+            ("accept", "FAIL: ./deploy.sh prepare exited 0, not 1"),
+            ("shown", "FAIL: ./deploy.sh prepare shows the override"),
+            (
+                "traceback",
+                "FAIL: ./deploy.sh prepare did not print exactly one ERROR line",
+            ),
+            ("write", "FAIL: the refused prepare changed build/install.yaml"),
+            (
+                "oldimage",
+                (
+                    "FAIL: identity-server-app runs localhost/demo-identity:0.4.15, "
+                    "not localhost/demo-identity:97.2.0"
+                ),
+            ),
+        ):
+            with self.subTest(fault):
+                result, calls = self.run_override(fault)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(message, result.stdout)
+                self.assertEqual(calls[-1], "untag localhost/demo-identity:97.2.0")
 
 
 if __name__ == "__main__":

@@ -809,6 +809,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             "versionless-dev-seed",
             "versionless-refusal",
             "versionless-version-variable",
+            "versionless-image-override",
             "versionless-dev-down",
         ]
         dev_down = normal.index("dev-down")

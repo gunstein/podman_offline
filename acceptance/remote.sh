@@ -1494,22 +1494,22 @@ versionless-generate)
     cd "$versionless"
     rm -r apps
     rm components/*/VERSION
-    # Help names its image with a literal tag, Identity with an image variable.
+    # Help names its image with a literal tag in its manifest, Identity in
+    # its component.yaml declaration (backlog 97.2).
     sed -i "s|localhost/demo-help:@@COMPONENT_VERSION@@\$|localhost/demo-help:$help_version|" components/help/manifests/70-help.yaml
-    sed -i 's|localhost/demo-identity:@@COMPONENT_VERSION@@$|localhost/demo-identity:@@IDENTITY_TAG@@|' components/identity/manifests/50-identity.yaml
-    printf "IDENTITY_TAG: '%s'\n" "$identity_version" >> config/images.yaml
-    if grep -q '@@COMPONENT_VERSION@@' components/*/manifests/*.yaml; then
-        echo 'FAIL: a manifest of the copy still uses @@COMPONENT_VERSION@@'; exit 1
+    sed -i "s|demo-identity:@@COMPONENT_VERSION@@\$|demo-identity:$identity_version|" components/identity/component.yaml
+    if grep -qs '@@COMPONENT_VERSION@@' components/*/manifests/*.yaml components/*/component.yaml; then
+        echo 'FAIL: a manifest or component.yaml of the copy still uses @@COMPONENT_VERSION@@'; exit 1
     fi
     grep -q "localhost/demo-help:$help_version\$" components/help/manifests/70-help.yaml
-    grep -q 'localhost/demo-identity:@@IDENTITY_TAG@@$' components/identity/manifests/50-identity.yaml
+    grep -q "IDENTITY_IMAGE: demo-identity:$identity_version\$" components/identity/component.yaml
     printf '%s %s\n' "$help_version" "$identity_version" > "$base/versionless-images"
     # The developer's existing dev state from the plain dev steps: its config
     # and credentials, whose database passwords fit the kept dev volumes.
     cp -p "$src/config/dev.yaml" config/dev.yaml
     mkdir build
     cp -a "$src/build/dev" build/dev
-    echo "PASS: copy without .git, apps/ and component VERSION files; help $help_version (literal tag), identity $identity_version (IDENTITY_TAG)"
+    echo "PASS: copy without .git, apps/ and component VERSION files; help $help_version (literal tag), identity $identity_version (component.yaml)"
     ;;
 versionless-dev-up)
     cd "$versionless"
@@ -1626,6 +1626,39 @@ versionless-version-variable)
     [[ $image == "localhost/demo-help:$lab_version" ]] \
         || { echo "FAIL: help-web-web runs $image, not localhost/demo-help:$lab_version"; exit 1; }
     echo "PASS: help's VERSION @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown); set to $lab_version, dev runs localhost/demo-help:$lab_version"
+    ;;
+versionless-image-override)
+    # Backlog 97.2: Identity's image is declared in its component.yaml, so
+    # IDENTITY_IMAGE_OVERRIDE replaces that one image in dev; the manifest's
+    # registry stays. An override with a registry part is refused unshown.
+    cd "$versionless"
+    read -r help_version identity_version < "$base/versionless-images"
+    lab_image="demo-identity:97.2.0"
+    remove_lab_tag() { podman untag "localhost/$lab_image" 2>/dev/null || true; }
+    trap remove_lab_tag EXIT
+    install_before=$(sha256sum build/install.yaml)
+    marker=registry.example.invalid/team/lab_override_marker:1
+    status=0
+    output=$(IDENTITY_IMAGE_OVERRIDE=$marker ./deploy.sh prepare 2>&1) || status=$?
+    printf '%s\n' "$output"
+    [[ $status == 1 ]] || { echo "FAIL: ./deploy.sh prepare exited $status, not 1"; exit 1; }
+    [[ $output == ERROR:* && $output != *$'\n'* ]] \
+        || { echo 'FAIL: ./deploy.sh prepare did not print exactly one ERROR line'; exit 1; }
+    for part in components/identity/manifests/50-identity.yaml 'environment variable IDENTITY_IMAGE_OVERRIDE' 'without a registry'; do
+        [[ $output == *"$part"* ]] || { echo "FAIL: ./deploy.sh prepare does not say: $part"; exit 1; }
+    done
+    if [[ $output == *lab_override_marker* ]]; then echo 'FAIL: ./deploy.sh prepare shows the override'; exit 1; fi
+    [[ $(sha256sum build/install.yaml) == "$install_before" ]] \
+        || { echo 'FAIL: the refused prepare changed build/install.yaml'; exit 1; }
+    podman tag "localhost/demo-identity:$identity_version" "localhost/$lab_image"
+    IDENTITY_IMAGE_OVERRIDE=$lab_image ./dev/dev.sh up
+    for expected in "identity-server-app localhost/$lab_image" \
+        "help-web-web localhost/demo-help:$help_version"; do
+        image=$(podman inspect --format '{{.ImageName}}' "${expected%% *}")
+        [[ $image == "${expected#* }" ]] \
+            || { echo "FAIL: ${expected%% *} runs $image, not ${expected#* }"; exit 1; }
+    done
+    echo "PASS: IDENTITY_IMAGE_OVERRIDE with a registry refused unshown; $lab_image runs localhost/$lab_image, help unchanged"
     ;;
 versionless-dev-down)
     cd "$versionless"

@@ -242,6 +242,19 @@ def load_catalog(root, env_overrides=None):
         name: registration_files(component_directory(root, name), env_overrides)
         for name in entries
     }
+    # Backlog 97.2: an override is one environment name for the whole
+    # catalog, so a declared image name belongs to one component.
+    owners = {}
+    for name in entries:
+        for image in rendering.image_declarations(component_directory(root, name)):
+            if image in owners:
+                raise common.DeployError(
+                    f"{image} is declared in components/{owners[image]}/"
+                    f"{rendering.COMPONENT_IMAGES} and components/{name}/"
+                    f"{rendering.COMPONENT_IMAGES}; an image name belongs to one "
+                    "component"
+                )
+            owners[image] = name
     catalog = derive_entries(path, data, files)
     for name, entry in catalog.items():
         check_entry(name, entry, f"{path}: components.{name}")
