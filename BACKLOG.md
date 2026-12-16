@@ -78,16 +78,17 @@ behaviours predate 97.2 and are reproduced on `d22596c`).
 
 ## 97. Declarative component images and external component versions
 
-Status: **implemented, not lab-verified** (requested by the product owner,
-2026-12-16; code map against `main` at `74505e9`; the product owner accepted
-the recommendations D1, D3, D4 and D5 and confirmed the single-image
-override (D2) the same day). 97.1 is implemented in
+Status: **implemented and lab-verified, not merged** (requested by the
+product owner, 2026-12-16; code map against `main` at `74505e9`; the product
+owner accepted the recommendations D1, D3, D4 and D5 and confirmed the
+single-image override (D2) the same day). 97.1 is implemented in
 `render.component_version`, 97.2 in `render.image_declarations`,
 `render.resolve_images`, `catalog.load_catalog` and `bundle.build_release`,
 with the demo's identity and app3 declaring their images. Both have product
-and harness tests; the normal scenario's `03-versionless-version-variable`
-and `03-versionless-image-override` lab steps and the full matrix have not
-run on real Podman yet. Labels below: *exists*
+and harness tests; the full matrix on `9a8d241` (2026-12-16, ten runs CLEAN
+PASS) includes the normal scenario's `03-versionless-version-variable` and
+`03-versionless-image-override` steps
+([RESULTS](acceptance/RESULTS.md#backlog-97-in-normal-9a8d241)). Labels below: *exists*
 (in the code on `74505e9`), *decided* (the product owner's requirements and
 the decisions at the end) and *proposed* (this analysis, accepted with
 those decisions).
@@ -497,6 +498,14 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   standalone `ld.so` run). These counts are consistent with the analysis below but do not
   confirm it: the PIDs were not recorded, and a passing rerun is no
   evidence that the denial is gone.
+- Matrix on `9a8d241` (2026-12-16, all ten CLEAN PASS, no FANOTIFY or AVC
+  event): early evictions in `normal-9a8d241` (2), `identity-9a8d241` (1)
+  and `status-retry-9a8d241` (1), and 0 in the other seven, `app2` included
+  ([RESULTS](acceptance/RESULTS.md#fapolicyd-subject-cache-in-these-runs-backlog-96)).
+  Fact: `--identity-only` has no step 09, so early evictions are not limited
+  to the runs with the full step 09, and which runs have them varies between
+  matrices. The PIDs were again not recorded; these runs neither confirm nor
+  reject the analysis below.
 
 ### Analysis
 
