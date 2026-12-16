@@ -120,7 +120,13 @@ Uninstall refuses while an installed component still requires it.
 
 A component's source version is its optional `components/<id>/VERSION`, one
 version such as `1.2.3` or `1.2.1-rc.2`; `version_file` is not accepted in
-`bundles.yaml`.
+`bundles.yaml`. The file may instead hold exactly one `@@$NAME@@`, for example
+`@@$ORDERS_VERSION@@`, when a tool such as MinVer exports the version: the
+named [environment variable](#environment-variables-name) must then hold one
+valid version wherever the file is used (backlog 97.1). Only that variable is
+read, and neither it nor its value is shown; an unset or invalid variable is
+refused like an invalid file, with no fallback. Any other form, such as
+`1.2.@@$PATCH@@`, is refused.
 The file is needed only where the version is used (backlog 89): by a
 production build without `--version` for that component when it builds it
 or one of its direct dependents (backlog 95.2), and in dev only by
@@ -1037,6 +1043,7 @@ there:
 | `ConfigMap` data text, and a whole manifest value `"@@$NAME@@"` | when the manifests are rendered | as above |
 | A file rendered through `MOUNTS` | when its Secret is composed | as above |
 | An image field, a `config/images.yaml` value | when the manifests are read: build, pull, dev | the build or dev process; a bundle ships the literal image |
+| A component's `VERSION`, as its whole content ([versions](#versions-and-upgrades)) | where the version is used: a build without `--version`, dev's `@@COMPONENT_VERSION@@` | the build or dev process; a bundle ships the resolved version |
 
 A bundle keeps every other reference as written, so the build machine's
 values never reach a target, and the target's installed YAML holds the
@@ -1159,7 +1166,8 @@ POSTGRES_VER: '17.11'
   value may hold a registry host with port and path, not only a tag.
 - `@@COMPONENT_VERSION@@` is built in: the component's version for this build
   (`--version`, else its `VERSION`), for an image released together with its
-  component. In dev it is the component's `VERSION`, which it then requires.
+  component. In dev it is the component's `VERSION` (or the variable it names),
+  which it then requires.
 - `@@$NAME@@` (an image field, or inside a `config/images.yaml` value) is the
   variable of the building process ([environment variables](#environment-variables-name)):
   the bundle ships the literal result. A `config/images.yaml` value is

@@ -56,10 +56,13 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 97. Declarative component images and external component versions
 
-Status: **decided, not implemented** (requested by the product owner,
+Status: **97.1 implemented, not lab-verified; 97.2 decided, not implemented** (requested by the product owner,
 2026-12-16; code map against `main` at `74505e9`; the product owner accepted
 the recommendations D1, D3, D4 and D5 and confirmed the single-image
-override (D2) the same day). Nothing is implemented. Labels below: *exists*
+override (D2) the same day). 97.1 is implemented in
+`render.component_version` with product tests and the normal scenario's new
+`03-versionless-version-variable` lab step, which has not run on real Podman
+yet. Labels below: *exists*
 (in the code on `74505e9`), *decided* (the product owner's requirements and
 the decisions at the end) and *proposed* (this analysis, accepted with
 those decisions).

@@ -1572,6 +1572,51 @@ versionless-refusal)
     cp -p "$base/versionless-help.yaml" "$manifest"
     echo 'PASS: validate and prepare refused @@COMPONENT_VERSION@@ without VERSION, naming manifest, container, component, file and fix'
     ;;
+versionless-version-variable)
+    # Backlog 97.1: help's VERSION names an exported variable (@@$NAME@@), as
+    # an offline copy with MinVer has it. Unset or invalid, validate and
+    # prepare refuse it without showing the value; set, they use it.
+    cd "$versionless"
+    manifest=components/help/manifests/70-help.yaml
+    read -r help_version _ < "$base/versionless-images"
+    cp -p "$manifest" "$base/versionless-help.yaml"
+    sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
+    grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
+    test ! -e components/help/VERSION
+    # shellcheck disable=SC2016 # the literal reference, not its value
+    echo '@@$LAB_HELP_VERSION@@' > components/help/VERSION
+    install_before=$(sha256sum build/install.yaml)
+    marker=lab-version-marker-97
+    for value in unset "$marker"; do
+        for command in validate prepare; do
+            status=0
+            if [[ $value == unset ]]; then
+                output=$(env -u LAB_HELP_VERSION ./deploy.sh "$command" 2>&1) || status=$?
+                expected='environment variable LAB_HELP_VERSION is not set'
+            else
+                output=$(LAB_HELP_VERSION=$value ./deploy.sh "$command" 2>&1) || status=$?
+                expected='environment variable LAB_HELP_VERSION does not hold one valid version'
+            fi
+            printf '%s\n' "$output"
+            [[ $status == 1 ]] || { echo "FAIL: ./deploy.sh $command ($value) exited $status, not 1"; exit 1; }
+            for part in 'ERROR: ' "$manifest" 'of component help' components/help/VERSION "$expected"; do
+                [[ $output == *"$part"* ]] || { echo "FAIL: ./deploy.sh $command ($value) does not say: $part"; exit 1; }
+            done
+            if [[ $output == *Traceback* ]]; then echo "FAIL: ./deploy.sh $command ($value) shows a traceback"; exit 1; fi
+            if [[ $output == *"$marker"* ]]; then echo "FAIL: ./deploy.sh $command shows the variable's value"; exit 1; fi
+        done
+    done
+    [[ $(sha256sum build/install.yaml) == "$install_before" ]] \
+        || { echo 'FAIL: a refused prepare changed build/install.yaml'; exit 1; }
+    rm build/install.yaml
+    LAB_HELP_VERSION=$help_version ./deploy.sh validate
+    LAB_HELP_VERSION=$help_version ./deploy.sh prepare
+    grep -q "image: localhost/demo-help:$help_version\$" build/install.yaml \
+        || { echo "FAIL: build/install.yaml does not run localhost/demo-help:$help_version"; exit 1; }
+    rm components/help/VERSION
+    cp -p "$base/versionless-help.yaml" "$manifest"
+    echo "PASS: help's VERSION @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown), resolved to $help_version once set"
+    ;;
 versionless-dev-down)
     cd "$versionless"
     ./dev/dev.sh down

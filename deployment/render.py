@@ -222,8 +222,9 @@ def component_version(component):
     Used for @@COMPONENT_VERSION@@ without a given version and by a production
     build (catalog.source_descriptors) without --version. The
     file must be a regular file, not a link (the component directory is
-    already confined to the checkout), with one version; its content is
-    never shown. The callers say what needs it.
+    already confined to the checkout), with one version or one @@$NAME@@
+    naming the exported variable that holds it; neither its content nor the
+    variable's value is ever shown. The callers say what needs it.
     """
     path = component / "VERSION"
     shown = f"components/{component.name}/VERSION"
@@ -237,6 +238,18 @@ def component_version(component):
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         raise common.DeployError(f"{shown} is unreadable or not UTF-8") from None
+    # Backlog 97.1: the whole file may instead be one @@$NAME@@, the version
+    # an external tool (MinVer in the offline copy) exported. Only that name
+    # is read; its value is never shown, and there is no other fallback.
+    reference = templates.PART.fullmatch(text)
+    if reference and reference[0] != templates.ESCAPE and reference[1].startswith("$"):
+        name = templates.environment_name(reference[1], shown)
+        value = templates.environment_value(name, shown)
+        if not common.VERSION.fullmatch(value):
+            raise common.DeployError(
+                f"{shown}: environment variable {name} does not hold one valid version"
+            )
+        return value
     if not common.VERSION.fullmatch(text):
         raise common.DeployError(f"{shown} does not hold one valid version")
     return text

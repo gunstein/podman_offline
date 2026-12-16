@@ -263,6 +263,41 @@ class VersionlessCopyTests(unittest.TestCase):
         self.assertEqual(install.read_text(), "earlier dev up\n")
         self.assertEqual((self.copy / HELP).read_text(), before)
 
+    def test_the_product_reads_help_version_from_the_named_variable(self):
+        """versionless-version-variable with the real deploy.sh validate and prepare."""
+        self.generate()
+        stubs = self.work / "bin"
+        executable(stubs / "podman", '[[ "$1 $2" != "volume exists" ]]\n')
+        result = subprocess.run(
+            ["./dev/demo-credentials.sh"],
+            cwd=str(self.copy),
+            env=dict(
+                os.environ, PATH=os.pathsep.join([str(stubs), os.environ["PATH"]])
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        install = self.copy / "build/install.yaml"
+        install.write_text("earlier dev up\n")
+        before = (self.copy / HELP).read_text()
+        result = run_step(
+            "versionless-version-variable",
+            self.work,
+            env={"LAB_HELP_VERSION": "9.9.9"},
+            path=[str(stubs)],
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS: help's VERSION", result.stdout)
+        # The step sets the variable itself: the inherited 9.9.9 is never used.
+        self.assertNotIn("9.9.9", install.read_text())
+        self.assertIn(
+            f"image: localhost/demo-help:{self.versions['help']}\n", install.read_text()
+        )
+        self.assertEqual((self.copy / HELP).read_text(), before)
+        self.assertFalse((self.copy / "components/help/VERSION").exists())
+
 
 class VersionlessStartupTests(unittest.TestCase):
     """versionless-dev-up against stand-ins that record where they ran."""
@@ -469,6 +504,66 @@ class VersionlessRefusalTests(unittest.TestCase):
         ):
             with self.subTest(fault):
                 result, _ = self.refuse(fault)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(message, result.stdout)
+
+
+class VersionVariableTests(unittest.TestCase):
+    """versionless-version-variable against a stand-in deploy.sh, one fault at a time."""
+
+    def run_variable(self, fault=""):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        copy = work / "versionless"
+        (copy / "components/help/manifests").mkdir(parents=True)
+        (copy / "build").mkdir()
+        (copy / "build/install.yaml").write_text("earlier dev up\n")
+        (copy / HELP).write_text("    image: localhost/demo-help:0.4.13\n")
+        (work / "versionless-images").write_text("0.4.13 0.4.15\n")
+        prefix = (
+            f"ERROR: {HELP}: container 'web' of component help uses "
+            "@@COMPONENT_VERSION@@, but components/help/VERSION: environment "
+            "variable LAB_HELP_VERSION "
+        )
+        executable(
+            copy / "deploy.sh",
+            f'prefix="{prefix}"\n'
+            'grep -qx "@@\\$LAB_HELP_VERSION@@" components/help/VERSION || exit 3\n'
+            "if [[ ${LAB_HELP_VERSION-unset} == unset ]]; then\n"
+            "  [[ $FAULT != unset ]] || exit 0\n"
+            '  echo "${prefix}is not set" >&2; exit 1\n'
+            "elif [[ $LAB_HELP_VERSION != 0.4.13 ]]; then\n"
+            '  [[ $FAULT != shown ]] || echo "value $LAB_HELP_VERSION" >&2\n'
+            '  [[ $FAULT != traceback ]] || echo "Traceback (most recent call last):" >&2\n'
+            "  [[ $FAULT != write || $1 != prepare ]] || echo changed > build/install.yaml\n"
+            '  echo "${prefix}does not hold one valid version" >&2; exit 1\n'
+            "fi\n"
+            "[[ $1 != prepare ]] || [[ $FAULT == stale ]] "
+            '|| echo "    image: localhost/demo-help:$LAB_HELP_VERSION" > build/install.yaml\n',
+        )
+        result = run_step("versionless-version-variable", work, env={"FAULT": fault})
+        return result, copy
+
+    def test_the_step_passes_and_restores_the_copy(self):
+        result, copy = self.run_variable()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (copy / HELP).read_text(), "    image: localhost/demo-help:0.4.13\n"
+        )
+        self.assertFalse((copy / "components/help/VERSION").exists())
+
+    def test_each_wrong_answer_fails_the_step(self):
+        for fault, message in (
+            ("unset", "FAIL: ./deploy.sh validate (unset) exited 0, not 1"),
+            ("shown", "FAIL: ./deploy.sh validate shows the variable's value"),
+            ("traceback", "shows a traceback"),
+            ("write", "FAIL: a refused prepare changed build/install.yaml"),
+            (
+                "stale",
+                "FAIL: build/install.yaml does not run localhost/demo-help:0.4.13",
+            ),
+        ):
+            with self.subTest(fault):
+                result, _ = self.run_variable(fault)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(message, result.stdout)
 
