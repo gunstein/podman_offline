@@ -54,6 +54,351 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 97. Declarative component images and external component versions
+
+Status: **proposed, not decided; analysis only** (requested by the product
+owner, 2026-12-16; code map against `main` at `74505e9`). Nothing is
+implemented. Labels below: *exists* (in the code on `74505e9`), *decided*
+(the product owner's requirements), *proposed* (this analysis), *open*
+(a product owner decision, listed at the end).
+
+### Need
+
+The offline copy of this project (background in
+[item 95](#95-simplify-version-reporting-independent-component-builds-and-rpm-only-delivery))
+declares each component's images in a Bash file,
+`components/<id>/component.env`:
+
+```bash
+COMPONENT_VERSION=$(component_version "${APP1_VERSION:-}") || return 1
+export APP1_CLIENT_IMAGE="${APP1_CLIENT_IMAGE_OVERRIDE:-my-directory/app1-client:$COMPONENT_VERSION}"
+export APP1_BACKEND_IMAGE="${APP1_BACKEND_IMAGE_OVERRIDE:-my-directory/app1-backend:$COMPONENT_VERSION}"
+```
+
+`component_version` returns an explicit version or runs MinVer
+(`dotnet minver -m 0.3 -v w -t "<component>-" -i`), and the manifests read
+the exported names with `@@$APP1_CLIENT_IMAGE@@` (item 86). Local scripts
+(`load-environment.sh`, `bundle-component.sh`, `build-installation.sh`,
+`dev.sh`) source these files; they are not in this repository and were not
+read for this analysis. A review of the offline change proposed
+`component.yaml` instead, so that image and version configuration is
+declarative YAML like the rest of a component and the Bash logic is not
+repeated per component.
+
+### Requirements (decided, product owner 2026-12-16)
+
+1. A `component.yaml` may be part of this repository; it is optional.
+2. `components/<id>/VERSION` stays optional (item 89 unchanged).
+3. MinVer stays a local integration of the offline copy: no dependency on
+   MinVer, .NET or the organisation's build system here.
+4. Prebuilt images of external suppliers, components built one at a time,
+   components with only third-party images, version overrides and overrides
+   of single images all stay possible; registry addresses are kept in one
+   place.
+5. Items 88, 89 and 95 hold; the general deployment code moves to the
+   offline copy without local code changes.
+6. Goal: one simpler configuration model with as little new code and as few
+   mechanisms as possible.
+
+### What exists (`74505e9`)
+
+| Concern | Where | Behaviour |
+| --- | --- | --- |
+| Image variables | `render.image_variables`, `IMAGE_NAME`, `IMAGE_RESERVED` | `config/images.yaml`, optional flat map; names `[A-Z][A-Z0-9_]*`, reserved names and nonempty text checked; read with `render.load_yaml` (an item 94 case) |
+| One value | `render.image_value` | A value's `@@$NAME@@` resolved once, only when an image uses it (95.2) |
+| Resolution | `render.load_manifest` → `resolve_images` | Only `image` of `containers`/`initContainers`; one pass of `templates.substitute`; `@@NAME@@`, `@@$NAME@@`, `@@COMPONENT_VERSION@@`; an inserted value with `@@` refused (item 87); variable/setting collision, variables outside images, whitespace, URL scheme and unqualified results refused, showing the image as written |
+| Component version | `render.component_version` | The only reader of `components/<id>/VERSION`: regular file, one `common.VERSION`, content never shown |
+| Effective version | `catalog.source_descriptors(root, versions, selected)`; `bundle.resolved_manifests` | Build: `--version` (any catalog component checked), else `VERSION`, for built components and direct dependencies only. Dev: `VERSION`, only for `@@COMPONENT_VERSION@@` |
+| `--version` | `bundle.version_option`, `bundle.main` | `<component>=<version>`, once per component |
+| Environment | `templates.environment_value` (item 86) | Reads only referenced names; missing is refused with "export it"; empty is empty text; values never shown |
+| YAML mapping reader | `render.config_layer` | Duplicate keys and any reading failure reported without values; refuses a non-mapping (also an empty file) |
+| Images of a build | `bundle.manifest_images`, `bundle.build` | Each built component's images checked alone before any pull or output; a component without images is refused (`find_images`: "No images found") |
+| Release content | `bundle.build_release` | Copies an allowlist (`config.defaults.yaml`, `route.conf`, `client.yaml`, `files`) and the resolved manifests; `VERSION` and any other component file stay out |
+| Dev and helpers | `dev/dev.sh` → `./deploy.sh prepare`; `dev/pull-images.sh`, `dev/build-images.sh` → `bundle.manifest_images` | Every reader resolves through `load_manifest`; no Bash change is needed for a new rule there |
+| Renamed product | `acceptance/renamed_product.py` (`generate`) | Copies `VERSION`, `files` and manifests per component explicitly: a new component file needs a line there |
+
+Finding: the four cases of the request already work without a new file.
+
+| Case | Today, no `component.yaml` |
+| --- | --- |
+| A: own images following the component | `image: '@@DOCKER_REGISTRY_INTERNAL@@/my-directory/app1-client:@@COMPONENT_VERSION@@'` (demo: `help`, `identity`) |
+| B: own images with their own versions | Literal tags or `config/images.yaml` variables (demo: `app3`) |
+| C: third-party images only | `config/images.yaml` variables (demo: `platform`) |
+| D: both | Both in one component (demo: `identity`) |
+
+The gaps are therefore:
+
+- **G1, an external version in dev.** `@@COMPONENT_VERSION@@` in dev needs a
+  `VERSION` file; the offline copy has none (MinVer). A build already takes
+  `--version`, so `platform` without `VERSION` gets an external version at
+  RPM build today (`--version platform=<v>`).
+- **G2, an optional override of one image.** `@@$NAME@@` makes a variable
+  required; there is no default when it is unset, and no other source may
+  fill an image (item 63).
+
+### Alternatives
+
+| | 1: offline only | 2: `component.yaml` as proposed | 3: `config/images.yaml` extended | **R: recommended** |
+| --- | --- | --- | --- | --- |
+| Summary | No change here; offline converts YAML to exports itself | Optional file with named image declarations, `@@COMPONENT_VERSION@@` in them, `<NAME>_OVERRIDE`, version from `<ID>_VERSION` | `@@COMPONENT_VERSION@@` allowed in values, `<NAME>_OVERRIDE` | 97.1 below; 97.2 (a narrow `component.yaml`) only if G2 is confirmed |
+| Files a developer reads for one image | manifest + offline YAML + offline script | manifest, `component.yaml`, `config/images.yaml` | manifest, `config/images.yaml` | 97.1: manifest (+ `config/images.yaml` for registries); 97.2 adds `component.yaml` only for named images |
+| Places per value | Duplicated in local tooling | One | One, but component-owned names in a shared file | One |
+| New code here | None | Most: reader, scope, second variable source, two version sources | Small, but `@@COMPONENT_VERSION@@` in a shared value means the version of whichever component uses it | 97.1: about 25 lines; 97.2: about 100–150 |
+| Validation and lookup | Unchanged here; a second, untested parser offline | Two namespaces, a version priority layer, derived environment names | One namespace, ambiguous version meaning | One namespace per component, no recursion, only referenced variables |
+| Testable here | No | Yes | Yes | Yes |
+| Offline local code | Grows (a YAML reader) | Least | Little | Little (one MinVer loop) |
+| Existing components | None | Optional | Global file grows | None for 97.1; demo moves for 97.2 |
+
+Alternative 1 keeps a parallel mechanism outside the tests. Alternative 3 has
+no new file, but puts names owned by one component in the shared file, and
+`@@COMPONENT_VERSION@@` in a value shared by two components would silently
+take each user's version. Alternative 2 as proposed mostly restates what a
+manifest already says (cases A–D), and its version proposal reads
+environment variables that no file names. That conflicts with item 86's rule
+1: only referenced variables are read. **Assessment: `component.yaml` is
+not needed for images or versions; it is justified only as the home of named
+images that must be overridable one at a time (G2).**
+
+### Recommended architecture
+
+| File | Responsibility (proposed) |
+| --- | --- |
+| `bundles.yaml` | Product and components (unchanged) |
+| `config/images.yaml` | Registry addresses, images shared by components, third-party versions (unchanged) |
+| `components/<id>/VERSION` | Optional version: one version, or (new) exactly one `@@$NAME@@` |
+| `components/<id>/component.yaml` | Optional (97.2): this component's named images, overridable one at a time |
+| `components/<id>/config.defaults.yaml` | Install-time defaults (unchanged; never images) |
+| `components/<id>/manifests/` | Where each image is used; registry from `config/images.yaml` |
+
+#### 97.1 External component versions (proposed)
+
+`VERSION` may hold exactly one `@@$NAME@@` instead of a version:
+
+```text
+# components/app1/VERSION
+@@$APP1_VERSION@@
+```
+
+```bash
+# Offline, local (MinVer stays outside this repository)
+export APP1_VERSION=$(dotnet minver -m 0.3 -v w -t app1- -i)
+./dev/dev.sh up            # or ./build-bundle.sh app1 --build 7
+```
+
+Rules, all in `render.component_version`, so dev, validate, prepare, pull,
+build-images and the build agree:
+
+| Case | Behaviour |
+| --- | --- |
+| Precedence | `--version` (build), else `VERSION` (its version, or its variable's value). No new layer: the file says where the version comes from |
+| `--version` given | `VERSION` is not read; its variable need not be set (existing rule) |
+| Variable unset | Refused only where the version is needed (dev `@@COMPONENT_VERSION@@`; build of the component or a direct dependent), with `templates.environment_value`'s "export it" message and the `VERSION` path |
+| Empty or invalid value | Refused as "does not hold one valid version", naming `VERSION` and the variable, never the value; no fallback to another source |
+| Other forms | `1.2.@@$PATCH@@`, two references, `@@NAME@@`, `@@COMPONENT_VERSION@@`, `@@@@` in `VERSION`: refused |
+| Component IDs with `-` or a leading digit | Irrelevant: the developer names the variable |
+| Unintended variables in build environments | Only the named variable is read |
+| Effective version | Used for `@@COMPONENT_VERSION@@`, dependency ranges, descriptor, RPM, release `VERSION` and `<component>_version.txt` as today (the release `VERSION` holds the value, never the reference) |
+
+The product owner's variant (open, D1): a derived name `<ID>_VERSION`
+(`login-service` → `LOGIN_SERVICE_VERSION`; component IDs have no `_`, so
+the mapping is unique) between `--version` and `VERSION`. Its costs: every
+component's name is read whether or not a file refers to it, which breaks
+item 86's rule 1. Common CI names such as `PLATFORM_VERSION` would be
+picked up silently when valid. An ID starting with a digit gives a name a
+shell cannot export. It adds a third source and a priority rule. An empty
+variable would need a rule (empty means unset, or refused). It needs no
+`VERSION` file, which the recommendation does need (one line).
+
+#### 97.2 Named images and single-image overrides (proposed; only if G2 is confirmed, D2)
+
+```yaml
+# components/app1/component.yaml
+images:
+  APP1_CLIENT_IMAGE: my-directory/app1-client:@@COMPONENT_VERSION@@
+  APP1_BACKEND_IMAGE: my-directory/app1-backend:@@COMPONENT_VERSION@@
+```
+
+```yaml
+# components/app1/manifests/60-app.yaml
+image: '@@DOCKER_REGISTRY_INTERNAL@@/@@APP1_CLIENT_IMAGE@@'
+image: '@@DOCKER_REGISTRY_INTERNAL@@/postgres:@@POSTGRES_VER@@'   # case D
+```
+
+```bash
+APP1_CLIENT_IMAGE_OVERRIDE=my-directory/app1-client:dev ./dev/dev.sh up
+```
+
+- Format: one top-level key, `images`, a map of name to nonempty text. A
+  value may use only `@@COMPONENT_VERSION@@`. Registries stay in the
+  manifest, so a value never needs another variable. A structured form
+  (`{name, tag: component}`) was considered and rejected: it needs two forms
+  for cases A and B.
+- Lookup without recursion: an image field's `@@NAME@@` is a
+  `config/images.yaml` variable or a declaration of the manifest's own
+  component (disjoint sets). A used declaration is resolved first, once,
+  with `templates.substitute` allowing only `@@COMPONENT_VERSION@@`. Its
+  result is then inserted like any other value: an inserted value with `@@`
+  is refused (item 87) and nothing is read twice. Unused declarations are
+  never resolved, so they need no version (item 89).
+- Override: if `<NAME>_OVERRIDE` is set, it replaces the declaration's text
+  (relative reference with tag); the manifest's registry stays, so nothing
+  is added twice. Only declared names are looked up. The value must be
+  nonempty and contain no `@@`. The usual reference checks then apply,
+  showing the image as written, never the value. A misspelt override is not
+  detected, because the environment is not scanned (rule 1). Whether
+  overrides also act on `config/images.yaml` variables, and on production
+  builds, is D3 and D4.
+- Reader: `render.config_layer` (duplicates and invalid YAML without values,
+  so this reader is not an item 94 case). Structure and names are checked
+  for the whole catalog, without resolving any value (95.2); values only
+  for the components a command uses.
+- Release: not shipped (the `build_release` allowlist already leaves it
+  out). Manifests and `images/images.txt` hold the same literal references;
+  the content record covers the result, so an override that changes an image
+  needs a new build (items 88 and 95).
+
+Validation (97.2; 97.1's cases are above):
+
+| Case | Behaviour |
+| --- | --- |
+| No `component.yaml` | No declarations; a component with only third-party images works |
+| Empty or comment-only file | Refused ("must contain KEY: value pairs", as `config_layer` today); delete the file instead |
+| Invalid YAML, duplicate keys | `config_layer`'s message with path and line, no value |
+| Top-level key other than `images`, `images` not a map, value not nonempty text | Refused naming the file and key |
+| Invalid name, reserved name (`IMAGE_RESERVED`) | Refused as for `config/images.yaml` |
+| Name also in `config/images.yaml`, or a setting in the component's `config.defaults.yaml` | Refused: one name, one meaning |
+| Same name in two components | Refused, because an override is one environment name for the whole catalog |
+| `@@COMPONENT_VERSION@@` without a version | Refused as today, naming the declaration, the component and the fix |
+| Other placeholder or `@@@@` in a value | Refused: only `@@COMPONENT_VERSION@@` is allowed |
+| Invalid override (empty, `@@`, whitespace, scheme, result unqualified) | Refused, naming the variable, not its value |
+| Declaration no manifest uses | Allowed, never resolved (item 63: no unused-variable warning) |
+| A declaration used outside an `image` field | Refused as for image variables today |
+| Built component without images | Refused as today ("No images found") |
+
+Order and boundaries (items 93 and 95): checked by `load_manifest`, so in
+validate and prepare before anything is written, and in a build for each
+built component before the first pull, release or RPM publication.
+
+### Consequences
+
+- Dev: no Bash change here; `dev/dev.sh`, `pull-images.sh` and
+  `build-images.sh` resolve through `load_manifest`.
+- Build: 97.1 reaches `catalog.source_descriptors` through
+  `component_version`; partial builds still need only the built components'
+  and their direct dependencies' versions, and other components' variables
+  stay unread.
+- Production: no change. Literal manifests; no `component.yaml`, `VERSION`
+  reference, Git, MinVer, .NET or registry access on the target.
+- Offline copy (expected; its scripts were not read): `component.env` goes
+  (images move to manifests or `component.yaml`, the version to `VERSION`),
+  and so does the `component_version` function. `load-environment.sh`
+  shrinks to one loop exporting each `<ID>_VERSION` from MinVer.
+  `bundle-component.sh` and `build-installation.sh` no longer pass
+  `--version` or image variables and may reduce to that loop plus
+  `./build-bundle.sh`. `dev.sh` reduces to that loop plus `./dev/dev.sh up`.
+
+### Demo
+
+97.1: the demo keeps literal `VERSION` files, so a plain dev run needs no
+exports; the feature is shown in product tests and in the lab's versionless
+copy. 97.2, with resolved images unchanged:
+
+- `platform` stays without a file (case C).
+- `identity` gets `IDENTITY_IMAGE: demo-identity:@@COMPONENT_VERSION@@` with
+  PostgreSQL from `config/images.yaml` (cases A and D).
+- `app3` declares both whoami images (case B), and `WHOAMI_BACKEND_VER`
+  leaves `config/images.yaml`.
+- `help` keeps its direct `@@COMPONENT_VERSION@@` reference (see D5).
+- The shared TODO images and PostgreSQL stay in `config/images.yaml`: a
+  declaration belongs to one component.
+
+### Relation to other items
+
+- 63: extended (a second source of image names, scoped to a component); its
+  decisions hold (images only in image fields, literal references shipped,
+  no unused warning).
+- 86: reused for 97.1; rule 1 is the reason against derived names.
+- 87: one pass, inserted values never read again.
+- 88, 95: content identity, build numbers and partial builds are unchanged.
+- 89, 90: versions only where used; versionless dev stays possible.
+- 93: validation stays before writes.
+- 94: `component.yaml` uses the sanitized reader; `config/images.yaml` and
+  manifests remain 94's cases.
+- 75: no new module; the change stays in `render.py`.
+
+### Acceptance criteria
+
+| # | Case | Expected | Level |
+| --- | --- | --- | --- |
+| 1 | `VERSION` = `@@$X@@`, `X=1.2.3`, dev with `@@COMPONENT_VERSION@@` | Image tagged `1.2.3` | Product test; lab |
+| 2 | Same, `X` unset, empty or `1.2` | Refused before anything is written; no value shown | Product test; lab (unset) |
+| 3 | Build with `--version c=2.0.0` and `X` unset | Built as 2.0.0; `X` never read | Product test |
+| 4 | Partial build of one component whose dependency's `VERSION` uses an unset variable | Refused naming the dependency and `--version`; with it set, ranges use it | Product test |
+| 5 | Two components, different versions in one run | Each image and descriptor has its own | Product test |
+| 6 | Renamed product with hyphenated IDs | Same results | Harness (`test_renamed`); lab renamed |
+| 7 | 97.2: cases A–D, with and without `component.yaml` | Resolved manifests and `images.txt` equal to today's for the demo | Product test; lab matrix |
+| 8 | 97.2: an override for one image | Only that image changes, registry once; refused when invalid | Product test; lab (dev) |
+| 9 | 97.2: every row of the validation table | As stated, before the first pull or publication | Product test |
+| 10 | Items 87, 89, 90, 95 regressions | Existing tests pass unchanged | Product and harness tests |
+| 11 | RPM | No `component.yaml`; release `VERSION` holds the value | Product test (`test_rpms.py`) |
+
+### Tests and lab
+
+- Product tests next to the existing ones: `test_versions.py`,
+  `test_dev_versions.py`, `test_image_variables.py`,
+  `test_process_environment.py`, `test_template_escapes.py`,
+  `test_rpms.py`, with fixtures that use other component names than the
+  demo's.
+- Harness: 97.1 needs none. 97.2: `renamed_product.generate` copies
+  `component.yaml`; `test_renamed` covers it.
+- Lab:
+  - 97.1: extend the normal scenario's `03-versionless-*` copy, giving help
+    `VERSION` = `@@$LAB_HELP_VERSION@@`, checking it unset (refused), then
+    set (the running image).
+  - 97.2: one dev step with an override, checking the running container's
+    image.
+  - Both parts change the resolver every scenario's build uses, so one full
+    matrix runs after the last part (as for item 95). Earlier parts count as
+    verified by product and harness tests only, until then.
+- Lint as usual: ruff, ruff format, pyright, vermin and ShellCheck, compared
+  with `main`.
+
+### Order and estimate
+
+1. **97.1** (independent; closes G1 and most of the offline Bash): about 25
+   lines in `render.component_version`, 100 lines of tests, documentation
+   (`docs/COMPONENTS.md` versions and environment tables, the review
+   guide's version contract). Nothing removed here.
+2. **97.2** (only after D2–D5): about 100–150 lines in `render.py`, 250–350
+   lines of tests, two demo `component.yaml` files, about four manifest
+   lines, one line fewer in `config/images.yaml`, one line in the renamed
+   generator, documentation.
+3. Lab: one full matrix after the last part done.
+
+No separate documentation part: each part carries its own documentation and
+the MinVer example (a shell snippet in `docs/COMPONENTS.md`, no script).
+Total: this repository gets about 25–175 lines more product code. The
+offline copy loses one Bash file per component and the version and override
+logic. 97.1 alone is simpler overall; 97.2 adds a mechanism here to remove
+one offline.
+
+### Open decisions (product owner)
+
+- **D1** External version: `@@$NAME@@` in `VERSION` (recommended), or derived
+  `<ID>_VERSION` between `--version` and `VERSION`.
+- **D2** Is a single-image override with a default a current requirement
+  here (who uses it, and is dev enough)? If not, 97.2 is dropped and
+  `component.yaml` is not added.
+- **D3** Do overrides apply only to `component.yaml` declarations
+  (recommended: `config/images.yaml` values already have `@@$NAME@@`), or to
+  every image variable?
+- **D4** Do overrides act in production builds too? Recommended: the same
+  rule everywhere, with `./build-bundle.sh` naming each override it used.
+  Otherwise dev only, because a leftover export can change a delivered image.
+- **D5** Does `@@COMPONENT_VERSION@@` stay allowed directly in manifests
+  next to `component.yaml`? Recommended: yes, so a component with one own
+  image needs no extra file. That leaves two ways to write case A.
+
 ## 96. fapolicyd ld_so denials from subject cache slot collisions above PID `subj_cache_size`
 
 Status: **open; root cause analysed, not yet confirmed on PROD.** Found in the
