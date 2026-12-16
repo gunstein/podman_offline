@@ -91,6 +91,32 @@ class ReleaseRpmTests(ProductFixture):
         # rpm -V verifies the installed files (backlog 95 decision 3).
         self.assertNotIn(root + "/checksums.sha256", paths)
 
+    def test_a_declared_image_and_an_external_version_ship_resolved(self):
+        """Backlog 97: no component.yaml in the RPM; its version is the variable's value."""
+        worker = self.source / "components/worker"
+        (worker / "component.yaml").write_text(
+            "images:\n  WORKER_IMAGE: team/worker:@@COMPONENT_VERSION@@\n"
+        )
+        manifest = worker / "manifests/10-resources.yaml"
+        manifest.write_text(
+            manifest.read_text().replace(
+                "registry.example.test/team/worker:1",
+                "registry.example.test/@@WORKER_IMAGE@@",
+            )
+        )
+        (worker / "VERSION").write_text("@@$CEDAR_WORKER_VERSION@@\n")
+        with mock.patch.object(
+            common, "ENVIRON", {"CEDAR_WORKER_VERSION": "2.0.0-rc.1"}
+        ):
+            (rpm,) = self.build()
+        self.assertEqual(rpm.name, "cedar-worker-2.0.0-rc.1-1-2.0.0~rc.1-1.noarch.rpm")
+        root = "/var/lib/cedar/releases/cedar-worker-2.0.0-rc.1-1"
+        paths = rpm_query(rpm, "--queryformat", "[%{FILENAMES}\n]").split()
+        self.assertIn(root + "/components/worker/manifests/10-resources.yaml", paths)
+        self.assertFalse([path for path in paths if path.endswith("component.yaml")])
+        # The external version is the package's version (RPM Version uses ~).
+        self.assertEqual(rpm_query(rpm, "--queryformat", "%{VERSION}"), "2.0.0~rc.1")
+
     def test_two_builds_of_a_prerelease_are_two_packages(self):
         """Backlog 88: the build in Name, Release and tree; Version with "~"."""
         versions = {"worker": "1.2.1-rc.2"}

@@ -179,9 +179,61 @@ class ComponentImageTests(ProductFixture):
                     self.assertNotIn(value, message)
 
     def test_valid_relative_references(self):
-        for value in ("web:1", "team/web:1.2.3-rc.1", "a/b-c/d_e.f:Tag_1.x"):
+        for value in (
+            "web:1",
+            "team/web:1.2.3-rc.1",
+            "a/b-c/d_e.f:Tag_1.x",
+            "my-directory/customer--backend:1.2.3",
+            "team/api---web:1",
+            "team/api__web:1",
+        ):
             with self.subTest(value=value):
                 self.assertEqual(rendering.check_relative_image(value, "x"), value)
+
+    def test_invalid_path_parts_are_refused(self):
+        for value in ("team/api___web:1", "team/-web:1", "team/web.:1", "team/_web:1"):
+            with self.subTest(value=value), self.assertRaises(common.DeployError):
+                rendering.check_relative_image(value, "x")
+
+    def test_a_declaration_is_the_whole_image_after_the_registry(self):
+        for image in (
+            "@@ARTIFACTORY_2@@/@@WEB_IMAGE@@:extra",
+            "@@ARTIFACTORY_2@@/@@WEB_IMAGE@@@sha256:" + "a" * 64,
+            "@@ARTIFACTORY_2@@/team-@@WEB_IMAGE@@",
+            "@@WEB_IMAGE@@",
+        ):
+            with self.subTest(image=image):
+                self.web_manifest.write_text(yaml.safe_dump(web_pod(image)))
+                self.refused(
+                    f"{self.web_manifest}: container 'main': @@WEB_IMAGE@@ is a whole "
+                    f"image <path>:<tag> from {self.declarations}; write it last, "
+                    "after the registry and /",
+                    catalog_too=False,
+                )
+
+    def test_a_build_refuses_before_any_pull_or_rpm(self):
+        """The last component built has the error: nothing is pulled or published."""
+        (self.source / "components/worker/component.yaml").write_text(
+            "images:\n  WORKER_IMAGE: team/worker:2\n"
+        )
+        worker = self.source / "components/worker/manifests/10-resources.yaml"
+        for case, manifest, environ in (
+            (
+                "override",
+                "@@ARTIFACTORY_1@@/@@WORKER_IMAGE@@",
+                {"WORKER_IMAGE_OVERRIDE": "docker.io/x:1"},
+            ),
+            ("suffix", "@@ARTIFACTORY_1@@/@@WORKER_IMAGE@@:extra", {}),
+            ("unknown", "@@ARTIFACTORY_1@@/@@WEB_IMAGE@@", {}),
+        ):
+            with self.subTest(case):
+                worker.write_text(yaml.safe_dump(pod("worker-job", manifest)))
+                self.environ.clear()
+                self.environ.update(environ)
+                with self.assertRaises((common.DeployError, bundle.BundleError)):
+                    bundle.build(build=1, git_hash="abc1234")
+                self.process.assert_not_called()
+                self.assertEqual(list(self.source.rglob("*.rpm")), [])
 
     def test_a_declaration_that_is_no_relative_reference_is_refused(self):
         for value in (
@@ -280,6 +332,20 @@ class ComponentImageTests(ProductFixture):
             {"name": "IMAGE", "value": "@@WEB_IMAGE@@"}
         ]
         self.web_manifest.write_text(yaml.safe_dump(document))
+        self.refused(
+            f"{self.web_manifest}: @@WEB_IMAGE@@ is an image declared in "
+            f"{self.declarations}; use it only in a container image",
+            catalog_too=False,
+        )
+
+    def test_a_configmap_key_called_image_is_no_container_image(self):
+        settings = {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "web-settings"},
+            "data": {"image": "@@WEB_IMAGE@@"},
+        }
+        self.web_manifest.write_text(yaml.safe_dump_all([web_pod(), settings]))
         self.refused(
             f"{self.web_manifest}: @@WEB_IMAGE@@ is an image declared in "
             f"{self.declarations}; use it only in a container image",

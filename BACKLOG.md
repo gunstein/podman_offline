@@ -266,11 +266,11 @@ APP1_CLIENT_IMAGE_OVERRIDE=my-directory/app1-client:dev ./dev/dev.sh up
 - Reader: `render.config_layer` (duplicates and invalid YAML without values,
   so this reader is not an item 94 case). Two places, each file read once per
   check:
-  - Once per command, with the whole catalog's structure
-    (`catalog.load_catalog`, which validate, prepare, dev, image discovery
-    and `catalog.source_descriptors` already call): every `component.yaml`'s
-    structure, names and uniqueness across components, no value resolved
-    (95.2).
+  - With the whole catalog's structure, each time `catalog.load_catalog`
+    runs (validate, prepare, dev, image discovery and
+    `catalog.source_descriptors` already call it; a build calls it more than
+    once, as before 97.2): every `component.yaml`'s structure, names and
+    uniqueness across components, no value resolved (95.2).
   - Per manifest (`render.load_manifest`, which knows only its component):
     its own component's declarations, their disjointness from
     `config/images.yaml` and its settings, and the values it uses.

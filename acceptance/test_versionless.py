@@ -67,21 +67,34 @@ def run_step(action, work, env=None, path=None):
 
 # A podman stand-in for versionless-version-variable and -image-override: it
 # records its calls, has no volumes, and "runs" the help and Identity images
-# that build/install.yaml names (FAULT=oldimage: the earlier ones).
+# that build/install.yaml names. FAULT=oldimage: the earlier ones; stopped:
+# not running; lost: only the 97.x lab tags exist.
 VARIABLE_PODMAN = (
     'echo "$*" >> "$W/podman-calls"\n'
     'case "$1" in\n'
     "  volume) [[ $2 != exists ]];;\n"
+    "  image) [[ $FAULT != lost || $3 == *:97.* ]];;\n"
     "  inspect)\n"
+    '    [[ "$2 $3" == "--format {{.State.Running}} {{.ImageName}}" ]] || exit 125\n'
     '    case "$4" in\n'
     "      help-web-web) name=demo-help old=0.4.13;;\n"
     "      identity-server-app) name=demo-identity old=0.4.15;;\n"
     "      *) exit 125;;\n"
     "    esac\n"
-    '    [[ $FAULT != oldimage ]] || { echo "localhost/$name:$old"; exit 0; }\n'
-    '    grep -o "localhost/$name:[^\\" ]*" build/install.yaml | head -n 1;;\n'
+    "    running=true\n"
+    "    [[ $FAULT != stopped ]] || running=false\n"
+    '    [[ $FAULT != oldimage ]] || { echo "$running localhost/$name:$old"; exit 0; }\n'
+    '    echo "$running $(grep -o "localhost/$name:[^\\" ]*" build/install.yaml | head -n 1)";;\n'
     "esac\n"
 )
+
+
+def assert_lab_tag_removed(test, calls, tag):
+    """The lab tag is untagged by name; untag never gets the image alone."""
+    test.assertIn(f"untag {tag} {tag}", calls)
+    test.assertEqual(
+        [call for call in calls if call.startswith("untag ")], [f"untag {tag} {tag}"]
+    )
 
 
 def executable(path, text):
@@ -329,7 +342,10 @@ class VersionlessCopyTests(unittest.TestCase):
         tag = f"tag localhost/demo-help:{self.versions['help']} localhost/demo-help:97.1.0"
         self.assertIn(tag, calls)
         self.assertTrue(any(c.startswith("kube play --replace") for c in calls))
-        self.assertEqual(calls[-1], "untag localhost/demo-help:97.1.0")
+        assert_lab_tag_removed(self, calls, "localhost/demo-help:97.1.0")
+        self.assertEqual(
+            calls[-1], f"image exists localhost/demo-help:{self.versions['help']}"
+        )
         self.assertEqual((self.copy / HELP).read_text(), before)
         self.assertFalse((self.copy / "components/help/VERSION").exists())
 
@@ -364,7 +380,11 @@ class VersionlessCopyTests(unittest.TestCase):
             "localhost/demo-identity:97.2.0",
             calls,
         )
-        self.assertEqual(calls[-1], "untag localhost/demo-identity:97.2.0")
+        assert_lab_tag_removed(self, calls, "localhost/demo-identity:97.2.0")
+        self.assertEqual(
+            calls[-1],
+            f"image exists localhost/demo-identity:{self.versions['identity']}",
+        )
 
 
 class VersionlessStartupTests(unittest.TestCase):
@@ -628,8 +648,8 @@ class VersionVariableTests(unittest.TestCase):
         self.assertTrue((copy / "build/install.yaml").exists())
         calls = work / "podman-calls"
         if calls.exists():
-            self.assertEqual(
-                calls.read_text().splitlines()[-1], "untag localhost/demo-help:97.1.0"
+            assert_lab_tag_removed(
+                self, calls.read_text().splitlines(), "localhost/demo-help:97.1.0"
             )
 
     def test_the_step_passes_and_restores_the_copy(self):
@@ -651,15 +671,23 @@ class VersionVariableTests(unittest.TestCase):
             ("write", "FAIL: a refused prepare changed build/install.yaml"),
             (
                 "stale",
-                "FAIL: help-web-web runs , not localhost/demo-help:97.1.0",
+                "FAIL: help-web-web is 'true ', not running localhost/demo-help:97.1.0",
             ),
             (
                 "oldimage",
                 (
-                    "FAIL: help-web-web runs localhost/demo-help:0.4.13, "
-                    "not localhost/demo-help:97.1.0"
+                    "FAIL: help-web-web is 'true localhost/demo-help:0.4.13', "
+                    "not running localhost/demo-help:97.1.0"
                 ),
             ),
+            (
+                "stopped",
+                (
+                    "FAIL: help-web-web is 'false localhost/demo-help:97.1.0', "
+                    "not running localhost/demo-help:97.1.0"
+                ),
+            ),
+            ("lost", "FAIL: localhost/demo-help:0.4.13 is gone after the cleanup"),
         ):
             with self.subTest(fault):
                 result, copy, work = self.run_variable(fault)
@@ -710,7 +738,8 @@ class ImageOverrideTests(unittest.TestCase):
     def test_the_step_passes_and_removes_its_tag(self):
         result, calls = self.run_override()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls[-1], "untag localhost/demo-identity:97.2.0")
+        assert_lab_tag_removed(self, calls, "localhost/demo-identity:97.2.0")
+        self.assertEqual(calls[-1], "image exists localhost/demo-identity:0.4.15")
 
     def test_each_wrong_answer_fails_the_step_and_removes_its_tag(self):
         for fault, message in (
@@ -724,16 +753,29 @@ class ImageOverrideTests(unittest.TestCase):
             (
                 "oldimage",
                 (
-                    "FAIL: identity-server-app runs localhost/demo-identity:0.4.15, "
-                    "not localhost/demo-identity:97.2.0"
+                    "FAIL: identity-server-app is 'true "
+                    "localhost/demo-identity:0.4.15', not running "
+                    "localhost/demo-identity:97.2.0"
                 ),
+            ),
+            (
+                "stopped",
+                (
+                    "FAIL: identity-server-app is 'false "
+                    "localhost/demo-identity:97.2.0', not running "
+                    "localhost/demo-identity:97.2.0"
+                ),
+            ),
+            (
+                "lost",
+                "FAIL: localhost/demo-identity:0.4.15 is gone after the cleanup",
             ),
         ):
             with self.subTest(fault):
                 result, calls = self.run_override(fault)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(message, result.stdout)
-                self.assertEqual(calls[-1], "untag localhost/demo-identity:97.2.0")
+                assert_lab_tag_removed(self, calls, "localhost/demo-identity:97.2.0")
 
 
 if __name__ == "__main__":

@@ -130,18 +130,22 @@ project runs it: prebuilt images, no Git and no application sources.
   without the marker; the refused prepares leave `build/install.yaml`
   unchanged. Help's image is then tagged `97.1.0`, a version only this step
   uses, and with `LAB_HELP_VERSION=97.1.0` validate and `dev/dev.sh up` must
-  succeed and `help-web-web` must run `localhost/demo-help:97.1.0`. The
-  manifest, the missing `VERSION` and the extra tag are restored also when a
-  check fails, so the step can run again.
+  succeed and `help-web-web` must be running on `localhost/demo-help:97.1.0`
+  (`.State.Running` and `.ImageName`). The manifest, the missing `VERSION`
+  and the extra tag are restored also when a check fails, so the step can run
+  again; the tag is removed by name (`podman untag <tag> <tag>`; with the
+  image alone untag would remove every name), and the original tag must still
+  exist afterwards.
 - `03-versionless-image-override` (backlog 97.2): Identity's image is declared
   in its `component.yaml`. `./deploy.sh prepare` with
   `IDENTITY_IMAGE_OVERRIDE` holding a reference with a registry part must exit
   1 with exactly one `ERROR:` line naming the manifest and the variable,
   without the value, and leave `build/install.yaml` unchanged. Identity's
   image is then tagged `demo-identity:97.2.0`, and with that override
-  `dev/dev.sh up` must run `identity-server-app` on
+  `dev/dev.sh up` must have `identity-server-app` running on
   `localhost/demo-identity:97.2.0` (the manifest's registry once) while help
-  keeps its image. The extra tag is removed also when a check fails.
+  keeps running on its image. The extra tag is removed by name also when a
+  check fails, and Identity's original tag must still exist afterwards.
 - `03-versionless-dev-down` stops the copy's pods; the volumes stay, as after
   the plain run. `$src` is never changed, so the bundle that follows is built
   as before; the copy stays under `$base` until the next run's reset.
@@ -157,8 +161,9 @@ way in `test_dev_seed.py`. One wrong result at a time (a `VERSION`, `apps/` or
 `.git` left in the copy, a Git call, a wrong image or inspect format, a step in
 the wrong tree, a failing command, a leaked whoami log line, a refusal with
 another status or message, a shown variable value, a dev start that does
-not run the variable's version) must fail the step, and the version-variable
-step must restore the copy even then.
+not run the expected image, a stopped container, a lost original tag) must
+fail the step, and the version-variable and image-override steps must clean
+up even then.
 
 Backlog 69 WP6: the RPM delivery is verified by running the production
 manual's own commands (`acceptance/manual_run.py`), on the default fapolicyd

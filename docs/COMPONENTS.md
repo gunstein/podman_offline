@@ -1241,8 +1241,14 @@ ORDERS_WEB_IMAGE_OVERRIDE=team/orders-web:local ./dev/dev.sh up
   (`orders: image override ORDERS_WEB_IMAGE_OVERRIDE used`), because a
   leftover export changes the release. Releases do not contain
   `component.yaml`: their manifests and `images.txt` hold the resolved images.
-- An empty file, another top-level key, an invalid name or value, or a
-  link is refused by every command; delete the file to declare nothing.
+- Every command that loads the catalog refuses an empty file, another
+  top-level key, an invalid name, a value that is not text or uses another
+  placeholder, or a link, for every component; delete the file to declare
+  nothing. A value's resolved `<path>:<tag>` and an override are checked
+  where an image uses them.
+- In the manifest the name is the whole rest of the image after the
+  registry and `/` (`'@@ARTIFACTORY_2@@/@@ORDERS_WEB_IMAGE@@'`): a tag,
+  digest or other text after it is refused.
 
 ## Manifest resource kinds
 

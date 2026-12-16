@@ -1583,10 +1583,13 @@ versionless-version-variable)
     lab_version=97.1.0
     cp -p "$manifest" "$base/versionless-help.yaml"
     # The copy is restored also when a check fails, so the step can run again.
+    # untag with the image alone would remove every name, the original too.
     restore_help() {
         cp -p "$base/versionless-help.yaml" "$manifest"
         rm -f components/help/VERSION
-        podman untag "localhost/demo-help:$lab_version" 2>/dev/null || true
+        if podman image exists "localhost/demo-help:$lab_version"; then
+            podman untag "localhost/demo-help:$lab_version" "localhost/demo-help:$lab_version"
+        fi
     }
     trap restore_help EXIT
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
@@ -1622,9 +1625,14 @@ versionless-version-variable)
     podman tag "localhost/demo-help:$help_version" "localhost/demo-help:$lab_version"
     LAB_HELP_VERSION=$lab_version ./deploy.sh validate
     LAB_HELP_VERSION=$lab_version ./dev/dev.sh up
-    image=$(podman inspect --format '{{.ImageName}}' help-web-web)
-    [[ $image == "localhost/demo-help:$lab_version" ]] \
-        || { echo "FAIL: help-web-web runs $image, not localhost/demo-help:$lab_version"; exit 1; }
+    state=$(podman inspect --format '{{.State.Running}} {{.ImageName}}' help-web-web)
+    [[ $state == "true localhost/demo-help:$lab_version" ]] \
+        || { echo "FAIL: help-web-web is '$state', not running localhost/demo-help:$lab_version"; exit 1; }
+    # Cleaned up here, so a failing cleanup fails the step; the original stays.
+    trap - EXIT
+    restore_help
+    podman image exists "localhost/demo-help:$help_version" \
+        || { echo "FAIL: localhost/demo-help:$help_version is gone after the cleanup"; exit 1; }
     echo "PASS: help's VERSION @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown); set to $lab_version, dev runs localhost/demo-help:$lab_version"
     ;;
 versionless-image-override)
@@ -1634,7 +1642,12 @@ versionless-image-override)
     cd "$versionless"
     read -r help_version identity_version < "$base/versionless-images"
     lab_image="demo-identity:97.2.0"
-    remove_lab_tag() { podman untag "localhost/$lab_image" 2>/dev/null || true; }
+    # untag with the image alone would remove every name, the original too.
+    remove_lab_tag() {
+        if podman image exists "localhost/$lab_image"; then
+            podman untag "localhost/$lab_image" "localhost/$lab_image"
+        fi
+    }
     trap remove_lab_tag EXIT
     install_before=$(sha256sum build/install.yaml)
     marker=registry.example.invalid/team/lab_override_marker:1
@@ -1654,10 +1667,15 @@ versionless-image-override)
     IDENTITY_IMAGE_OVERRIDE=$lab_image ./dev/dev.sh up
     for expected in "identity-server-app localhost/$lab_image" \
         "help-web-web localhost/demo-help:$help_version"; do
-        image=$(podman inspect --format '{{.ImageName}}' "${expected%% *}")
-        [[ $image == "${expected#* }" ]] \
-            || { echo "FAIL: ${expected%% *} runs $image, not ${expected#* }"; exit 1; }
+        state=$(podman inspect --format '{{.State.Running}} {{.ImageName}}' "${expected%% *}")
+        [[ $state == "true ${expected#* }" ]] \
+            || { echo "FAIL: ${expected%% *} is '$state', not running ${expected#* }"; exit 1; }
     done
+    # Cleaned up here, so a failing cleanup fails the step; the original stays.
+    trap - EXIT
+    remove_lab_tag
+    podman image exists "localhost/demo-identity:$identity_version" \
+        || { echo "FAIL: localhost/demo-identity:$identity_version is gone after the cleanup"; exit 1; }
     echo "PASS: IDENTITY_IMAGE_OVERRIDE with a registry refused unshown; $lab_image runs localhost/$lab_image, help unchanged"
     ;;
 versionless-dev-down)

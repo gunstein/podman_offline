@@ -104,10 +104,12 @@ def image_value(root, variables, name):
 # with <NAME>_OVERRIDE. Never shipped: bundles hold the resolved references.
 COMPONENT_IMAGES = "component.yaml"
 # A relative <path>:<tag>: no registry part (the manifest gives it), a tag in
-# the last part, no digest. A first part with a dot is a registry host.
+# the last part, no digest. A first part with a dot is a registry host. A
+# path part follows the container reference grammar: its separators are
+# ".", "_", "__" or any number of "-".
+IMAGE_PATH_PART = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 RELATIVE_IMAGE = re.compile(
-    r"(?:[a-z0-9]+(?:[._-][a-z0-9]+)*/)*[a-z0-9]+(?:[._-][a-z0-9]+)*"
-    r":[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z"
+    rf"(?:{IMAGE_PATH_PART}/)*{IMAGE_PATH_PART}:[A-Za-z0-9_][A-Za-z0-9_.-]{{0,127}}\Z"
 )
 
 
@@ -282,6 +284,18 @@ def resolve_images(documents, variables, component, path, version=None, override
                     )
                 return text
 
+            # A declaration is a whole <path>:<tag>: it ends the image, right
+            # after the registry's /, so no tag or digest can follow it.
+            for match in templates.placeholders(image):
+                if match[1] in declared and (
+                    match.end() != len(image)
+                    or not image[: match.start()].endswith("/")
+                ):
+                    raise common.DeployError(
+                        f"{where}: @@{match[1]}@@ is a whole image <path>:<tag> from "
+                        f"{declarations}; write it last, after the registry and /, "
+                        f"as in '@@REGISTRY@@/@@{match[1]}@@'"
+                    )
             # One pass, as every template (templates.substitute): @@@@ is a
             # literal @@, which the reference check below then refuses.
             # A literal image gets the same reference checks (backlog 95.2).
@@ -311,7 +325,9 @@ def resolve_images(documents, variables, component, path, version=None, override
                     "host with a dot or port, or localhost, then /)"
                 )
             container["image"] = resolved
-    outside = placeholders_outside_images(documents)
+    # Every container image is resolved by now, so a name still found, also
+    # under another key called image (ConfigMap data), is outside one.
+    outside = placeholder_names(documents)
     for name in sorted(set(variables) & outside):
         raise common.DeployError(
             f"{path}: @@{name}@@ is an image variable ({IMAGE_VARIABLES}); use it "
@@ -364,16 +380,15 @@ def component_version(component):
     return text
 
 
-def placeholders_outside_images(value):
-    """Every @@NAME@@ name in the documents except in image fields."""
+def placeholder_names(value):
+    """Every @@NAME@@ name in the values of the documents."""
     found = set()
     if isinstance(value, dict):
-        for key, item in value.items():
-            if key != "image":
-                found |= placeholders_outside_images(item)
+        for item in value.values():
+            found |= placeholder_names(item)
     elif isinstance(value, list):
         for item in value:
-            found |= placeholders_outside_images(item)
+            found |= placeholder_names(item)
     elif isinstance(value, str):
         found = {match[1] for match in templates.placeholders(value)}
     return found
