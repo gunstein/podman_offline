@@ -232,7 +232,14 @@ APP1_CLIENT_IMAGE_OVERRIDE=my-directory/app1-client:dev ./dev/dev.sh up
 
 - Format: one top-level key, `images`, a map of name to nonempty text. A
   value may use only `@@COMPONENT_VERSION@@`. Registries stay in the
-  manifest, so a value never needs another variable. A structured form
+  manifest, so a value never needs another variable. A declaration, after
+  `@@COMPONENT_VERSION@@`, and an override are a relative reference
+  `<path>:<tag>`: no registry (a first path part with `.` or `:`, or
+  `localhost`, is refused, so `docker.io/team/app:1.2.3` cannot become
+  `registry.example.no/docker.io/team/app:1.2.3`), a tag in the last part, no
+  digest, no whitespace, `@@` or scheme. `render.qualified` checks only the
+  composed result, so this is a check of its own, shared by declarations
+  and overrides. A structured form
   (`{name, tag: component}`) was considered and rejected: it needs two forms
   for cases A and B.
 - Lookup without recursion: an image field's `@@NAME@@` is a
@@ -242,18 +249,25 @@ APP1_CLIENT_IMAGE_OVERRIDE=my-directory/app1-client:dev ./dev/dev.sh up
   result is then inserted like any other value: an inserted value with `@@`
   is refused (item 87) and nothing is read twice. Unused declarations are
   never resolved, so they need no version (item 89).
-- Override: if `<NAME>_OVERRIDE` is set, it replaces the declaration's text
-  (relative reference with tag); the manifest's registry stays, so nothing
-  is added twice. Only declared names are looked up. The value must be
-  nonempty and contain no `@@`. The usual reference checks then apply,
+- Override: if `<NAME>_OVERRIDE` is set, it replaces the declaration's text;
+  the manifest's registry stays, so nothing is added twice. Only declared
+  names are looked up. The value must pass the relative-reference check
+  above. The usual reference checks then apply to the composed image,
   showing the image as written, never the value. A misspelt override is not
   detected, because the environment is not scanned (rule 1). Overrides act
   only on declarations (D3), in dev and builds alike, and the build names
   each one it used (D4).
 - Reader: `render.config_layer` (duplicates and invalid YAML without values,
-  so this reader is not an item 94 case). Structure and names are checked
-  for the whole catalog, without resolving any value (95.2); values only
-  for the components a command uses.
+  so this reader is not an item 94 case). Two places, each file read once per
+  check:
+  - Once per command, with the whole catalog's structure
+    (`catalog.load_catalog`, which validate, prepare, dev, image discovery
+    and `catalog.source_descriptors` already call): every `component.yaml`'s
+    structure, names and uniqueness across components, no value resolved
+    (95.2).
+  - Per manifest (`render.load_manifest`, which knows only its component):
+    its own component's declarations, their disjointness from
+    `config/images.yaml` and its settings, and the values it uses.
 - Release: not shipped (the `build_release` allowlist already leaves it
   out). Manifests and `images/images.txt` hold the same literal references;
   the content record covers the result, so an override that changes an image
@@ -272,7 +286,7 @@ Validation (97.2; 97.1's cases are above):
 | Same name in two components | Refused, because an override is one environment name for the whole catalog |
 | `@@COMPONENT_VERSION@@` without a version | Refused as today, naming the declaration, the component and the fix |
 | Other placeholder or `@@@@` in a value | Refused: only `@@COMPONENT_VERSION@@` is allowed |
-| Invalid override (empty, `@@`, whitespace, scheme, result unqualified) | Refused, naming the variable, not its value |
+| Declaration or override not a relative `<path>:<tag>` (a registry part, no tag, a digest, empty, `@@`, whitespace, scheme) | Refused, naming the declaration or the variable, not an exported value |
 | Declaration no manifest uses | Allowed, never resolved (item 63: no unused-variable warning) |
 | A declaration used outside an `image` field | Refused as for image variables today |
 | Built component without images | Refused as today ("No images found") |
@@ -339,9 +353,9 @@ copy. 97.2, with resolved images unchanged:
 | 5 | Two components, different versions in one run | Each image and descriptor has its own | Product test |
 | 6 | Renamed product with hyphenated IDs | Same results | Harness (`test_renamed`); lab renamed |
 | 7 | 97.2: cases A–D, with and without `component.yaml` | Resolved manifests and `images.txt` equal to today's for the demo | Product test; lab matrix |
-| 8 | 97.2: an override for one image | Only that image changes, registry once; refused when invalid | Product test; lab (dev) |
+| 8 | 97.2: an override for one image | Only that image changes, registry once; refused with a registry part (`docker.io/team/app:1.2.3`), without a tag, or otherwise invalid | Product test; lab (dev) |
 | 9 | 97.2: every row of the validation table | As stated, before the first pull or publication | Product test |
-| 10 | Items 87, 89, 90, 95 regressions | Existing tests pass unchanged | Product and harness tests |
+| 10 | Items 87, 89, 90, 95 regressions | Existing product tests pass unchanged; the harness tests that assume the demo's manifest text are adapted in 97.2 with the same coverage (below) | Product and harness tests |
 | 11 | RPM | No `component.yaml`; release `VERSION` holds the value | Product test (`test_rpms.py`) |
 
 ### Tests and lab
@@ -351,8 +365,26 @@ copy. 97.2, with resolved images unchanged:
   `test_process_environment.py`, `test_template_escapes.py`,
   `test_rpms.py`, with fixtures that use other component names than the
   demo's.
-- Harness: 97.1 needs none. 97.2: `renamed_product.generate` copies
-  `component.yaml`; `test_renamed` covers it.
+- Harness:
+  - 97.1: the versionless generator (`remote.sh` `versionless-generate`) and
+    `test_versionless` gain help's `VERSION` with `@@$LAB_HELP_VERSION@@`
+    (lab step below).
+  - 97.2: `renamed_product.generate` copies `component.yaml`, and
+    `test_renamed` covers it.
+  - 97.2 moves demo image text out of the manifests, so harness assumptions
+    on that text move with it, keeping their coverage:
+    - `remote.sh` `versionless-generate` (lines 1497–1505 on `74505e9`)
+      rewrites and greps `localhost/demo-identity:@@COMPONENT_VERSION@@` in
+      Identity's manifest. Its check that the copy uses no
+      `@@COMPONENT_VERSION@@` must also read `component.yaml`, or the copy
+      fails without `VERSION`.
+    - `test_versionless`: `test_the_product_resolves_both_image_forms_in_the_copy`
+      (line 146) reads the generated Identity manifest, and
+      `test_another_component_version_user_fails_the_generation`
+      (lines 174–184) edits `demo-whoami-backend:` in app3's manifest.
+    - A search of `acceptance/` for `demo-identity` and `demo-whoami` on
+      `74505e9` found no other dependence on manifest text; the other hits
+      check resolved or running images, which 97.2 leaves unchanged.
 - Lab:
   - 97.1: extend the normal scenario's `03-versionless-*` copy, giving help
     `VERSION` = `@@$LAB_HELP_VERSION@@`, checking it unset (refused), then
