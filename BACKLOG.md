@@ -56,9 +56,10 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 97. Declarative component images and external component versions
 
-Status: **proposed, not decided; analysis only** (requested by the product
-owner, 2026-12-16; code map against `main` at `74505e9`). Nothing is
-implemented. Labels below: *exists* (in the code on `74505e9`), *decided*
+Status: **97.1 decided, not implemented; 97.2 waits for D2** (requested by
+the product owner, 2026-12-16; code map against `main` at `74505e9`; the
+product owner accepted the recommendations the same day: D1, D3, D4 and D5
+below). Nothing is implemented. Labels below: *exists* (in the code on `74505e9`), *decided*
 (the product owner's requirements), *proposed* (this analysis), *open*
 (a product owner decision, listed at the end).
 
@@ -170,7 +171,7 @@ images that must be overridable one at a time (G2).**
 | `components/<id>/config.defaults.yaml` | Install-time defaults (unchanged; never images) |
 | `components/<id>/manifests/` | Where each image is used; registry from `config/images.yaml` |
 
-#### 97.1 External component versions (proposed)
+#### 97.1 External component versions (decided, D1)
 
 `VERSION` may hold exactly one `@@$NAME@@` instead of a version:
 
@@ -199,7 +200,7 @@ build-images and the build agree:
 | Unintended variables in build environments | Only the named variable is read |
 | Effective version | Used for `@@COMPONENT_VERSION@@`, dependency ranges, descriptor, RPM, release `VERSION` and `<component>_version.txt` as today (the release `VERSION` holds the value, never the reference) |
 
-The product owner's variant (open, D1): a derived name `<ID>_VERSION`
+The variant not chosen (D1): a derived name `<ID>_VERSION`
 (`login-service` → `LOGIN_SERVICE_VERSION`; component IDs have no `_`, so
 the mapping is unique) between `--version` and `VERSION`. Its costs: every
 component's name is read whether or not a file refers to it, which breaks
@@ -209,7 +210,7 @@ shell cannot export. It adds a third source and a priority rule. An empty
 variable would need a rule (empty means unset, or refused). It needs no
 `VERSION` file, which the recommendation does need (one line).
 
-#### 97.2 Named images and single-image overrides (proposed; only if G2 is confirmed, D2)
+#### 97.2 Named images and single-image overrides (proposed; only if G2 is confirmed, D2; D3–D5 decided)
 
 ```yaml
 # components/app1/component.yaml
@@ -245,9 +246,9 @@ APP1_CLIENT_IMAGE_OVERRIDE=my-directory/app1-client:dev ./dev/dev.sh up
   is added twice. Only declared names are looked up. The value must be
   nonempty and contain no `@@`. The usual reference checks then apply,
   showing the image as written, never the value. A misspelt override is not
-  detected, because the environment is not scanned (rule 1). Whether
-  overrides also act on `config/images.yaml` variables, and on production
-  builds, is D3 and D4.
+  detected, because the environment is not scanned (rule 1). Overrides act
+  only on declarations (D3), in dev and builds alike, and the build names
+  each one it used (D4).
 - Reader: `render.config_layer` (duplicates and invalid YAML without values,
   so this reader is not an item 94 case). Structure and names are checked
   for the whole catalog, without resolving any value (95.2); values only
@@ -369,7 +370,7 @@ copy. 97.2, with resolved images unchanged:
    lines in `render.component_version`, 100 lines of tests, documentation
    (`docs/COMPONENTS.md` versions and environment tables, the review
    guide's version contract). Nothing removed here.
-2. **97.2** (only after D2–D5): about 100–150 lines in `render.py`, 250–350
+2. **97.2** (only after D2): about 100–150 lines in `render.py`, 250–350
    lines of tests, two demo `component.yaml` files, about four manifest
    lines, one line fewer in `config/images.yaml`, one line in the renamed
    generator, documentation.
@@ -382,22 +383,21 @@ offline copy loses one Bash file per component and the version and override
 logic. 97.1 alone is simpler overall; 97.2 adds a mechanism here to remove
 one offline.
 
-### Open decisions (product owner)
+### Decisions (product owner, 2026-12-16)
 
-- **D1** External version: `@@$NAME@@` in `VERSION` (recommended), or derived
-  `<ID>_VERSION` between `--version` and `VERSION`.
-- **D2** Is a single-image override with a default a current requirement
-  here (who uses it, and is dev enough)? If not, 97.2 is dropped and
-  `component.yaml` is not added.
-- **D3** Do overrides apply only to `component.yaml` declarations
-  (recommended: `config/images.yaml` values already have `@@$NAME@@`), or to
-  every image variable?
-- **D4** Do overrides act in production builds too? Recommended: the same
-  rule everywhere, with `./build-bundle.sh` naming each override it used.
-  Otherwise dev only, because a leftover export can change a delivered image.
-- **D5** Does `@@COMPONENT_VERSION@@` stay allowed directly in manifests
-  next to `component.yaml`? Recommended: yes, so a component with one own
-  image needs no extra file. That leaves two ways to write case A.
+- **D1, decided:** an external version is `@@$NAME@@` in `VERSION` (97.1);
+  no derived `<ID>_VERSION`.
+- **D2, open:** is a single-image override with a default a current
+  requirement here (who uses it, and is dev enough)? If not, 97.2 is dropped
+  and `component.yaml` is not added. D3–D5 apply only if 97.2 is done.
+- **D3, decided:** overrides apply only to `component.yaml` declarations;
+  `config/images.yaml` values keep `@@$NAME@@`.
+- **D4, decided:** overrides follow the same rule in dev and in production
+  builds; `./build-bundle.sh` names each override it used (a leftover export
+  must be visible).
+- **D5, decided:** `@@COMPONENT_VERSION@@` stays allowed directly in
+  manifests, so a component with one own image needs no extra file; case A
+  can be written two ways.
 
 ## 96. fapolicyd ld_so denials from subject cache slot collisions above PID `subj_cache_size`
 
