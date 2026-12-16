@@ -56,12 +56,13 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 97. Declarative component images and external component versions
 
-Status: **97.1 decided, not implemented; 97.2 waits for D2** (requested by
-the product owner, 2026-12-16; code map against `main` at `74505e9`; the
-product owner accepted the recommendations the same day: D1, D3, D4 and D5
-below). Nothing is implemented. Labels below: *exists* (in the code on `74505e9`), *decided*
-(the product owner's requirements), *proposed* (this analysis), *open*
-(a product owner decision, listed at the end).
+Status: **decided, not implemented** (requested by the product owner,
+2026-12-16; code map against `main` at `74505e9`; the product owner accepted
+the recommendations D1, D3, D4 and D5 and confirmed the single-image
+override (D2) the same day). Nothing is implemented. Labels below: *exists*
+(in the code on `74505e9`), *decided* (the product owner's requirements and
+the decisions at the end) and *proposed* (this analysis, accepted with
+those decisions).
 
 ### Need
 
@@ -141,7 +142,7 @@ The gaps are therefore:
 
 | | 1: offline only | 2: `component.yaml` as proposed | 3: `config/images.yaml` extended | **R: recommended** |
 | --- | --- | --- | --- | --- |
-| Summary | No change here; offline converts YAML to exports itself | Optional file with named image declarations, `@@COMPONENT_VERSION@@` in them, `<NAME>_OVERRIDE`, version from `<ID>_VERSION` | `@@COMPONENT_VERSION@@` allowed in values, `<NAME>_OVERRIDE` | 97.1 below; 97.2 (a narrow `component.yaml`) only if G2 is confirmed |
+| Summary | No change here; offline converts YAML to exports itself | Optional file with named image declarations, `@@COMPONENT_VERSION@@` in them, `<NAME>_OVERRIDE`, version from `<ID>_VERSION` | `@@COMPONENT_VERSION@@` allowed in values, `<NAME>_OVERRIDE` | 97.1 below; 97.2 (a narrow `component.yaml`) for G2 (confirmed, D2) |
 | Files a developer reads for one image | manifest + offline YAML + offline script | manifest, `component.yaml`, `config/images.yaml` | manifest, `config/images.yaml` | 97.1: manifest (+ `config/images.yaml` for registries); 97.2 adds `component.yaml` only for named images |
 | Places per value | Duplicated in local tooling | One | One, but component-owned names in a shared file | One |
 | New code here | None | Most: reader, scope, second variable source, two version sources | Small, but `@@COMPONENT_VERSION@@` in a shared value means the version of whichever component uses it | 97.1: about 25 lines; 97.2: about 100–150 |
@@ -210,7 +211,7 @@ shell cannot export. It adds a third source and a priority rule. An empty
 variable would need a rule (empty means unset, or refused). It needs no
 `VERSION` file, which the recommendation does need (one line).
 
-#### 97.2 Named images and single-image overrides (proposed; only if G2 is confirmed, D2; D3–D5 decided)
+#### 97.2 Named images and single-image overrides (decided, D2–D5)
 
 ```yaml
 # components/app1/component.yaml
@@ -370,7 +371,7 @@ copy. 97.2, with resolved images unchanged:
    lines in `render.component_version`, 100 lines of tests, documentation
    (`docs/COMPONENTS.md` versions and environment tables, the review
    guide's version contract). Nothing removed here.
-2. **97.2** (only after D2): about 100–150 lines in `render.py`, 250–350
+2. **97.2** (after 97.1): about 100–150 lines in `render.py`, 250–350
    lines of tests, two demo `component.yaml` files, about four manifest
    lines, one line fewer in `config/images.yaml`, one line in the renamed
    generator, documentation.
@@ -387,9 +388,8 @@ one offline.
 
 - **D1, decided:** an external version is `@@$NAME@@` in `VERSION` (97.1);
   no derived `<ID>_VERSION`.
-- **D2, open:** is a single-image override with a default a current
-  requirement here (who uses it, and is dev enough)? If not, 97.2 is dropped
-  and `component.yaml` is not added. D3–D5 apply only if 97.2 is done.
+- **D2, decided:** a single-image override with a default is a current
+  requirement here, so 97.2 and its optional `component.yaml` are done.
 - **D3, decided:** overrides apply only to `component.yaml` declarations;
   `config/images.yaml` values keep `@@$NAME@@`.
 - **D4, decided:** overrides follow the same rule in dev and in production
