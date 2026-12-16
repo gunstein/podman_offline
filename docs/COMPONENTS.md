@@ -123,9 +123,10 @@ version such as `1.2.3` or `1.2.1-rc.2`; `version_file` is not accepted in
 `bundles.yaml`. The file may instead hold exactly one `@@$NAME@@`, for example
 `@@$ORDERS_VERSION@@`, when a tool such as MinVer exports the version: the
 named [environment variable](#environment-variables-name) must then hold one
-valid version wherever the file is used (backlog 97.1). Only that variable is
-read, and neither it nor its value is shown; an unset or invalid variable is
-refused like an invalid file, with no fallback. Any other form, such as
+valid version wherever the file is used (backlog 97.1). Only the named
+variable is read. An unset or invalid variable is refused like an invalid
+file, with no fallback; the message names the variable and the `VERSION`
+file, never the value. Any other form, such as
 `1.2.@@$PATCH@@`, is refused.
 The file is needed only where the version is used (backlog 89): by a
 production build without `--version` for that component when it builds it

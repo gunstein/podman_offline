@@ -124,12 +124,14 @@ project runs it: prebuilt images, no Git and no application sources.
   `@@COMPONENT_VERSION@@` back in help's manifest and writes
   `components/help/VERSION` as `@@$LAB_HELP_VERSION@@`. With the variable
   unset, and then holding a marker that is no version, `./deploy.sh validate`
-  and `prepare` must each exit 1 with `ERROR:`, the manifest, component help,
-  the `VERSION` path and the variable's problem, without a traceback or the
-  marker; the refused prepares leave `build/install.yaml` unchanged. With
-  `LAB_HELP_VERSION` set to help's version, validate and prepare succeed and
-  the new `build/install.yaml` runs `localhost/demo-help:<version>`. The
-  manifest is restored and `VERSION` removed afterwards.
+  and `prepare` must each exit 1 with exactly one `ERROR:` line naming the
+  manifest, component help, the `VERSION` path and the variable's problem,
+  without the marker; the refused prepares leave `build/install.yaml`
+  unchanged. Help's image is then tagged `97.1.0`, a version only this step
+  uses, and with `LAB_HELP_VERSION=97.1.0` validate and `dev/dev.sh up` must
+  succeed and `help-web-web` must run `localhost/demo-help:97.1.0`. The
+  manifest, the missing `VERSION` and the extra tag are restored also when a
+  check fails, so the step can run again.
 - `03-versionless-dev-down` stops the copy's pods; the volumes stay, as after
   the plain run. `$src` is never changed, so the bundle that follows is built
   as before; the copy stays under `$base` until the next run's reset.
@@ -144,8 +146,9 @@ against stand-ins that record where they ran (and, for the smoke tests,
 way in `test_dev_seed.py`. One wrong result at a time (a `VERSION`, `apps/` or
 `.git` left in the copy, a Git call, a wrong image or inspect format, a step in
 the wrong tree, a failing command, a leaked whoami log line, a refusal with
-another status or message, a shown variable value, a prepare that did not
-write the version) must fail the step.
+another status or message, a shown variable value, a dev start that does
+not run the variable's version) must fail the step, and the version-variable
+step must restore the copy even then.
 
 Backlog 69 WP6: the RPM delivery is verified by running the production
 manual's own commands (`acceptance/manual_run.py`), on the default fapolicyd

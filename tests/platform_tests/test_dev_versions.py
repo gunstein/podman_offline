@@ -357,6 +357,16 @@ class DevVersionTests(ProductFixture):
             assert stream is not None
             return stream.read().decode()
 
+    def bundled_manifests(self, archive):
+        with tarfile.open(str(archive)) as tar:
+            texts = []
+            for member in tar.getmembers():
+                if "/manifests/" in member.name and member.isfile():
+                    stream = tar.extractfile(member)
+                    assert stream is not None
+                    texts.append(stream.read().decode())
+            return "".join(texts)
+
     def feeds_follow_their_version(self):
         """feeds' image uses @@COMPONENT_VERSION@@; its VERSION names FEEDS_VERSION."""
         manifest = self.source / "components/feeds/manifests/10-resources.yaml"
@@ -406,6 +416,8 @@ class DevVersionTests(ProductFixture):
                         check=False,
                     )
                     self.assertEqual(result.returncode, 1, result.stderr)
+                    # One ERROR line and nothing else, on either stream.
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                     self.assertTrue(result.stderr.startswith("ERROR: "), result.stderr)
                     self.assertIn(
                         f"{manifest}: container 'main' of component feeds uses "
@@ -413,7 +425,7 @@ class DevVersionTests(ProductFixture):
                         result.stderr,
                     )
                     self.assertIn(message, result.stderr)
-                    self.assertNotIn("PRIVATE-MARKER-97", result.stderr)
+                    self.assertNotIn("PRIVATE-MARKER-97", result.stderr + result.stdout)
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertFalse((self.source / "build/install.yaml").exists())
 
@@ -445,6 +457,18 @@ class DevVersionTests(ProductFixture):
         """Built components and direct dependencies; --version wins and is never fallen back from."""
         self.version("login-service").write_text("@@$LOGIN_VERSION@@\n")
         self.version("orders").write_text("@@$ORDERS_VERSION@@\n")
+        # Both images follow their own component's version.
+        for name, image in (
+            ("login-service", "localhost/login"),
+            ("orders", "localhost/shop-app"),
+        ):
+            for manifest in (self.source / "components" / name / "manifests").glob(
+                "*.yaml"
+            ):
+                text = manifest.read_text()
+                manifest.write_text(
+                    text.replace(image + ":1", image + ":@@COMPONENT_VERSION@@")
+                )
         # Unset for a direct dependency of orders: refused before any output.
         with mock.patch.object(
             common, "ENVIRON", {"ORDERS_VERSION": "1.4.0"}
@@ -484,6 +508,12 @@ class DevVersionTests(ProductFixture):
             {"min": "2.1.0-rc.3", "before": "3.0.0"},
         )
         login = descriptors["login-service"]
+        for archive, image in (
+            (login, "localhost/login:2.1.0-rc.3"),
+            (descriptors["orders"], "localhost/shop-app:1.4.0"),
+        ):
+            self.assertIn(image, self.bundled_text(archive, "/images.txt").splitlines())
+            self.assertIn("image: " + image, self.bundled_manifests(archive))
         self.assertEqual(self.bundled_descriptor(login)["version"], "2.1.0-rc.3")
         root = f"{self.product_name}-login-service-2.1.0-rc.3-2/"
         self.assertEqual(self.bundled_text(login, root + "VERSION"), "2.1.0-rc.3\n")

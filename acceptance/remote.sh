@@ -1575,18 +1575,27 @@ versionless-refusal)
 versionless-version-variable)
     # Backlog 97.1: help's VERSION names an exported variable (@@$NAME@@), as
     # an offline copy with MinVer has it. Unset or invalid, validate and
-    # prepare refuse it without showing the value; set, they use it.
+    # prepare refuse it without showing the value; set to a version only this
+    # step uses, dev runs help's image under that tag.
     cd "$versionless"
     manifest=components/help/manifests/70-help.yaml
     read -r help_version _ < "$base/versionless-images"
+    lab_version=97.1.0
     cp -p "$manifest" "$base/versionless-help.yaml"
+    # The copy is restored also when a check fails, so the step can run again.
+    restore_help() {
+        cp -p "$base/versionless-help.yaml" "$manifest"
+        rm -f components/help/VERSION
+        podman untag "localhost/demo-help:$lab_version" 2>/dev/null || true
+    }
+    trap restore_help EXIT
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
     grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
     test ! -e components/help/VERSION
     # shellcheck disable=SC2016 # the literal reference, not its value
     echo '@@$LAB_HELP_VERSION@@' > components/help/VERSION
     install_before=$(sha256sum build/install.yaml)
-    marker=lab-version-marker-97
+    marker=lab_version_marker_97
     for value in unset "$marker"; do
         for command in validate prepare; do
             status=0
@@ -1599,23 +1608,24 @@ versionless-version-variable)
             fi
             printf '%s\n' "$output"
             [[ $status == 1 ]] || { echo "FAIL: ./deploy.sh $command ($value) exited $status, not 1"; exit 1; }
-            for part in 'ERROR: ' "$manifest" 'of component help' components/help/VERSION "$expected"; do
+            [[ $output == ERROR:* && $output != *$'\n'* ]] \
+                || { echo "FAIL: ./deploy.sh $command ($value) did not print exactly one ERROR line"; exit 1; }
+            for part in "$manifest" 'of component help' components/help/VERSION "$expected"; do
                 [[ $output == *"$part"* ]] || { echo "FAIL: ./deploy.sh $command ($value) does not say: $part"; exit 1; }
             done
-            if [[ $output == *Traceback* ]]; then echo "FAIL: ./deploy.sh $command ($value) shows a traceback"; exit 1; fi
             if [[ $output == *"$marker"* ]]; then echo "FAIL: ./deploy.sh $command shows the variable's value"; exit 1; fi
         done
     done
     [[ $(sha256sum build/install.yaml) == "$install_before" ]] \
         || { echo 'FAIL: a refused prepare changed build/install.yaml'; exit 1; }
-    rm build/install.yaml
-    LAB_HELP_VERSION=$help_version ./deploy.sh validate
-    LAB_HELP_VERSION=$help_version ./deploy.sh prepare
-    grep -q "image: localhost/demo-help:$help_version\$" build/install.yaml \
-        || { echo "FAIL: build/install.yaml does not run localhost/demo-help:$help_version"; exit 1; }
-    rm components/help/VERSION
-    cp -p "$base/versionless-help.yaml" "$manifest"
-    echo "PASS: help's VERSION @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown), resolved to $help_version once set"
+    # The image help already runs, under a tag that only the variable names.
+    podman tag "localhost/demo-help:$help_version" "localhost/demo-help:$lab_version"
+    LAB_HELP_VERSION=$lab_version ./deploy.sh validate
+    LAB_HELP_VERSION=$lab_version ./dev/dev.sh up
+    image=$(podman inspect --format '{{.ImageName}}' help-web-web)
+    [[ $image == "localhost/demo-help:$lab_version" ]] \
+        || { echo "FAIL: help-web-web runs $image, not localhost/demo-help:$lab_version"; exit 1; }
+    echo "PASS: help's VERSION @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown); set to $lab_version, dev runs localhost/demo-help:$lab_version"
     ;;
 versionless-dev-down)
     cd "$versionless"
