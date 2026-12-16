@@ -116,9 +116,9 @@ RELATIVE_IMAGE = re.compile(
 def image_declarations(component):
     """components/<id>/component.yaml's images, {NAME: text} as written; {} without it.
 
-    Only its structure is checked here (catalog.load_catalog reads every
-    component's file once per command); a value is resolved only when an
-    image uses it (resolve_images).
+    Only its structure is checked here (catalog.load_catalog checks each
+    component's file whenever the catalog is loaded); a value is resolved
+    only when an image uses it (resolve_images).
     """
     path = component / COMPONENT_IMAGES
     if path.is_symlink():
@@ -328,6 +328,11 @@ def resolve_images(documents, variables, component, path, version=None, override
     # Every container image is resolved by now, so a name still found, also
     # under another key called image (ConfigMap data), is outside one.
     outside = placeholder_names(documents)
+    if outside & (set(variables) | set(declared)):
+        # A malformed Pod leaves its images unresolved: its shape is the
+        # finding, as the later checks would report it, not the placeholder.
+        for _, spec in pod_specs(documents, str(path)):
+            containers(spec)
     for name in sorted(set(variables) & outside):
         raise common.DeployError(
             f"{path}: @@{name}@@ is an image variable ({IMAGE_VARIABLES}); use it "

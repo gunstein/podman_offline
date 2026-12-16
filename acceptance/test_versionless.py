@@ -68,12 +68,15 @@ def run_step(action, work, env=None, path=None):
 # A podman stand-in for versionless-version-variable and -image-override: it
 # records its calls, has no volumes, and "runs" the help and Identity images
 # that build/install.yaml names. FAULT=oldimage: the earlier ones; stopped:
-# not running; lost: only the 97.x lab tags exist.
+# not running; lost: only the 97.x lab tags exist; storage: image exists
+# fails (125) for a lab tag.
 VARIABLE_PODMAN = (
     'echo "$*" >> "$W/podman-calls"\n'
     'case "$1" in\n'
     "  volume) [[ $2 != exists ]];;\n"
-    "  image) [[ $FAULT != lost || $3 == *:97.* ]];;\n"
+    "  image)\n"
+    "    [[ $FAULT != storage || $3 != *:97.* ]] || exit 125\n"
+    "    [[ $FAULT != lost || $3 == *:97.* ]];;\n"
     "  inspect)\n"
     '    [[ "$2 $3" == "--format {{.State.Running}} {{.ImageName}}" ]] || exit 125\n'
     '    case "$4" in\n'
@@ -695,6 +698,17 @@ class VersionVariableTests(unittest.TestCase):
                 self.assertIn(message, result.stdout)
                 self.assert_restored(copy, work)
 
+    def test_a_storage_error_is_no_missing_tag(self):
+        """image exists exiting 125 fails the step instead of skipping the untag."""
+        result, copy, _ = self.run_variable("storage")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "FAIL: podman image exists localhost/demo-help:97.1.0 exited 125",
+            result.stdout,
+        )
+        self.assertNotIn("PASS:", result.stdout)
+        self.assertFalse((copy / "components/help/VERSION").exists())
+
 
 class ImageOverrideTests(unittest.TestCase):
     """versionless-image-override against stand-ins, one fault at a time."""
@@ -776,6 +790,17 @@ class ImageOverrideTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(message, result.stdout)
                 assert_lab_tag_removed(self, calls, "localhost/demo-identity:97.2.0")
+
+    def test_a_storage_error_is_no_missing_tag(self):
+        """image exists exiting 125 fails the step instead of skipping the untag."""
+        result, calls = self.run_override("storage")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "FAIL: podman image exists localhost/demo-identity:97.2.0 exited 125",
+            result.stdout,
+        )
+        self.assertNotIn("PASS:", result.stdout)
+        self.assertFalse([call for call in calls if call.startswith("untag ")])
 
 
 if __name__ == "__main__":

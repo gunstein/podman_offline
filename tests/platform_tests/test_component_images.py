@@ -352,6 +352,20 @@ class ComponentImageTests(ProductFixture):
             catalog_too=False,
         )
 
+    def test_a_malformed_pod_is_reported_as_such(self):
+        """Its images stay unresolved; the shape is the finding, not the name."""
+        for image in (
+            "@@ARTIFACTORY_2@@/@@WEB_IMAGE@@",
+            "@@ARTIFACTORY_1@@/x:@@POSTGRES_VER@@",
+        ):
+            with self.subTest(image=image):
+                document = pod("web-server", image)
+                document["spec"]["containers"] = document["spec"]["containers"][0]
+                self.web_manifest.write_text(yaml.safe_dump(document))
+                with self.assertRaises(common.DeployError) as caught:
+                    rendering.load_manifest(self.web_manifest)
+                self.assertEqual(str(caught.exception), "containers must be a list")
+
     def test_an_unknown_name_names_both_sources(self):
         self.web_manifest.write_text(
             yaml.safe_dump(web_pod("@@ARTIFACTORY_2@@/@@WEB_IMAGES@@"))

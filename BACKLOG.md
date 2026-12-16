@@ -54,6 +54,28 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 98. Check composed image references and manifest keys before a build
+
+Status: **open** (found in the review of item 97.2, 2026-12-16; both
+behaviours predate 97.2 and are reproduced on `d22596c`).
+
+- **Composed references.** `render.resolve_images` checks a resolved image
+  only for `@@`, whitespace, a URL scheme and `render.qualified` (a registry
+  host, then `/`). A registry variable ending in `/`, such as
+  `REGISTRY: registry.example.no/docker/` with
+  `'@@REGISTRY@@/@@WEB_IMAGE@@'`, gives `registry.example.no/docker//team/web:1.4.0`,
+  which validate, prepare and a build accept; Podman refuses it only at
+  pull or start, possibly after earlier components were pulled.
+- **Placeholders in keys.** `render.placeholder_names` reads values, not
+  keys, and `render.check_key` runs only when a manifest is rendered. A
+  ConfigMap key `'@@WEB_IMAGE@@': example` is refused by validate and
+  prepare, but `./build-bundle.sh` ships it unchanged.
+- Scope when picked up: decide how far a composed reference is checked (one
+  shared check for the whole reference, not a general parser), and whether
+  a build runs the manifest key checks before any pull. Product tests for
+  both cases; no lab step is needed unless the decision changes a dev or
+  install path.
+
 ## 97. Declarative component images and external component versions
 
 Status: **implemented, not lab-verified** (requested by the product owner,

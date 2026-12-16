@@ -161,7 +161,8 @@ way in `test_dev_seed.py`. One wrong result at a time (a `VERSION`, `apps/` or
 `.git` left in the copy, a Git call, a wrong image or inspect format, a step in
 the wrong tree, a failing command, a leaked whoami log line, a refusal with
 another status or message, a shown variable value, a dev start that does
-not run the expected image, a stopped container, a lost original tag) must
+not run the expected image, a stopped container, a lost original tag, a
+failing `podman image exists` (exit 125) at the cleanup) must
 fail the step, and the version-variable and image-override steps must clean
 up even then.
 

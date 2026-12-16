@@ -1584,12 +1584,17 @@ versionless-version-variable)
     cp -p "$manifest" "$base/versionless-help.yaml"
     # The copy is restored also when a check fails, so the step can run again.
     # untag with the image alone would remove every name, the original too.
+    # image exists: 0 found, 1 not found, anything else a storage error.
     restore_help() {
         cp -p "$base/versionless-help.yaml" "$manifest"
         rm -f components/help/VERSION
-        if podman image exists "localhost/demo-help:$lab_version"; then
-            podman untag "localhost/demo-help:$lab_version" "localhost/demo-help:$lab_version"
-        fi
+        local tag="localhost/demo-help:$lab_version" status=0
+        podman image exists "$tag" || status=$?
+        case $status in
+            0) podman untag "$tag" "$tag" ;;
+            1) ;;
+            *) echo "FAIL: podman image exists $tag exited $status"; return 1 ;;
+        esac
     }
     trap restore_help EXIT
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
@@ -1643,10 +1648,15 @@ versionless-image-override)
     read -r help_version identity_version < "$base/versionless-images"
     lab_image="demo-identity:97.2.0"
     # untag with the image alone would remove every name, the original too.
+    # image exists: 0 found, 1 not found, anything else a storage error.
     remove_lab_tag() {
-        if podman image exists "localhost/$lab_image"; then
-            podman untag "localhost/$lab_image" "localhost/$lab_image"
-        fi
+        local tag="localhost/$lab_image" status=0
+        podman image exists "$tag" || status=$?
+        case $status in
+            0) podman untag "$tag" "$tag" ;;
+            1) ;;
+            *) echo "FAIL: podman image exists $tag exited $status"; return 1 ;;
+        esac
     }
     trap remove_lab_tag EXIT
     install_before=$(sha256sum build/install.yaml)
