@@ -32,35 +32,30 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--identity-only` | `identity-2a87271-r3` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-2a87271-r3` | 61 | CLEAN PASS |
-| normal | `normal-2a87271-r3` | 132 | CLEAN PASS |
-| `--first-app app2` | `app2-2a87271-r3` | 118 | CLEAN PASS |
-| `--help-only` | `help-2a87271-r3` | 46 | CLEAN PASS |
-| `--platform-help-only` | `platform-help-2a87271-r3` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-2a87271-r3` | 56 | CLEAN PASS |
+| `--identity-only` | `identity-9a8d241` | 58 | CLEAN PASS |
+| `--whoami` | `whoami-9a8d241` | 61 | CLEAN PASS |
+| normal | `normal-9a8d241` | 134 | CLEAN PASS |
+| `--first-app app2` | `app2-9a8d241` | 118 | CLEAN PASS |
+| `--help-only` | `help-9a8d241` | 46 | CLEAN PASS |
+| `--platform-help-only` | `platform-help-9a8d241` | 25 | CLEAN PASS |
+| `--renamed-product` | `renamed-9a8d241` | 56 | CLEAN PASS |
 
 All ten runs of the matrix (these seven, `--status-retry` and both
-`--rpm-manual` runs below) are on `2a87271` (branch
-`claude/charming-fermat-7icb06`, backlog 95.1–95.3 and the lab fix of
-95.3's install order; merged to `main` as `6b5b149` with the same tree),
-reported 2026-12-15, clean detached checkout, run one after the other, each
-after the harness's reset. Oracle Linux Server 9.8 and Podman 5.8.2 in every
-run's report; no failed or skipped step. Every step count equals the
-previous run of the same scenario (on `92893e4`). Three earlier attempts at
-the matrix for backlog 95 were not CLEAN PASS and are not counted:
-`identity-ca5388b` stopped at `07-registry-offline` (the harness reopened
-the copied `images.tar` as the runtime account; fixed in `fcd1680`),
-`normal-fcd1680` stopped at `09-launch-audit-crash` on a fapolicyd denial
-that backlog 95 did not cause ([backlog 96](../BACKLOG.md#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size)),
-and `renamed-fcd1680-r2` stopped at `06-install-inventory` because the
-harness installed the renamed delivery in alphabetical order (fixed in
-`2a87271`, below). For these runs each `REPORT.md` (verdict, steps, OS and
-Podman versions) and the fapolicyd lines of `11-prod-audit` were collected,
-not the other step logs: where a section below quotes a step's output, the
-quote is what the step asserts (it fails otherwise) or is marked with the
-earlier run whose log it comes from, and is not evidence for `2a87271`.
-Local checks on `2a87271`: see [Backlog 95](#backlog-95-in-all-ten-runs-on-2a87271).
+`--rpm-manual` runs below) are on `9a8d241` (branch
+`claude/charming-fermat-7icb06`, backlog 97.1 and 97.2 with their review
+fixes; not merged to `main`), reported 2026-12-16, clean detached checkout,
+run one after the other, each after the harness's reset. Oracle Linux
+Server 9.8 and Podman 5.8.2 in every run's report; no failed or skipped
+step, and no earlier attempt on this commit. Every step count equals the
+previous run of the same scenario (on `2a87271`) except normal, which has
+backlog 97's two new steps (132 before). For these runs each `REPORT.md`
+(verdict, steps, OS and Podman versions), the fapolicyd lines of
+`11-prod-audit` and the logs of normal's two backlog 97 steps were
+collected, not the other step logs: where a section below quotes a step's
+output, the quote is what the step asserts (it fails otherwise) or is
+marked with the earlier run whose log it comes from, and is not evidence
+for `9a8d241`. Local checks on `9a8d241`: see
+[Backlog 97](#backlog-97-in-normal-9a8d241).
 
 The steps these runs share with the previous batch ran unchanged and passed
 again; what each of them shows is described with the steps in
@@ -87,18 +82,18 @@ Not covered by the lab (product and harness tests only):
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--status-retry` | `status-retry-2a87271-r3` | 119 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-2a87271-r3` | 63 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-2a87271-r3` | 64 | CLEAN PASS |
+| `--status-retry` | `status-retry-9a8d241` | 119 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-9a8d241` | 63 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-9a8d241` | 64 | CLEAN PASS |
 
-All on `2a87271`, same OS and Podman as above. The `--host-setup` scenario
+All on `9a8d241`, same OS and Podman as above. The `--host-setup` scenario
 was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
 `docs/PRODUCTION-INSTALL.md` (P1 with fapolicyd as the lab VM has it, P2
 with `strict_fapolicyd: true`; P2 has one extra step, `06-fapolicyd-p2`).
 The tools and the manual are unchanged since `b296b84`; the observations in
 the rest of this paragraph come from the step logs of `rpm-manual-b296b84`
 and `rpm-manual-p2-b296b84` (git history), whose steps all passed again on
-`2a87271`. Both published and installed `myproduct-tools-0.3.9-1` (`rpm -q` after the
+`9a8d241`. Both published and installed `myproduct-tools-0.3.9-1` (`rpm -q` after the
 reinstall step `10-manual-tools-version`); both passed "no FANOTIFY/AVC
 events since run start" in the audit step, the release-protection probe, the
 erase guard, upgrade with an interruption and a resume in a new login, the
@@ -125,31 +120,33 @@ passed):
 
 | Run | Subject evictions | Early subject cache evictions | Max queue depth |
 | --- | ---: | ---: | ---: |
-| `normal-2a87271-r3` | 1289 | 3 | 13 |
-| `status-retry-2a87271-r3` | 1208 | 2 | 15 |
-| `app2-2a87271-r3` | 1301 | 1 | 14 |
-| `identity-2a87271-r3` | 1109 | 0 | 14 |
-| `whoami-2a87271-r3` | 664 | 0 | 11 |
-| `renamed-2a87271-r3` | 807 | 0 | 15 |
-| `help-2a87271-r3` | 658 | 0 | 15 |
-| `rpm-manual-2a87271-r3` | 460 | 0 | 13 |
-| `rpm-manual-p2-2a87271-r3` | 460 | 0 | 16 |
-| `platform-help-2a87271-r3` | 265 | 0 | 14 |
+| `normal-9a8d241` | 1264 | 2 | 14 |
+| `identity-9a8d241` | 1099 | 1 | 16 |
+| `status-retry-9a8d241` | 1335 | 1 | 14 |
+| `app2-9a8d241` | 1295 | 0 | 16 |
+| `renamed-9a8d241` | 832 | 0 | 14 |
+| `whoami-9a8d241` | 664 | 0 | 13 |
+| `help-9a8d241` | 658 | 0 | 15 |
+| `rpm-manual-9a8d241` | 460 | 0 | 15 |
+| `rpm-manual-p2-9a8d241` | 460 | 0 | 16 |
+| `platform-help-9a8d241` | 265 | 0 | 14 |
 
-Early evictions occurred only in the three runs with the full step 09
-(stop, start, restart, crash, hang, reboot), and none of the six led to a
-denial. The PIDs reached are not recorded; the `q_size` and slot lines are
-in the step logs but were not collected for this file. What this
-means for item 96 is in its backlog entry; it does not show that the
-denial in `normal-fcd1680` cannot recur.
+Four early evictions in three runs, none of which led to a denial. Two of
+the runs have the full step 09 (stop, start, restart, crash, hang, reboot);
+`--identity-only` has not, so early evictions are not limited to step 09.
+`--first-app app2`, which has step 09, had none this time. The PIDs reached
+are not recorded; the `q_size` and slot lines are in the step logs but were
+not collected for this file. What this means for item 96 is in its backlog
+entry; it does not show that the denial in `normal-fcd1680` cannot recur.
 
-## Backlog 89 and 90 in `normal-2a87271-r3`
+## Backlog 89 and 90 in `normal-9a8d241`
 
-The steps below passed on `2a87271`; the image tags, messages and outputs
+The steps below passed on `9a8d241`; the image tags, messages and outputs
 quoted in them come from the step logs of `normal-6030f08` (git history).
 
 The plain dev steps (`03-dev-up`, `03-dev-e2e`, `03-dev-seed`) use the
 demo's `VERSION` files. After `03-dev-down`, the seven backlog 90 steps
+(with backlog 97's two steps before the last, [below](#backlog-97-in-normal-9a8d241))
 start dev again on the DEV VM from a copy without Git, application sources
 or component `VERSION` files; the real checkout is not changed:
 
@@ -157,7 +154,9 @@ or component `VERSION` files; the real checkout is not changed:
    `components/*/VERSION` removed) names help's image with the literal tag
    `0.4.13` and identity's with `@@IDENTITY_TAG@@` = `0.4.15` from an added
    `config/images.yaml` line; no manifest keeps `@@COMPONENT_VERSION@@`; the
-   developer's `config/dev.yaml` and `build/dev` are copied.
+   developer's `config/dev.yaml` and `build/dev` are copied. Since backlog
+   97.2 the step instead writes identity's version into its
+   `component.yaml` declaration; its other checks are unchanged.
 2. `03-versionless-dev-up`: with a recording `git` stub first on `PATH`,
    `./dev/pull-images.sh`, `./dev/demo-credentials.sh` ("existing keys and
    passwords preserved"), `./deploy.sh validate` ("validated platform,
@@ -188,7 +187,52 @@ covered by the lab: an invalid or linked `VERSION` (product tests only),
 and the bundle side without `VERSION` (product tests only; the lab builds
 with `VERSION` files and `--version`).
 
-## Backlog 95 in all ten runs on `2a87271`
+## Backlog 97 in `normal-9a8d241`
+
+97.1 lets `components/<id>/VERSION` name one exported variable
+(`@@$NAME@@`); 97.2 adds the optional `components/<id>/component.yaml` with
+the component's own image declarations and `<NAME>_OVERRIDE` for one image.
+Both steps run in the versionless copy, after `03-versionless-refusal`; the
+lines quoted are from their logs in `normal-9a8d241`:
+
+1. `03-versionless-version-variable`: "PASS: help's VERSION
+   @@$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown);
+   set to 97.1.0, dev runs localhost/demo-help:97.1.0". The step prints it
+   only after validate and prepare each exited 1 with one `ERROR:` line and
+   without the marker value, `build/install.yaml` stayed unchanged, and
+   `help-web-web` was running on `localhost/demo-help:97.1.0`; it then
+   restored the manifest, the missing `VERSION` and removed the extra tag by
+   name, with help's original tag still present.
+2. `03-versionless-image-override`: "PASS: IDENTITY_IMAGE_OVERRIDE with a
+   registry refused unshown; demo-identity:97.2.0 runs
+   localhost/demo-identity:97.2.0, help unchanged". The step prints it only
+   after prepare exited 1 with one `ERROR:` line naming the variable but
+   not its value, `build/install.yaml` stayed unchanged, and
+   `identity-server-app` was running on `localhost/demo-identity:97.2.0`
+   (registry once) with `help-web-web` on its earlier image; the extra tag
+   was removed by name and Identity's original tag was still present.
+
+The demo's identity and app3 declare their images in `component.yaml`
+since 97.2, so every build, transfer and install of identity and app3 in
+the ten runs (`04-bundle`, `04-renamed-bundle`, `10-identity-build-41`,
+`-42`, `10-mounts-build` and the installs that follow) resolved those
+images through the declarations, and the renamed product copies
+`component.yaml` (`03-renamed-generate`).
+
+Local checks on `9a8d241`: `python3 tests/run.py all` 841 OK (1 skipped);
+`python3 tests/run.py platform --isolate` OK; `acceptance` unit tests 369
+OK (1 skipped); ruff and ruff format clean; pyright, vermin (product code
+within 3.6; only acceptance files and `tests/platform_tests/test_rpms.py`
+need newer) and ShellCheck the same as on `main` (`74505e9`).
+
+Not covered by the lab (product and harness tests only): a `VERSION`
+variable used by a production build (the lab builds with `VERSION` files
+and `--version`), an override used by a production build and its log line,
+a declaration used by a component that does not own it, the catalog-wide
+check of a name declared twice, the other override refusals (no tag, a
+digest, an invalid path) and a misplaced declaration.
+
+## Backlog 95 in all ten runs on `9a8d241`
 
 95.1 removes the application image version (the version containers and
 `build/versions/`, which reverts backlog 92 part 1) and takes the bundle's
@@ -234,13 +278,6 @@ builds and delivers RPMs, so the matrix is its lab verification:
 - The dev steps of normal and `--whoami` (`03-dev-up`, the versionless
   steps, `03-dev-whoami-e2e`) ran without version containers.
 
-Local checks on `2a87271`: `python3 tests/run.py all` 812 OK (1
-skipped); `python3 tests/run.py platform --isolate` 738 OK; `acceptance`
-unit tests 360 OK (1 skipped); ruff (11), ruff format (2 files), pyright
-(40), vermin (product code within 3.6; only acceptance files and
-`tests/platform_tests/test_rpms.py` need newer) and ShellCheck (16), each the
-same as or fewer than on `c9ac832`, the `main` before the merge.
-
 Not covered by the lab (product and harness tests only): the refusals of
 `./build-bundle.sh` before any pull (no `rpmbuild`, a release tree with a
 link or special file, a descriptor that differs from the build's), the
@@ -248,7 +285,7 @@ publication of the content record against a concurrent run, an interrupted
 build completed by a retry, a `dist/delivery/` that cannot be removed, and
 an uninstall retry reported from its uninstall record.
 
-## Backlog 93 in all ten runs on `2a87271`
+## Backlog 93 in all ten runs on `9a8d241`
 
 93.1 moves configuration validation to one owner per path; 93.2 removes
 `check_manifests`, checks the selected Secret keys once before the first
@@ -294,14 +331,14 @@ root (`test_lifecycle_commands_query_the_user_manager_of_the_selected_root`).
 
 ## Backlog 88 in these runs (`--identity-only`)
 
-Identity `0.4.16-rc.2`, built on DEV. All steps below passed on `2a87271`;
+Identity `0.4.16-rc.2`, built on DEV. All steps below passed on `9a8d241`;
 the commits, messages and outputs quoted come from the step logs of
 `identity-b296b84` (git history; commits of its two builds `34934a3` and
 `fa7079d`):
 
 1. Build 41 and then build 42 of the same version, each from its own commit
    (`10-identity-build-41`, `-42`), each an Identity-only RPM build with no
-   config edit; on `2a87271` the step requires each RPM's
+   config edit; on `9a8d241` the step requires each RPM's
    `identity_version.txt` to name its own commit's hash (backlog 95, above).
 2. Interruption (`10-identity-install-42`): plain `myproduct` ran as the
    runtime account; SIGINT reached its process group only after build 42's
@@ -318,7 +355,7 @@ the commits, messages and outputs quoted come from the step logs of
    installation of identity is unfinished`; both releases stayed.
 5. A fresh `myproduct` finished build 42 ("identity 0.4.16-rc.2 build 42
    installed", `Pending: none`); status and the marker showed build 42.
-6. Other content under build 42 (`10-identity-other-content`): on `2a87271`
+6. Other content under build 42 (`10-identity-other-content`): on `9a8d241`
    the step requires the build to refuse it ("already exists with other
    content; one build has one content"); there is no separate RPM wrapper
    since backlog 95.3.

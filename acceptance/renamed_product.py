@@ -255,6 +255,11 @@ def generate(source, target):
         origin, destination = source / "components" / old, target / "components" / new
         (destination / "manifests").mkdir(parents=True)
         shutil.copy2(str(origin / "VERSION"), str(destination / "VERSION"))
+        # Image names are not component IDs: the declarations stay as written.
+        if (origin / "component.yaml").exists():
+            shutil.copy2(
+                str(origin / "component.yaml"), str(destination / "component.yaml")
+            )
         if (origin / "files").exists():
             shutil.copytree(str(origin / "files"), str(destination / "files"))
         for manifest in sorted((origin / "manifests").glob("*.yaml")):

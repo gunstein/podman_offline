@@ -347,3 +347,189 @@ class DevVersionTests(ProductFixture):
                     bundle.build(
                         ["orders"], build=2, versions=versions, git_hash="abc1234"
                     )
+
+    # Backlog 97.1: VERSION may name the exported variable that holds the version.
+
+    def bundled_text(self, archive, suffix):
+        with tarfile.open(str(archive)) as tar:
+            member = next(m for m in tar.getmembers() if m.name.endswith(suffix))
+            stream = tar.extractfile(member)
+            assert stream is not None
+            return stream.read().decode()
+
+    def bundled_manifests(self, archive):
+        with tarfile.open(str(archive)) as tar:
+            texts = []
+            for member in tar.getmembers():
+                if "/manifests/" in member.name and member.isfile():
+                    stream = tar.extractfile(member)
+                    assert stream is not None
+                    texts.append(stream.read().decode())
+            return "".join(texts)
+
+    def feeds_follow_their_version(self):
+        """feeds' image uses @@COMPONENT_VERSION@@; its VERSION names FEEDS_VERSION."""
+        manifest = self.source / "components/feeds/manifests/10-resources.yaml"
+        manifest.write_text(
+            yaml.safe_dump(
+                pod("feeds-job", "@@REGISTRY@@/team/feeds:@@COMPONENT_VERSION@@")
+            )
+        )
+        self.version("feeds").write_text("@@$FEEDS_VERSION@@\n")
+        return manifest
+
+    def test_dev_reads_the_version_from_the_named_variable(self):
+        self.feeds_follow_their_version()
+        for value in ("1.2.3", "2.0.0-rc.4"):
+            with self.subTest(value=value), mock.patch.object(
+                common, "ENVIRON", {"FEEDS_VERSION": value}
+            ):
+                install, _ = self.dev_output()
+                self.assertIn(f"registry.example.test/team/feeds:{value}", install)
+
+    def test_an_unset_empty_or_invalid_variable_stops_dev_before_any_output(self):
+        """./deploy.sh validate and prepare: the file and the variable, never the value."""
+        manifest = self.feeds_follow_their_version()
+        cases = (
+            ({}, "environment variable FEEDS_VERSION is not set; export it"),
+            ({"FEEDS_VERSION": ""}, "environment variable FEEDS_VERSION does not hold"),
+            (
+                {"FEEDS_VERSION": "PRIVATE-MARKER-97"},
+                "environment variable FEEDS_VERSION does not hold one valid version",
+            ),
+            ({"FEEDS_VERSION": "1.2"}, "FEEDS_VERSION does not hold one valid version"),
+        )
+        for environ, message in cases:
+            for command in ("validate", "prepare"):
+                with self.subTest(environ=environ, command=command):
+                    env = {
+                        key: value
+                        for key, value in os.environ.items()
+                        if key != "FEEDS_VERSION"
+                    }
+                    result = REAL_RUN(
+                        ["bash", str(self.source / "deploy.sh"), command],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        universal_newlines=True,
+                        env=dict(env, **environ),
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    # One ERROR line and nothing else, on either stream.
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                    self.assertTrue(result.stderr.startswith("ERROR: "), result.stderr)
+                    self.assertIn(
+                        f"{manifest}: container 'main' of component feeds uses "
+                        "@@COMPONENT_VERSION@@, but components/feeds/VERSION: ",
+                        result.stderr,
+                    )
+                    self.assertIn(message, result.stderr)
+                    self.assertNotIn("PRIVATE-MARKER-97", result.stderr + result.stdout)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse((self.source / "build/install.yaml").exists())
+
+    def test_version_files_with_another_form_are_refused(self):
+        """One version or one whole @@$NAME@@; nothing else, and no fallback."""
+        self.feeds_follow_their_version()
+        environ = {"FEEDS_VERSION": "1.2.3", "PATCH": "3"}
+        for text, message in (
+            (
+                "1.2.@@$PATCH@@",
+                "components/feeds/VERSION does not hold one valid version",
+            ),
+            ("@@$FEEDS_VERSION@@ @@$PATCH@@", "invalid environment variable in @@\\$"),
+            ("@@$1FEEDS@@", "invalid environment variable in @@\\$"),
+            ("@@FEEDS_VERSION@@", "components/feeds/VERSION does not hold one valid"),
+            (
+                "@@COMPONENT_VERSION@@",
+                "components/feeds/VERSION does not hold one valid",
+            ),
+            ("@@@@", "components/feeds/VERSION does not hold one valid version"),
+        ):
+            self.version("feeds").write_text(text + "\n")
+            with self.subTest(text=text), mock.patch.object(
+                common, "ENVIRON", environ
+            ), self.assertRaisesRegex(common.DeployError, message):
+                validation.validate()
+
+    def test_a_build_uses_the_variable_where_it_needs_a_version(self):
+        """Built components and direct dependencies; --version wins and is never fallen back from."""
+        self.version("login-service").write_text("@@$LOGIN_VERSION@@\n")
+        self.version("orders").write_text("@@$ORDERS_VERSION@@\n")
+        # Both images follow their own component's version.
+        for name, image in (
+            ("login-service", "localhost/login"),
+            ("orders", "localhost/shop-app"),
+        ):
+            for manifest in (self.source / "components" / name / "manifests").glob(
+                "*.yaml"
+            ):
+                text = manifest.read_text()
+                manifest.write_text(
+                    text.replace(image + ":1", image + ":@@COMPONENT_VERSION@@")
+                )
+        # Unset for a direct dependency of orders: refused before any output.
+        with mock.patch.object(
+            common, "ENVIRON", {"ORDERS_VERSION": "1.4.0"}
+        ), self.assertRaisesRegex(
+            common.DeployError,
+            "Component login-service needs a version, but components/login-service/"
+            "VERSION: environment variable LOGIN_VERSION is not set; .*--version "
+            "login-service=<version>",
+        ):
+            bundle.build(["orders"], build=1, git_hash="abc1234")
+        self.process.assert_not_called()
+        # --version is used, the variable never read.
+        with mock.patch.object(common, "ENVIRON", {"ORDERS_VERSION": "1.4.0"}):
+            (archive,) = bundle.build(
+                ["orders"],
+                build=1,
+                versions={"login-service": "3.0.0"},
+                git_hash="abc1234",
+            )
+        self.assertEqual(
+            self.bundled_descriptor(archive)["requires"]["login-service"],
+            {"min": "3.0.0", "before": "4.0.0"},
+        )
+        # Two components, two versions in one run; the releases hold the values.
+        environ = {"ORDERS_VERSION": "1.4.0", "LOGIN_VERSION": "2.1.0-rc.3"}
+        with mock.patch.object(common, "ENVIRON", environ):
+            archives = bundle.build(
+                ["login-service", "orders"], build=2, git_hash="abc1234"
+            )
+        descriptors = {
+            self.bundled_descriptor(archive)["name"]: archive for archive in archives
+        }
+        orders = self.bundled_descriptor(descriptors["orders"])
+        self.assertEqual(orders["version"], "1.4.0")
+        self.assertEqual(
+            orders["requires"]["login-service"],
+            {"min": "2.1.0-rc.3", "before": "3.0.0"},
+        )
+        login = descriptors["login-service"]
+        for archive, image in (
+            (login, "localhost/login:2.1.0-rc.3"),
+            (descriptors["orders"], "localhost/shop-app:1.4.0"),
+        ):
+            self.assertIn(image, self.bundled_text(archive, "/images.txt").splitlines())
+            self.assertIn("image: " + image, self.bundled_manifests(archive))
+        self.assertEqual(self.bundled_descriptor(login)["version"], "2.1.0-rc.3")
+        root = f"{self.product_name}-login-service-2.1.0-rc.3-2/"
+        self.assertEqual(self.bundled_text(login, root + "VERSION"), "2.1.0-rc.3\n")
+        self.assertTrue(
+            self.bundled_text(login, root + "login-service_version.txt").startswith(
+                "2.1.0-rc.3.abc1234\n"
+            )
+        )
+        # An invalid value is refused; no fallback to --version of another component.
+        with mock.patch.object(
+            common, "ENVIRON", dict(environ, ORDERS_VERSION="PRIVATE-MARKER-97")
+        ), self.assertRaises(common.DeployError) as refused:
+            bundle.build(["orders"], build=3, git_hash="abc1234")
+        self.assertIn(
+            "components/orders/VERSION: environment variable ORDERS_VERSION does not "
+            "hold one valid version",
+            str(refused.exception),
+        )
+        self.assertNotIn("PRIVATE-MARKER-97", str(refused.exception))

@@ -1,0 +1,5 @@
+# app3's own images, each with its own version and overridable alone with
+# <NAME>_OVERRIDE (backlog 97.2). The manifest gives the registry.
+images:
+  WHOAMI_BACKEND_IMAGE: demo-whoami-backend:0.1.1
+  WHOAMI_FRONTEND_IMAGE: demo-whoami-frontend:0.1.0

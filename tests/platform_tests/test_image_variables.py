@@ -252,6 +252,21 @@ class ImageVariableTests(ProductFixture):
             "@@POSTGRES_VER@@ is an image variable", env="version @@POSTGRES_VER@@"
         )
 
+    def test_a_configmap_key_called_image_is_no_container_image(self):
+        settings = {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "web-settings"},
+            "data": {"image": "@@POSTGRES_VER@@"},
+        }
+        path = self.manifests("web") / "10-resources.yaml"
+        path.write_text(yaml.safe_dump_all([web_pod(), settings]))
+        with self.assertRaises(common.DeployError) as caught:
+            rendering.load_manifest(path)
+        self.assertIn(
+            f"{path}: @@POSTGRES_VER@@ is an image variable", str(caught.exception)
+        )
+
     def test_name_both_image_variable_and_setting_is_refused(self):
         (self.source / "components/web/config.defaults.yaml").write_text(
             "POSTGRES_VER: '16'\n"

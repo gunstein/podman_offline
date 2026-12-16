@@ -96,12 +96,13 @@ project runs it: prebuilt images, no Git and no application sources.
 
 - `03-versionless-generate` prepares `$base/versionless`: the tracked files
   of `$src`'s HEAD (`git archive`, so no `.git`), without `apps/` and every
-  `components/*/VERSION`. Help's image gets a literal tag and Identity's the
-  image variable `@@IDENTITY_TAG@@`, added to `config/images.yaml`; both
+  `components/*/VERSION`. Help's image gets a literal tag in its manifest and
+  Identity's a literal tag in its `component.yaml` declaration; both
   versions are read from `$src`'s `VERSION` files first, so the harness names
   none. It copies `$src`'s `config/dev.yaml` and `build/dev` (the developer's
   existing dev state: its database passwords fit the dev volumes the plain run
-  kept). It fails if another manifest still uses `@@COMPONENT_VERSION@@`.
+  kept). It fails if another manifest or `component.yaml` still uses
+  `@@COMPONENT_VERSION@@`.
 - `03-versionless-dev-up` checks that the copy has no `.git`, `apps/` or
   `VERSION`, then runs `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
   `./deploy.sh validate` and `prepare` and `./dev/dev.sh up` with a `git` first
@@ -120,11 +121,37 @@ project runs it: prebuilt images, no Git and no application sources.
   `components/help/VERSION` and the fix, without a traceback; the refused
   prepare leaves the earlier `build/install.yaml` unchanged. The manifest is
   restored afterwards.
+- `03-versionless-version-variable` (backlog 97.1) puts
+  `@@COMPONENT_VERSION@@` back in help's manifest and writes
+  `components/help/VERSION` as `@@$LAB_HELP_VERSION@@`. With the variable
+  unset, and then holding a marker that is no version, `./deploy.sh validate`
+  and `prepare` must each exit 1 with exactly one `ERROR:` line naming the
+  manifest, component help, the `VERSION` path and the variable's problem,
+  without the marker; the refused prepares leave `build/install.yaml`
+  unchanged. Help's image is then tagged `97.1.0`, a version only this step
+  uses, and with `LAB_HELP_VERSION=97.1.0` validate and `dev/dev.sh up` must
+  succeed and `help-web-web` must be running on `localhost/demo-help:97.1.0`
+  (`.State.Running` and `.ImageName`). The manifest, the missing `VERSION`
+  and the extra tag are restored also when a check fails, so the step can run
+  again; the tag is removed by name (`podman untag <tag> <tag>`; with the
+  image alone untag would remove every name), and the original tag must still
+  exist afterwards.
+- `03-versionless-image-override` (backlog 97.2): Identity's image is declared
+  in its `component.yaml`. `./deploy.sh prepare` with
+  `IDENTITY_IMAGE_OVERRIDE` holding a reference with a registry part must exit
+  1 with exactly one `ERROR:` line naming the manifest and the variable,
+  without the value, and leave `build/install.yaml` unchanged. Identity's
+  image is then tagged `demo-identity:97.2.0`, and with that override
+  `dev/dev.sh up` must have `identity-server-app` running on
+  `localhost/demo-identity:97.2.0` (the manifest's registry once) while help
+  keeps running on its image. The extra tag is removed by name also when a
+  check fails, and Identity's original tag must still exist afterwards.
 - `03-versionless-dev-down` stops the copy's pods; the volumes stay, as after
   the plain run. `$src` is never changed, so the bundle that follows is built
   as before; the copy stays under `$base` until the next run's reset.
 
-`test_versionless.py` runs the generation and the refusal on a committed copy
+`test_versionless.py` runs the generation, the refusal, the version
+variable and the image override on a committed copy
 of this checkout with the product's own `deploy.sh` and image resolution,
 and the product's startup commands in that copy with no `git` on `PATH` at
 all (Podman a stand-in). The startup, smoke-test and whoami steps run
@@ -133,7 +160,11 @@ against stand-ins that record where they ran (and, for the smoke tests,
 way in `test_dev_seed.py`. One wrong result at a time (a `VERSION`, `apps/` or
 `.git` left in the copy, a Git call, a wrong image or inspect format, a step in
 the wrong tree, a failing command, a leaked whoami log line, a refusal with
-another status or message) must fail the step.
+another status or message, a shown variable value, a dev start that does
+not run the expected image, a stopped container, a lost original tag, a
+failing `podman image exists` (exit 125) at the cleanup) must
+fail the step, and the version-variable and image-override steps must clean
+up even then.
 
 Backlog 69 WP6: the RPM delivery is verified by running the production
 manual's own commands (`acceptance/manual_run.py`), on the default fapolicyd

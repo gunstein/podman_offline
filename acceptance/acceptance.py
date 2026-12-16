@@ -958,6 +958,8 @@ class Run:
                 "versionless-dev-whoami-e2e",
                 "versionless-dev-seed",
                 "versionless-refusal",
+                "versionless-version-variable",
+                "versionless-image-override",
                 "versionless-dev-down",
             ]
         return ["build-images", "pull-images", "venv", "registry-test"]
