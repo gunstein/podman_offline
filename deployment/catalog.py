@@ -247,13 +247,16 @@ def load_catalog(root, env_overrides=None):
     # catalog, so a declared image name belongs to one component.
     owners = {}
     for name, directory in directories.items():
-        for image in rendering.image_declarations(directory):
+        # Only the file and its images are checked here; the version only
+        # where it is used (backlog 99, rendering.component_version).
+        declared = rendering.component_declarations(directory).get("images", {})
+        for image in declared:
             if image in owners:
                 raise common.DeployError(
                     f"{image} is declared in components/{owners[image]}/"
-                    f"{rendering.COMPONENT_IMAGES} and components/{name}/"
-                    f"{rendering.COMPONENT_IMAGES}; an image name belongs to one "
-                    "component"
+                    f"{rendering.COMPONENT_DECLARATIONS} and components/{name}/"
+                    f"{rendering.COMPONENT_DECLARATIONS}; an image name belongs to "
+                    "one component"
                 )
             owners[image] = name
     catalog = derive_entries(path, data, files)
@@ -693,8 +696,8 @@ def source_descriptors(root, versions=None, selected=()):
     versions: {component: version} given to the build, for any catalog
     component; each is checked. A component needs a version only when it is
     built or is a direct dependency of a built one (its version enters the
-    dependency range); without a given one, its components/<id>/VERSION is
-    read. Other components need none (backlog 95.2). The whole catalog is
+    dependency range); without a given one, the version in its
+    components/<id>/component.yaml is read (backlog 99). Other components need none (backlog 95.2). The whole catalog is
     still loaded and checked (load_catalog, dependency_order). The build
     number is None here; bundle.py sets it. Dev uses load_catalog's entries
     instead.
@@ -730,9 +733,9 @@ def source_descriptors(root, versions=None, selected=()):
             versions[name] = rendering.component_version(root / "components" / name)
         except common.DeployError as error:
             raise common.DeployError(
-                f"Component {name} needs a version, but {error}; give it one "
-                f"version such as 1.2.3 or 1.2.3-rc.1, or give ./build-bundle.sh "
-                f"--version {name}=<version>"
+                f"Component {name} needs a version, but {error}; declare one "
+                "such as version: '1.2.3' or '1.2.3-rc.1', or give "
+                f"./build-bundle.sh --version {name}=<version>"
             ) from None
     descriptors = {}
     for name in dependency_order(catalog):

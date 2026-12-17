@@ -11,6 +11,8 @@ from pathlib import Path
 import yaml
 from deployment import catalog
 
+from helpers.version_fixture import read_version
+
 REPO = Path(__file__).resolve().parents[1] / "fixtures/catalog"
 DEMO = catalog.load_catalog(REPO)
 # The catalog's Identity, which every compiled descriptor names (backlog 85).
@@ -31,7 +33,7 @@ def demo_descriptor(root, name, requirement=None, version=None, build=1):
     descriptor = {
         "name": name,
         "product": "myproduct",
-        "version": version or (directory / "VERSION").read_text().strip(),
+        "version": version or read_version(directory),
         "build": build,
         "identity": IDENTITY,
         "requires": {

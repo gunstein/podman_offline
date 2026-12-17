@@ -20,6 +20,32 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# A demo component's version: its component.yaml's one quoted top-level
+# version line (backlog 99). The controller uses only the standard library,
+# so this reads the demo's fixed form instead of parsing YAML.
+COMPONENT_VERSION = (
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(?:-[a-z]+\.(?:0|[1-9][0-9]*))?"
+)
+DEMO_VERSION = re.compile(rf"version: '({COMPONENT_VERSION})'")
+
+
+def demo_version(component):
+    """Read the demo's fixed top-level line. DEV validates the complete YAML."""
+    path = ROOT / "components" / component / "component.yaml"
+    lines = [
+        line
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.startswith(("version", "'version'", '"version"'))
+    ]
+    match = DEMO_VERSION.fullmatch(lines[0]) if len(lines) == 1 else None
+    if not match:
+        raise RuntimeError(
+            f"{path} must hold exactly one line version: '<version>' (backlog 99)"
+        )
+    return match[1]
+
+
 MANUAL = ROOT / "docs/PRODUCTION-INSTALL.md"
 
 # How the lab runs each operator step of the manual. A new or removed step ID
@@ -482,10 +508,10 @@ def laptop_step(run, step, values, directory):
 def execute(run, strict=False):
     """The --rpm-manual scenario (backlog 69 WP6), on fapolicyd P1 or, strict, P2."""
     product = run.product
-    old = (ROOT / "components/help/VERSION").read_text().strip()
+    old = demo_version("help")
     major, minor, patch = old.split(".")
     new = f"{major}.{minor}.{int(patch) + 1}"
-    platform = (ROOT / "components/platform/VERSION").read_text().strip()
+    platform = demo_version("platform")
     first = {"platform": platform, "help": old}  # installed before the upgrade
     upgraded = {"platform": platform, "help": new}
     base = "podman-offline-acceptance/" + run.id

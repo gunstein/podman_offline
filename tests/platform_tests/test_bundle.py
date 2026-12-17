@@ -16,6 +16,7 @@ from deployment import common
 
 from helpers.bundle_fixture import BundleFixture
 from helpers.catalog_fixture import REPO
+from helpers.version_fixture import write_version
 
 
 def member(tar, name):
@@ -655,9 +656,10 @@ data: {image: ignored}
                     self.assertIn(
                         "components/" + component + "/config.defaults.yaml", members
                     )
-                # The version is compiled into bundle.yaml; no version files ship.
-                self.assertNotIn("components/platform/VERSION", members)
-                self.assertNotIn("components/identity/VERSION", members)
+                # The version is compiled into bundle.yaml; no component.yaml
+                # ships (backlog 99), only the informational root VERSION.
+                self.assertNotIn("components/platform/component.yaml", members)
+                self.assertNotIn("components/identity/component.yaml", members)
                 version_file = archive.extractfile(prefix + "VERSION")
                 assert version_file is not None
                 self.assertEqual(
@@ -703,7 +705,7 @@ data: {image: ignored}
         """A partial build validates the catalog but writes only the named bundles."""
         self.write_component_catalog()
         bundle.build(build=1, git_hash="abc1234")
-        self.write("components/app1/VERSION", "1.2.4\n")
+        write_version(self.root / "components/app1", "1.2.4")
         self.process.reset_mock()
         bundle.build(["app1"], build=1, git_hash="abc1234")
         saved = [
@@ -744,9 +746,9 @@ data: {image: ignored}
             "components/app1/client.yaml",
             (REPO / "components/app1/client.yaml").read_text(),
         )
-        # Only app1 is built; Identity's version differs from its VERSION
-        # (1.1.0), which the build then never reads, so it may be missing.
-        (self.root / "components/identity/VERSION").unlink()
+        # Only app1 is built; Identity's version differs from its declared
+        # one (1.1.0), which the build then never reads, so it may be missing.
+        (self.root / "components/identity/component.yaml").unlink()
         (archive,) = bundle.build(
             ["app1"],
             build=7,
@@ -769,7 +771,7 @@ data: {image: ignored}
         self.assertEqual(
             descriptor["requires"]["identity"], {"min": "1.4.0", "before": "2.0.0"}
         )
-        # Without --version, a dependency keeps its VERSION file.
+        # Without --version, a dependency keeps its declared version.
         self.assertEqual(
             descriptor["requires"]["platform"], {"min": "1.0.0", "before": "2.0.0"}
         )

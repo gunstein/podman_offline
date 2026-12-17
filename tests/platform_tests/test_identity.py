@@ -8,6 +8,7 @@ import yaml
 from deployment import catalog, common, deploy
 
 from helpers.component_fixture import ComponentFixture
+from helpers.version_fixture import write_version
 
 
 class IdentityTests(ComponentFixture):
@@ -124,7 +125,7 @@ class IdentityTests(ComponentFixture):
         self,
     ):
         deploy.install()
-        self.write("components/identity/VERSION", "2.0.0\n")
+        write_version(self.root / "components/identity", "2.0.0")
         self.select("identity")
         before = self.snapshot()
         self.process.reset_mock()
@@ -132,7 +133,7 @@ class IdentityTests(ComponentFixture):
             deploy.install()
         self.process.assert_not_called()
         self.assertEqual(self.snapshot(), before)
-        self.write("components/identity/VERSION", "1.1.0\n")
+        write_version(self.root / "components/identity", "1.1.0")
         self.select("identity")
         deploy.install()
         self.assertEqual(self.restarts(), ["myproduct-identity.service"])
@@ -146,7 +147,7 @@ class IdentityTests(ComponentFixture):
         self.process.reset_mock()
         deploy.install()
         self.assertEqual(self.restarts(), ["myproduct-identity.service"])
-        self.write("components/identity/VERSION", "1.0.0\n")
+        write_version(self.root / "components/identity", "1.0.0")
         self.select("identity")
         self.process.reset_mock()
         with self.assertRaisesRegex(common.DeployError, "Identity downgrade refused"):
@@ -160,7 +161,7 @@ class IdentityTests(ComponentFixture):
             "components/identity/route.conf",
             (repo / "components/identity/route.conf").read_text(),
         )
-        self.write("components/identity/VERSION", "1.2.0\n")
+        write_version(self.root / "components/identity", "1.2.0")
         self.select("identity")
         deploy.install()
         self.select("app1")

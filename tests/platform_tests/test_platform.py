@@ -10,6 +10,7 @@ import yaml
 from deployment import catalog, cli, common, deploy
 
 from helpers.component_fixture import ComponentFixture
+from helpers.version_fixture import write_version
 
 
 class PlatformSafetyTests(ComponentFixture):
@@ -85,7 +86,7 @@ class PlatformSafetyTests(ComponentFixture):
                 "identity": {"min": "1.0.0", "before": "2.0.0"},
             },
         )
-        self.write("components/platform/VERSION", "2.0.0\n")
+        write_version(self.root / "components/platform", "2.0.0")
         self.select("platform")
         before = self.snapshot()
         self.process.reset_mock()
@@ -94,7 +95,7 @@ class PlatformSafetyTests(ComponentFixture):
         self.process.assert_not_called()
         self.assertEqual(self.snapshot(), before)
         requirement.unlink()
-        self.write("components/platform/VERSION", "1.1.0\n")
+        write_version(self.root / "components/platform", "1.1.0")
         self.select("platform")
         with self.assertRaisesRegex(
             common.DeployError, "Missing installed metadata.*app1"
@@ -103,7 +104,7 @@ class PlatformSafetyTests(ComponentFixture):
         self.process.assert_not_called()
 
     def test_platform_data_deletion_targets_only_its_pvc_and_mounted_config_map(self):
-        self.write("components/platform/VERSION", "1.1.0\n")
+        write_version(self.root / "components/platform", "1.1.0")
         self.select("platform")
         path = self.root / "components/platform/manifests/10-pod.yaml"
         pod = yaml.safe_load(path.read_text())

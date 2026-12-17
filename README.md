@@ -79,9 +79,10 @@ path `/` returns 404; use `/app1/`, `/app2/` or `/help/`.
 
 In `bundles.yaml`, `gateway: platform` and `identity: identity` name the
 receivers; the apps and help register with them through their `route.conf`,
-`client.yaml` and Identity's API secret line ([the catalog](docs/COMPONENTS.md#the-catalog-bundlesyaml)). Each demo component has
-its own `components/<id>/VERSION` (`1.2.3`, or a prerelease such as
-`1.2.1-rc.2`). The file is optional: dev needs it only for
+`client.yaml` and Identity's API secret line ([the catalog](docs/COMPONENTS.md#the-catalog-bundlesyaml)). Each demo component
+declares its version in its own `components/<id>/component.yaml`
+(`version: '1.2.3'`, or a prerelease such as `'1.2.1-rc.2'`), next to any
+image it names there. The version is optional: dev needs it only for
 `@@COMPONENT_VERSION@@`, and a build needs a version for each component it
 builds and each of their direct dependencies, from `--version` or this
 file.
@@ -387,12 +388,13 @@ Manifests are the only image list. The build reads containers/initContainers
 structurally, deduplicates and sorts full names. Every container must use
 `imagePullPolicy: Never`; short names are rejected. Registry addresses and
 shared versions may come from `config/images.yaml` and `@@COMPONENT_VERSION@@`
-from the component's version (`--version`, else its `VERSION`; in dev its
-`VERSION`, needed only then), only in `image` fields and resolved at build
+from the component's version (`--version`, else the `version` in its
+`component.yaml`; in dev that `version`, needed only then), only in `image`
+fields and resolved at build
 time ([image versions](docs/COMPONENTS.md#image-versions-configimagesyaml));
 a bundle contains only literal images.
 
-To change an image: edit `config/images.yaml` (or the component's `VERSION`),
+To change an image: edit `config/images.yaml` (or the component's `component.yaml`),
 run `./dev/pull-images.sh` and `./dev/dev.sh up`. A release with other images
 is delivered as a new build (`--build`) or a new component version.
 
@@ -422,12 +424,13 @@ A delivery is identified by component, version and build (backlog 88). The
 build number is required: a positive integer without leading zeros, the same
 for every bundle of one invocation. A CI job gives its run number; without CI,
 choose the next number not yet used for that component version (`ls dist/rpm/`
-lists the builds already published). A component's version is its
-`components/<id>/VERSION` unless `--version <component>=<version>` gives it
-(repeatable). This repository has no other version source; the offline
-copy's build script passes the version it computes (MinVer with the
-component's tag prefix, `IDENTITY_VERSION` overriding Identity's) the same
-way. Versions are `X.Y.Z` or `X.Y.Z-<label>.<n>`, every number without
+lists the builds already published). A component's version is the
+`version` in its `components/<id>/component.yaml` unless `--version
+<component>=<version>` gives it (repeatable). That `version` may name an
+exported variable, `version: '@@$APP1_VERSION@@'`, so the offline copy's
+scripts can export the version they compute (MinVer with the component's
+tag prefix) instead of passing `--version`; this repository has no other
+version source. Versions are `X.Y.Z` or `X.Y.Z-<label>.<n>`, every number without
 leading zeros. The effective version is used twice: in each dependent's
 recorded dependency range (app1 built with `--version identity=1.4.0-rc.2`
 requires Identity `1.4.0-rc.2` up to `2.0.0`), and for

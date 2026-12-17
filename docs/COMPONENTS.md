@@ -111,28 +111,35 @@ Each bundle records a version range for every dependency, computed from that
 dependency's version when the bundle is built: the same minor series while the
 version is 0.x (`0.4.2` gives `{min: 0.4.2, before: 0.5.0}`), otherwise the same
 major series. The dependency's version is its effective version for this
-build (`--version`, else its `VERSION`), so a prerelease such as
+build (`--version`, else its declared `version`), so a prerelease such as
 `1.4.0-rc.2` gives `{min: 1.4.0-rc.2, before: 2.0.0}`. Install refuses a missing or incompatible dependency, and an
 upgrade that would break the recorded range of an installed dependent.
 Uninstall refuses while an installed component still requires it.
 
 ### Versions and upgrades
 
-A component's source version is its optional `components/<id>/VERSION`, one
-version such as `1.2.3` or `1.2.1-rc.2`; `version_file` is not accepted in
-`bundles.yaml`. The file may instead hold exactly one `@@$NAME@@`, for example
-`@@$ORDERS_VERSION@@`, when a tool such as MinVer exports the version: the
-named [environment variable](#environment-variables-name) must then hold one
-valid version wherever the file is used (backlog 97.1). Only the named
-variable is read. An unset or invalid variable is refused like an invalid
-file, with no fallback; the message names the variable and the `VERSION`
-file, never the value. Any other form, such as
-`1.2.@@$PATCH@@`, is refused.
-The file is needed only where the version is used (backlog 89): by a
-production build without `--version` for that component when it builds it
-or one of its direct dependents (backlog 95.2), and in dev only by
-`@@COMPONENT_VERSION@@`. A component whose images have explicit tags or come
-from `config/images.yaml` works in dev without it. `./build-bundle.sh --version
+A component's source version is the `version` key of its optional
+[`components/<id>/component.yaml`](#a-components-version-and-own-images-componentyaml)
+(backlog 99). Give one version as text, for example `version: '1.2.3'` or
+`version: '1.2.1-rc.2'`; `version_file` is not accepted in `bundles.yaml`,
+and a `components/<id>/VERSION` file is not read. The value may instead be
+exactly one `@@$NAME@@`, for example `version: '@@$ORDERS_VERSION@@'`, when
+a tool such as MinVer exports the version: the named
+[environment variable](#environment-variables-name) must then hold one
+valid version wherever the version is used (backlog 97.1). Only the named
+variable is read. An unset or invalid variable stops resolution without a fallback.
+The error names the variable and `component.yaml` and withholds the value.
+Quote references starting with `@` to make the file valid YAML.
+A partial reference such as `1.2.@@$PATCH@@` or a YAML number such as
+`version: 1.2` is invalid when the version is needed.
+The version is needed only where it is used (backlog 89): by a production
+build without `--version` for that component when it builds it or one of
+its direct dependents (backlog 95.2), and in dev only by
+`@@COMPONENT_VERSION@@`. Only there is it checked: a version nothing uses is
+never interpreted, and its variable is never read. The file itself is
+checked by every command that loads the catalog. A component whose images
+have explicit tags or come from `config/images.yaml` works in dev without a
+version. `./build-bundle.sh --version
 <component>=<version>` replaces it for one build, for example a prerelease
 `1.3.0-rc.2`; accepted versions are `X.Y.Z` and `X.Y.Z-<label>.<n>` (a
 lowercase label; no number with a leading zero, so one version has one
@@ -143,9 +150,9 @@ version, then build (backlog 88). Components released together keep the same
 number in their separate files. A build refuses a missing or invalid version
 of a component it builds or of a direct dependency of one, and an invalid
 `--version` for any component, before any output; other components need no
-version and their image variables are not resolved. A used `VERSION` must be
-a regular file, not a link. Each bundle retains an informational root `VERSION`
-and `<component>_version.txt` (`<version>.<git hash>`, then the build time);
+version and their image variables are not resolved. Each bundle retains an
+informational root `VERSION` and `<component>_version.txt`
+(`<version>.<git hash>`, then the build time);
 installed metadata stores its compiled version, so existing installations need
 no migration.
 
@@ -237,7 +244,7 @@ redirect URIs, so they cannot be renamed:
 | `SECRET_TEMPLATES` | Refused in every config file; the platform's internal name for the Secrets it renders from `ENVIRONMENT` and `MOUNTS` |
 | `ENVIRONMENT`, `MOUNTS` | Each container's environment and mounted files; only in the release's `config.defaults.yaml`, never in the operator's `config.yaml` or a dev file |
 | `overrides` | Only in `config/dev.yaml` and a target environment file `/var/lib/<product>/state/<environment>.yaml`: per-component `ENVIRONMENT` overrides ([environment overrides](#environment-overrides-the-targets-environment-file)); never a setting |
-| `COMPONENT_VERSION` | Only in a container `image`: the component's version (`--version`, else `VERSION`) ([image versions](#image-versions-configimagesyaml)) |
+| `COMPONENT_VERSION` | Only in a container `image`: the component's version (`--version`, else the `version` in its `component.yaml`) ([image versions](#image-versions-configimagesyaml)) |
 | Any other name, e.g. `PUBLIC_MY_SETTING` | Only replaces `@@NAME@@` in its own component |
 
 A name in `config/images.yaml` is an image variable and cannot also be a
@@ -724,8 +731,9 @@ the resource is inactive.
 ## Converting a service
 
 1. Add the component's ID to the list in `bundles.yaml` and create
-   `manifests/`, and `components/<id>/VERSION` unless every build gives
-   `--version` and no image uses `@@COMPONENT_VERSION@@`.
+   `manifests/`, and `components/<id>/component.yaml` with its `version`
+   unless every build gives `--version` and no image uses
+   `@@COMPONENT_VERSION@@`.
 2. Write `components/<id>/config.defaults.yaml`: settings and `SECRET_FILES`
    at the top, each container's variables under `ENVIRONMENT` (with
    `@@CLIENT_ID@@`/`@@CLIENT_BASE_PATH@@` for an app with `client.yaml`), and
@@ -1044,7 +1052,7 @@ there:
 | `ConfigMap` data text, and a whole manifest value `"@@$NAME@@"` | when the manifests are rendered | as above |
 | A file rendered through `MOUNTS` | when its Secret is composed | as above |
 | An image field, a `config/images.yaml` value | when the manifests are read: build, pull, dev | the build or dev process; a bundle ships the literal image |
-| A component's `VERSION`, as its whole content ([versions](#versions-and-upgrades)) | where the version is used: a build without `--version`, dev's `@@COMPONENT_VERSION@@` | the build or dev process; a bundle ships the resolved version |
+| A component's `version` in `component.yaml`, as its whole value ([versions](#versions-and-upgrades)) | where the version is used: a build without `--version`, dev's `@@COMPONENT_VERSION@@` | the build or dev process; a bundle ships the resolved version |
 
 A bundle keeps every other reference as written, so the build machine's
 values never reach a target, and the target's installed YAML holds the
@@ -1166,9 +1174,9 @@ POSTGRES_VER: '17.11'
   nonempty text: quote a value YAML would read as a number (`'17.11'`). A
   value may hold a registry host with port and path, not only a tag.
 - `@@COMPONENT_VERSION@@` is built in: the component's version for this build
-  (`--version`, else its `VERSION`), for an image released together with its
-  component. In dev it is the component's `VERSION` (or the variable it names),
-  which it then requires.
+  (`--version`, else the `version` in its `component.yaml`), for an image
+  released together with its component. In dev it is that `version` (or the
+  variable it names), which it then requires.
 - `@@$NAME@@` (an image field, or inside a `config/images.yaml` value) is the
   variable of the building process ([environment variables](#environment-variables-name)):
   the bundle ships the literal result. A `config/images.yaml` value is
@@ -1180,7 +1188,7 @@ POSTGRES_VER: '17.11'
 - Placeholders work only in the `image` of `containers` and
   `initContainers`. An image variable anywhere else in a manifest is refused,
   and so is an image name that is neither in `config/images.yaml` nor
-  [declared by the component](#a-components-own-images-componentyaml): settings,
+  [declared by the component](#a-components-version-and-own-images-componentyaml): settings,
   `config/dev.yaml` and the operator's `config.yaml` never fill an image.
   Plain literal images need no variables and no file.
 - The resolved image must not contain `@@`, whitespace or a URL scheme
@@ -1194,25 +1202,33 @@ POSTGRES_VER: '17.11'
   production config never holds image values.
 
 To change an image, edit `config/images.yaml` or the component's
-`component.yaml` (or `VERSION` for a `@@COMPONENT_VERSION@@` image), then run `dev/pull-images.sh` and
+`component.yaml` (its `version` for a `@@COMPONENT_VERSION@@` image), then run `dev/pull-images.sh` and
 `dev/dev.sh up`. A release whose images changed is delivered as a new build:
 the build refuses changed image content for a build that already exists, so
 a published image tag must stay immutable.
 
-### A component's own images: `component.yaml`
+### A component's version and own images: `component.yaml`
 
-A component may name its own images in an optional
-`components/<id>/component.yaml` (backlog 97.2). Use it when one image must be
-replaceable on its own, for example a developer's local build. A component with
-one own image can keep `@@COMPONENT_VERSION@@` directly in its manifest
-instead.
+A component declares its version and may name its own images in an optional
+`components/<id>/component.yaml` (backlogs 97.2 and 99). Both top-level keys
+are optional: a component has only `version`, only `images`, both, or no
+file. `version` is described under [versions](#versions-and-upgrades). Name
+an image under `images` when it must be replaceable on its own, for example
+by a developer's local build. A component with one own image can keep
+`@@COMPONENT_VERSION@@` directly in its manifest instead.
 
 ```yaml
 # components/orders/component.yaml
+version: '1.3.0'
+
 images:
   ORDERS_WEB_IMAGE: team/orders-web:@@COMPONENT_VERSION@@
   ORDERS_REPORTS_IMAGE: team/orders-reports:2.3.0
 ```
+
+A version that an external tool exports, such as MinVer in an offline copy,
+is named instead: `version: '@@$ORDERS_VERSION@@'`. A component with only
+third-party images needs only `version: '1.2.3'`.
 
 ```yaml
 # components/orders/manifests/60-web.yaml
@@ -1223,7 +1239,7 @@ images:
 ORDERS_WEB_IMAGE_OVERRIDE=team/orders-web:local ./dev/dev.sh up
 ```
 
-- The file holds only `images:`, a map of name to a relative image
+- The file holds only `version` and `images`. `images` is a map of name to a relative image
   `<path>:<tag>`: no registry (the manifest gives it, from
   `config/images.yaml`), a tag, no digest. A value may use only
   `@@COMPONENT_VERSION@@`. Names follow the rules of `config/images.yaml`;
@@ -1241,11 +1257,14 @@ ORDERS_WEB_IMAGE_OVERRIDE=team/orders-web:local ./dev/dev.sh up
   (`orders: image override ORDERS_WEB_IMAGE_OVERRIDE used`), because a
   leftover export changes the release. Releases do not contain
   `component.yaml`: their manifests and `images.txt` hold the resolved images.
-- Every command that loads the catalog refuses an empty file, another
-  top-level key, an invalid name, a value that is not text or uses another
-  placeholder, or a link, for every component; delete the file to declare
-  nothing. A value's resolved `<path>:<tag>` and an override are checked
-  where an image uses them.
+- Every command that loads the catalog refuses, for every component, a link
+  or other non-regular file, invalid YAML, duplicate keys, an empty file or
+  `{}`, another top-level key, an invalid name, and an image value that is
+  not text or uses another placeholder; delete the file to declare nothing.
+  These checks apply even to a component that is not built and with
+  `--version`, because the file also declares images. `version` itself is
+  checked only where it is used, and a declaration's resolved
+  `<path>:<tag>` and an override only where an image uses them.
 - In the manifest the name is the whole rest of the image after the
   registry and `/` (`'@@ARTIFACTORY_2@@/@@ORDERS_WEB_IMAGE@@'`): a tag,
   digest or other text after it is refused.
@@ -1320,12 +1339,12 @@ prepare or install.
 
 ## Example: add a service with an external image
 
-Add `components/reports/VERSION` with its release version (dev does not
-need it while the image has an explicit tag; a build without `--version`
+Add `components/reports/component.yaml` with its release version (dev does
+not need it while the image has an explicit tag; a build without `--version`
 does):
 
-```text
-1.0.0
+```yaml
+version: '1.0.0'
 ```
 
 Add `components/reports/manifests/10-reports.yaml`:

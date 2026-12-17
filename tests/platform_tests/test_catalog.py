@@ -9,6 +9,8 @@ from pathlib import Path
 import yaml
 from deployment import catalog, common
 
+from helpers.version_fixture import write_version
+
 MANIFEST = "kind: Pod\nmetadata: {name: NAME-pod}\n"
 
 
@@ -17,6 +19,7 @@ class CatalogTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        # A root version file is no component version (backlog 40).
         (self.root / "VERSION").write_text("1.0.0\n")
 
     def product(self, names, files=(), **roles):
@@ -33,9 +36,8 @@ class CatalogTests(unittest.TestCase):
             manifests = self.root / "components" / str(name) / "manifests"
             manifests.mkdir(parents=True, exist_ok=True)
             (manifests / "10.yaml").write_text(MANIFEST.replace("NAME", str(name)))
-            version = manifests.parent / "VERSION"
-            if not version.exists():
-                version.write_text("1.0.0\n")
+            if not (manifests.parent / "component.yaml").exists():
+                write_version(manifests.parent, "1.0.0")
         for relative in files:
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,17 +62,21 @@ class CatalogTests(unittest.TestCase):
     def test_component_versions_are_independent_and_need_no_root_version(self):
         self.product({"worker": {}, "manual": {}})
         (self.root / "VERSION").unlink()
-        (self.root / "components/worker/VERSION").write_text("2.3.4\n")
+        write_version(self.root / "components/worker", "2.3.4")
         descriptors = catalog.source_descriptors(self.root)
         self.assertEqual(descriptors["worker"]["version"], "2.3.4")
         self.assertEqual(descriptors["manual"]["version"], "1.0.0")
-        (self.root / "components/manual/VERSION").write_bytes(b"\xff")
-        with self.assertRaisesRegex(
-            common.DeployError,
-            "Component manual needs a version, but components/manual/VERSION "
-            "is unreadable or not UTF-8; .*--version manual=<version>",
-        ):
-            catalog.source_descriptors(self.root)
+        # Backlog 99: a file that cannot be read is refused as a file, also
+        # with --version: it holds the component's image declarations too.
+        (self.root / "components/manual/component.yaml").write_bytes(
+            b"version: '\xff'\n"
+        )
+        for versions in (None, {"manual": "1.0.0"}):
+            with self.assertRaisesRegex(
+                common.DeployError,
+                "components/manual/component.yaml is not valid UTF-8",
+            ):
+                catalog.source_descriptors(self.root, versions=versions)
 
     def test_product_name_is_required_and_follows_user_name_rules(self):
         """It becomes the service user, unit prefix, network and archive name."""
@@ -286,31 +292,31 @@ class CatalogTests(unittest.TestCase):
         outside = self.root.parent / (self.root.name + "-outside")
         outside.mkdir()
         self.addCleanup(lambda: __import__("shutil").rmtree(str(outside)))
-        (outside / "VERSION").write_text("9.9.9\n")
-        version = self.root / "components/app/VERSION"
-        version.unlink()
-        os.symlink(str(outside / "VERSION"), str(version))
-        # Backlog 89: a used VERSION is a regular file, never a link.
+        write_version(outside, "9.9.9")
+        declarations = self.root / "components/app/component.yaml"
+        declarations.unlink()
+        os.symlink(str(outside / "component.yaml"), str(declarations))
+        # Backlogs 89 and 99: component.yaml is a regular file, never a link,
+        # also with --version.
+        for versions in (None, {"app": "1.0.0"}):
+            with self.assertRaisesRegex(common.DeployError, "component.yaml is a link"):
+                catalog.source_descriptors(self.root, versions=versions)
+        declarations.unlink()
         with self.assertRaisesRegex(
-            common.DeployError, "components/app/VERSION is a link"
+            common.DeployError, "components/app/component.yaml declares no version"
         ):
             catalog.source_descriptors(self.root)
-        version.unlink()
-        with self.assertRaisesRegex(
-            common.DeployError, "components/app/VERSION is missing"
-        ):
-            catalog.source_descriptors(self.root)
-        version.write_text("one\n")
+        write_version(declarations.parent, "PRIVATE-MARKER-99")
         with self.assertRaises(common.DeployError) as caught:
             catalog.source_descriptors(self.root)
         self.assertIn(
-            "components/app/VERSION does not hold one valid version",
+            "components/app/component.yaml: version does not hold one valid version",
             str(caught.exception),
         )
-        self.assertNotIn("one\n", str(caught.exception))
-        version.write_text("1.0.0\n")
+        self.assertNotIn("PRIVATE-MARKER-99", str(caught.exception))
+        write_version(declarations.parent, "1.0.0")
         # The checkout itself confines every component directory, also when
-        # components/ is a link (backlog 89; VERSION no longer catches it).
+        # components/ is a link (backlog 89; the version file no longer catches it).
         components = self.root / "components"
         moved = outside / "components"
         components.rename(moved)
@@ -339,7 +345,7 @@ class CatalogTests(unittest.TestCase):
             self.root, versions={"base": "1.4.0-rc.2"}
         )
         self.assertEqual(descriptors["base"]["version"], "1.4.0-rc.2")
-        self.assertEqual(descriptors["app"]["version"], "1.0.0")  # its VERSION
+        self.assertEqual(descriptors["app"]["version"], "1.0.0")  # component.yaml
         self.assertEqual(
             descriptors["app"]["requires"],
             {"base": {"min": "1.4.0-rc.2", "before": "2.0.0"}},
@@ -355,7 +361,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_compiled_descriptor_has_versions_and_ranges(self):
         self.product(["base", "app"], gateway="base")
-        (self.root / "components/base/VERSION").write_text("0.4.2\n")
+        write_version(self.root / "components/base", "0.4.2")
         descriptors = catalog.source_descriptors(self.root)
         self.assertEqual(
             descriptors["app"],

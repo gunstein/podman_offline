@@ -145,10 +145,12 @@ class GeneratorTests(unittest.TestCase):
         )
         self.assertEqual(tuple(descriptors), RENAMED_ORDER)
         for old, new in renamed_product.NAMES.items():
+            # Backlog 99: component.yaml (version and images) as written.
             self.assertEqual(
-                (self.target / "components" / new / "VERSION").read_bytes(),
-                (ROOT / "components" / old / "VERSION").read_bytes(),
+                (self.target / "components" / new / "component.yaml").read_bytes(),
+                (ROOT / "components" / old / "component.yaml").read_bytes(),
             )
+            self.assertFalse((self.target / "components" / new / "VERSION").exists())
         self.assertEqual(descriptors["orders"]["clients"], "login-service")
         self.assertEqual(
             descriptors["gateway"]["accepts"], {"routes": "gateway-routes"}
@@ -308,7 +310,8 @@ class GeneratorTests(unittest.TestCase):
             # The source checkout's hash: the generated tree is no checkout.
             'test "$*" = "inventory --build 1 --git-hash abc1234"\n'
             "mkdir -p dist/delivery && cd dist/delivery\n"
-            "version=$(cat ../../components/$1/VERSION)\n"
+            "version=$(sed -n \"s/^version: '\\\\(.*\\\\)'$/\\\\1/p\" "
+            "../../components/$1/component.yaml)\n"
             'touch "shop-$1-$version-1-$version-1.noarch.rpm"\n'
             'touch "shop-tools-$(cat ../../tools/VERSION)-1.noarch.rpm"\n'
         )
@@ -326,6 +329,7 @@ class GeneratorTests(unittest.TestCase):
                 "-c",
                 "set -euo pipefail\n"
                 + shell_code(REMOTE, function="delivered_releases")
+                + shell_code(REMOTE, function="component_version")
                 + shell_code(REMOTE, action="renamed-inventory-drop"),
             ],
             env=dict(

@@ -119,7 +119,7 @@ def fixture(source, name, probe_image):
     private_yaml(source / "bundles.yaml", {"product": name, "components": [name]})
     component = source / "components" / name
     component.mkdir(parents=True)
-    (component / "VERSION").write_text("1.0.0\n")
+    (component / "component.yaml").write_text("version: '1.0.0'\n")
     config = {
         "HOST": "default.invalid",
         "SECRET_FILES": {name + "-password": [{"path": "credentials/password"}]},

@@ -4,13 +4,17 @@ import os
 import re
 import shutil
 import tarfile
+import unittest
 from pathlib import Path
+from unittest import mock
 
 import bundle
 import yaml
+from deployment import catalog, common
 
 from demo_tests.demo_fixture import copy_image_variables
 from helpers.bundle_fixture import BundleFixture
+from helpers.version_fixture import write_version
 
 
 class DemoBundleTests(BundleFixture):
@@ -24,7 +28,7 @@ class DemoBundleTests(BundleFixture):
         )
         shutil.copytree(repo / "components/platform", self.root / "components/platform")
         copy_image_variables(self.root)
-        self.write("components/platform/VERSION", "1.2.4\n")
+        write_version(self.root / "components/platform", "1.2.4")
         bundle.build(build=1, git_hash="abc1234")
         image = "docker.io/library/nginx:1.28-alpine"
         self.assertEqual(
@@ -54,7 +58,7 @@ class DemoBundleTests(BundleFixture):
         copy_image_variables(self.root)
         for name in ("route.conf", "client.yaml"):
             (self.root / "components/app1" / name).unlink()
-        self.write("components/app1/VERSION", "1.2.3\n")
+        write_version(self.root / "components/app1", "1.2.3")
         bundle.build(build=1, git_hash="abc1234")
         image = "localhost/demo-todo-backend:0.2.2"
         with tarfile.open(str(self.release_rpm("myproduct-app1-1.2.3-1"))) as archive:
@@ -98,3 +102,61 @@ class ReleaseDocumentTests(BundleFixture):
                 resolved = Path(os.path.normpath(str(Path(name).parent / target)))
                 with self.subTest(document=name, link=link):
                     self.assertIn(resolved, shipped)
+
+
+# Backlog 99: the demo's versions moved from components/<id>/VERSION into
+# component.yaml. Written out from the last build before the move (feeaedd),
+# never computed with the resolver under test.
+PLATFORM_RANGE = {"min": "0.4.14", "before": "0.5.0"}
+IDENTITY_RANGE = {"min": "0.4.15", "before": "0.5.0"}
+TODO_IMAGES = [
+    "localhost/demo-postgres:17.11",
+    "localhost/demo-todo-backend:0.2.2",
+    "localhost/demo-todo-frontend:0.2.0",
+]
+DEMO_RELEASES = {
+    "platform": ("0.4.14", {}, ["docker.io/library/nginx:1.28-alpine"]),
+    "identity": (
+        "0.4.15",
+        {"platform": PLATFORM_RANGE},
+        ["localhost/demo-identity:0.4.15", "localhost/demo-postgres:17.11"],
+    ),
+    "app1": (
+        "0.4.13",
+        {"platform": PLATFORM_RANGE, "identity": IDENTITY_RANGE},
+        TODO_IMAGES,
+    ),
+    "app2": (
+        "0.4.13",
+        {"platform": PLATFORM_RANGE, "identity": IDENTITY_RANGE},
+        TODO_IMAGES,
+    ),
+    "app3": (
+        "0.1.3",
+        {"platform": PLATFORM_RANGE, "identity": IDENTITY_RANGE},
+        [
+            "localhost/demo-whoami-backend:0.1.1",
+            "localhost/demo-whoami-frontend:0.1.0",
+        ],
+    ),
+    "help": ("0.4.13", {"platform": PLATFORM_RANGE}, ["localhost/demo-help:0.4.13"]),
+}
+
+
+class DemoVersionTests(unittest.TestCase):
+    def test_the_demo_resolves_as_before_the_move_to_component_yaml(self):
+        repo = Path(__file__).resolve().parents[2]
+        self.assertEqual(list((repo / "components").glob("*/VERSION")), [])
+        with mock.patch.object(common, "ENVIRON", {}), mock.patch.object(
+            bundle, "ROOT", repo
+        ):
+            descriptors = catalog.source_descriptors(repo)
+            self.assertEqual(list(descriptors), list(DEMO_RELEASES))
+            for name, (version, requires, images) in DEMO_RELEASES.items():
+                with self.subTest(component=name):
+                    descriptor = descriptors[name]
+                    self.assertEqual(descriptor["version"], version)
+                    self.assertEqual(descriptor["requires"], requires)
+                    self.assertEqual(
+                        bundle.manifest_images(versions={name: version}), images
+                    )

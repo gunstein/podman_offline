@@ -1,7 +1,8 @@
 # The components of this product, in install order. Each is components/<id>/
 # and becomes one offline bundle. Its version comes from ./build-bundle.sh
-# --version, else from its optional VERSION file (1.2.3 or a prerelease such
-# as 1.2.1-rc.2); dev reads the file only for @@COMPONENT_VERSION@@. Components not listed here
+# --version, else from the version key of its optional component.yaml (1.2.3
+# or a prerelease such as 1.2.1-rc.2); dev reads it only for
+# @@COMPONENT_VERSION@@. Components not listed here
 # are not rendered, built, bundled or started.
 #
 # gateway:  the reverse proxy. Every other component reads PUBLIC_ORIGIN and

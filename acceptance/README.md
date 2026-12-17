@@ -91,20 +91,22 @@ actual query, with one wrong behaviour at a time, and requires each to fail
 it without the marker reaching the step's output.
 
 After `03-dev-down`, the normal scenario starts dev again from a copy
-without component `VERSION` files (backlog 90), as the offline copy of the
+without component versions (backlogs 90 and 99), as the offline copy of the
 project runs it: prebuilt images, no Git and no application sources.
 
 - `03-versionless-generate` prepares `$base/versionless`: the tracked files
-  of `$src`'s HEAD (`git archive`, so no `.git`), without `apps/` and every
-  `components/*/VERSION`. Help's image gets a literal tag in its manifest and
-  Identity's a literal tag in its `component.yaml` declaration; both
-  versions are read from `$src`'s `VERSION` files first, so the harness names
-  none. It copies `$src`'s `config/dev.yaml` and `build/dev` (the developer's
+  of `$src`'s HEAD (`git archive`, so no `.git`), without `apps/` and
+  without the `version` of every `components/*/component.yaml`; a file left
+  empty is deleted (app1, app2, help, platform), so Identity and app3 keep
+  their image declarations without a version. Help's image gets a literal
+  tag in its manifest and Identity's a literal tag in its `component.yaml`
+  declaration; both versions are read from `$src`'s `component.yaml` files
+  first (`component_version`), so the harness names none. It copies `$src`'s `config/dev.yaml` and `build/dev` (the developer's
   existing dev state: its database passwords fit the dev volumes the plain run
   kept). It fails if another manifest or `component.yaml` still uses
   `@@COMPONENT_VERSION@@`.
 - `03-versionless-dev-up` checks that the copy has no `.git`, `apps/` or
-  `VERSION`, then runs `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
+  declared `version`, then runs `./dev/pull-images.sh`, `./dev/demo-credentials.sh`,
   `./deploy.sh validate` and `prepare` and `./dev/dev.sh up` with a `git` first
   on `PATH` that records any call and fails; any call fails the step, also one
   whose failure the caller ignores. A startup that only looks for Git
@@ -117,22 +119,23 @@ project runs it: prebuilt images, no Git and no application sources.
   steps, run in the copy (`$dev_tree`) with `$src`'s smoke-test venv.
 - `03-versionless-refusal` puts `@@COMPONENT_VERSION@@` back in help's
   manifest of the copy: `./deploy.sh validate` and `prepare` must each exit 1
-  with `ERROR:`, the manifest, container `web`, component help, the missing
-  `components/help/VERSION` and the fix, without a traceback; the refused
+  with `ERROR:`, the manifest, container `web`, component help,
+  `components/help/component.yaml` declaring no version and the fix, without
+  a traceback; the refused
   prepare leaves the earlier `build/install.yaml` unchanged. The manifest is
   restored afterwards.
 - `03-versionless-version-variable` (backlog 97.1) puts
   `@@COMPONENT_VERSION@@` back in help's manifest and writes
-  `components/help/VERSION` as `@@$LAB_HELP_VERSION@@`. With the variable
+  `components/help/component.yaml` with `version: '@@$LAB_HELP_VERSION@@'`. With the variable
   unset, and then holding a marker that is no version, `./deploy.sh validate`
   and `prepare` must each exit 1 with exactly one `ERROR:` line naming the
-  manifest, component help, the `VERSION` path and the variable's problem,
+  manifest, component help, the `component.yaml` path and the variable's problem,
   without the marker; the refused prepares leave `build/install.yaml`
   unchanged. Help's image is then tagged `97.1.0`, a version only this step
   uses, and with `LAB_HELP_VERSION=97.1.0` validate and `dev/dev.sh up` must
   succeed and `help-web-web` must be running on `localhost/demo-help:97.1.0`
-  (`.State.Running` and `.ImageName`). The manifest, the missing `VERSION`
-  and the extra tag are restored also when a check fails, so the step can run
+  (`.State.Running` and `.ImageName`). The manifest, the missing
+  `component.yaml` and the extra tag are restored also when a check fails, so the step can run
   again; the tag is removed by name (`podman untag <tag> <tag>`; with the
   image alone untag would remove every name), and the original tag must still
   exist afterwards.
@@ -157,7 +160,7 @@ and the product's startup commands in that copy with no `git` on `PATH` at
 all (Podman a stand-in). The startup, smoke-test and whoami steps run
 against stand-ins that record where they ran (and, for the smoke tests,
 `APP_BASE_PATH` and the restart command); the seed step is covered the same
-way in `test_dev_seed.py`. One wrong result at a time (a `VERSION`, `apps/` or
+way in `test_dev_seed.py`. One wrong result at a time (a declared `version`, `apps/` or
 `.git` left in the copy, a Git call, a wrong image or inspect format, a step in
 the wrong tree, a failing command, a leaked whoami log line, a refusal with
 another status or message, a shown variable value, a dev start that does
@@ -292,7 +295,7 @@ refuses missing/stale rows or a dev row in production. An installed app missing
 its consumer is still rejected by the item 56 checks.
 
 `upgrade-bundle` now uses `seed_upgrade.py`: an isolated checkout changes exactly
-app1 VERSION plus reference SQL and supplies the sources; the source
+app1's version line in its `component.yaml` plus reference SQL and supplies the sources; the source
 checkout's own `bundle.build` builds only app1's release RPM into its
 `dist/rpm/` (built once; the same content is reused, never replaced). It is
 transferred as a release RPM, and the operator's checkout stays unchanged. On PROD the
@@ -327,11 +330,14 @@ outstanding runtime verification. Stubbed harness results are not Podman evidenc
 
 # Secret templates and ConfigMap inline values (backlog 41)
 
-The shipped demo's source releases use one `components/<id>/VERSION` per
-component (a product may omit it where backlog 89 allows). The upgrade
-builders change only the selected component's file (including renamed products);
-unpacked bundles keep an informational root `VERSION`. After backlog 40, rerun
-the full six-scenario lab matrix: older lab results do not verify this change.
+The shipped demo's source releases declare one `version` per component in
+its `components/<id>/component.yaml` (backlog 99; a product may omit it where
+backlog 89 allows). The upgrade builders change only the selected
+component's version (including renamed products). Unpacked bundles keep
+an informational root `VERSION`. Keep demo versions on a single top-level
+line such as `version: '0.4.13'`. The standard-library controller reads
+that exact form. DEV uses PyYAML. See the [product matrix](RESULTS.md#product-matrix)
+for the current scenarios.
 
 [latest results](RESULTS.md) records local verification and the
 pending lab commands. `database-runtime` now starts with a disposable direct
@@ -1013,16 +1019,11 @@ app processes, versions, protected files, network and other bundles’ trust mus
 remain unchanged. Verified HTTPS content, e2e and markers gate retirement of the
 old help release/trust.
 
-The app1-only regression then increments VERSION in VM-1's working copy and
-retains CORE_VERSION. Three scoped bundles are rebuilt, but only app1 is
-transferred; app2/help process identity, versions and trust must remain unchanged.
-A final temporary clone increments CORE_VERSION and builds/transfers an app1
-bundle. Core must change version and restart, while app2/help remain untouched.
-The prior trusted app1 release must refuse its older core before image operations,
-with all managed files and services preserved. Both apps’ e2e and markers run
-after upgrade and after refusal. No configuration initialization or credential
-generation occurs during any upgrade. Step 11 collects audit and cleans up
-transferred secrets. A failed step stops all later operations.
+In a full run, the [app1 upgrade](#portable-component-files-backlog-57)
+changes app1's `component.yaml` and reference SQL in an isolated checkout.
+Only the app1 release is built and transferred in that step. The harness
+checks the sibling services, persistent data and application markers.
+Platform and Identity upgrades follow as separate steps.
 
 Checks A–E run again after reboot and upgrade. The hash comparison
 covers each component config, generated-certificates and files, plus shared PKI/private, routes and clients. Both the e2e and
@@ -1077,15 +1078,17 @@ containers; an image layer with the same label is not accepted.
   `wait_backend` checks the curl exit and the HTTP status from the proxy.
 - `remote.sh`: `profile`/`facts` compare getenforce and systemctl; `clean`,
   `check` and `stop` check Podman lists and find output.
-- `clone`, `bundle` and `upgrade-bundle` check Git status/diff; the release steps
-  read VERSION and `upgrade` checks the trust database.
+- `clone`, `bundle` and `upgrade-bundle` check Git status or diffs.
+  The source version comes from `component.yaml` unless the build supplies it.
 - `healthy` reads Podman JSON; `check` checks the generator and the filtered journal,
   user ID and install time; `wait-boot-service` reads the systemd state.
 - LABELS reads UpperDir from inspect and restorecon lines; `audit_events` reads
   the ausearch result with separate streams.
 - Snapshot preparation compares getenforce/systemctl. Proxmox data is HTTP JSON;
   the marker check reads local JSON files and HTTP responses.
-- Git revision/status, VERSION and record.jsonl on the controller are local data.
+- Git revision/status, the demo's versions (`manual_run.demo_version`, the
+  `version` line of `component.yaml` read with the standard library) and
+  record.jsonl on the controller are local data.
 
 Every recorded stderr line that starts with `WARNING`, `** WARNING` or
 `Warning:` is named as a “stderr warning” in the report. The source can be the SSH client

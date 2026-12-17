@@ -6,6 +6,7 @@ import yaml
 from deployment import catalog, common, deploy
 
 from helpers.component_fixture import ComponentFixture
+from helpers.version_fixture import write_version
 
 
 class InstallFailureTests(ComponentFixture):
@@ -57,8 +58,8 @@ class InstallFailureTests(ComponentFixture):
         self.write("home/clients/app2/client.json", '{"Id": "app2"}')
         self.mark_installed("app2", "1.2.3")
         deploy.install()
-        self.write("components/app1/VERSION", "1.2.4\n")
-        self.write("components/platform/VERSION", "1.1.0\n")
+        write_version(self.root / "components/app1", "1.2.4")
+        write_version(self.root / "components/platform", "1.1.0")
         self.select("app1")
         manifest = common.ROOT / "components/app1/manifests/10-pod.yaml"
         pod = yaml.safe_load(manifest.read_text())

@@ -29,7 +29,17 @@ def build_upgrade(source, version, revision):
             ["git", "-C", str(release), "checkout", "-q", "--detach", revision],
             check=True,
         )
-        (release / "components/app1/VERSION").write_text(version + "\n")
+        # Only app1's version line in its component.yaml (backlog 99).
+        declarations = release / "components/app1/component.yaml"
+        text, count = re.subn(
+            r"^version: '[^'\n]*'$",
+            "version: '" + version + "'",
+            declarations.read_text(),
+            flags=re.MULTILINE,
+        )
+        if count != 1:
+            raise RuntimeError("Expected exactly one app1 version line")
+        declarations.write_text(text)
         sql = release / "components/app1/files/sql/010-reference.sql"
         text = sql.read_text()
         if text.count("'release-v1'") != 1:
@@ -41,11 +51,11 @@ def build_upgrade(source, version, revision):
             .splitlines()
         )
         if sorted(changed) != [
-            "components/app1/VERSION",
+            "components/app1/component.yaml",
             "components/app1/files/sql/010-reference.sql",
         ]:
             raise RuntimeError(
-                "Seed upgrade must change exactly app1 VERSION and reference SQL"
+                "Seed upgrade must change exactly app1 version and reference SQL"
             )
         bundle.ROOT = release
         bundle.STAGE = Path(directory) / "stage"

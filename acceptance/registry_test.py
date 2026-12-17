@@ -223,7 +223,9 @@ def create_fixture(base):
     (fixture / "bundles.yaml").write_text(
         yaml.safe_dump({"product": "myproduct", "components": [COMPONENT]})
     )
-    (fixture / MANIFEST.parent.parent / "VERSION").write_text("0.0.0\n")
+    (fixture / MANIFEST.parent.parent / "component.yaml").write_text(
+        "version: '0.0.0'\n"
+    )
     return fixture
 
 

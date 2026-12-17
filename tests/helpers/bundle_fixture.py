@@ -15,6 +15,7 @@ import yaml
 
 from helpers.catalog_fixture import DEMO_COMPONENTS
 from helpers.product_fixture import stand_in_rpmbuild, write_image_archive
+from helpers.version_fixture import write_version
 
 
 class BundleFixture(unittest.TestCase):
@@ -50,7 +51,7 @@ class BundleFixture(unittest.TestCase):
         # A one-component product: bundles.yaml lists only app.
         for name, text in {
             "bundles.yaml": "product: myproduct\ncomponents: [app]\n",
-            "components/app/VERSION": "1.2.3\n",
+            "components/app/component.yaml": "version: '1.2.3'\n",
             "deploy.sh": '#!/bin/sh\nexec python3 -B -m deployment "$@"\n',
             "deployment/__init__.py": "",
             "deployment/__main__.py": "print('test fixture')\n",
@@ -117,10 +118,10 @@ class BundleFixture(unittest.TestCase):
                 }
             ),
         )
-        self.write("components/platform/VERSION", "1.0.0\n")
-        self.write("components/identity/VERSION", "1.1.0\n")
+        write_version(self.root / "components/platform", "1.0.0")
+        write_version(self.root / "components/identity", "1.1.0")
         for component in ("app1", "app2", "help"):
-            self.write("components/" + component + "/VERSION", "1.2.3\n")
+            write_version(self.root / "components" / component, "1.2.3")
         for component in ("platform", "identity", "app1", "app2", "help"):
             self.write(
                 "components/" + component + "/manifests/pod.yaml",

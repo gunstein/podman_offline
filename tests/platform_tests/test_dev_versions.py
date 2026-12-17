@@ -1,9 +1,10 @@
-"""Dev without component VERSION files; a production build needs some (backlogs 89, 95.2).
+"""Dev without component versions; a production build needs some (backlogs 89, 95.2, 99).
 
-Dev reads a component's VERSION only for @@COMPONENT_VERSION@@; a production
-build needs an effective version (--version, else VERSION) for each built
-component and each direct dependency of one, and resolves only the built
-components' images.
+Dev reads a component's version (the version key of its component.yaml)
+only for @@COMPONENT_VERSION@@; a production build needs an effective
+version (--version, else that key) for each built component and each
+direct dependency of one, and resolves only the built components' images.
+The file itself is checked wherever the catalog is loaded.
 """
 
 import copy
@@ -18,6 +19,7 @@ import yaml
 from deployment import catalog, common, deploy, validation
 
 from helpers.product_fixture import RENAMED, ProductFixture, pod
+from helpers.version_fixture import drop_version, write_version
 
 REAL_RUN = subprocess.run  # The fixture records subprocess.run.
 # What dev registers for PRODUCT, written out here: routes for every
@@ -53,8 +55,17 @@ class DevVersionTests(ProductFixture):
         )
         self.provide_credentials(PRODUCT, common.BUILD / "dev")
 
-    def version(self, name):
-        return self.source / "components" / name / "VERSION"
+    def component(self, name):
+        return self.source / "components" / name
+
+    def declarations(self, name):
+        return self.component(name) / "component.yaml"
+
+    def set_version(self, name, version):
+        write_version(self.component(name), version)
+
+    def drop_version(self, name):
+        drop_version(self.component(name))
 
     def dev_output(self):
         """validate and prepare, then what prepare wrote."""
@@ -73,13 +84,13 @@ class DevVersionTests(ProductFixture):
         with_versions = self.dev_output()
         self.assertEqual(sorted(with_versions[1]), REGISTRATIONS)
         self.assertIn("registry.example.test/team/feeds:2.1.0-rc.1", with_versions[0])
-        # Mixed: only some components without VERSION; then none.
+        # Mixed: only some components without a version; then none.
         for name in ("orders", "feeds"):
-            self.version(name).unlink()
+            self.drop_version(name)
         self.assertEqual(self.dev_output(), with_versions)
         for name in PRODUCT:
-            if self.version(name).exists():
-                self.version(name).unlink()
+            if self.declarations(name).exists():
+                self.drop_version(name)
         self.assertEqual(self.dev_output(), with_versions)
         known, settings, _ = deploy.dev_settings()
         order = list(known)
@@ -98,7 +109,7 @@ class DevVersionTests(ProductFixture):
                 pod("feeds-job", "@@REGISTRY@@/team/feeds:@@COMPONENT_VERSION@@")
             )
         )
-        self.version("feeds").unlink()
+        self.drop_version("feeds")
         for command in ("validate", "prepare"):
             with self.subTest(command=command):
                 result = REAL_RUN(
@@ -112,25 +123,120 @@ class DevVersionTests(ProductFixture):
                 self.assertTrue(result.stderr.startswith("ERROR: "), result.stderr)
                 self.assertIn(
                     f"{manifest}: container 'main' of component feeds uses @@COMPONENT_VERSION@@, "
-                    "but components/feeds/VERSION is missing; give it one version "
-                    "such as 1.2.3 or 1.2.3-rc.1, or use an explicit image tag",
+                    "but components/feeds/component.yaml declares no version; declare "
+                    "one such as version: '1.2.3' or '1.2.3-rc.1', or use an explicit "
+                    "image tag",
                     result.stderr,
                 )
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertFalse((self.source / "build/install.yaml").exists())
 
-    def test_an_unused_version_file_is_not_read_in_dev(self):
-        """D1: an invalid or linked VERSION nothing uses is ignored."""
+    def test_an_unused_version_is_not_read_in_dev(self):
+        """Backlog 89 D1: a version nothing uses is never interpreted (backlog 99)."""
         with_versions = self.dev_output()
-        self.version("orders").write_text("01.2.3\n")
-        self.version("manual").unlink()
-        os.symlink(str(self.source / "README.md"), str(self.version("manual")))
-        self.assertEqual(self.dev_output(), with_versions)
+        self.set_version("orders", "01.2.3")
+        self.set_version("manual", ["1.0.0"])  # Not text.
+        self.set_version("inventory", None)
+        self.set_version("feeds", "@@$UNUSED_FEEDS_VERSION@@")
+        with mock.patch.object(common, "ENVIRON", {}):
+            self.assertEqual(self.dev_output(), with_versions)
+
+    def test_a_leftover_version_file_is_ignored(self):
+        """Decision 6: components/<id>/VERSION is no version source, also as a link."""
+        manifest = self.component("feeds") / "manifests/10-resources.yaml"
+        manifest.write_text(
+            yaml.safe_dump(
+                pod("feeds-job", "@@REGISTRY@@/team/feeds:@@COMPONENT_VERSION@@")
+            )
+        )
+        self.set_version("feeds", "2.0.0")
+        (self.component("feeds") / "VERSION").write_text("9.9.9\n")
+        os.symlink(str(self.source / "gone"), str(self.component("orders") / "VERSION"))
+        install, _ = self.dev_output()
+        self.assertIn("registry.example.test/team/feeds:2.0.0", install)
+        self.assertNotIn("9.9.9", install)
+        # Without the key, the file supplies nothing.
+        self.drop_version("feeds")
+        with self.assertRaisesRegex(
+            common.DeployError, "components/feeds/component.yaml declares no version"
+        ):
+            validation.validate()
+
+    def test_the_file_is_checked_wherever_the_catalog_is_loaded(self):
+        """Backlog 99: an unused component's unusable file stops dev and every build."""
+        orders = self.declarations("orders")
+        outside = self.source / "outside.yaml"
+        outside.write_text("version: '1.0.0'\n")
+        for case, prepare, message in (
+            ("link", lambda: os.symlink(str(outside), str(orders)), "is a link"),
+            (
+                "dangling",
+                lambda: os.symlink(str(self.source / "gone"), str(orders)),
+                "is a link",
+            ),
+            ("directory", orders.mkdir, "is not a regular file"),
+            (
+                "not UTF-8",
+                lambda: orders.write_bytes(b"version: '\xff'\n"),
+                "is not valid UTF-8",
+            ),
+            (
+                "duplicate",
+                lambda: orders.write_text("version: '1.0.0'\nversion: '1.0.1'\n"),
+                "duplicate key",
+            ),
+            (
+                "empty mapping",
+                lambda: orders.write_text("{}\n"),
+                "declares neither version nor images",
+            ),
+            (
+                "unknown key",
+                lambda: orders.write_text("versions: '1.0.0'\n"),
+                "'versions' is not a known key",
+            ),
+            (
+                "unquoted reference",
+                lambda: orders.write_text("version: @@$ORDERS_VERSION@@\n"),
+                "invalid YAML",
+            ),
+            (
+                "constructor failure",
+                lambda: orders.write_text("version: !!int PRIVATE-MARKER-99\n"),
+                "invalid YAML",
+            ),
+        ):
+            with self.subTest(case=case):
+                if orders.is_dir() and not orders.is_symlink():
+                    orders.rmdir()
+                elif orders.exists() or orders.is_symlink():
+                    orders.unlink()
+                prepare()
+                with self.assertRaisesRegex(
+                    (common.DeployError, yaml.YAMLError), message
+                ) as refused:
+                    validation.validate()
+                self.assertNotIn("PRIVATE-MARKER-99", str(refused.exception))
+                # Also with --version for the component, and in a partial
+                # build that neither builds it nor depends on it.
+                for selected, versions in (
+                    (["orders"], {"orders": "1.0.0"}),
+                    (["manual"], None),
+                ):
+                    with self.assertRaisesRegex(
+                        (common.DeployError, yaml.YAMLError), message
+                    ) as refused:
+                        bundle.build(
+                            selected, build=1, versions=versions, git_hash="abc1234"
+                        )
+                    self.assertNotIn("PRIVATE-MARKER-99", str(refused.exception))
+                self.process.assert_not_called()
+                self.assertFalse((self.source / "dist/rpm").exists())
 
     def test_the_credentials_preflight_needs_no_version_file(self):
         """dev/demo-credentials.sh's checks before it issues anything."""
         for name in PRODUCT:
-            self.version(name).unlink()
+            self.drop_version(name)
         known, settings, env_overrides = deploy.dev_settings()
         deploy.check_dev_components(known, settings, env_overrides)
         self.assertEqual(settings["gateway"]["PUBLIC_ORIGIN"], "https://shop.test:9443")
@@ -146,30 +252,27 @@ class DevVersionTests(ProductFixture):
 
     def test_a_built_component_and_its_dependencies_need_versions(self):
         dist, stage = self.source / "dist", self.source / "build/bundle"
-        self.version("login-service").unlink()
+        self.drop_version("login-service")
         for selected in ([], ["orders"]):
             with self.subTest(selected=selected):
                 with self.assertRaisesRegex(
                     common.DeployError,
                     "Component login-service needs a version, but components/"
-                    "login-service/VERSION is missing; .*--version "
+                    "login-service/component.yaml declares no version; .*--version "
                     "login-service=<version>",
                 ):
                     bundle.build(selected, build=1, git_hash="abc1234")
                 self.assertFalse(dist.exists())
                 self.assertFalse(stage.exists())
                 self.process.assert_not_called()  # No podman command.
-        # A valid --version is the effective version whatever the file is:
-        # orders, built alone, records it in its range for login-service.
-        for build, state in enumerate(("missing", "invalid", "dangling"), 1):
-            if state == "invalid":
-                self.version("login-service").write_text("01.2.3\n")
-            if state == "dangling":
-                self.version("login-service").unlink()
-                os.symlink(
-                    str(self.source / "gone"), str(self.version("login-service"))
-                )
-            with self.subTest(state=state):
+        # A valid --version is the effective version whatever the version key
+        # holds: orders, built alone, records it in its range for login-service.
+        for build, value in enumerate(
+            (None, "01.2.3", 3, "@@$UNSET_LOGIN_VERSION@@"), 1
+        ):
+            if value is not None:
+                self.set_version("login-service", value)
+            with self.subTest(value=value), mock.patch.object(common, "ENVIRON", {}):
                 (archive,) = bundle.build(
                     ["orders"],
                     build=build,
@@ -184,8 +287,7 @@ class DevVersionTests(ProductFixture):
                 self.assertEqual(
                     (descriptor["version"], descriptor["build"]), ("1.0.0", build)
                 )
-        self.version("login-service").unlink()
-        self.version("login-service").write_text("1.0.0\n")
+        self.set_version("login-service", "1.0.0")
         with self.assertRaisesRegex(
             common.DeployError, "--version login-service: Invalid"
         ):
@@ -197,9 +299,9 @@ class DevVersionTests(ProductFixture):
             )
 
     def unrelated_without_versions_or_variables(self):
-        """manual, inventory and feeds: no VERSION, unset image variables."""
+        """manual, inventory and feeds: no version, unset image variables."""
         for name in ("manual", "inventory", "feeds"):
-            self.version(name).unlink()
+            self.drop_version(name)
             manifest = self.source / "components" / name / "manifests/10-resources.yaml"
             manifest.write_text(
                 yaml.safe_dump(pod(name + "-job", "@@$" + name.upper() + "_IMAGE@@"))
@@ -262,7 +364,7 @@ class DevVersionTests(ProductFixture):
     def test_the_last_built_components_images_are_checked_before_any_output(self):
         """Each built component's own images, before the first pull or bundle."""
         self.unrelated_without_versions_or_variables()
-        self.version("feeds").write_text("2.1.0\n")
+        self.set_version("feeds", "2.1.0")
         feeds = self.source / "components/feeds/manifests/10-resources.yaml"
         feeds.write_text(yaml.safe_dump(pod("feeds-job", "registry.example.test/f:1")))
         for documents, message in (
@@ -348,7 +450,7 @@ class DevVersionTests(ProductFixture):
                         ["orders"], build=2, versions=versions, git_hash="abc1234"
                     )
 
-    # Backlog 97.1: VERSION may name the exported variable that holds the version.
+    # Backlog 97.1: the version may name the exported variable that holds it.
 
     def bundled_text(self, archive, suffix):
         with tarfile.open(str(archive)) as tar:
@@ -368,14 +470,14 @@ class DevVersionTests(ProductFixture):
             return "".join(texts)
 
     def feeds_follow_their_version(self):
-        """feeds' image uses @@COMPONENT_VERSION@@; its VERSION names FEEDS_VERSION."""
+        """feeds' image uses @@COMPONENT_VERSION@@; its version names FEEDS_VERSION."""
         manifest = self.source / "components/feeds/manifests/10-resources.yaml"
         manifest.write_text(
             yaml.safe_dump(
                 pod("feeds-job", "@@REGISTRY@@/team/feeds:@@COMPONENT_VERSION@@")
             )
         )
-        self.version("feeds").write_text("@@$FEEDS_VERSION@@\n")
+        self.set_version("feeds", "@@$FEEDS_VERSION@@")
         return manifest
 
     def test_dev_reads_the_version_from_the_named_variable(self):
@@ -386,6 +488,20 @@ class DevVersionTests(ProductFixture):
             ):
                 install, _ = self.dev_output()
                 self.assertIn(f"registry.example.test/team/feeds:{value}", install)
+
+    def test_explicit_version_skips_the_built_components_own_lookup(self):
+        self.feeds_follow_their_version()
+        # Neither unrelated version is usable, but both files are valid YAML.
+        self.set_version("manual", ["1.0.0"])
+        self.set_version("inventory", "@@$UNSET_INVENTORY_VERSION@@")
+        with mock.patch.object(common, "ENVIRON", {}):
+            (archive,) = bundle.build(
+                ["feeds"], build=1, versions={"feeds": "2.3.4"}, git_hash="abc1234"
+            )
+        self.assertEqual(self.bundled_descriptor(archive)["version"], "2.3.4")
+        self.assertIn(
+            "registry.example.test/team/feeds:2.3.4", self.bundled_manifests(archive)
+        )
 
     def test_an_unset_empty_or_invalid_variable_stops_dev_before_any_output(self):
         """./deploy.sh validate and prepare: the file and the variable, never the value."""
@@ -398,6 +514,10 @@ class DevVersionTests(ProductFixture):
                 "environment variable FEEDS_VERSION does not hold one valid version",
             ),
             ({"FEEDS_VERSION": "1.2"}, "FEEDS_VERSION does not hold one valid version"),
+            (
+                {"FEEDS_VERSION": "1.2.3@@"},
+                "environment variable FEEDS_VERSION contains @@",
+            ),
         )
         for environ, message in cases:
             for command in ("validate", "prepare"):
@@ -421,7 +541,8 @@ class DevVersionTests(ProductFixture):
                     self.assertTrue(result.stderr.startswith("ERROR: "), result.stderr)
                     self.assertIn(
                         f"{manifest}: container 'main' of component feeds uses "
-                        "@@COMPONENT_VERSION@@, but components/feeds/VERSION: ",
+                        "@@COMPONENT_VERSION@@, but components/feeds/component.yaml: "
+                        "version: ",
                         result.stderr,
                     )
                     self.assertIn(message, result.stderr)
@@ -429,25 +550,29 @@ class DevVersionTests(ProductFixture):
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertFalse((self.source / "build/install.yaml").exists())
 
-    def test_version_files_with_another_form_are_refused(self):
-        """One version or one whole @@$NAME@@; nothing else, and no fallback."""
+    def test_versions_with_another_form_are_refused(self):
+        """One version or one whole @@$NAME@@ as text; nothing else, and no fallback."""
         self.feeds_follow_their_version()
         environ = {"FEEDS_VERSION": "1.2.3", "PATCH": "3"}
+        invalid = "components/feeds/component.yaml: version does not hold one valid"
+        not_text = "components/feeds/component.yaml: version is not text; quote it"
         for text, message in (
-            (
-                "1.2.@@$PATCH@@",
-                "components/feeds/VERSION does not hold one valid version",
-            ),
+            ("1.2.@@$PATCH@@", invalid),
             ("@@$FEEDS_VERSION@@ @@$PATCH@@", "invalid environment variable in @@\\$"),
             ("@@$1FEEDS@@", "invalid environment variable in @@\\$"),
-            ("@@FEEDS_VERSION@@", "components/feeds/VERSION does not hold one valid"),
-            (
-                "@@COMPONENT_VERSION@@",
-                "components/feeds/VERSION does not hold one valid",
-            ),
-            ("@@@@", "components/feeds/VERSION does not hold one valid version"),
+            ("@@FEEDS_VERSION@@", invalid),
+            ("@@COMPONENT_VERSION@@", invalid),
+            ("@@@@", invalid),
+            ("", invalid),
+            ("1.2", invalid),
+            ("1.2.3-RC1", invalid),
+            (1.2, not_text),
+            (True, not_text),
+            (None, not_text),
+            (["1.2.3"], not_text),
+            ({"major": 1}, not_text),
         ):
-            self.version("feeds").write_text(text + "\n")
+            self.set_version("feeds", text)
             with self.subTest(text=text), mock.patch.object(
                 common, "ENVIRON", environ
             ), self.assertRaisesRegex(common.DeployError, message):
@@ -455,8 +580,8 @@ class DevVersionTests(ProductFixture):
 
     def test_a_build_uses_the_variable_where_it_needs_a_version(self):
         """Built components and direct dependencies; --version wins and is never fallen back from."""
-        self.version("login-service").write_text("@@$LOGIN_VERSION@@\n")
-        self.version("orders").write_text("@@$ORDERS_VERSION@@\n")
+        self.set_version("login-service", "@@$LOGIN_VERSION@@")
+        self.set_version("orders", "@@$ORDERS_VERSION@@")
         # Both images follow their own component's version.
         for name, image in (
             ("login-service", "localhost/login"),
@@ -475,7 +600,8 @@ class DevVersionTests(ProductFixture):
         ), self.assertRaisesRegex(
             common.DeployError,
             "Component login-service needs a version, but components/login-service/"
-            "VERSION: environment variable LOGIN_VERSION is not set; .*--version "
+            "component.yaml: version: environment variable LOGIN_VERSION is not "
+            "set; .*--version "
             "login-service=<version>",
         ):
             bundle.build(["orders"], build=1, git_hash="abc1234")
@@ -528,8 +654,8 @@ class DevVersionTests(ProductFixture):
         ), self.assertRaises(common.DeployError) as refused:
             bundle.build(["orders"], build=3, git_hash="abc1234")
         self.assertIn(
-            "components/orders/VERSION: environment variable ORDERS_VERSION does not "
-            "hold one valid version",
+            "components/orders/component.yaml: version: environment variable "
+            "ORDERS_VERSION does not hold one valid version",
             str(refused.exception),
         )
         self.assertNotIn("PRIVATE-MARKER-97", str(refused.exception))

@@ -24,6 +24,7 @@ import yaml
 from deployment import common, deploy
 
 from helpers.deploy_fixture import DeployFixture
+from helpers.version_fixture import write_version
 
 REPO = Path(__file__).resolve().parents[2]
 PEM = "-----BEGIN CERTIFICATE-----\nY2VydA==\n-----END CERTIFICATE-----\n"
@@ -340,7 +341,7 @@ class ProductFixture(DeployFixture):
         self.write_catalog(list(product), **roles)
         for name, spec in product.items():
             self.write_component(name, spec)
-            (self.source / "components" / name / "VERSION").write_text(version + "\n")
+            write_version(self.source / "components" / name, version)
         self.use_root(self.source)
 
     def write_catalog(self, names, gateway=None, identity=None):
@@ -362,8 +363,8 @@ class ProductFixture(DeployFixture):
     def write_component(self, name, spec):
         directory = self.source / "components" / name
         (directory / "manifests").mkdir(parents=True, exist_ok=True)
-        if not (directory / "VERSION").exists():
-            (directory / "VERSION").write_text("1.0.0\n")
+        if not (directory / "component.yaml").exists():
+            write_version(directory, "1.0.0")
         (directory / "manifests/10-resources.yaml").write_text(
             yaml.safe_dump_all(spec["manifests"], sort_keys=False)
         )

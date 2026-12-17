@@ -799,7 +799,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         self.assertLessEqual(checks, set(normal))
         # Normal bundles after dev up: its PROD checks see no dev state.
         self.assertLess(normal.index("dev-up"), normal.index("dev-down"))
-        # Backlog 90: dev again from the copy without VERSION files, after
+        # Backlog 90: dev again from the copy without component versions, after
         # the plain dev run is down, and down again before the bundle.
         versionless = [
             "versionless-generate",
@@ -1332,7 +1332,7 @@ systemctl() {
                 [
                     "/bin/bash",
                     "-c",
-                    "set -euo pipefail\ngit() { :; }\ncat() { :; }\n"
+                    "set -euo pipefail\ngit() { :; }\ncomponent_version() { :; }\n"
                     "src=.\nbase=.\nrevision=HEAD\n" + code,
                 ],
                 cwd=directory,
