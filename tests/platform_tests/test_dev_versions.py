@@ -200,6 +200,11 @@ class DevVersionTests(ProductFixture):
                 lambda: orders.write_text("version: @@$ORDERS_VERSION@@\n"),
                 "invalid YAML",
             ),
+            (
+                "constructor failure",
+                lambda: orders.write_text("version: !!int PRIVATE-MARKER-99\n"),
+                "invalid YAML",
+            ),
         ):
             with self.subTest(case=case):
                 if orders.is_dir() and not orders.is_symlink():
@@ -207,18 +212,24 @@ class DevVersionTests(ProductFixture):
                 elif orders.exists() or orders.is_symlink():
                     orders.unlink()
                 prepare()
-                with self.assertRaisesRegex(Exception, message):
+                with self.assertRaisesRegex(
+                    (common.DeployError, yaml.YAMLError), message
+                ) as refused:
                     validation.validate()
+                self.assertNotIn("PRIVATE-MARKER-99", str(refused.exception))
                 # Also with --version for the component, and in a partial
                 # build that neither builds it nor depends on it.
                 for selected, versions in (
                     (["orders"], {"orders": "1.0.0"}),
                     (["manual"], None),
                 ):
-                    with self.assertRaisesRegex(Exception, message):
+                    with self.assertRaisesRegex(
+                        (common.DeployError, yaml.YAMLError), message
+                    ) as refused:
                         bundle.build(
                             selected, build=1, versions=versions, git_hash="abc1234"
                         )
+                    self.assertNotIn("PRIVATE-MARKER-99", str(refused.exception))
                 self.process.assert_not_called()
                 self.assertFalse((self.source / "dist/rpm").exists())
 
@@ -477,6 +488,20 @@ class DevVersionTests(ProductFixture):
             ):
                 install, _ = self.dev_output()
                 self.assertIn(f"registry.example.test/team/feeds:{value}", install)
+
+    def test_explicit_version_skips_the_built_components_own_lookup(self):
+        self.feeds_follow_their_version()
+        # Neither unrelated version is usable, but both files are valid YAML.
+        self.set_version("manual", ["1.0.0"])
+        self.set_version("inventory", "@@$UNSET_INVENTORY_VERSION@@")
+        with mock.patch.object(common, "ENVIRON", {}):
+            (archive,) = bundle.build(
+                ["feeds"], build=1, versions={"feeds": "2.3.4"}, git_hash="abc1234"
+            )
+        self.assertEqual(self.bundled_descriptor(archive)["version"], "2.3.4")
+        self.assertIn(
+            "registry.example.test/team/feeds:2.3.4", self.bundled_manifests(archive)
+        )
 
     def test_an_unset_empty_or_invalid_variable_stops_dev_before_any_output(self):
         """./deploy.sh validate and prepare: the file and the variable, never the value."""
