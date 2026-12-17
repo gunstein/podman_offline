@@ -30,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import host  # pyright: ignore[reportMissingImports] - tools/ above
 import runtime  # pyright: ignore[reportMissingImports] - tools/ above
 
+from helpers.version_fixture import write_version
+
 
 def package(descriptor, path):
     """The installed package of a built release, as tools/host.py reads it."""
@@ -738,7 +740,7 @@ class DeliveryTests(ProductFixture):
         )
         # A dependency's new version: dist/rpm/ keeps the earlier dependent
         # RPM for an external build system to deliver (backlog 95 decision 8).
-        (self.source / "components/accounts/VERSION").write_text("1.1.0\n")
+        write_version(self.source / "components/accounts", "1.1.0")
         bundle.build(["accounts"], build=1, git_hash="abc1234")
         self.assertEqual(
             self.delivered(),

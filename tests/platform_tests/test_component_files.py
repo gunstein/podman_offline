@@ -14,6 +14,7 @@ from deployment import cli, common, deploy, validation
 from deployment import render as rendering
 
 from helpers.product_fixture import RENAMED, ProductFixture, pod
+from helpers.version_fixture import write_version
 
 
 class ComponentFileTests(ProductFixture):
@@ -74,7 +75,7 @@ class ComponentFileTests(ProductFixture):
         (self.source / "components/processor/config.defaults.yaml").write_text(
             yaml.safe_dump(defaults)
         )
-        (self.source / "components/processor/VERSION").write_text("1.0.1\n")
+        write_version(self.source / "components/processor", "1.0.1")
         (self.files / "sql/reference.sql").write_bytes(b"second release\n")
         second = self.build_and_unpack()["processor"]
         shutil.rmtree(self.source)
@@ -110,7 +111,7 @@ class ComponentFileTests(ProductFixture):
     def test_readonly_release_lifecycle_keeps_all_outputs_in_persistent_state(self):
         self.product()
         first = self.build_and_unpack()["processor"]
-        (self.source / "components/processor/VERSION").write_text("1.0.1\n")
+        write_version(self.source / "components/processor", "1.0.1")
         second = self.build_and_unpack()["processor"]
         shutil.rmtree(self.source)
         before = {

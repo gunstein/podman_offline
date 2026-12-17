@@ -24,6 +24,7 @@ from demo_tests.demo_fixture import (
 )
 from helpers.deploy_fixture import DeployFixture
 from helpers.render_helper import materialize_and_render
+from helpers.version_fixture import write_version
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -140,7 +141,7 @@ class DatabaseTests(DeployFixture):
         return {"min": "0.4.0", "before": "0.5.0"}
 
     def test_production_volume_guard_precedes_images_and_persistent_changes(self):
-        self.write("components/app1/VERSION", "0.2.1\n")
+        write_version(self.root / "components/app1", "0.2.1")
         write_descriptor(self.root, "app1", self.range)
         self.install_dependencies()
         self.write(
@@ -167,9 +168,9 @@ class DatabaseTests(DeployFixture):
 
     def test_missing_db_settings_come_from_the_release_without_writes(self):
         """A DB key the operator's config lacks is the release default; nothing is written."""
-        self.write("components/app1/VERSION", "0.2.1\n")
+        write_version(self.root / "components/app1", "0.2.1")
         self.install_dependencies()
-        self.write("components/identity/VERSION", "0.4.1\n")
+        write_version(self.root / "components/identity", "0.4.1")
         self.write(
             "home/platform/config.yaml",
             yaml.safe_dump(rendering.component_defaults("platform")),

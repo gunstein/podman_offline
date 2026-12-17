@@ -1,9 +1,9 @@
-"""A component's named images in component.yaml and their overrides (backlog 97.2).
+"""A component's version and named images in component.yaml, and overrides (backlogs 97.2, 99).
 
-A generic two-component product: web declares its own images (one following
-the component's version, one with its own tag) next to a shared PostgreSQL
-from config/images.yaml; worker has only shared images and no
-component.yaml. The expected images are written out here, never computed
+A generic two-component product: web declares its version and its own
+images (one following the component's version, one with its own tag) next
+to a shared PostgreSQL from config/images.yaml; worker has only shared
+images and a component.yaml with only its version. The expected images are written out here, never computed
 with the resolver under test.
 """
 
@@ -16,6 +16,7 @@ from deployment import catalog, common, deploy
 from deployment import render as rendering
 
 from helpers.product_fixture import ProductFixture, pod
+from helpers.version_fixture import drop_version
 
 VARIABLES = (
     "ARTIFACTORY_1: artifactory1.example.test/docker\n"
@@ -23,6 +24,7 @@ VARIABLES = (
     "POSTGRES_VER: '17.11'\n"
 )
 DECLARATIONS = (
+    "version: '1.4.0'\n"
     "images:\n"
     "  WEB_IMAGE: team/web:@@COMPONENT_VERSION@@\n"
     "  WEB_TOOLS_IMAGE: team/tools:3\n"
@@ -70,7 +72,6 @@ class ComponentImageTests(ProductFixture):
     def setUp(self):
         super().setUp()
         self.write_product(PRODUCT)
-        (self.source / "components/web/VERSION").write_text("1.4.0\n")
         (self.source / "config").mkdir()
         (self.source / "config/images.yaml").write_text(VARIABLES)
         self.declarations = self.source / "components/web/component.yaml"
@@ -102,15 +103,15 @@ class ComponentImageTests(ProductFixture):
     def test_declared_images_resolve_as_the_same_references_written_directly(self):
         self.assertEqual(self.images("web"), WEB_IMAGES)
         self.assertEqual(self.images("worker"), WORKER_IMAGES)
-        # The same images without component.yaml (criterion 7).
+        # The same images without declarations (criterion 7): only the version.
         document = web_pod("@@ARTIFACTORY_2@@/team/web:@@COMPONENT_VERSION@@")
         document["spec"]["containers"][1]["image"] = "@@ARTIFACTORY_2@@/team/tools:3"
         self.web_manifest.write_text(yaml.safe_dump(document))
-        self.declarations.unlink()
+        self.declarations.write_text("version: '1.4.0'\n")
         self.assertEqual(self.images("web"), WEB_IMAGES)
 
     def test_an_unused_declaration_needs_no_version(self):
-        (self.source / "components/worker/VERSION").unlink()
+        # Only images: worker declares no version.
         (self.source / "components/worker/component.yaml").write_text(
             "images:\n  WORKER_IMAGE: team/worker:@@COMPONENT_VERSION@@\n"
         )
@@ -118,12 +119,31 @@ class ComponentImageTests(ProductFixture):
         catalog.load_catalog(self.source)
 
     def test_a_used_declaration_needs_the_version_like_a_direct_reference(self):
-        (self.source / "components/web/VERSION").unlink()
+        drop_version(self.source / "components/web")
         self.refused(
             f"{self.web_manifest}: container 'main' ({{}}) of component web uses "
-            "@@COMPONENT_VERSION@@, but components/web/VERSION is missing; give it "
-            "one version".format(f"WEB_IMAGE in {self.declarations}"),
+            "@@COMPONENT_VERSION@@, but components/web/component.yaml declares no "
+            "version; declare one".format(f"WEB_IMAGE in {self.declarations}"),
             catalog_too=False,
+        )
+
+    def test_the_version_alone_declares_no_images(self):
+        """Backlog 99: version and images are independent keys of one file."""
+        self.declarations.write_text("version: '1.4.0'\n")
+        self.refused(
+            "image uses @@WEB_IMAGE@@, which is not in config/images.yaml or "
+            "components/web/component.yaml",
+            catalog_too=False,
+        )
+        catalog.load_catalog(self.source)
+        # A version nothing uses is not interpreted, next to valid images.
+        self.declarations.write_text(DECLARATIONS.replace("'1.4.0'", "[1, 4]"))
+        self.web_manifest.write_text(
+            yaml.safe_dump(web_pod("@@ARTIFACTORY_2@@/@@WEB_TOOLS_IMAGE@@"))
+        )
+        self.assertIn(
+            "artifactory2.example.test:8443/docker-remote/team/tools:3",
+            self.images("web"),
         )
 
     def test_an_override_replaces_one_image_and_keeps_the_manifests_registry(self):
@@ -136,11 +156,25 @@ class ComponentImageTests(ProductFixture):
                 "artifactory2.example.test:8443/docker-remote/team/web-dev:local.7",
             ],
         )
-        # An override replaces the whole declaration: no version is needed.
-        (self.source / "components/web/VERSION").unlink()
+        # An override replaces the whole declaration: dev needs no version.
+        drop_version(self.source / "components/web")
         self.assertIn(
             "artifactory2.example.test:8443/docker-remote/team/web-dev:local.7",
             self.images("web"),
+        )
+        # A direct reference still needs it, and so does a build of web,
+        # whose descriptor has a version even with every image overridden.
+        self.environ["WEB_TOOLS_IMAGE_OVERRIDE"] = "team/tools:4"
+        with self.assertRaisesRegex(
+            common.DeployError, "component.yaml declares no version"
+        ):
+            bundle.build(["web"], build=1, git_hash="abc1234")
+        self.process.assert_not_called()
+        self.web_manifest.write_text(
+            yaml.safe_dump(web_pod("@@ARTIFACTORY_2@@/team/web:@@COMPONENT_VERSION@@"))
+        )
+        self.refused(
+            "components/web/component.yaml declares no version", catalog_too=False
         )
 
     def test_overrides_act_only_on_declarations(self):
@@ -244,7 +278,9 @@ class ComponentImageTests(ProductFixture):
             "team/web:@@COMPONENT_VERSION@@-x y",
         ):
             with self.subTest(value=value):
-                self.declarations.write_text(f"images:\n  WEB_IMAGE: '{value}'\n")
+                self.declarations.write_text(
+                    f"version: '1.4.0'\nimages:\n  WEB_IMAGE: '{value}'\n"
+                )
                 self.refused(
                     f"{self.declarations}: WEB_IMAGE must be an image <path>:<tag> "
                     "without a registry or digest",
@@ -264,6 +300,11 @@ class ComponentImageTests(ProductFixture):
             ("images: [team/web:1]\n", "images must map NAME: image"),
             ("images: {}\n", "images must map NAME: image"),
             ("other: 1\n", "'other' is not a known key"),
+            ("{}\n", "declares neither version nor images; delete the file"),
+            ("version: '1.4.0'\nversions: 1\n", "'versions' is not a known key"),
+            ("VERSION: '1.4.0'\n", "'VERSION' is not a known key"),
+            ("version: '1.4.0'\nimages: {}\n", "images must map NAME: image"),
+            ("version: '1.4.0'\nimages:\n", "images must map NAME: image"),
             ("images:\n  web-image: a/b:1\n", "'web-image' is not a variable name"),
             ("images:\n  COMPONENT_VERSION: a/b:1\n", "is a reserved name"),
             ("images:\n  WEB_IMAGE: 3\n", "WEB_IMAGE must be a nonempty text value"),

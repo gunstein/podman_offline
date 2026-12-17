@@ -115,7 +115,9 @@ class ComponentHarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "components/app1").mkdir(parents=True)
-            (source / "components/app1/VERSION").write_text("0.2.0\n")
+            # A comment and the version line, as the demo's (backlog 99).
+            app1 = source / "components/app1/component.yaml"
+            app1.write_text("# app1\nversion: '0.2.0'\n")
             # bundle.build stands in: app1's RPM (a tar of its tree) and its
             # record from the isolated checkout (ROOT) into the source's dist/.
             (source / "bundle.py").write_text(
@@ -128,7 +130,9 @@ class ComponentHarnessTests(unittest.TestCase):
                 "    assert DIST == Path.cwd().resolve() / 'dist', DIST\n"
                 "    sql = ROOT / 'components/app1/files/sql/010-reference.sql'\n"
                 "    assert 'release-v2' in sql.read_text()\n"
-                "    version = (ROOT / 'components/app1/VERSION').read_text().strip()\n"
+                "    text = (ROOT / 'components/app1/component.yaml').read_text()\n"
+                "    assert text.startswith('# app1\\nversion: '), text\n"
+                "    version = text.split(\"'\")[1]\n"
                 "    release = 'myproduct-app1-' + version + '-1'\n"
                 "    (STAGE / release / 'images').mkdir(parents=True)\n"
                 "    (STAGE / release / 'images/images.txt').write_text(\n"
@@ -195,9 +199,7 @@ class ComponentHarnessTests(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertEqual(
-                (source / "components/app1/VERSION").read_text(), "0.2.0\n"
-            )
+            self.assertEqual(app1.read_text(), "# app1\nversion: '0.2.0'\n")
             self.assertEqual(sql.read_text(), "SELECT 'release-v1';\n")
             self.assertEqual(
                 subprocess.check_output(

@@ -25,6 +25,7 @@ from deployment import render as rendering
 
 from helpers.product_fixture import ProductFixture
 from helpers.retry_fixture import DRIVER, REAL_RUN
+from helpers.version_fixture import write_version
 
 
 def api_pod(name, env=(), env_from=()):
@@ -400,7 +401,7 @@ class ApiRegistrationTests(ProductFixture):
             shutil.rmtree(self.source)
             self.write_product(plain, version="1.2.0")
             # Only reports is new; it requires the installed accounts version.
-            (self.source / "components/accounts/VERSION").write_text("1.1.0\n")
+            write_version(self.source / "components/accounts", "1.1.0")
             removed = self.build_and_unpack()
             self.assertEqual(self.install(removed["reports"]), ["reports", "accounts"])
             self.assertEqual(

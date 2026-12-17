@@ -13,6 +13,7 @@ from demo_tests.demo_fixture import (
     write_descriptor,
 )
 from helpers.config_fixture import ConfigFixture
+from helpers.version_fixture import write_version
 
 
 class DemoConfigTests(ConfigFixture):
@@ -37,8 +38,7 @@ class DemoConfigTests(ConfigFixture):
             for name in ("client.yaml", "route.conf", "component.yaml"):
                 if (source.parent / name).exists():
                     shutil.copy2(source.parent / name, target_dir / name)
-            if not (self.root / "components" / component / "VERSION").exists():
-                self.write("components/" + component + "/VERSION", "1.2.3\n")
+            write_version(self.root / "components" / component, "1.2.3")
             write_descriptor(self.root, component)
             target = common.STATE / component / "config.yaml"
             if target.exists():

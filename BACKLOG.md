@@ -56,9 +56,15 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 99. Component version and image declarations in one `component.yaml`
 
-Status: **decided, not implemented** (product owner, 2026-12-17; code map
-against `main` at `feeaedd`, the merge of item 97). Independent review
-of `4ebfd3d` completed before implementation. This item replaces the parts of item
+Status: **implemented; product and harness tests pass, lab verification
+pending** (2026-12-17). Decided by the product owner 2026-12-17; code map
+against `main` at `feeaedd`, the merge of item 97. Independent review
+of `4ebfd3d` completed before implementation. Implemented in
+`render.component_declarations`, `render.component_version`,
+`render.resolve_images` and `catalog.load_catalog`; the demo, the fixtures and
+the acceptance harness declare `version` in `component.yaml`. Not yet run: the
+full lab matrix and the DEV release comparison against `feeaedd` described
+below. This item replaces the parts of item
 97's D1 and D2 that place the version in `components/<id>/VERSION` and limit
 `component.yaml` to `images:`; everything else item 97 decided holds.
 Labels: *exists* (code on `feeaedd`), *decided* (the product owner's
@@ -463,10 +469,11 @@ behaviours predate 97.2 and are reproduced on `d22596c`).
 ## 97. Declarative component images and external component versions
 
 Status: **implemented, lab-verified and merged** (`feeaedd`, 2026-12-16).
-Item 99 (decided 2026-12-17, not implemented) replaces the `VERSION` file
+Item 99 (implemented 2026-12-17, lab pending) replaces the `VERSION` file
 as the version source, including 97.1's `@@$NAME@@` form, with a `version`
-key in `component.yaml`, and lifts 97.2's images-only restriction; until it
-is implemented, the text below describes the current code (requested by the
+key in `component.yaml`, and lifts 97.2's images-only restriction; the text
+below describes the code at `feeaedd`, and `render.image_declarations` is now
+`render.component_declarations` (requested by the
 product owner, 2026-12-16; code map against `main` at `74505e9`; the product
 owner accepted the recommendations D1, D3, D4 and D5 and confirmed the
 single-image override (D2) the same day). 97.1 is implemented in

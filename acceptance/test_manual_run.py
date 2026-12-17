@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import manual_run
+import yaml
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +27,39 @@ VALUES = {
     "port": "9443",
     "product": "myproduct",
 }
+
+
+class DemoVersionTests(unittest.TestCase):
+    """The controller reads the demo's versions without PyYAML (backlog 99)."""
+
+    def test_the_line_reader_agrees_with_yaml_for_every_demo_component(self):
+        for path in sorted((ROOT / "components").glob("*/component.yaml")):
+            with self.subTest(component=path.parent.name):
+                declared = yaml.safe_load(path.read_text())["version"]
+                self.assertEqual(manual_run.demo_version(path.parent.name), declared)
+
+    def test_another_form_is_refused_clearly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            component = Path(directory) / "components/web"
+            component.mkdir(parents=True)
+            with mock.patch.object(manual_run, "ROOT", Path(directory)):
+                for text in (
+                    "version: 1.2.3\n",
+                    "version: '1.2.3'\nversion: '1.2.4'\n",
+                    "version: '@@$WEB_VERSION@@'\n",
+                    "images:\n  WEB_IMAGE: web:1\n",
+                    "  version: '1.2.3'\n",
+                ):
+                    with self.subTest(text=text):
+                        (component / "component.yaml").write_text(text)
+                        with self.assertRaisesRegex(
+                            RuntimeError, "must hold exactly one line version"
+                        ):
+                            manual_run.demo_version("web")
+                (component / "component.yaml").write_text(
+                    "# web\nversion: '1.2.3-rc.4'\n\nimages:\n  WEB_IMAGE: web:1\n"
+                )
+                self.assertEqual(manual_run.demo_version("web"), "1.2.3-rc.4")
 
 
 class MappingTests(unittest.TestCase):
@@ -375,7 +409,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(names[0], "03-build-images")
         # The upgrade is delivered from its own directory, never dist/rpm/ with
         # every earlier RPM and its .bundle.sha256 record (backlog 85).
-        old = (ROOT / "components/help/VERSION").read_text().strip().split(".")
+        old = manual_run.demo_version("help").split(".")
         new = ".".join(old[:2] + [str(int(old[2]) + 1)])
         actions["08-transfer-rpms"]()
         run.transfer_rpms.assert_called_with("dist/release-help-" + new + "-1")

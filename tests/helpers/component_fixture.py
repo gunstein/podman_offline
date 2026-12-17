@@ -11,6 +11,7 @@ from helpers.catalog_fixture import (
     write_descriptor,
 )
 from helpers.deploy_fixture import DeployFixture, document
+from helpers.version_fixture import write_version
 
 
 class ComponentFixture(DeployFixture):
@@ -20,9 +21,9 @@ class ComponentFixture(DeployFixture):
         """Create a minimal app1 release and two persistent configs."""
         super().setUp()
         for component in ("app1", "app2", "help"):
-            self.write("components/" + component + "/VERSION", "1.2.3\n")
-        self.write("components/platform/VERSION", "1.0.0\n")
-        self.write("components/identity/VERSION", "1.0.0\n")
+            write_version(self.root / "components" / component, "1.2.3")
+        write_version(self.root / "components/platform", "1.0.0")
+        write_version(self.root / "components/identity", "1.0.0")
         self.write(
             "quadlet/template.kube",
             "[Kube]\nYaml=@@UNIT_NAME@@.yaml\nNetwork=@@PRODUCT_NAME@@.network\n",
@@ -99,7 +100,7 @@ class ComponentFixture(DeployFixture):
     def imports_fixture(self):
         """Reinstall both owners in a newer version; they import current registrations."""
         for component in ("platform", "identity"):
-            self.write("components/" + component + "/VERSION", "1.1.0\n")
+            write_version(self.root / "components" / component, "1.1.0")
             self.select(component)
             deploy.install()
         self.select("app1")

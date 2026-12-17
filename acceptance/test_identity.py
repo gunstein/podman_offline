@@ -485,7 +485,7 @@ class IdentityRangeTests(unittest.TestCase):
             self.check({"min": "1.4.0-rc.2", "before": "2.0.0"}, "1.4.0-rc.2").returncode,
             0,
         )
-        # The checkout's VERSION range also accepts the version: not enough.
+        # The checkout version's range also accepts the version: not enough.
         for requirement in (
             {"min": "0.4.15", "before": "0.5.0"},
             {"min": "0.4.16-rc.2", "before": "1.0.0"},

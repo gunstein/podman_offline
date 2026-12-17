@@ -9,6 +9,7 @@ from deployment import catalog, common
 
 from helpers.retry_fixture import service
 from helpers.retry_lifecycle import RetryFixture
+from helpers.version_fixture import write_version
 
 
 class DemoRetryTests(RetryFixture):
@@ -21,7 +22,7 @@ class DemoRetryTests(RetryFixture):
         self,
     ):
         self.actual_app_credentials()
-        self.write("components/app1/VERSION", "1.2.4\n")
+        write_version(self.root / "components/app1", "1.2.4")
         self.changed()
         self.attempt(expected=1, failure=service("app1"))
         self.assertEqual(self.protected(), self.before)

@@ -33,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import admin  # pyright: ignore[reportMissingImports] - tools/ is added above
 import host  # pyright: ignore[reportMissingImports] - tools/ is added above
 
+from helpers.version_fixture import write_version
+
 # The real function: ProductFixture replaces subprocess.run with a recorder.
 RUN = subprocess.run
 ACCOUNT = pwd.struct_passwd(
@@ -549,7 +551,7 @@ class AdminRetirementTests(AdminFixture):
     def setUp(self):
         super().setUp()
         self.first_install()
-        (self.source / "components/worker/VERSION").write_text("1.3.0\n")
+        write_version(self.source / "components/worker", "1.3.0")
         self.newer_rpm, _ = self.build_rpms()
         shutil.copyfile(str(self.newer_rpm), str(self.delivery / self.newer_rpm.name))
         self.record = self.host.run / "cedar/erase-authorization"

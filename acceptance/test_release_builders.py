@@ -220,7 +220,7 @@ class ReleaseBuilderTests(unittest.TestCase):
 
 
 class ExpectedImageTests(unittest.TestCase):
-    """help-upgrade/identity-upgrade: the installed YAML names the new VERSION's image."""
+    """help-upgrade/identity-upgrade: the installed YAML names the new version's image."""
 
     def run_check(self, image):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -53,8 +53,9 @@ python3 -B tests/run.py platform
 The export contains the runner, platform tests/helpers/declarative fixtures,
 `deployment/`, bundle/entry-point scripts, the production manual (its bootstrap
 block is executable regression input), Quadlet/examples and the three dev
-helpers tested by the platform group. Its root catalog/components/version files
-come from synthetic fixtures. It contains neither `apps/`, `demo_tests/` nor the
+helpers tested by the platform group. Its root catalog and components, each
+with a `component.yaml` declaring its version (backlog 99), come from
+synthetic fixtures. It contains neither `apps/`, `demo_tests/` nor the
 shipped demo component tree. `--isolate` builds and runs the same copy temporarily;
 `--list` prints exact test IDs for inventory comparison. Export refuses an
 existing destination. The renamed-product generator uses tracked files: stage

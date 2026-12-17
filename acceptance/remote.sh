@@ -42,7 +42,7 @@ src="$base/src"
 # The renamed product generated from $src by acceptance/renamed_product.py.
 renamed="$base/renamed"
 # Backlog 90: a copy of $src without Git, application sources or component
-# VERSION files (versionless-generate). The versionless-* steps run dev
+# versions (versionless-generate, backlog 99). The versionless-* steps run dev
 # there; the steps they share with the plain dev steps run in $dev_tree.
 versionless="$base/versionless"
 dev_tree=$src
@@ -65,6 +65,13 @@ private="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman-offline-$run"
 # placed its file recorded (place_environment), or none.
 environment_option=()
 if [[ -f $base/environment ]]; then environment_option=(--environment "$(cat "$base/environment")"); fi
+# A component directory's version as its component.yaml declares it (backlog
+# 99). The harness reads it itself, so the product resolver never computes
+# the value a step expects.
+component_version() {
+    python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["version"])' \
+        "$1/component.yaml"
+}
 # Place a target environment file (stdin) as the runtime account, as step 6
 # of the manual does, and record its name for this run's later installs.
 place_environment() {
@@ -1341,7 +1348,7 @@ clone)
     output=$(git status --porcelain)
     test -z "$output"
     git rev-parse HEAD
-    cat components/app1/VERSION
+    component_version components/app1
     # DEV is the build machine: ./build-bundle.sh wraps each release in an
     # RPM (backlog 95.3), and release_file reads it with rpm2cpio and cpio.
     if ! command -v rpmbuild >/dev/null || ! command -v cpio >/dev/null; then
@@ -1484,16 +1491,35 @@ dev-whoami-e2e|versionless-dev-whoami-e2e)
 versionless-generate)
     # Backlog 90: prepare the copy; the startup is checked in versionless-dev-up.
     # Git is used here only: the copy holds the tracked files of HEAD, without
-    # .git. The image versions come from $src's VERSION files before the
-    # copy's are deleted, so the harness names no version.
+    # .git. The image versions come from $src's component.yaml files before
+    # the copy's versions are removed, so the harness names no version.
     test ! -e "$versionless"
-    help_version=$(cat "$src/components/help/VERSION")
-    identity_version=$(cat "$src/components/identity/VERSION")
+    help_version=$(component_version "$src/components/help")
+    identity_version=$(component_version "$src/components/identity")
     mkdir "$versionless"
     git -C "$src" archive HEAD | tar -x -C "$versionless"
     cd "$versionless"
     rm -r apps
-    rm components/*/VERSION
+    # Backlog 99: every component.yaml loses its version; one with nothing
+    # else is deleted (app1, app2, help, platform). Identity and app3 keep
+    # their image declarations without a version.
+    python3 - components/*/component.yaml <<'DROP_VERSIONS'
+import pathlib
+import sys
+import yaml
+
+for name in sys.argv[1:]:
+    path = pathlib.Path(name)
+    data = yaml.safe_load(path.read_text())
+    del data["version"]
+    if data:
+        path.write_text(yaml.safe_dump(data, sort_keys=False))
+    else:
+        path.unlink()
+DROP_VERSIONS
+    for name in identity app3; do
+        test -f "components/$name/component.yaml" || { echo "FAIL: the copy has no components/$name/component.yaml"; exit 1; }
+    done
     # Help names its image with a literal tag in its manifest, Identity in
     # its component.yaml declaration (backlog 97.2).
     sed -i "s|localhost/demo-help:@@COMPONENT_VERSION@@\$|localhost/demo-help:$help_version|" components/help/manifests/70-help.yaml
@@ -1509,15 +1535,15 @@ versionless-generate)
     cp -p "$src/config/dev.yaml" config/dev.yaml
     mkdir build
     cp -a "$src/build/dev" build/dev
-    echo "PASS: copy without .git, apps/ and component VERSION files; help $help_version (literal tag), identity $identity_version (component.yaml)"
+    echo "PASS: copy without .git, apps/ and component versions; help $help_version (literal tag), identity $identity_version (component.yaml)"
     ;;
 versionless-dev-up)
     cd "$versionless"
     for path in .git apps; do
         if [[ -e $path ]]; then echo "FAIL: the copy has $path"; exit 1; fi
     done
-    found=$(find components -name VERSION)
-    if [[ -n $found ]]; then echo "FAIL: the copy has $found"; exit 1; fi
+    found=$(grep -ls '^version' components/*/component.yaml || true)
+    if [[ -n $found ]]; then echo "FAIL: the copy declares a version in $found"; exit 1; fi
     # Any Git call during the startup is recorded and fails the step.
     no_git="$base/no-git"
     mkdir -p "$no_git"
@@ -1543,10 +1569,10 @@ versionless-dev-up)
     pods=$(podman pod ps --format '{{.Name}}' | sort | tr '\n' ' ')
     [[ $pods == 'app1-postgres app1-todo app2-postgres app2-todo app3-whoami help-web identity-postgres identity-server platform-proxy ' ]] \
         || { echo "FAIL: the copy's dev pods are $pods"; exit 1; }
-    echo "PASS: dev started from the copy without Git, apps/ or VERSION; pods $pods"
+    echo "PASS: dev started from the copy without Git, apps/ or component versions; pods $pods"
     ;;
 versionless-refusal)
-    # @@COMPONENT_VERSION@@ back in help's manifest, still without its VERSION:
+    # @@COMPONENT_VERSION@@ back in help's manifest, still without a version:
     # validate and prepare refuse it before prepare writes anything.
     cd "$versionless"
     manifest=components/help/manifests/70-help.yaml
@@ -1554,7 +1580,7 @@ versionless-refusal)
     cp -p "$manifest" "$base/versionless-help.yaml"
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
     grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
-    test ! -e components/help/VERSION
+    test ! -e components/help/component.yaml
     install_before=$(sha256sum build/install.yaml)
     for command in validate prepare; do
         status=0
@@ -1562,7 +1588,7 @@ versionless-refusal)
         printf '%s\n' "$output"
         [[ $status == 1 ]] || { echo "FAIL: ./deploy.sh $command exited $status, not 1"; exit 1; }
         for part in 'ERROR: ' "$manifest" "container 'web'" 'of component help' \
-            'components/help/VERSION is missing' 'or use an explicit image tag'; do
+            'components/help/component.yaml declares no version' 'or use an explicit image tag'; do
             [[ $output == *"$part"* ]] || { echo "FAIL: ./deploy.sh $command does not say: $part"; exit 1; }
         done
         if [[ $output == *Traceback* ]]; then echo "FAIL: ./deploy.sh $command shows a traceback"; exit 1; fi
@@ -1570,11 +1596,11 @@ versionless-refusal)
     [[ $(sha256sum build/install.yaml) == "$install_before" ]] \
         || { echo 'FAIL: the refused prepare changed build/install.yaml'; exit 1; }
     cp -p "$base/versionless-help.yaml" "$manifest"
-    echo 'PASS: validate and prepare refused @@COMPONENT_VERSION@@ without VERSION, naming manifest, container, component, file and fix'
+    echo 'PASS: validate and prepare refused @@COMPONENT_VERSION@@ without a version, naming manifest, container, component, file and fix'
     ;;
 versionless-version-variable)
-    # Backlog 97.1: help's VERSION names an exported variable (@@$NAME@@), as
-    # an offline copy with MinVer has it. Unset or invalid, validate and
+    # Backlog 97.1: help's version names an exported variable (@@$NAME@@), as
+    # an offline copy with MinVer has it, in its component.yaml (backlog 99). Unset or invalid, validate and
     # prepare refuse it without showing the value; set to a version only this
     # step uses, dev runs help's image under that tag.
     cd "$versionless"
@@ -1587,7 +1613,7 @@ versionless-version-variable)
     # image exists: 0 found, 1 not found, anything else a storage error.
     restore_help() {
         cp -p "$base/versionless-help.yaml" "$manifest"
-        rm -f components/help/VERSION
+        rm -f components/help/component.yaml
         local tag="localhost/demo-help:$lab_version" status=0
         podman image exists "$tag" || status=$?
         case $status in
@@ -1599,9 +1625,8 @@ versionless-version-variable)
     trap restore_help EXIT
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
     grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
-    test ! -e components/help/VERSION
-    # shellcheck disable=SC2016 # the literal reference, not its value
-    echo '@@$LAB_HELP_VERSION@@' > components/help/VERSION
+    test ! -e components/help/component.yaml
+    echo "version: '@@\$LAB_HELP_VERSION@@'" > components/help/component.yaml
     install_before=$(sha256sum build/install.yaml)
     marker=lab_version_marker_97
     for value in unset "$marker"; do
@@ -1618,7 +1643,7 @@ versionless-version-variable)
             [[ $status == 1 ]] || { echo "FAIL: ./deploy.sh $command ($value) exited $status, not 1"; exit 1; }
             [[ $output == ERROR:* && $output != *$'\n'* ]] \
                 || { echo "FAIL: ./deploy.sh $command ($value) did not print exactly one ERROR line"; exit 1; }
-            for part in "$manifest" 'of component help' components/help/VERSION "$expected"; do
+            for part in "$manifest" 'of component help' 'components/help/component.yaml: version' "$expected"; do
                 [[ $output == *"$part"* ]] || { echo "FAIL: ./deploy.sh $command ($value) does not say: $part"; exit 1; }
             done
             if [[ $output == *"$marker"* ]]; then echo "FAIL: ./deploy.sh $command shows the variable's value"; exit 1; fi
@@ -1638,7 +1663,7 @@ versionless-version-variable)
     restore_help
     podman image exists "localhost/demo-help:$help_version" \
         || { echo "FAIL: localhost/demo-help:$help_version is gone after the cleanup"; exit 1; }
-    echo "PASS: help's VERSION @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown); set to $lab_version, dev runs localhost/demo-help:$lab_version"
+    echo "PASS: help's version @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown); set to $lab_version, dev runs localhost/demo-help:$lab_version"
     ;;
 versionless-image-override)
     # Backlog 97.2: Identity's image is declared in its component.yaml, so
@@ -2015,6 +2040,7 @@ renamed-inventory-drop)
     cd "$renamed"
     python3 - <<'DROP_REGISTRATIONS'
 import pathlib
+import re
 import yaml
 
 client = yaml.safe_load(pathlib.Path("components/inventory/client.yaml").read_text())
@@ -2025,12 +2051,23 @@ for name, value in (("CLIENT_ID", client["id"]), ("CLIENT_BASE_PATH", client["ba
         raise SystemExit("FAIL: inventory ENVIRONMENT no longer uses @@" + name + "@@")
     text = text.replace("@@" + name + "@@", value)
 defaults.write_text(text)
-major, minor, patch = pathlib.Path("components/inventory/VERSION").read_text().strip().split(".")
-pathlib.Path("components/inventory/VERSION").write_text(f"{major}.{minor}.{int(patch) + 1}\n")
+# The next patch, only on the version line of inventory's component.yaml
+# (backlog 99), so its comment stays.
+declarations = pathlib.Path("components/inventory/component.yaml")
+major, minor, patch = yaml.safe_load(declarations.read_text())["version"].split(".")
+text, count = re.subn(
+    r"^version: '[^'\n]*'$",
+    f"version: '{major}.{minor}.{int(patch) + 1}'",
+    declarations.read_text(),
+    flags=re.MULTILINE,
+)
+if count != 1:
+    raise SystemExit("FAIL: inventory's component.yaml has no single version line")
+declarations.write_text(text)
 DROP_REGISTRATIONS
     rm components/inventory/route.conf components/inventory/client.yaml
     ./build-bundle.sh inventory --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)" >&2
-    version=$(cat components/inventory/VERSION)
+    version=$(component_version components/inventory)
     name="$product_name-inventory-$version-1-$version-1.noarch.rpm"
     test "$(delivered_releases dist/delivery)" = "$name"
     echo "$name"
@@ -2118,21 +2155,21 @@ bundle)
     output=$(git status --porcelain)
     test -z "$output"
     # Backlog 88: as a CI build gives it, Identity's version differs from its
-    # checkout VERSION (the next patch's rc.2). Its image is tagged
+    # checkout version (the next patch's rc.2). Its image is tagged
     # @@COMPONENT_VERSION@@, so the build tags the dev image the same way.
-    checkout_identity=$(cat components/identity/VERSION)
+    checkout_identity=$(component_version components/identity)
     identity_version=$(python3 -c 'import sys; major, minor, patch = sys.argv[1].split("."); print(f"{major}.{minor}.{int(patch) + 1}-rc.2")' "$checkout_identity")
     podman tag "localhost/demo-identity:$checkout_identity" "localhost/demo-identity:$identity_version"
     ./build-bundle.sh --build 1 --version "identity=$identity_version"
     # app1 was built with that version: its recorded range accepts it.
-    app1_release="$product_name-app1-$(cat components/app1/VERSION)-1"
+    app1_release="$product_name-app1-$(component_version components/app1)-1"
     python3 -B - "$(release_file dist "$app1_release" bundle.yaml)" "$identity_version" <<'IDENTITY_RANGE'
 import sys
 import yaml
 
 text, version = sys.argv[1:]
 requirement = yaml.safe_load(text)["requires"]["identity"]
-# Exactly the range of the given version, not of the checkout's VERSION: the
+# Exactly the range of the given version, not of the checkout's version: the
 # same minor series for 0.x, else the same major series.
 major, minor = (int(part) for part in version.split(".")[:2])
 expected = {"min": version, "before": f"0.{minor + 1}.0" if major == 0 else f"{major + 1}.0.0"}
@@ -2149,7 +2186,7 @@ upgrade-bundle)
     output=$(git status --porcelain)
     test -z "$output"
     [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-    # VERSION and the reference SQL change only inside the isolated build checkout.
+    # app1's version and the reference SQL change only inside the isolated build checkout.
     python3 acceptance/seed_upgrade.py "$src" "$requested_version" "$revision"
     release_file dist "$product_name-app1-$requested_version-1" images/images.txt
     ;;
@@ -3656,7 +3693,7 @@ rpms)
     # bundle step built build 1 of both from this checkout: the same content
     # again, so ./build-bundle.sh reuses their RPMs (backlog 95.3).
     cd "$src"
-    help=$(cat components/help/VERSION) platform=$(cat components/platform/VERSION)
+    help=$(component_version components/help) platform=$(component_version components/platform)
     output=$(./build-bundle.sh platform help --build 1 2>&1)
     printf '%s\n' "$output"
     for release in "$product_name-platform-$platform-1-$platform-1" "$product_name-help-$help-1-$help-1"; do

@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from helpers.version_fixture import write_version
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -64,7 +66,7 @@ class ImageHelperFixture(unittest.TestCase):
         )
         component = self.root / "components/app"
         (component / "manifests").mkdir(parents=True)
-        (component / "VERSION").write_text("1.0.0\n")
+        write_version(component, "1.0.0")
         (component / "manifests/app.yaml").write_text(
             yaml.safe_dump(
                 {

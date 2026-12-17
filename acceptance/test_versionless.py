@@ -1,4 +1,8 @@
-"""Backlog 90: the normal scenario's dev run from a copy without component VERSION files.
+"""Backlog 90: the normal scenario's dev run from a copy without component versions.
+
+Since backlog 99 a component's version is the version key of its
+component.yaml; the copy has none, and keeps Identity's and app3's image
+declarations.
 
 versionless-generate and versionless-refusal run here on a real copy of this
 checkout, with the product's own deploy.sh; the startup and the smoke tests
@@ -15,6 +19,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
 from test_acceptance import shell_code
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,8 +40,9 @@ PODS = (
 )
 REFUSAL = (
     "ERROR: {manifest}: container 'web' of component help uses "
-    "@@COMPONENT_VERSION@@, but components/help/VERSION is missing; give it one "
-    "version such as 1.2.3 or 1.2.3-rc.1, or use an explicit image tag"
+    "@@COMPONENT_VERSION@@, but components/help/component.yaml declares no "
+    "version; declare one such as version: '1.2.3' or '1.2.3-rc.1', or use an "
+    "explicit image tag"
 )
 
 
@@ -48,6 +54,7 @@ def run_step(action, work, env=None, path=None):
         + DEV_TREE
         + "whoami_marker=whoami-log-marker-7f3c\n"
         + shell_code(REMOTE, function="whoami_log_safety")
+        + shell_code(REMOTE, function="component_version")
         + shell_code(REMOTE, action=action)
     )
     return subprocess.run(
@@ -131,9 +138,13 @@ class VersionlessCopyTests(unittest.TestCase):
         (self.src / "build/dev/app1/credentials/password").write_text("kept\n")
         self.copy = self.work / "versionless"
         self.versions = {
-            name: (self.src / "components" / name / "VERSION").read_text().strip()
+            name: self.declared(self.src, name)["version"]
             for name in ("help", "identity")
         }
+
+    @staticmethod
+    def declared(tree, name):
+        return yaml.safe_load((tree / "components" / name / "component.yaml").read_text())
 
     def commit(self):
         identity = {
@@ -158,7 +169,23 @@ class VersionlessCopyTests(unittest.TestCase):
         self.generate()
         self.assertFalse((self.copy / ".git").exists())
         self.assertFalse((self.copy / "apps").exists())
-        self.assertEqual(list((self.copy / "components").glob("*/VERSION")), [])
+        # Backlog 99: no version anywhere; only the image declarations stay.
+        self.assertEqual(
+            sorted(p.parent.name for p in self.copy.glob("components/*/component.yaml")),
+            ["app3", "identity"],
+        )
+        self.assertEqual(
+            self.declared(self.copy, "app3"),
+            {"images": self.declared(self.src, "app3")["images"]},
+        )
+        self.assertEqual(
+            self.declared(self.copy, "identity"),
+            {
+                "images": {
+                    "IDENTITY_IMAGE": "demo-identity:" + self.versions["identity"]
+                }
+            },
+        )
         self.assertEqual(
             (self.work / "versionless-images").read_text(),
             f"{self.versions['help']} {self.versions['identity']}\n",
@@ -190,7 +217,7 @@ class VersionlessCopyTests(unittest.TestCase):
             f"image: localhost/demo-help:{self.versions['help']}\n",
             (self.copy / HELP).read_text(),
         )
-        # The product's own image resolution, in the copy, without VERSION.
+        # The product's own image resolution, in the copy, without versions.
         images = subprocess.run(
             [
                 sys.executable,
@@ -350,7 +377,7 @@ class VersionlessCopyTests(unittest.TestCase):
             calls[-1], f"image exists localhost/demo-help:{self.versions['help']}"
         )
         self.assertEqual((self.copy / HELP).read_text(), before)
-        self.assertFalse((self.copy / "components/help/VERSION").exists())
+        self.assertFalse((self.copy / "components/help/component.yaml").exists())
 
     def test_the_product_overrides_identitys_declared_image(self):
         """versionless-image-override with the real deploy.sh and dev/dev.sh up."""
@@ -464,14 +491,17 @@ class VersionlessStartupTests(unittest.TestCase):
 
     def test_versions_sources_and_git_in_the_copy_fail_before_the_startup(self):
         for path, message in (
-            ("components/help/VERSION", "FAIL: the copy has components/help/VERSION"),
+            (
+                "components/help/component.yaml",
+                "FAIL: the copy declares a version in components/help/component.yaml",
+            ),
             ("apps/todo-backend/app.py", "FAIL: the copy has apps"),
             (".git/HEAD", "FAIL: the copy has .git"),
         ):
             with self.subTest(path):
                 target = self.copy / path
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text("x\n")
+                target.write_text("version: '1.0.0'\n")
                 result = self.start()
                 target.unlink()
                 if target.parent != self.copy / "components/help":
@@ -612,13 +642,14 @@ class VersionVariableTests(unittest.TestCase):
         (work / "versionless-images").write_text("0.4.13 0.4.15\n")
         prefix = (
             f"ERROR: {HELP}: container 'web' of component help uses "
-            "@@COMPONENT_VERSION@@, but components/help/VERSION: environment "
-            "variable LAB_HELP_VERSION "
+            "@@COMPONENT_VERSION@@, but components/help/component.yaml: version: "
+            "environment variable LAB_HELP_VERSION "
         )
         executable(
             copy / "deploy.sh",
             f'prefix="{prefix}"\n'
-            'grep -qx "@@\\$LAB_HELP_VERSION@@" components/help/VERSION || exit 3\n'
+            "grep -qx \"version: '@@\\$LAB_HELP_VERSION@@'\" components/help/component.yaml "
+            "|| exit 3\n"
             "if [[ ${LAB_HELP_VERSION-unset} == unset ]]; then\n"
             "  [[ $FAULT != unset ]] || exit 0\n"
             '  echo "${prefix}is not set" >&2; exit 1\n'
@@ -647,7 +678,7 @@ class VersionVariableTests(unittest.TestCase):
         self.assertEqual(
             (copy / HELP).read_text(), "    image: localhost/demo-help:0.4.13\n"
         )
-        self.assertFalse((copy / "components/help/VERSION").exists())
+        self.assertFalse((copy / "components/help/component.yaml").exists())
         self.assertTrue((copy / "build/install.yaml").exists())
         calls = work / "podman-calls"
         if calls.exists():
@@ -707,7 +738,7 @@ class VersionVariableTests(unittest.TestCase):
             result.stdout,
         )
         self.assertNotIn("PASS:", result.stdout)
-        self.assertFalse((copy / "components/help/VERSION").exists())
+        self.assertFalse((copy / "components/help/component.yaml").exists())
 
 
 class ImageOverrideTests(unittest.TestCase):

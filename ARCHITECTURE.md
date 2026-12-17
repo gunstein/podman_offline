@@ -132,7 +132,8 @@ reference. `catalog.py` is the single reader and validator:
    (inside the checkout, before its files are read), role files, derived
    dependencies, cycles and role owners; dev uses these entries in dependency
    order. Only a production build calls `source_descriptors()`, which adds
-   each component's effective version (`--version`, else `VERSION`) and the
+   each component's effective version (`--version`, else the `version` in
+   its `component.yaml`) and the
    dependency ranges, one descriptor per component in dependency order.
 2. `bundle.py` writes that descriptor as the bundle's `bundle.yaml`;
    `load_bundle_descriptor()` reads it on the target.
@@ -286,8 +287,9 @@ sequenceDiagram
 ### `./build-bundle.sh` in the source checkout
 
 This is the catalog path. `catalog.source_descriptors()` takes each
-component's version from `--version <component>=<version>`, else reads its
-`components/<id>/VERSION` (`render.component_version`), validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependency
+component's version from `--version <component>=<version>`, else reads the
+`version` in its `components/<id>/component.yaml` (`render.component_version`,
+backlog 99), validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependency
 ranges into bundle metadata. `bundle.build()` adds the required `--build`
 number to every descriptor and writes `<component>_version.txt` with
 `<version>.<git hash>` and the build time; the delivery identity is component,

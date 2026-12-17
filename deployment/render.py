@@ -100,9 +100,10 @@ def image_value(root, variables, name):
     return value
 
 
-# Backlog 97.2: a component's own named images, each overridable on its own
-# with <NAME>_OVERRIDE. Never shipped: bundles hold the resolved references.
-COMPONENT_IMAGES = "component.yaml"
+# A component's version and own named images (backlogs 97.2 and 99), each
+# image overridable on its own with <NAME>_OVERRIDE. Never shipped: bundles
+# hold the resolved version and references.
+COMPONENT_DECLARATIONS = "component.yaml"
 # A relative <path>:<tag>: no registry part (the manifest gives it), a tag in
 # the last part, no digest. A first part with a dot is a registry host. A
 # path part follows the container reference grammar: its separators are
@@ -113,25 +114,37 @@ RELATIVE_IMAGE = re.compile(
 )
 
 
-def image_declarations(component):
-    """components/<id>/component.yaml's images, {NAME: text} as written; {} without it.
+def component_declarations(component):
+    """components/<id>/component.yaml as written: {"version": ..., "images": {...}}.
 
-    Only its structure is checked here (catalog.load_catalog checks each
-    component's file whenever the catalog is loaded); a value is resolved
-    only when an image uses it (resolve_images).
+    Both keys are optional; {} without the file. The file and its images'
+    structure are checked here (catalog.load_catalog checks each component's
+    file whenever the catalog is loaded). The version is not interpreted
+    here: component_version checks it only where it is used (backlog 99),
+    and an image value is resolved only when an image uses it
+    (resolve_images).
     """
-    path = component / COMPONENT_IMAGES
+    path = component / COMPONENT_DECLARATIONS
     if path.is_symlink():
         raise common.DeployError(f"{path} is a link")
     if not path.exists():
         return {}
+    if not path.is_file():
+        raise common.DeployError(f"{path} is not a regular file")
     data = config_layer(path)
+    if not data:
+        raise common.DeployError(
+            f"{path} declares neither version nor images; delete the file instead"
+        )
     for key in data:
-        if key != "images":
+        if key not in ("version", "images"):
             raise common.DeployError(
-                f"{path}: {key!r} is not a known key; component.yaml holds only images"
+                f"{path}: {key!r} is not a known key; component.yaml holds only "
+                "version and images"
             )
-    images = data.get("images")
+    if "images" not in data:
+        return data
+    images = data["images"]
     if not isinstance(images, dict) or not images:
         raise common.DeployError(f"{path}: images must map NAME: image")
     for name, value in images.items():
@@ -154,7 +167,7 @@ def image_declarations(component):
             raise common.DeployError(
                 f"{path}: {name} may use only @@COMPONENT_VERSION@@"
             )
-    return images
+    return data
 
 
 def check_relative_image(text, what):
@@ -176,10 +189,10 @@ def load_manifest(path, version=None, overrides=None):
     Every reader of component manifests uses this before anything else reads
     them, so pull, build, dev, validate and the bundle see the same images.
     The manifest's place, <root>/components/<id>/manifests/, gives the
-    component's VERSION and config.defaults.yaml and the root's
+    component's component.yaml and config.defaults.yaml and the root's
     config/images.yaml. version is the component's version for
     @@COMPONENT_VERSION@@ when a production build gives it;
-    without it, the component's VERSION file. overrides, a set, receives the
+    without it, the version in the component's component.yaml. overrides, a set, receives the
     <NAME>_OVERRIDE names used (the build names them).
     """
     component = path.parent.parent
@@ -198,8 +211,9 @@ def resolve_images(documents, variables, component, path, version=None, override
             f"{name} is both an image variable ({IMAGE_VARIABLES}) and a setting in "
             f"{defaults}; rename one"
         )
-    declared = image_declarations(component)
-    declarations = component / COMPONENT_IMAGES
+    declarations_file = component_declarations(component)
+    declared = declarations_file.get("images", {})
+    declarations = component / COMPONENT_DECLARATIONS
     for name in sorted(set(declared) & (set(variables) | set(settings or {}))):
         other = IMAGE_VARIABLES if name in variables else defaults
         raise common.DeployError(
@@ -210,12 +224,12 @@ def resolve_images(documents, variables, component, path, version=None, override
         if version:  # A production build's effective version.
             return version
         try:
-            return component_version(component)
+            return component_version(component, declarations_file)
         except common.DeployError as error:
             raise common.DeployError(
                 f"{where} of component {component.name} uses "
-                f"@@COMPONENT_VERSION@@, but {error}; give it one "
-                "version such as 1.2.3 or 1.2.3-rc.1, or use an "
+                f"@@COMPONENT_VERSION@@, but {error}; declare one such "
+                "as version: '1.2.3' or '1.2.3-rc.1', or use an "
                 "explicit image tag"
             ) from None
 
@@ -274,7 +288,7 @@ def resolve_images(documents, variables, component, path, version=None, override
                     raise common.DeployError(
                         f"{where}: image uses @@{field}@@, which is not in "
                         f"{IMAGE_VARIABLES} or components/{component.name}/"
-                        f"{COMPONENT_IMAGES}; add it there or fix the name"
+                        f"{COMPONENT_DECLARATIONS}; add it there or fix the name"
                     )
                 text = image_value(component.parent.parent, variables, field)
                 if "@@" in text:
@@ -346,42 +360,42 @@ def resolve_images(documents, variables, component, path, version=None, override
     return documents
 
 
-def component_version(component):
-    """The version in a source component's VERSION, read only where it is used.
+def component_version(component, declarations=None):
+    """The version in a source component's component.yaml, read only where it is used.
 
     Used for @@COMPONENT_VERSION@@ without a given version and by a production
-    build (catalog.source_descriptors) without --version. The
-    file must be a regular file, not a link (the component directory is
-    already confined to the checkout), with one version or one @@$NAME@@
-    naming the exported variable that holds it; neither its content nor the
-    variable's value is ever shown. The callers say what needs it.
+    build (catalog.source_descriptors) without --version. declarations is
+    the component's component_declarations() when the caller already has it.
+    The version key holds one version or one @@$NAME@@ naming the exported
+    variable that holds it (backlog 99);
+    neither the text nor the variable's value is ever shown. The callers say
+    what needs it.
     """
-    path = component / "VERSION"
-    shown = f"components/{component.name}/VERSION"
-    if path.is_symlink():
-        raise common.DeployError(f"{shown} is a link")
-    if not path.exists():
-        raise common.DeployError(f"{shown} is missing")
-    if not path.is_file():
-        raise common.DeployError(f"{shown} is not a regular file")
-    try:
-        text = path.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeError):
-        raise common.DeployError(f"{shown} is unreadable or not UTF-8") from None
-    # Backlog 97.1: the whole file may instead be one @@$NAME@@, the version
+    if declarations is None:
+        declarations = component_declarations(component)
+    shown = f"components/{component.name}/{COMPONENT_DECLARATIONS}"
+    if "version" not in declarations:
+        raise common.DeployError(f"{shown} declares no version")
+    text = declarations["version"]
+    if not isinstance(text, str):
+        raise common.DeployError(
+            f"{shown}: version is not text; quote it, such as version: '1.2.3'"
+        )
+    # Backlog 97.1: the whole value may instead be one @@$NAME@@, the version
     # an external tool (MinVer in the offline copy) exported. Only that name
     # is read; its value is never shown, and there is no other fallback.
     reference = templates.PART.fullmatch(text)
     if reference and reference[0] != templates.ESCAPE and reference[1].startswith("$"):
-        name = templates.environment_name(reference[1], shown)
-        value = templates.environment_value(name, shown)
+        where = f"{shown}: version"
+        name = templates.environment_name(reference[1], where)
+        value = templates.environment_value(name, where)
         if not common.VERSION.fullmatch(value):
             raise common.DeployError(
-                f"{shown}: environment variable {name} does not hold one valid version"
+                f"{where}: environment variable {name} does not hold one valid version"
             )
         return value
     if not common.VERSION.fullmatch(text):
-        raise common.DeployError(f"{shown} does not hold one valid version")
+        raise common.DeployError(f"{shown}: version does not hold one valid version")
     return text
 
 

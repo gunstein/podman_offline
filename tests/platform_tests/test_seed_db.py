@@ -18,9 +18,10 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from helpers.product_fixture import RENAMED, REPO, ProductFixture
-
 from deployment import common, deploy
+
+from helpers.product_fixture import RENAMED, REPO, ProductFixture
+from helpers.version_fixture import write_version
 from platform_tests.test_database_preflight import environment_orders, mounted_orders
 
 # Saved before the fixture replaces subprocess.run with a recorder.
@@ -201,7 +202,7 @@ class LookupTests(SeedFixture):
             components.unlink()
             outside.rename(components)
         # Another component's files are never read.
-        (self.source / "components/inventory/VERSION").write_text("not a version\n")
+        write_version(self.source / "components/inventory", "not a version")
         self.assertEqual(seed_db.database_container("orders"), "orders-postgres-db")
         (common.BUILD / "install.yaml").unlink()
         with self.assertRaisesRegex(

@@ -15,6 +15,7 @@ from helpers.catalog_fixture import (
 )
 from helpers.component_fixture import ComponentFixture
 from helpers.deploy_fixture import document
+from helpers.version_fixture import write_version
 
 
 class ComponentTests(ComponentFixture):
@@ -39,7 +40,7 @@ class ComponentTests(ComponentFixture):
             "home/platform/config.yaml",
             "HTTPS_PORT: 8443\nPUBLIC_ORIGIN: https://example.test:8443\nSECRET_FILES:\n  platform-generated:\n  - path: generated\n    generate:\n    - token\n",
         )
-        self.write("components/platform/VERSION", "1.1.0\n")
+        write_version(self.root / "components/platform", "1.1.0")
         self.select("platform")
         self.component_manifest("platform", "wrong-pod")
         with self.assertRaisesRegex(common.DeployError, "10-pod.yaml.*platform-"):
@@ -182,7 +183,7 @@ class ComponentTests(ComponentFixture):
         # release; the operator's config.yaml is not written.
         config = catalog.component_paths("platform")[0]
         kept = config.read_bytes()
-        self.write("components/platform/VERSION", "1.1.0\n")
+        write_version(self.root / "components/platform", "1.1.0")
         self.select("platform")
         self.write(
             "components/platform/config.defaults.yaml",
@@ -505,7 +506,7 @@ class ComponentTests(ComponentFixture):
         )
         self.select("help")
         deploy.install()
-        self.write("components/help/VERSION", "1.2.4\n")
+        write_version(self.root / "components/help", "1.2.4")
         self.select("help")
         self.component_manifest("help")
         platform_marker = (common.STATE / "installed/platform").read_bytes()
@@ -557,7 +558,7 @@ class ComponentTests(ComponentFixture):
                 self.component_manifest(second)
                 for component in (first, second):
                     self.write("home/" + component + "/config.yaml", "{}\n")
-                self.write("components/platform/VERSION", "1.0.0\n")
+                write_version(self.root / "components/platform", "1.0.0")
                 self.select(first)
                 if (common.STATE / "installed/platform").exists():
                     (common.STATE / "installed/platform").unlink()
@@ -584,7 +585,7 @@ class ComponentTests(ComponentFixture):
                 before = {
                     path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths
                 }
-                self.write("components/platform/VERSION", "1.1.0\n")
+                write_version(self.root / "components/platform", "1.1.0")
                 self.select(second)
                 self.process.reset_mock()
                 self.select("platform")
@@ -616,7 +617,7 @@ class ComponentTests(ComponentFixture):
                     for path in common.STATE.rglob("*")
                     if path.is_file()
                 }
-                self.write("components/platform/VERSION", "1.0.0\n")
+                write_version(self.root / "components/platform", "1.0.0")
                 self.select("platform")
                 self.process.reset_mock()
                 with self.assertRaisesRegex(common.DeployError, "downgrade refused"):

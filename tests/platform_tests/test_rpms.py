@@ -19,6 +19,7 @@ import rpms
 from deployment import catalog, common
 
 from helpers.product_fixture import WORKER, ProductFixture
+from helpers.version_fixture import write_version
 
 # The real function: ProductFixture replaces subprocess.run with a recorder.
 RUN = subprocess.run
@@ -104,7 +105,7 @@ class ReleaseRpmTests(ProductFixture):
                 "registry.example.test/@@WORKER_IMAGE@@",
             )
         )
-        (worker / "VERSION").write_text("@@$CEDAR_WORKER_VERSION@@\n")
+        write_version(worker, "@@$CEDAR_WORKER_VERSION@@")
         with mock.patch.object(
             common, "ENVIRON", {"CEDAR_WORKER_VERSION": "2.0.0-rc.1"}
         ):

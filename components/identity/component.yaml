@@ -1,4 +1,7 @@
-# Identity's own image, overridable alone with IDENTITY_IMAGE_OVERRIDE
-# (backlog 97.2). The manifest gives the registry; the tag follows VERSION.
+# Identity's version and own image, the image overridable alone with
+# IDENTITY_IMAGE_OVERRIDE (backlogs 97.2 and 99). The manifest gives the
+# registry; the tag follows the version.
+version: '0.4.15'
+
 images:
   IDENTITY_IMAGE: demo-identity:@@COMPONENT_VERSION@@

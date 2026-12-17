@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from helpers.version_fixture import read_version, write_version
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # Loaded only by the child Python processes. Account/runtime policy has separate
@@ -146,7 +148,7 @@ class WrapperTests(unittest.TestCase):
             for component in ("platform", "identity", "app1", "app2", "help"):
                 folder = source / "components" / component
                 (folder / "manifests").mkdir(parents=True)
-                (folder / "VERSION").write_text("1.0.0\n")
+                write_version(folder, "1.0.0")
                 (folder / "config.defaults.yaml").write_text(
                     "PUBLIC_ORIGIN: https://fixture.test:8443\nHTTPS_PORT: 8443\n"
                     if component == "platform"
@@ -243,15 +245,11 @@ class WrapperTests(unittest.TestCase):
             # This fixture has no database pods, so prepare needs no host commands.
             self.assertFalse(commands.exists())
             run(source, "build-bundle.sh", "--build", "1", "--git-hash", "abc1234")
-            version = (source / "components/app1/VERSION").read_text().strip()
+            version = read_version(source / "components/app1")
             extracted = root / "extracted"
             extracted.mkdir()
-            platform_version = (
-                (source / "components/platform/VERSION").read_text().strip()
-            )
-            identity_version = (
-                (source / "components/identity/VERSION").read_text().strip()
-            )
+            platform_version = read_version(source / "components/platform")
+            identity_version = read_version(source / "components/identity")
             releases = {}
             for name, release_version in (
                 ("app1", version),

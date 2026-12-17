@@ -3,8 +3,8 @@
 Each release <product>-<component>-<version>-<build> is assembled in a
 private stage and wrapped as dist/rpm/<release>-<rpm version>-<build>.noarch.rpm
 (rpms.py); there is no archive (backlog 95.3). <product> is bundles.yaml's
-product name, <version> the component version (--version, else
-components/<id>/VERSION) and <build> the build number (--build); one product,
+product name, <version> the component version (--version, else the
+version in components/<id>/component.yaml) and <build> the build number (--build); one product,
 component, version and build is one delivery with one content.
 """
 
@@ -51,7 +51,8 @@ def resolved_manifests(paths, versions=None, overrides=None):
 
     The component is the directory above manifests/ (components/<id>/manifests).
     versions: {component: version} of a production build, for
-    @@COMPONENT_VERSION@@; a component not in it uses its VERSION file.
+    @@COMPONENT_VERSION@@; a component not in it uses its component.yaml
+    version.
     overrides, a set, receives the <NAME>_OVERRIDE names used.
     """
     result = {}
@@ -332,7 +333,8 @@ def build(selected=(), build=None, versions=None, git_hash=None):
 
     build is the build number of every release built (required); versions
     gives {component: version} for any catalog component; a built component
-    or a direct dependency of one without it uses its VERSION file, and
+    or a direct dependency of one without it uses its component.yaml
+    version, and
     other components need no version and no image variables (backlog 95.2);
     git_hash defaults to the checkout's HEAD. The whole catalog's structure
     is still validated. Each release is assembled in a private stage and
@@ -426,8 +428,8 @@ def parser():
         action="append",
         default=[],
         metavar="<component>=<version>",
-        help="a component's version instead of its VERSION file; give it for "
-        "the built components and their dependencies",
+        help="a component's version instead of the version in its "
+        "component.yaml; give it for the built components and their dependencies",
     )
     result.add_argument(
         "--git-hash",

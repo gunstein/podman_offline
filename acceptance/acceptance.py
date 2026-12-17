@@ -316,8 +316,8 @@ class Run:
         self.meta.update(
             revision=self.revision,
             clean=clean,
-            version=(ROOT / "components/app1/VERSION").read_text().strip(),
-            platform_version=(ROOT / "components/platform/VERSION").read_text().strip(),
+            version=manual_run.demo_version("app1"),
+            platform_version=manual_run.demo_version("platform"),
             first_app=self.first_app,
             status_retry=self.status_retry,
             whoami=self.whoami,
@@ -611,7 +611,7 @@ class Run:
         """Build and install a new version, and check persistent state and e2e."""
         version = self.meta["version"]
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            raise RuntimeError("Upgrade test requires a three-part numeric VERSION")
+            raise RuntimeError("Upgrade test requires a three-part numeric app1 version")
         parts = version.split(".")
         parts[-1] = str(int(parts[-1]) + 1)
         new_version = ".".join(parts)
@@ -926,7 +926,7 @@ class Run:
         commit; it also bundles after dev up, so its PROD checks prove that
         dev state stays out of the bundle. After the plain dev run it starts
         dev again from a copy without Git, application sources or component
-        VERSION files (backlog 90), reusing the same images, smoke tests and
+        versions (backlogs 90, 99), reusing the same images, smoke tests and
         seed check. The other scenarios build only
         what PROD and the later DEV steps use: the images, the smoke-test
         venv and the registry fixture.
@@ -951,7 +951,7 @@ class Run:
                 "dev-seed",
                 "registry-test",
                 "dev-down",
-                # Backlog 90: dev without component VERSION files.
+                # Backlog 90: dev without component versions (backlog 99).
                 "versionless-generate",
                 "versionless-dev-up",
                 "versionless-dev-e2e",

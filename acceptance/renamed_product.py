@@ -254,8 +254,8 @@ def generate(source, target):
         new = rename(old)
         origin, destination = source / "components" / old, target / "components" / new
         (destination / "manifests").mkdir(parents=True)
-        shutil.copy2(str(origin / "VERSION"), str(destination / "VERSION"))
-        # Image names are not component IDs: the declarations stay as written.
+        # The version and image names are not component IDs: component.yaml
+        # stays as written (backlog 99).
         if (origin / "component.yaml").exists():
             shutil.copy2(
                 str(origin / "component.yaml"), str(destination / "component.yaml")

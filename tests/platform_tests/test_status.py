@@ -14,6 +14,7 @@ from deployment import catalog, cli, common, layout, registrations, status
 
 from helpers.product_fixture import ProductFixture, pod
 from helpers.retry_fixture import DRIVER, REAL_RUN, SOURCE
+from helpers.version_fixture import write_version
 
 
 def snapshot(root):
@@ -40,7 +41,7 @@ class StatusTests(ProductFixture):
                 },
             }
         )
-        (self.source / "components/z-hub/VERSION").write_text("2.0.0\n")
+        write_version(self.source / "components/z-hub", "2.0.0")
         self.descriptors = catalog.source_descriptors(self.source)
         releases = self.build_and_unpack()
         self.use_root(releases["a-worker"])

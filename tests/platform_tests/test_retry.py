@@ -8,6 +8,7 @@ from deployment import catalog, common
 
 from helpers.retry_fixture import service
 from helpers.retry_lifecycle import RetryFixture
+from helpers.version_fixture import write_version
 
 
 class RetryTests(RetryFixture):
@@ -36,7 +37,7 @@ class RetryTests(RetryFixture):
         self.before = self.protected()
         self.attempt()
         password = (common.STATE / "app1/credentials/database/password").read_bytes()
-        self.write("components/app1/VERSION", "1.2.4\n")
+        write_version(self.root / "components/app1", "1.2.4")
         self.changed()
         self.attempt(expected=1, failure=service("app1"))
         self.assertEqual(self.protected(), self.before)
@@ -194,7 +195,7 @@ class RetryTests(RetryFixture):
                         else:
                             self.mark_installed("identity", "1.1.0")
                             previous = metadata.read_bytes(), marker.read_bytes()
-                        self.write("components/identity/VERSION", "1.2.0\n")
+                        write_version(self.root / "components/identity", "1.2.0")
                         descriptor = self.select("identity")
                         option = "record_interrupt" if interrupted else "record_failure"
                         events = self.attempt(
@@ -236,7 +237,7 @@ class RetryTests(RetryFixture):
                             self.assertEqual(self.mode(path), 0o600)
                         self.assertEqual(self.protected(), self.before)
         # A later platform upgrade can read the completed Identity contract.
-        self.write("components/platform/VERSION", "1.2.0\n")
+        write_version(self.root / "components/platform", "1.2.0")
         self.select("platform")
         self.attempt()
 
