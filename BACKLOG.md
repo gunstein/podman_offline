@@ -54,6 +54,386 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 100. Detect an inconsistent Podman development state before startup
+
+Status: **proposed, not decided; no implementation** (requested by the
+product owner, 2026-12-17; code map against `main` at `8ec5301`, the merge
+of item 99). Labels: *exists* (code on `8ec5301`), *reported* (the offline
+incident below, not reproduced) and *proposed* (this analysis). Independent
+of [item 55](#55-add-an-explicit-component-scoped-dev-reset): this item
+detects and explains, item 55 deletes on request.
+
+### Background: the reported incident
+
+*Reported* in the offline copy: a developer with a running dev installation
+deleted `build/`, updated project files and configuration, and ran
+the local `./dev.sh up`. Startup failed while old containers were running.
+The exact error, local changes and cause are unknown. A missing database
+password with a retained volume could have triggered the existing guard.
+Alternatively, a pod omitted from the new configuration could have held a
+port. The lab plan tests these hypotheses separately. Neither test can
+establish the cause of the original incident.
+
+Developers may expect to be able to regenerate everything under `build/`.
+In dev it also holds credentials, private inputs and the file used by
+`down`.
+
+### Goal
+
+A developer whose Podman resources no longer match the checkout's dev state
+gets one early, understandable `ERROR:` line before anything is written or
+started: what was found, which pods are affected, why starting would mix old
+and new state, how to inspect it and how to resolve it without losing data.
+Repeated `dev/dev.sh up` in the ordinary case stays exactly as it is: no new
+command, file, setting or prompt.
+
+### What exists (`8ec5301`)
+
+- **Startup.** [`dev/dev.sh`](dev/dev.sh) lines 11–28 run
+  `./deploy.sh prepare`, read `catalog.product_name(common.ROOT)` from
+  `bundles.yaml` in a checkout, then run `podman network exists "$product"`
+  **or**, on any nonzero exit, `podman network create "$product"`. Finally
+  `podman kube play --replace --network "$product" build/install.yaml`
+  starts the pods. `restart` calls `podman pod restart`. `down` passes
+  `build/install.yaml` to `podman kube down` even if the file is missing.
+- **Prepare.** [`deployment/deploy.py`](deployment/deploy.py) lines 505–612.
+  `prepare` requires a source checkout. In `prepare_components`:
+  1. `dev_settings` reads the catalog and merges dev config in dependency order.
+  2. For each component, `check_dev_components` checks effective config,
+     Quadlets and declarations, then calls `database_preflight`. The first
+     **possible** Podman call is `podman volume exists <claim>` for a missing
+     database password. With all passwords present or no bindings there
+     is no Podman call in prepare. Only exit 1 means absent. A retained
+     volume or a failed query prevents password generation (lines 164–177
+     and 371–392). [`dev/demo-credentials.sh`](dev/demo-credentials.sh) also
+     calls `check_dev_components` before provisioning.
+  3. `check_selected_keys` and registration directory symlink checks precede
+     `registrations.registration_stage` in a temporary directory.
+  4. The first persistent writes create `build/dev/` if needed, write
+     component configs and remove old registration directories.
+     `registrations.api_updates` may generate API secrets.
+     `render.materialize` generates allowed missing secrets and returns
+     documents and volume inputs. After link checks and serialization,
+     `write_file_archives` writes archives, then `write_registrations` writes
+     registrations. `write_private` writes `build/install.yaml` last (0600).
+- **Names.** Step 2 already has the final Pod names after substitution
+  ([`render.effective_documents`](deployment/render.py), lines 1664–1684).
+  `check_component_names` requires the component prefix, e.g. `app1-todo`.
+  Matching component IDs permit a collision if the suffix also matches.
+  The product network does not namespace Pod names within one Podman store.
+- **Recovery boundary.** Given the inputs, prepare rebuilds
+  `build/dev/<id>/config.yaml`, import archives in `<id>/files/`, the
+  `routes`, `clients` and `apis` registrations and `build/install.yaml`
+  (which contains Secret values). It may generate *new* values for
+  `generate:` sources such as session keys and eligible database passwords.
+  Demo provisioning creates missing CA material under `build/dev/PKI`,
+  certificates and keys, demo user passwords and app3 trust copies.
+  Reissuing or regenerating cannot recover original bytes. Retain the
+  original credentials with their data. Restore private inputs such as
+  `build/dev/sts/dev-inputs/900-dev-users.sql` from their source or backup.
+  Shipped component files and inputs outside `build/` survive deletion of
+  that directory. See [Run locally](README.md#run-locally) and
+  [Portable component files](README.md#portable-component-files).
+- **Validation.** `./deploy.sh validate` runs no Podman command and makes
+  no persistent changes. Keep it independent of live state.
+
+### Gaps and uncertainties
+
+1. No check compares the previous prepared file with live pods. Losing it
+   prevents normal teardown with that file. The database guard can still
+   stop startup independently. A previous prepare does not prove that
+   `kube play` succeeded or that its pods are still the same instances.
+2. In upstream Podman 5.8.2,
+   [`--replace`](https://github.com/podman-container-tools/podman/blob/v5.8.2/cmd/podman/kube/play.go#L293)
+   calls teardown on the incoming YAML.
+   [`PlayKubeDown`](https://github.com/podman-container-tools/podman/blob/v5.8.2/pkg/domain/infra/abi/play.go#L1711)
+   collects Pod and Secret names, stops/removes named pods and requests
+   removal of named Secrets. Volume removal requires force. A pod omitted
+   from the new YAML can survive and hold a port. A plain `prepare` can
+   overwrite the old file before any play.
+3. Changing `product:` changes the requested network. A retained old name
+   can be targeted on its original network, while an omitted pod can stay
+   there. The old YAML alone does not identify the previous product network.
+4. Teardown by name can affect a different checkout or product under the
+   same Podman user. In [`acceptance/acceptance.py`](acceptance/acceptance.py)
+   the normal run stops dev before the versionless copy (lines 950–953).
+   Renamed runs have a separate reset and lifecycle (lines 967–969, 1086–1092).
+   These runs do not exercise a live collision.
+5. **Before implementation**, confirm on supported rootless Podman 5.x
+   (lab 5.8.2). [Pod ps](https://docs.podman.io/en/v5.8.2/markdown/podman-pod-ps.1.html)
+   documents `network=` and `.Networks` (infra container networks). Check
+   actual unfiltered output and filtered results for running, stopped,
+   multi-network and no-infra pods, including an empty list. Check whether
+   labels identify a checkout, how pod and standalone container listings
+   differ, and whether the installed build replaces same-named pods and
+   Secrets across networks or fails partway. Include a Secret collision
+   with distinct pod names. A pod-only check cannot rule that out.
+6. Network membership is a conflict signal. Any user of that Podman store
+   can attach a pod to the network. Identical old and new names on the
+   expected network cannot distinguish two checkouts with matching files.
+
+### Proposed solution
+
+Check in `deploy.prepare_components` for both direct `./deploy.sh prepare`
+and `dev/dev.sh up`. Keep `validate` and production independent of this check.
+Use the current rootless user's Podman store. No new persistent state.
+
+1. Validate declarations for all components and retain the effective
+   documents. A later invalid declaration can now surface before an earlier
+   component's database error. No writes or host calls in this phase.
+2. Check the old file and live pods below. A refusal takes precedence over
+   a database lookup and leaves all existing state untouched.
+3. Run the existing `database_preflight` for every component before any
+   persistent write. Preserve its refusal and wording when reached.
+   Keep the same database protection in `dev/demo-credentials.sh` **before**
+   any certificate or password creation. Moving it out of the shared
+   `check_dev_components` without updating that caller would bypass it.
+4. **Preserve item 93.1 across the new reads.** A later component's
+   `component_file` can disappear during an earlier database query. With
+   the split loop, all `effective_documents` checks have already run.
+   `check_selected_keys` does not cover `VOLUME_FILES` and
+   `materialize` runs after the first writes. Recheck portable sources
+   with `render.check_component_file_sources` after the last host query
+   and before persistent writes. Retain selected-key, symlink and staging
+   checks and the existing write order. Keep the regression at
+   [test_component_files.py](tests/platform_tests/test_component_files.py#L424).
+
+**Inputs and boundaries**
+
+- Read the product via `catalog.product_name` and new Pod names from the
+  effective documents. Read the previous `build/install.yaml` before any
+  rewrite. Reuse the sanitized document and Pod shape checks from
+  [seed_db.py](dev/seed_db.py#L86) in `deployment/` if practical.
+  Keep seed-db's literal source-name checks, documents, Secret key map
+  and remedies intact. Its `prepared_pods` accepts zero pods and can
+  collapse duplicate names. For this check, missing, empty, malformed,
+  no Pod, duplicate or invalid Pod names mean no usable previous list.
+  Require valid resource names, without requiring membership in today's
+  catalog. Refuse an unreadable file, symlink or special file safely
+  before overwrite. Never echo parser text, fields or names from bad YAML.
+- Prefer one unfiltered, machine-readable `podman pod ps` snapshot of Pod
+  names and networks. Filtering by the current network misses D3.
+  Match network names exactly. A failed command, malformed response or
+  missing required evidence for a colliding name must stop the operation.
+  Distinguish a successful empty result from a failed read. Verify the
+  format first (gap 5). Do not assume one command works on every version.
+  This check covers pods, including their infra containers. Standalone
+  containers and Secret-only collisions remain outside its guarantees.
+- Treat the snapshot as a point-in-time check. It cannot prevent concurrent
+  changes. Use live Podman names for diagnostics, never old file contents.
+
+**100.1 — missing local state.** Without a usable previous list, refuse
+when any pod is on the product network. A missing or empty network alone
+does not block startup. If the file is absent, empty or malformed and
+there is no relevant live conflict, allow regeneration subject to the
+ordinary checks. This is independent of 100.2. With D3 enabled apply the
+name check below even on first start.
+
+**100.2 — changed or conflicting pods.** Compare the old and new names with
+live pods. A name that no longer exists in Podman requires no teardown.
+
+- Refuse when an old pod still exists but is absent from the new documents.
+- Refuse when a live old name is on a different network, including after a
+  product rename. Do not infer which checkout owns it.
+- **D3:** also refuse when a live pod has a name in the new documents that
+  the usable old list does not hold. Both cases are refused, because
+  `--replace` would remove that pod and the checkout cannot tell whose it
+  is:
+  - the pod is on a different network (another product, or this product
+    before a rename);
+  - the pod is on the product network (another checkout of the same
+    product, or a leftover from an older state of this checkout).
+  A matching name whose networks are unknown, or include any network other
+  than the product network, is refused the same way. Without a usable old
+  list, 100.1 already refuses every pod on the product network; D3 then adds
+  only the different-network case. An unrelated name on another network is
+  irrelevant. The refusal is a possible false positive for a leftover of
+  this checkout; the message names the pod and its network and points to
+  inspection and the README, and the developer removes the leftover
+  deliberately before the next start.
+- Allow ordinary repeats with matching names on the expected network,
+  changes to images and config, new names without collisions and restarts
+  after clean teardown. Identical names and networks plus matching files
+  are indistinguishable from an ordinary repeat (gap 6). Do not promise
+  checkout isolation.
+
+**Recovery and messages**
+
+One actionable `ERROR:` line on stderr. Example for missing state:
+
+```text
+ERROR: build/install.yaml is missing but app1-todo still exists on network myproduct. Inspect it with podman pod ps and see README.md, "Recovering from a deleted build directory", before restarting.
+```
+
+Distinguish a missing file, a changed pod set, a network conflict and a
+failed query. For inspection failure, ask the developer to check
+`podman pod ps` as the same user and retry. Never print raw host output.
+For D4, a missing file on `down` must give the same recovery reference
+without calling Podman on the missing path.
+
+Only suggest `./dev/dev.sh down` from the original checkout **after** the
+developer confirms the previous file matches the installation, including
+all pods and Secrets it names. This tears down the whole described set.
+For ambiguous ownership or a missing file, direct the developer to
+inspection and recovery. Do not suggest force removal or replay an
+untrusted file. Keep database volumes and matching credentials together.
+
+**Alternatives and split**
+
+- A shell-only check before prepare misses direct prepare. Checking after
+  prepare loses the previous record. A warning still allows the old file
+  to be overwritten or a conflicting pod to be replaced. Prefer refusal
+  on the conflicts above and explain possible false positives on shared
+  networks (D1).
+- Keeping today's loop and checking pods afterwards preserves error
+  precedence but the database guard can hide the missing-state diagnosis.
+  Prefer the split only with both protections in steps 3 and 4.
+- A new inventory under `build/` would disappear with that directory.
+  Prefixes and shared networks cannot authorize deletion. Automatic
+  cleanup is outside this request. Keep credential relocation separate.
+- Deliver 100.1 first if necessary (D2), including the read and write
+  protections and D4 if accepted. It detects lost state on the current
+  network only. It cannot protect against cross-network replacement or
+  a stale usable file. Prefer both parts together if gap 5 confirms one
+  reliable snapshot can support them.
+
+### Acceptance criteria
+
+1. A first start with no network or an empty one, a clean restart and an
+   ordinary repeat succeed without new messages when inputs are valid.
+2. In 100.1, missing, empty or unusable previous YAML with running or
+   stopped pods on the current network blocks both direct prepare and up.
+   The diagnostic identifies the conflict and gives a safe next step.
+3. In 100.2, a live omitted or renamed pod, a changed network for a
+   retained name and the accepted D3 cases block both paths. A removed
+   pod already gone and unrelated pods on other networks do not block.
+4. Failed or unusable inspection never counts as absence. Every new
+   refusal exits nonzero with one actionable `ERROR:` line on stderr.
+   No Secret, raw YAML, parser excerpt or raw Podman response appears.
+   With D4 a missing file on down gives recovery guidance.
+5. Each new refusal leaves `build/` absent or unchanged, creates no
+   credentials and runs only read-only host commands. Recovery with
+   verified ownership and restored inputs works without database loss.
+6. `validate` still makes no host calls. The database guard applies both
+   before demo provisioning and before prepare writes. Item 93.1's
+   file-loss regression stays green. Seed-db, versionless dev (89/90/99)
+   and renamed product coverage remain intact.
+
+### Test plan
+
+**Product tests.** Generic IDs, renamed product, no `apps/`. Record calls
+with a stub on `PATH` as in [test_public_origin_hosts.py](tests/platform_tests/test_public_origin_hosts.py#L119).
+Update existing prepare doubles, including `tests/helpers/product_fixture.py`
+and the ordered responses in `tests/demo_tests/test_database.py`. A valid
+empty inventory must be represented explicitly. Keep product tests
+independent of a local Podman installation.
+
+- First start, empty network, ordinary repeat with image/config changes,
+  clean down/up, and unrelated pods. Direct prepare and up must agree.
+- Missing file with running and stopped pods. Empty, invalid, duplicate,
+  no-Pod, unreadable, linked and special files. Test the no-conflict
+  branch too. Put a private marker in parser errors and malformed names.
+- Missing binary, failed query, empty inventory, malformed and incomplete
+  responses. D4 with a missing file. Verify exit status, next step,
+  one error line and no disclosure. Ensure `validate` makes no host calls.
+- For 100.2 remove a component, rename a Pod, change `product:`, exercise
+  collisions with and without an old entry, shared and multiple networks,
+  a new name already live on the product network but missing from a usable
+  old list (refused under D3, not replaced),
+  and an already removed pod. Include two checkouts and document the
+  indistinguishable case. Test confirmed recovery and retry.
+- With no stale pods, keep the existing missing-password/retained-volume
+  and failed-volume-query refusals. With both hazards, verify state
+  refusal first and database refusal after pods are gone. Test the demo
+  provisioning guard separately. Repeat the file-loss regression during
+  the new query and during a volume query. Keep seed-db's failure tests.
+- On each refusal compare the full before/after tree, including absence,
+  and the stub's call log. No write, generation, teardown or play.
+
+**Harness.** Add a focused `acceptance/remote.sh` action and stub tests
+for success, unexpected success of a refused operation and changed state.
+Check existing prepare callers in the versionless harness. Include the
+normal versionless and renamed scenarios in verification. Record unit,
+harness and real lab evidence separately.
+
+**Real rootless lab.** Isolate by disposable account or VM. A unique
+product name alone does not isolate Pod and Secret names.
+
+1. **Before implementing**, resolve gap 5 with disposable fixtures. Test
+   the installed version's unfiltered snapshot, stopped pods, infra and
+   multiple networks. Exercise same-name cross-network replacement,
+   omitted pods holding a port, teardown and existing Secrets. Record
+   IDs and status, never secret values. Confirm whether D3 is necessary
+   and whether one snapshot works. Adjust the estimate before coding.
+2. On `8ec5301`, provision and start the demo, write a database marker
+   and securely save the matching dev inputs outside `build/`. Simulate
+   loss by moving `build/` aside on the same filesystem. Run `up` directly
+   and record the result. Test `demo-credentials.sh` independently.
+   Its own database preflight can fail before `up`. Separately use a
+   database-free fixture with an omitted or renamed pod and retained
+   host port. Record actual outcomes without claiming the offline cause.
+3. On the implementation repeat with fresh fixtures. Snapshot before and
+   after **each** refused prepare/up. Compare stable pod/container IDs,
+   status, start times, networks, volume and Secret identities and private
+   file state. Exclude elapsed-time strings. Verify `down` without the file
+   (D4). After confirmed recovery restore original inputs before any
+   reprovisioning, verify database authentication and read the marker.
+4. For 100.2 also test removal, rename, changed product and a colliding
+   foreign pod. After refusal confirm the previous file is unchanged.
+   In the verified original fixture perform down before switching, then
+   retry up. Verify the foreign fixture is untouched by the refusal.
+
+Use focused DEV cases plus the existing normal and renamed runs. Expand
+to a full matrix if shared production paths change.
+
+### Relationship to item 55
+
+Item 55 plans explicit confirmed reset and retryable cleanup. Share
+readers and inspection evidence where useful. Item 55 must establish
+ownership independently before deletion. A startup conflict never
+authorizes cleanup. No new inventory or dependency on reset in item 100.
+
+### Documentation
+
+Add a short "Recovering from a deleted build directory" under "Run locally".
+Distinguish generated outputs, original private inputs and backed-up
+credentials. Explain down before changing names, inspection with
+`podman pod ps` and `podman ps -a --pod`, recovery from the correct
+checkout and the limits of a missing or stale file. Preserve data with
+its original credentials (items 3 and 7). Separate teardown from recovery
+and future reset (55). Do not advertise an unimplemented command.
+Update the review guide contract after implementation.
+
+The reported offline wrapper may pull images before `dev/dev.sh up`.
+This proposal protects prepare and startup, not earlier local operations.
+No new CLI or change to uninspected offline scripts is proposed.
+
+### Estimate
+
+Planning estimate pending the probes. Allow about 80–120 Python lines
+for 100.1 if existing readers suffice. Budget another 30–60 for 100.2,
+plus the small D4 shell change, updates to existing stubs, about 15–20
+focused test methods with parameterized cases, harness work and docs.
+Reassess if a second inspection is required. The main regression risks
+are preflight ordering, shared demo provisioning and unsafe recovery advice.
+
+### Decisions for the product owner
+
+- **D1:** refuse detected conflicts before writes (recommended) or warn.
+- **D2:** together if the probe confirms a simple common query, otherwise
+  100.1 first with its limits documented.
+- **D3:** refuse a live pod whose name is in the new documents but not in the
+  usable old list, on any network (recommended). A collision is sufficient
+  to refuse. It does not identify an owner; the accepted cost is a refusal
+  for a leftover of this checkout, resolved by inspection and deliberate
+  removal.
+- **D4:** give a short recovery message for missing YAML on down (recommended).
+- **D5:** consider credential location separately. Moving credentials is
+  outside item 100 and affects demo setup, the harness and item 55.
+- **D6:** omit `podman pod rm -f` from the diagnostic (recommended).
+  It forcibly removes containers and a name can belong to another checkout.
+  Explain inspection and confirmed recovery in the README.
+
 ## 99. Component version and image declarations in one `component.yaml`
 
 Status: **implemented; product and harness tests pass, lab verification
