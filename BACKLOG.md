@@ -54,6 +54,360 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 99. Component version and image declarations in one `component.yaml`
+
+Status: **decided, not implemented** (product owner, 2026-12-17; code map
+against `main` at `feeaedd`, the merge of item 97). Needs an independent
+review of this item before implementation. It replaces the parts of item
+97's D1 and D2 that place the version in `components/<id>/VERSION` and limit
+`component.yaml` to `images:`; everything else item 97 decided holds.
+Labels: *exists* (code on `feeaedd`), *decided* (the product owner's
+decisions below) and *proposed* (this analysis).
+
+### Background and goal
+
+Item 97 gave a component two optional source files for one concern:
+`components/<id>/VERSION` (one version, or since 97.1 exactly one
+`@@$NAME@@`) and `components/<id>/component.yaml` (97.2: only `images:`).
+A developer who reads one component's version and images opens both, and
+the offline copy keeps one `VERSION` per component next to its
+`component.yaml`. The product owner decided that one file is enough: a
+component's version and its own images are declared together in
+`component.yaml`.
+
+Goal: fewer files and concepts for the developer and for the offline copy,
+the same resolved versions, images, ranges and deliveries, and no more
+product code than today.
+
+### Decisions (product owner, 2026-12-17)
+
+1. **One declarative file.** `components/<id>/component.yaml` has two
+   optional top-level keys, `version` and `images`. The file is optional: a
+   component has only `version`, only `images`, both, or no file.
+2. **A fixed version** (GitHub demo):
+
+   ```yaml
+   version: '0.4.15'
+
+   images:
+     IDENTITY_IMAGE: demo-identity:@@COMPONENT_VERSION@@
+   ```
+
+3. **An external version** (offline copy):
+
+   ```yaml
+   version: '@@$APP1_VERSION@@'
+
+   images:
+     APP1_CLIENT_IMAGE: my-directory/app1-client:@@COMPONENT_VERSION@@
+     APP1_BACKEND_IMAGE: my-directory/app1-backend:@@COMPONENT_VERSION@@
+   ```
+
+   MinVer stays a local integration of the offline copy: no dependency on
+   MinVer, .NET or the organisation's build system here. No environment
+   variable name is derived from a component ID.
+4. **Only third-party images:** `version: '1.2.3'` and no `images`.
+5. **Own images with their own versions:**
+
+   ```yaml
+   version: '1.3.0'
+
+   images:
+     WHOAMI_BACKEND_IMAGE: demo-whoami-backend:0.1.1
+     WHOAMI_FRONTEND_IMAGE: demo-whoami-frontend:0.1.0
+   ```
+
+   The example versions are illustrative; the demo keeps its current
+   versions.
+6. **`components/<id>/VERSION` is removed as a version source**: no
+   backward compatibility, no fallback to an old `VERSION`, no migration
+   code, no detection of the old format, no parallel way to declare a
+   component version. The demo components are converted. This concerns the
+   components' source files only: `tools/VERSION`, the release's root
+   `VERSION` and `<component>_version.txt` keep their current function.
+
+Contracts that hold (decided): `--version <component>=<version>` has the
+highest priority in an RPM build, and with it no external version variable
+needs to be set; dev needs a component's version only where it is used; a
+production build needs only the versions of the built components and their
+direct dependencies; an unused external version variable is never read; the
+version grammar and ordering stay; `@@COMPONENT_VERSION@@` stays usable
+directly in manifests and in declarations; `<NAME>_OVERRIDE` works as in
+item 97; `config/images.yaml` keeps its role; no recursive substitution; no
+value in the resolver's messages; build numbers, content identity, RPM
+publication and partial builds are unchanged; production deliveries hold
+resolved images and versions and never `component.yaml`; Python 3.6.
+
+### What exists (`feeaedd`)
+
+Product code:
+
+| Concern | Where | Behaviour |
+| --- | --- | --- |
+| Version reader | `render.component_version(component)` | The only reader of `components/<id>/VERSION`: refuses a link, a missing file, a non-regular file, unreadable or non-UTF-8 content; accepts one `common.VERSION`, or the whole file as one `@@$NAME@@` (97.1), read with `templates.environment_name` and `templates.environment_value`, the value checked with `common.VERSION`; never shows content or value (about 35 lines) |
+| Its callers | `render.resolve_images` (`effective_version`, only for `@@COMPONENT_VERSION@@`, in a manifest or in a used declaration without an override); `catalog.source_descriptors` (only for built components and direct dependencies without `--version`) | Each wraps the error with its own fix: "or use an explicit image tag" and "or give ./build-bundle.sh --version" |
+| Declarations reader | `render.image_declarations(component)` | Refuses a linked `component.yaml`; missing means `{}`; reads with `render.config_layer` (invalid YAML, duplicate keys and a non-mapping, also an empty file, refused without values); any key but `images` refused; `images` a nonempty map of valid, non-reserved names to nonempty text using only `@@COMPONENT_VERSION@@` |
+| Its callers | `catalog.load_catalog` (every listed component's structure and that a name has one owner, each time the catalog is loaded, also in partial builds and with `--version`); `render.resolve_images` (once per manifest) | The file is read again for each manifest; it is small |
+| Build | `bundle.build` → `catalog.source_descriptors(ROOT, versions, selected)` → `bundle.manifest_images(versions=...)` per built component → `bundle.build_release` | The descriptor's version enters ranges, the release name, the RPM, the release `VERSION` and `<component>_version.txt`; the release copies an allowlist, so neither `VERSION` nor `component.yaml` is shipped |
+| Text naming the file | `bundle.py` module docstring, `resolved_manifests`, `build` docstrings and `--version` help ("instead of its VERSION file"); `render.load_manifest` docstring; `catalog.source_descriptors` docstring; `config/images.yaml` comment | Wording only |
+
+No other product reader: `dev/`, `scripts/`, `tools/`, `quadlet/`,
+`deploy.sh` and `build-bundle.sh` never read a component `VERSION`
+(`tools/host.py` and `rpms.py` read only `tools/VERSION`; `tools/admin.py`
+reads RPM versions). `deployment/deploy.py` reaches the catalog only through
+`catalog.load_catalog`. A release on the target has neither file.
+
+Demo: `VERSION` in all six components (app1 0.4.13, app2 0.4.13, app3
+0.1.3, help 0.4.13, identity 0.4.15, platform 0.4.14); `component.yaml` in
+identity (`IDENTITY_IMAGE`) and app3 (two whoami images), each with a
+comment that names `VERSION`.
+
+Tests and harness that create, read, change or remove a component `VERSION`:
+
+| Place | Use |
+| --- | --- |
+| `tests/helpers/` `bundle_fixture.py`, `component_fixture.py`, `image_fixture.py`, `product_fixture.py` | Write `VERSION` for fixture components |
+| `tests/helpers/catalog_fixture.py` | Reads `VERSION` for an expected descriptor |
+| `tests/platform_tests/test_dev_versions.py` (14 tests) | Items 89, 95.2 and 97.1: missing, invalid, linked and unused `VERSION`; the `@@$NAME@@` form |
+| `tests/platform_tests/test_catalog.py` | `source_descriptors` with and without `VERSION`; link, missing, invalid, non-UTF-8 |
+| `tests/platform_tests/test_component_images.py` (23 tests) | 97.2 declarations; `VERSION` for `@@COMPONENT_VERSION@@`; the release's `VERSION` |
+| About 20 other product and demo test modules (`test_image_variables.py`, `test_components.py`, `test_bundle.py`, `test_identity.py`, `test_wrappers.py`, `test_retry.py`, `test_platform.py`, `test_images.py`, `test_database.py`, ...) | Write or read `VERSION` as fixture data, or the release's root `VERSION` (unchanged) |
+| `acceptance/renamed_product.py` (`generate`) | Copies `VERSION` and, if present, `component.yaml` |
+| `acceptance/seed_upgrade.py` | Writes app1's `VERSION` and requires exactly that file and the SQL to change |
+| `acceptance/remote.sh` | `clone` (`cat components/app1/VERSION`); `versionless-generate`, `-dev-up`, `-refusal`, `-version-variable` (items 90, 97.1: delete every `VERSION`, read help's and Identity's first, write help's `@@$LAB_HELP_VERSION@@`); `renamed-registrations-dropped` (raises inventory's patch); `bundle` (Identity's and app1's version); `rpms` (help's and platform's version) |
+| `acceptance/acceptance.py`, `acceptance/manual_run.py` | Read app1's, platform's and help's `VERSION` for expected names |
+| `acceptance/environment_update_test.py`, `init_secret_test.py`, `registry_test.py` | Write `VERSION` for their fixtures |
+| `acceptance/test_versionless.py` (22 tests), `test_renamed.py`, `test_components.py`, `test_manual_run.py` | Harness tests of the above |
+
+The Identity, Help and App3 upgrade builders in `remote.sh` pass
+`versions={kind: version}` (`--version`) and never touch `VERSION`; the App1
+upgrade goes through `seed_upgrade.py`.
+
+Documentation naming a component `VERSION`: `docs/COMPONENTS.md` (versions
+and upgrades, the dependency range paragraph, the `COMPONENT_VERSION` row,
+the environment variables table, image versions, the `component.yaml`
+section, converting a service, the external image example), `README.md`
+(demo versions, images, build), `ARCHITECTURE.md` (build path),
+`acceptance/README.md` (versionless steps, demo versions),
+`docs/REVIEW_GUIDE.md` (the component versions and image references
+contracts, the item 89 known gap).
+
+### Proposed implementation
+
+One reader for one file, the version resolved where it is used.
+
+- `render.image_declarations(component)` becomes `render.component_file(component)`,
+  still the only reader of `component.yaml` and still called by
+  `catalog.load_catalog` for every component. It accepts the keys
+  `version` and `images` (any other key refused, naming both), refuses a
+  file that declares neither (an empty mapping), keeps every `images` check,
+  and returns the mapping, `{}` without a file. It does **not** check
+  `version`: the version is checked where it is used (below).
+- `render.component_version(component)` reads `component_file(component)`
+  instead of `VERSION`. It keeps its rules on the value: missing →
+  "`components/<id>/component.yaml` declares no version"; not text → refused
+  with "quote it, such as '1.2.3'"; one `common.VERSION`, or the whole text
+  one `@@$NAME@@` resolved with the existing `templates` helpers and checked
+  with `common.VERSION`; anything else refused. Its own file checks (link,
+  missing, regular file, UTF-8) go: `component_file` and `config_layer`
+  already do them.
+- `render.resolve_images` takes `component_file(component).get("images", {})`;
+  `effective_version` and the declaration and override logic are unchanged.
+  The fixes in the two callers' messages name `component.yaml`'s `version`
+  instead of `VERSION`.
+- `catalog.load_catalog` and `catalog.source_descriptors` keep their
+  structure; only the reader's name and messages change.
+- `bundle.build_release` is unchanged: its allowlist already leaves
+  `component.yaml` out, and the release root `VERSION` and
+  `<component>_version.txt` are written from the descriptor as today.
+- No new module, setting, command-line option, configuration layer or
+  compatibility path. A leftover `components/<id>/VERSION` is ignored like
+  any other file the product does not read (decision 6: no detection of the
+  old format).
+
+Catalog validation and "read only where used" (a conflict, resolved here):
+the whole catalog's `component.yaml` files are parsed whenever the catalog
+loads (97.2), so moving the version into that file means an unused
+component's file is read. The proposed rule keeps both contracts:
+
+- **Everywhere** (`load_catalog`): the file itself (no link, valid YAML,
+  no duplicate keys, a nonempty mapping, only `version` and `images`) and
+  the `images` structure, as for 97.2 today.
+- **Where used** (`component_version`): everything about `version`, its
+  type, its form and its variable.
+
+An unused component therefore cannot break dev or a partial build by its
+version (item 89 D1 and item 95.2 hold), `--version` still means the version
+in the file is not interpreted and its variable not read, and a file that
+is not valid YAML is refused everywhere, as for any `component.yaml` today.
+Considered and not proposed: checking the version's form (grammar or one
+`@@$NAME@@`, without reading the variable) in `load_catalog`. It is no
+simpler, and it would refuse an invalid but unused version in dev, in
+partial builds and with `--version`, reversing item 89 D1 and 95.2's rule.
+
+Demo conversion (resolved results unchanged):
+
+| Component | `component.yaml` after |
+| --- | --- |
+| app1, app2, help | `version: '0.4.13'` (new file) |
+| platform | `version: '0.4.14'` (new file) |
+| identity | `version: '0.4.15'` added to `IDENTITY_IMAGE` |
+| app3 | `version: '0.1.3'` added to the two whoami images |
+
+All six `VERSION` files are deleted; the comments in identity's and app3's
+`component.yaml` and in `config/images.yaml` name the `version` key.
+
+### Validation
+
+`load_catalog` = every command that loads the catalog (validate, prepare,
+dev, the image helpers, every build); "where used" = dev's
+`@@COMPONENT_VERSION@@` (a manifest, or a used declaration without its
+override), and a build without `--version` for a built component or a
+direct dependency of one.
+
+| Case | Behaviour | Checked |
+| --- | --- | --- |
+| No `component.yaml` | No version, no declarations; dev works unless `@@COMPONENT_VERSION@@` is used; a build needs `--version` for the component where its version is needed | Where used |
+| Only `version` | A version, no declarations | — |
+| Only `images` | Declarations as in 97.2; no version (versionless dev, item 90) | `load_catalog` |
+| Both keys | Both | `load_catalog` for `images`; `version` where used |
+| Empty or comment-only file | Refused: "must contain KEY: value pairs" (`config_layer`, as today) | `load_catalog` |
+| Empty mapping `{}` | Refused: declares neither `version` nor `images`; delete the file | `load_catalog` |
+| Unknown key, such as `versions` or `VERSION` | Refused naming the key; the file holds only `version` and `images` | `load_catalog` |
+| Duplicate key, invalid YAML, a link | Refused with path and line, no value (`config_layer`; link as today) | `load_catalog` |
+| `images` empty, not a map, invalid or reserved name, value not text or with another placeholder, name declared by two components, name also in `config/images.yaml` or a setting | As in item 97.2 | `load_catalog` / per manifest, as today |
+| `version` missing where needed | Dev: refused naming manifest, container, component, `component.yaml` and the fix (a version, or an explicit image tag). Build: refused naming the component, `component.yaml` and `--version <component>=<version>`; before any pull or output | Where used |
+| `version` not text (`1.2`, `1`, a list, `null`, empty text) | Refused as not one valid version, with "quote it, such as '1.2.3'" | Where used |
+| `version` text not in the grammar (`1.2`, `01.2.3`, `1.2.3-RC1`) | Refused: "does not hold one valid version"; the value not shown | Where used |
+| `version: '@@$NAME@@'`, variable unset | Refused: "environment variable NAME is not set; export it", naming `component.yaml` | Where used |
+| Same, variable empty or invalid | Refused: "environment variable NAME does not hold one valid version"; no fallback; value not shown | Where used |
+| Invalid variable name (`@@$1X@@`), `1.2.@@$PATCH@@`, two references, `@@NAME@@`, `@@COMPONENT_VERSION@@`, `@@@@` | Refused, as in 97.1 today | Where used |
+| A version nothing uses (dev without `@@COMPONENT_VERSION@@`; a partial build that neither builds the component nor depends on it directly) | Never interpreted: an invalid value is not refused and its variable is not read | — |
+| `--version c=1.2.3` with `c`'s `version` invalid, or naming an unset variable | Built as 1.2.3; `c`'s version is not interpreted, the variable not read | — |
+| `--version` invalid, or for an unknown component | Refused as today; never falls back to the file | `source_descriptors` |
+| `<NAME>_OVERRIDE` set for every declaration that uses `@@COMPONENT_VERSION@@`, and no other use | Dev needs no version: the declaration is not resolved (as today) | — |
+| A leftover `components/<id>/VERSION` | Ignored; the documentation says it is no longer read | — |
+
+### Consequences
+
+- **Dev, validate, prepare, image helpers:** same results; only the file
+  that holds the version changes. Dev without component versions (items 89
+  and 90) stays possible, also for a component with declarations.
+- **Builds:** same versions, ranges, descriptors, resolved manifests,
+  `images.txt`, release names, RPMs, root `VERSION` and
+  `<component>_version.txt`. Content records differ only because the
+  release's `deployment/` code differs, as after any product change.
+- **Production:** no change; the target never had either file.
+- **Partial builds and `--version`:** as today (above).
+- **Messages:** "components/<id>/VERSION is missing" and similar become
+  messages naming `components/<id>/component.yaml` and its `version`. These
+  texts are read by `remote.sh` (`versionless-refusal`,
+  `versionless-version-variable`) and the product tests, which change with
+  them.
+- **Offline copy:** each component's `VERSION` (`@@$APP1_VERSION@@`) moves
+  into its `component.yaml` as `version: '@@$APP1_VERSION@@'`; its MinVer
+  loop that exports the variables is unchanged; the general deployment code
+  needs no local change. Its scripts were not read for this analysis (as
+  for item 97).
+- **Item 97's text** records what was implemented; its `VERSION` reference
+  form (97.1) and the images-only restriction (97.2, D2) are superseded
+  here when this item is implemented.
+
+### Acceptance criteria
+
+| # | Case | Expected | Level |
+| --- | --- | --- | --- |
+| 1 | Every row of the validation table | As stated; refusals before anything is written, before any pull, release or RPM publication; no value in any message | Product tests |
+| 2 | No product code reads `components/<id>/VERSION` | A search of `deployment/`, `bundle.py`, `rpms.py`, `dev/`, `scripts/`, `tools/` finds no component `VERSION` path; a test with a leftover `VERSION` and no `version` shows it is ignored | Product test; review |
+| 3 | Demo resolution unchanged | Each demo component's effective version, resolved images and dependency ranges equal a fixed expected table of today's values | Demo product test |
+| 4 | Release content unchanged in meaning | Building all demo components on `feeaedd` and on the change with the same `--build` and `--git-hash` gives equal `bundle.yaml`, resolved manifests, `images/images.txt`, root `VERSION` and first line of `<component>_version.txt`; no `component.yaml` in any release | Lab comparison (DEV) and `test_rpms.py` |
+| 5 | External version | `version: '@@$X@@'`: unset or invalid refused, set used for `@@COMPONENT_VERSION@@` and ranges; with `--version` never read | Product tests; lab (`03-versionless-version-variable`) |
+| 6 | Versionless dev with declarations | A copy with no `version` anywhere and identity's and app3's declarations kept runs dev | Harness test; lab (`03-versionless-*`) |
+| 7 | Upgrades | App1 (via `seed_upgrade.py`), Help and Identity upgrades build and install as before | Lab matrix |
+| 8 | Renamed product | Same results with hyphenated IDs; `generate` copies only `component.yaml` | Harness (`test_renamed`); lab renamed |
+| 9 | Existing coverage | Every existing test of items 87–90, 95 and 97 keeps its case, rewritten for `component.yaml`; none is dropped without a replacement | Product and harness tests |
+| 10 | Documentation | No text tells a developer to write a component `VERSION`; the review guide's contracts and the item 89 known gap describe the new file | Review |
+
+### Test and lab plan
+
+Product tests:
+
+- Fixtures: the helpers in `tests/helpers/` write `version: '...'` into
+  `component.yaml` instead of `VERSION`; where a test also writes
+  `images:`, both keys go into one file. One small helper per fixture
+  module is enough; no shared framework.
+- `test_dev_versions.py`: the 14 tests keep their cases (missing, invalid,
+  unused, mixed, external variable, other forms), now in `component.yaml`;
+  the linked-`VERSION` case becomes a linked `component.yaml`, refused by
+  `load_catalog` as in 97.2. New: `version` not text; unused invalid
+  version with declarations in the same file; leftover `VERSION` ignored.
+- `test_catalog.py`: the `source_descriptors` cases move to `component.yaml`;
+  new: `--version` with an invalid declared version and with an unset
+  variable.
+- `test_component_images.py`: empty mapping, unknown key with `version`,
+  both keys, a declaration's `@@COMPONENT_VERSION@@` from the `version` key.
+- Demo test (criterion 3) next to `tests/demo_tests/test_bundle_demo.py`.
+- Fixture components use other names than the demo's (review guide
+  section 2).
+
+Harness:
+
+- `remote.sh`: a small shell function reads a component's version from its
+  `component.yaml` with `python3` and `yaml` (both already used in the
+  script) for `clone`, `bundle`, `rpms` and `versionless-generate`;
+  `renamed-registrations-dropped` raises the patch in `component.yaml`.
+- `versionless-generate` removes the `version` key from every
+  `component.yaml` and deletes a file left empty (app1, app2, help,
+  platform), so identity and app3 keep their declarations without a
+  version; `versionless-dev-up` checks that no `component.yaml` has a
+  `version`; `versionless-refusal` and `versionless-version-variable`
+  expect the new messages and write help's `component.yaml` with
+  `version: '@@$LAB_HELP_VERSION@@'` instead of `VERSION`, and remove it in
+  the cleanup.
+- `seed_upgrade.py` changes `version` in app1's `component.yaml` and
+  requires exactly that file and the SQL to change.
+- `renamed_product.generate` drops its `VERSION` copy.
+- `acceptance.py`, `manual_run.py` and the three fixture builders read or
+  write the version in `component.yaml`.
+- Their harness tests (`test_versionless.py`, `test_renamed.py`,
+  `test_components.py`, `test_manual_run.py`) follow with the same cases.
+
+Lab: one complete matrix after the implementation, on one clean commit,
+with the ten commands of [RESULTS](acceptance/RESULTS.md#product-matrix),
+because every build, dev run and upgrade reads the version through the
+changed reader. Before the matrix, on the DEV VM, the criterion 4
+comparison of a full demo build at `feeaedd` and at the change, recorded
+with the matrix. Specifically checked in the matrix: normal's
+`03-versionless-*` steps (including the external variable and the image
+override), the App1, Help and Identity upgrades, the renamed scenario's
+`inventory` rebuild, and the `rpms` reuse step. Until the matrix is
+CLEAN PASS, the change counts as verified by product and harness tests
+only. Lint as usual: ruff, ruff format, pyright, vermin (3.6) and
+ShellCheck, compared with `main`.
+
+### Estimate
+
+| Part | Change |
+| --- | --- |
+| Product code (`render.py`, `catalog.py`, `bundle.py`) | About 15 lines removed (the file checks in `component_version`), about 10 changed or added (`version` key accepted, empty mapping, reading through `component_file`, messages); net about 5–10 lines less. Docstrings and the `--version` help text reworded |
+| Demo | 6 `VERSION` files removed, 4 `component.yaml` added, 2 extended; one comment in `config/images.yaml` |
+| Product tests | About 25 modules touched, mostly fixture lines; about 5 new cases; no coverage removed |
+| Harness | `remote.sh` (about 40 lines in eight steps), `seed_upgrade.py`, `renamed_product.py` (one line removed), `acceptance.py`, `manual_run.py`, three fixture builders, four harness test modules |
+| Documentation | `docs/COMPONENTS.md`, `README.md`, `ARCHITECTURE.md`, `acceptance/README.md`, `docs/REVIEW_GUIDE.md` (two contracts, one known gap), item 97's status |
+
+Simpler afterwards: one optional file per component instead of two, one
+reader instead of two, one rule ("`component.yaml` declares the component's
+version and own images"), and no file-level checks duplicated between the
+two readers. Nothing new is added: no file type, setting, option, layer or
+abstraction.
+
+### Open questions
+
+None blocking. The reviewer is asked to confirm the proposed boundary
+between catalog validation and version checks ("Catalog validation and read
+only where used" above); the alternative changes item 89 D1 and needs the
+product owner's decision.
+
 ## 98. Check composed image references and manifest keys before a build
 
 Status: **open** (found in the review of item 97.2, 2026-12-16; both
@@ -78,7 +432,11 @@ behaviours predate 97.2 and are reproduced on `d22596c`).
 
 ## 97. Declarative component images and external component versions
 
-Status: **implemented and lab-verified, not merged** (requested by the
+Status: **implemented, lab-verified and merged** (`feeaedd`, 2026-12-16).
+Item 99 (decided 2026-12-17, not implemented) replaces the `VERSION` file
+as the version source, including 97.1's `@@$NAME@@` form, with a `version`
+key in `component.yaml`, and lifts 97.2's images-only restriction; until it
+is implemented, the text below describes the current code (requested by the
 product owner, 2026-12-16; code map against `main` at `74505e9`; the product
 owner accepted the recommendations D1, D3, D4 and D5 and confirmed the
 single-image override (D2) the same day). 97.1 is implemented in
@@ -448,9 +806,13 @@ one offline.
 ### Decisions (product owner, 2026-12-16)
 
 - **D1, decided:** an external version is `@@$NAME@@` in `VERSION` (97.1);
-  no derived `<ID>_VERSION`.
+  no derived `<ID>_VERSION`. Superseded in part by
+  [item 99](#99-component-version-and-image-declarations-in-one-componentyaml):
+  the version, also `@@$NAME@@`, moves to `component.yaml`'s `version`; no
+  derived name still holds.
 - **D2, decided:** a single-image override with a default is a current
-  requirement here, so 97.2 and its optional `component.yaml` are done.
+  requirement here, so 97.2 and its optional `component.yaml` are done. Item 99
+  lifts the restriction of that file to `images:`.
 - **D3, decided:** overrides apply only to `component.yaml` declarations;
   `config/images.yaml` values keep `@@$NAME@@`.
 - **D4, decided:** overrides follow the same rule in dev and in production
