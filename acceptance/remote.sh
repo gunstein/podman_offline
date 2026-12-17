@@ -1542,8 +1542,15 @@ versionless-dev-up)
     for path in .git apps; do
         if [[ -e $path ]]; then echo "FAIL: the copy has $path"; exit 1; fi
     done
-    found=$(grep -ls '^version' components/*/component.yaml || true)
-    if [[ -n $found ]]; then echo "FAIL: the copy declares a version in $found"; exit 1; fi
+    python3 - <<'CHECK_VERSIONLESS'
+from pathlib import Path
+import yaml
+
+for path in Path("components").glob("*/component.yaml"):
+    if "version" in yaml.safe_load(path.read_text()):
+        print(f"FAIL: the copy declares a version in {path}")
+        raise SystemExit(1)
+CHECK_VERSIONLESS
     # Any Git call during the startup is recorded and fails the step.
     no_git="$base/no-git"
     mkdir -p "$no_git"
@@ -1575,12 +1582,12 @@ versionless-refusal)
     # @@COMPONENT_VERSION@@ back in help's manifest, still without a version:
     # validate and prepare refuse it before prepare writes anything.
     cd "$versionless"
+    test ! -e components/help/component.yaml
     manifest=components/help/manifests/70-help.yaml
     read -r help_version _ < "$base/versionless-images"
     cp -p "$manifest" "$base/versionless-help.yaml"
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
     grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
-    test ! -e components/help/component.yaml
     install_before=$(sha256sum build/install.yaml)
     for command in validate prepare; do
         status=0
@@ -1604,6 +1611,11 @@ versionless-version-variable)
     # prepare refuse it without showing the value; set to a version only this
     # step uses, dev runs help's image under that tag.
     cd "$versionless"
+    # The exit trap may remove only the declaration this step creates.
+    if [[ -e components/help/component.yaml || -L components/help/component.yaml ]]; then
+        echo "FAIL: the copy already has components/help/component.yaml"
+        exit 1
+    fi
     manifest=components/help/manifests/70-help.yaml
     read -r help_version _ < "$base/versionless-images"
     lab_version=97.1.0
@@ -1625,7 +1637,6 @@ versionless-version-variable)
     trap restore_help EXIT
     sed -i "s|localhost/demo-help:$help_version\$|localhost/demo-help:@@COMPONENT_VERSION@@|" "$manifest"
     grep -q 'localhost/demo-help:@@COMPONENT_VERSION@@$' "$manifest"
-    test ! -e components/help/component.yaml
     echo "version: '@@\$LAB_HELP_VERSION@@'" > components/help/component.yaml
     install_before=$(sha256sum build/install.yaml)
     marker=lab_version_marker_97

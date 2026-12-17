@@ -510,6 +510,17 @@ class VersionlessStartupTests(unittest.TestCase):
                 self.assertIn(message, result.stdout)
                 self.assertFalse((self.work / "calls").exists())
 
+    def test_a_version_in_flow_style_also_stops_startup(self):
+        path = self.copy / "components/help/component.yaml"
+        path.write_text("{version: '1.0.0'}\n")
+        result = self.start()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "the copy declares a version in components/help/component.yaml",
+            result.stdout,
+        )
+        self.assertFalse((self.work / "calls").exists())
+
 
 class VersionlessSmokeTests(unittest.TestCase):
     """The plain smoke-test steps run in the copy and keep their failures."""
@@ -640,6 +651,10 @@ class VersionVariableTests(unittest.TestCase):
         (copy / "build/install.yaml").write_text("earlier dev up\n")
         (copy / HELP).write_text("    image: localhost/demo-help:0.4.13\n")
         (work / "versionless-images").write_text("0.4.13 0.4.15\n")
+        if fault == "existing":
+            (copy / "components/help/component.yaml").write_text(
+                "images: {HELP_IMAGE: 'team/help:1'}\n"
+            )
         prefix = (
             f"ERROR: {HELP}: container 'web' of component help uses "
             "@@COMPONENT_VERSION@@, but components/help/component.yaml: version: "
@@ -690,6 +705,16 @@ class VersionVariableTests(unittest.TestCase):
         result, copy, work = self.run_variable()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_restored(copy, work)
+
+    def test_refusing_an_existing_file_keeps_its_declarations(self):
+        result, copy, work = self.run_variable("existing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("components/help/component.yaml", result.stdout)
+        self.assertEqual(
+            (copy / "components/help/component.yaml").read_text(),
+            "images: {HELP_IMAGE: 'team/help:1'}\n",
+        )
+        self.assertFalse((work / "podman-calls").exists())
 
     def test_each_wrong_answer_fails_the_step_and_restores_the_copy(self):
         for fault, message in (
