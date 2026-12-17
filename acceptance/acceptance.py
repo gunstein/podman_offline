@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import manual_run
+from manual_run import COMPONENT_VERSION
 from pve import Proxmox, env_file
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,10 +41,6 @@ HARNESS_BUILD = 1
 # The product's grammar (deployment.common.ID and deployment.common.VERSION,
 # test_renamed checks they agree); the controller does not import the product.
 COMPONENT_ID = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
-COMPONENT_VERSION = (
-    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    r"(?:-[a-z]+\.(?:0|[1-9][0-9]*))?"
-)
 
 
 def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):

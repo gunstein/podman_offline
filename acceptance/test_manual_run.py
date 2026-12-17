@@ -45,6 +45,9 @@ class DemoVersionTests(unittest.TestCase):
             with mock.patch.object(manual_run, "ROOT", Path(directory)):
                 for text in (
                     "version: 1.2.3\n",
+                    "version: '01.2.3'\n",
+                    "version: '1.2.3-rc.01'\n",
+                    "version: '1.2.3'\n'version': '1.2.4'\n",
                     "version: '1.2.3'\nversion: '1.2.4'\n",
                     "version: '@@$WEB_VERSION@@'\n",
                     "images:\n  WEB_IMAGE: web:1\n",
