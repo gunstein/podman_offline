@@ -171,11 +171,10 @@ class DeployFixture(unittest.TestCase):
             ]
         )
 
-    def assert_only_pod_listing(self):
-        """Every host command was dev prepare's read-only pod listing."""
+    def assert_only_pod_listing(self, prepares=1):
+        """The host commands were one read-only pod listing per dev prepare."""
         calls = [list(map(str, call[0][0])) for call in self.process.call_args_list]
-        self.assertTrue(calls)
-        self.assertEqual(calls, [POD_LISTING] * len(calls))
+        self.assertEqual(calls, [POD_LISTING] * prepares)
 
     def mode(self, path):
         return stat.S_IMODE(path.stat().st_mode)

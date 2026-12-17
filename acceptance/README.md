@@ -97,16 +97,21 @@ and `./dev/dev.sh down` refuses without calling Podman. With the file back,
 `help` is removed from `bundles.yaml`: up refuses, naming `help-web`. Then
 a second help Pod `help-state` is added in `90-dev-state.yaml` while a pod of
 that name exists (`podman pod create --infra=false`): up refuses rather than
-replace it. Each refusal must exit 1 with exactly one `ERROR:` line holding
-the expected text, and leave pod IDs, names, status and networks, container
-IDs, states and start times, volume and Secret names and the whole of
-`build/` (types, modes and checksums) unchanged. An exit trap restores the
-file, `bundles.yaml` and the manifest and removes only the pod the step
+replace it. Each refusal must exit 1 with exactly one `ERROR:` line on
+stderr holding the expected text and nothing on stdout, and leave pod IDs,
+names, status and networks (sorted: Podman lists them in no fixed order),
+container IDs, states and start times, volume and Secret names and the
+whole of `build/` (types, modes and checksums) unchanged; each inspection
+is checked on its own, so a failed one fails the step. `down` runs with a
+recording `podman` first on `PATH`, and any call fails the step. An exit
+trap puts the original file back (also over one a faulty refusal wrote),
+restores `bundles.yaml` and the manifest and removes only the pod the step
 created; the step ends with an ordinary `./dev/dev.sh up`. `test_dev_state.py`
-runs the step against stand-in commands and requires a refused command that
-succeeds, a refusal that changes state, a second line, another text or a
-replaced foreign pod each to fail it, and the checkout to be restored after
-a failure.
+runs the step against stand-in commands that list networks in a changing
+order and requires a refused command that succeeds, a refusal that changes
+or creates state, a second line, output on stdout, another text, a replaced
+foreign pod, a failed inspection or a Podman call from `down` each to fail
+it, and the checkout to be restored after a failure.
 
 After `03-dev-down`, the normal scenario starts dev again from a copy
 without component versions (backlogs 90 and 99), as the offline copy of the

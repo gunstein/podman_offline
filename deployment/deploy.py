@@ -632,7 +632,7 @@ def prepare_components():
 
 
 def prepare():
-    """Write validated dev YAML and import archives without running Podman."""
+    """Write validated dev YAML and import archives; Podman is queried, never changed."""
     if not (common.ROOT / "components").is_dir():
         raise common.DeployError(
             "Run prepare from the source checkout; it has components/ and bundles.yaml"

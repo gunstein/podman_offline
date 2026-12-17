@@ -89,8 +89,10 @@ in any message.
   (`cmd/podman/pods/ps.go`, `pkg/domain/entities/types/pods.go`,
   `pkg/domain/infra/abi/pods.go`) prints a JSON list (`[]` when empty)
   of all pods, running or stopped, with `Name` and `Networks` (the infra
-  container's networks, `[]` without infra). `null` is read as no
-  networks; a missing key is a malformed answer.
+  container's networks, `[]` without infra, in no fixed order). `null` is
+  read as no networks; a missing key, or a pod or network name outside
+  Podman's `NameRegex` (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`, shared by pods and
+  networks), is a malformed answer.
 - The README section is "Recovering the dev state" (not "Recovering from
   a deleted build directory"): the same steps recover from a changed pod
   set or product name.

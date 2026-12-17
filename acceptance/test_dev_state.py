@@ -22,11 +22,15 @@ HELP = (
     "apiVersion: v1\nkind: Pod\nmetadata:\n  name: help-web\nspec:\n"
     "  containers:\n  - name: web\n    image: localhost/demo-help:1\n"
 )
-LIVE = "p1 app1-postgres Running myproduct\np2 help-web Running myproduct\n"
+# p3 is on two networks, which the stand-in lists in a changing order.
+LIVE = (
+    "p1 app1-postgres Running myproduct\np2 help-web Running myproduct\n"
+    "p3 other-web Running NETWORKS\n"
+)
 
 # dev/dev.sh and deploy.sh: refuse as the product does (FAULT changes one thing).
 PRODUCT = r"""#!/usr/bin/env python3
-import os, sys
+import os, subprocess, sys
 from pathlib import Path
 
 work, fault = Path(os.environ["W"]), os.environ["FAULT"]
@@ -39,6 +43,11 @@ with (work / "calls").open("a") as calls:
 def refuse(message):
     if fault == "succeed":
         sys.exit(0)
+    if fault == "create" and not install.exists():
+        install.write_text("regenerated\n")
+    if fault == "stdout":
+        print("ERROR: " + message)
+        sys.exit(1)
     if fault == "change":
         install.parent.joinpath("dev/changed").write_text("changed\n")
     if fault == "twolines":
@@ -50,6 +59,8 @@ def refuse(message):
 
 
 if command == "dev.sh down":
+    if fault == "downpodman":
+        subprocess.run(["podman", "kube", "down", str(install)], check=False)
     if not install.is_file():
         refuse("build/install.yaml is missing, so down cannot tell which pods to stop. ...")
     sys.exit(0)
@@ -71,11 +82,17 @@ PODMAN = r"""#!/usr/bin/env python3
 import os, sys
 from pathlib import Path
 
-work = Path(os.environ["W"])
+work, fault = Path(os.environ["W"]), os.environ["FAULT"]
 pods = work / "pods"
 args = sys.argv[1:]
 if args[:2] == ["pod", "ps"]:
-    print(pods.read_text(), end="")
+    if fault == "inspect":
+        sys.exit(125)
+    listings = work / "listings"
+    count = len(listings.read_text()) if listings.exists() else 0
+    listings.write_text("x" * (count + 1))
+    order = "myproduct,lab" if count % 2 else "lab,myproduct"
+    print(pods.read_text().replace("NETWORKS", order), end="")
 elif args[:2] == ["pod", "create"]:
     assert args[2:] == ["--infra=false", "--name", "help-state"], args
     pods.write_text(pods.read_text() + "foreign1 help-state Created none\n")
@@ -172,6 +189,10 @@ class DevStateStepTests(unittest.TestCase):
             ("twolines", "did not print exactly one ERROR line"),
             ("wrongtext", "does not say: build/install.yaml is missing, but Podman"),
             ("replace", "FAIL: the refused ./dev/dev.sh up changed pods"),
+            ("create", "FAIL: the refused ./dev/dev.sh up changed pods"),
+            ("inspect", "FAIL: cannot inspect pods, containers, volumes, Secrets"),
+            ("stdout", "FAIL: ./dev/dev.sh up printed on stdout"),
+            ("downpodman", "FAIL: down without the file called podman kube down"),
         ):
             with self.subTest(fault=fault):
                 result = self.run_step(fault)

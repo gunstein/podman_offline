@@ -20,6 +20,7 @@ infra containers), not standalone containers or a Secret-only collision.
 """
 
 import json
+import re
 import stat
 import subprocess
 
@@ -28,6 +29,9 @@ from . import render as rendering
 from .output import log
 
 RECOVERY = 'see README.md, "Recovering the dev state"'
+# Podman's own rule for pod and network names (types.NameRegex, Podman 5.8.2),
+# wider than the project's resource names: a foreign pod may use _ or . too.
+PODMAN_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 DOWN = (
     "If {path} still describes your dev installation, stop it with "
     "./dev/dev.sh down and start again; otherwise " + RECOVERY
@@ -41,7 +45,9 @@ def check(product, pods):
     about to write. Raises DeployError with one actionable message.
     """
     path = common.BUILD / "install.yaml"
-    message = conflict(path, product, set(pods), previous_pods(path), live_pods())
+    previous = previous_pods(path)
+    missing = previous is None and not path.exists()
+    message = conflict(path, product, set(pods), previous, missing, live_pods())
     if message:
         raise common.DeployError(message)
 
@@ -114,25 +120,32 @@ def live_pods():
             name, networks = report["Name"], report["Networks"]
             if networks is None:  # Go's empty list, as Podman may print it
                 networks = []
-            if (
-                not isinstance(name, str)
-                or not name
-                or name in pods
-                or not isinstance(networks, list)
-                or not all(isinstance(network, str) for network in networks)
+            if not isinstance(networks, list) or not all(
+                valid_name(item) for item in [name, *networks]
             ):
                 raise TypeError
+            if name in pods:
+                raise ValueError
             pods[name] = set(networks)
     except (ValueError, KeyError, TypeError):  # JSON and UTF-8 errors are ValueErrors
         raise common.DeployError(failed) from None
     return pods
 
 
-def conflict(path, product, new, previous, live):
+def valid_name(value):
+    """A pod or network name as Podman creates it; anything else is malformed.
+
+    Without this an empty name, a trailing space or a line break would pass
+    unnoticed, or reach the one-line message.
+    """
+    return isinstance(value, str) and PODMAN_NAME.fullmatch(value) is not None
+
+
+def conflict(path, product, new, previous, missing, live):
     """The refusal for this state as one message, or None to go on; no I/O.
 
     new: the Pod names about to be written; previous: previous_pods(path);
-    live: live_pods().
+    missing: path does not exist; live: live_pods().
     """
 
     def listed(names):
@@ -148,7 +161,7 @@ def conflict(path, product, new, previous, live):
         held |= new & set(live)
         if not held:
             return None
-        state = "is missing" if not path.exists() else "is not a usable prepared file"
+        state = "is missing" if missing else "is not a usable prepared file"
         return (
             f"{path} {state}, but Podman still has pods {listed(held)}; starting "
             "would mix them with a new dev state. Inspect them with podman pod ps "

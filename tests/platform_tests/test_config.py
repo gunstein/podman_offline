@@ -415,4 +415,4 @@ class ConfigTests(ConfigFixture):
         self.assertEqual(rendering.load_config(output)["CHOICE"], "changed")
         self.assertEqual((private.read_bytes(), private.stat().st_mtime_ns), before)
         self.assertEqual(data.read_text(), "persistent-data")
-        self.assert_only_pod_listing()
+        self.assert_only_pod_listing(prepares=2)

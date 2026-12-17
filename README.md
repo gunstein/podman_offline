@@ -347,20 +347,26 @@ are the same, and it does not look at standalone containers or Secrets.
 
 To recover, as the same user, from the checkout that started the pods:
 
-1. Inspect what runs: `podman pod ps` and `podman ps -a --pod`.
-2. If `build/install.yaml` still describes that installation (all its pods
-   and Secrets), run `./dev/dev.sh down`. A refused prepare leaves the file
-   unchanged, so this also works after you changed the catalog or `product:`.
+1. Inspect what runs: `podman pod ps`, `podman ps -a --pod` and
+   `podman secret ls`.
+2. `./dev/dev.sh down` removes every pod and Secret that `build/install.yaml`
+   names, whoever started it. Run it only after you have confirmed that each
+   of them belongs to this checkout's installation. A refused prepare leaves
+   the file unchanged, so this also works after you changed the catalog or
+   `product:`.
 3. If `build/install.yaml` is gone, put the whole `build/` directory back
-   (from where you moved it or from a backup) and run `./dev/dev.sh down`.
-   Without it, stop and remove only the pods you have confirmed are this
+   from where you moved it. A backup can be older than the installation and
+   name pods or Secrets that now belong to another one: confirm each name as
+   in step 2 before you run `./dev/dev.sh down`. If you cannot confirm the
+   file, do not run down; remove only the pods you have confirmed are this
    checkout's: `podman pod stop <pod>`, then `podman pod rm <pod>`. Volumes
    are kept; never remove a volume to get past this check.
 4. Before you start again, put back the original credentials and private
    inputs that belong to the kept volumes. If a database password is missing
    while its volume exists, `prepare` refuses rather than generate a new one.
-5. A pod that belongs to another checkout or product is stopped from that
-   checkout. Then run `./dev/dev.sh up` again.
+5. A pod that belongs to another checkout or product is removed from that
+   checkout. Stopping it is not enough: a stopped pod is still listed and
+   still refused. Then run `./dev/dev.sh up` again.
 
 ### Seed a development database
 

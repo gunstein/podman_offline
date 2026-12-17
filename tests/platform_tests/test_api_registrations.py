@@ -189,7 +189,7 @@ class ApiRegistrationTests(ProductFixture):
         self.assertIn(
             "[OK] ledger: API secret -> accounts; requires accounts", validated
         )
-        self.assert_only_pod_listing()
+        self.assert_only_pod_listing(prepares=2)
 
     def test_dev_drops_an_api_removed_from_the_catalog(self):
         self.write_product(self.product())

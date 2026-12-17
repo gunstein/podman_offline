@@ -1486,7 +1486,8 @@ dev-state)
     # a pod no longer prepared and a foreign pod with a name prepare would use
     # are refused by up and prepare before anything changes; down without the
     # file calls no Podman. Pods, containers (by start time), volumes, Secrets
-    # and build/ are compared around each refusal.
+    # and build/ are compared around each refusal; a failed inspection fails
+    # the step.
     cd "$src"
     install=build/install.yaml
     saved="$base/dev-state-install.yaml"
@@ -1495,38 +1496,63 @@ dev-state)
     # Restored also when a check fails, so the step can run again; only what
     # this step made is removed.
     restore_dev_state() {
-        if [[ -e $saved && ! -e $install ]]; then mv "$saved" "$install"; fi
+        # The original wins over a file a faulty refusal may have written.
+        if [[ -e $saved ]]; then mv -f "$saved" "$install"; fi
         if [[ -e $base/dev-state-bundles.yaml ]]; then mv "$base/dev-state-bundles.yaml" bundles.yaml; fi
         rm -f "$extra"
         if [[ -n $foreign ]]; then podman pod rm "$foreign" >/dev/null; foreign=''; fi
     }
     trap restore_dev_state EXIT
+    # Each inspection is checked on its own: in a command substitution a
+    # failed one would otherwise be hidden by the next.
     dev_state() {
-        podman pod ps --format '{{.Id}} {{.Name}} {{.Status}} {{.Networks}}' | sort
-        podman ps --all --format '{{.ID}} {{.Names}} {{.State}} {{.StartedAt}}' | sort
-        podman volume ls --format '{{.Name}}' | sort
-        podman secret ls --format '{{.ID}} {{.Name}}' | sort
-        find build -printf '%p %y %m\n' | sort
-        find build -type f -print0 | sort -z | xargs -0 sha256sum
+        local pods containers volumes secrets tree sums id name status networks
+        pods=$(podman pod ps --format '{{.Id}} {{.Name}} {{.Status}} {{.Networks}}') || return 1
+        containers=$(podman ps --all --format '{{.ID}} {{.Names}} {{.State}} {{.StartedAt}}') || return 1
+        volumes=$(podman volume ls --format '{{.Name}}') || return 1
+        secrets=$(podman secret ls --format '{{.ID}} {{.Name}}') || return 1
+        tree=$(find build -printf '%p %y %m\n') || return 1
+        sums=$(find build -type f -print0 | sort -z | xargs -0 sha256sum) || return 1
+        # Podman lists a pod's networks in no fixed order.
+        while read -r id name status networks; do
+            [[ -n $id ]] || continue
+            printf '%s %s %s %s\n' "$id" "$name" "$status" "$(tr , '\n' <<< "$networks" | sort | paste -sd , -)"
+        done <<< "$pods" | sort
+        printf '%s\n' "$containers" | sort
+        printf '%s\n' "$volumes" | sort
+        printf '%s\n' "$secrets" | sort
+        printf '%s\n' "$tree" | sort
+        printf '%s\n' "$sums"
     }
     expect_state_refusal() {
-        local expected=$1 before status=0 output
+        local expected=$1 before after status=0 output
         shift
-        before=$(dev_state)
-        output=$("$@" 2>&1) || status=$?
+        before=$(dev_state) || { echo 'FAIL: cannot inspect pods, containers, volumes, Secrets or build/ before the command'; exit 1; }
+        # The ERROR line goes to stderr; stdout must stay empty.
+        output=$("$@" 2>&1 >"$base/dev-state-stdout") || status=$?
         printf '%s\n' "$output"
         [[ $status == 1 ]] || { echo "FAIL: $* exited $status, not 1"; exit 1; }
+        [[ ! -s $base/dev-state-stdout ]] || { echo "FAIL: $* printed on stdout"; exit 1; }
         [[ $(grep -c '' <<< "$output") == 1 && $output == 'ERROR: '* ]] \
-            || { echo "FAIL: $* did not print exactly one ERROR line"; exit 1; }
+            || { echo "FAIL: $* did not print exactly one ERROR line on stderr"; exit 1; }
         [[ $output == *"$expected"* ]] || { echo "FAIL: $* does not say: $expected"; exit 1; }
-        [[ $(dev_state) == "$before" ]] || { echo "FAIL: the refused $* changed pods, containers, volumes, Secrets or build/"; exit 1; }
+        after=$(dev_state) || { echo 'FAIL: cannot inspect pods, containers, volumes, Secrets or build/ after the command'; exit 1; }
+        [[ $after == "$before" ]] || { echo "FAIL: the refused $* changed pods, containers, volumes, Secrets or build/"; exit 1; }
     }
     mv "$install" "$saved"
     for command in './dev/dev.sh up' './deploy.sh prepare'; do
         # shellcheck disable=SC2086 # the command's words
         expect_state_refusal "$install is missing, but Podman still has pods app1-postgres (network myproduct)" $command
     done
-    expect_state_refusal 'build/install.yaml is missing, so down cannot tell which pods to stop' ./dev/dev.sh down
+    # down runs with a recording podman first on PATH: any call fails the step.
+    no_podman="$base/dev-state-no-podman"
+    mkdir -p "$no_podman"
+    rm -f "$no_podman/calls"
+    printf '#!/bin/sh\necho "podman $*" >> "%s"\nexit 1\n' "$no_podman/calls" > "$no_podman/podman"
+    chmod 755 "$no_podman/podman"
+    expect_state_refusal 'build/install.yaml is missing, so down cannot tell which pods to stop' \
+        env PATH="$no_podman:$PATH" ./dev/dev.sh down
+    if [[ -e $no_podman/calls ]]; then echo "FAIL: down without the file called $(head -n 1 "$no_podman/calls")"; exit 1; fi
     mv "$saved" "$install"
     echo 'PASS: up and prepare refused a lost build/install.yaml, down without it called no Podman; nothing changed'
     cp -p bundles.yaml "$base/dev-state-bundles.yaml"

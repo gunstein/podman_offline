@@ -229,6 +229,25 @@ class DevStateTests(ProductFixture):
                 0,
                 b'[{"Name": "a", "Networks": []}, {"Name": "a", "Networks": []}]',
             ),
+            # Names Podman never creates (its NameRegex): they could reach the
+            # message, or let a collision or a network pass unnoticed.
+            "network with a line break": (
+                0,
+                json.dumps(
+                    [{"Name": "x", "Networks": ["shop\nERROR: " + MARKER]}]
+                ).encode(),
+            ),
+            "empty network": (0, b'[{"Name": "x", "Networks": [""]}]'),
+            "network with a space": (0, b'[{"Name": "x", "Networks": ["shop "]}]'),
+            "name with a trailing space": (
+                0,
+                b'[{"Name": "orders-web ", "Networks": ["shop"]}]',
+            ),
+            "name with a control character": (
+                0,
+                b'[{"Name": "orders-web\\u0007", "Networks": ["shop"]}]',
+            ),
+            "name starting with a dot": (0, b'[{"Name": ".x", "Networks": []}]'),
         }
         for case, answer in answers.items():
             with self.subTest(case=case):
@@ -255,12 +274,20 @@ class DevStateTests(ProductFixture):
             {"Name": "a", "Networks": ["shop", "other"], "Status": "Running"},
             {"Name": "b", "Networks": [], "InfraId": ""},
             {"Name": "c", "Networks": None},
+            # Podman allows _ and . where this project's names do not.
+            {"Name": "Foreign_pod.1", "Networks": ["net_2.lab"]},
         ]
         self.process.side_effect = lambda arguments, **kwargs: (
             subprocess.CompletedProcess(arguments, 0, json.dumps(listing).encode(), b"")
         )
         self.assertEqual(
-            dev_state.live_pods(), {"a": {"shop", "other"}, "b": set(), "c": set()}
+            dev_state.live_pods(),
+            {
+                "a": {"shop", "other"},
+                "b": set(),
+                "c": set(),
+                "Foreign_pod.1": {"net_2.lab"},
+            },
         )
         self.process.side_effect = lambda arguments, **kwargs: (
             subprocess.CompletedProcess(arguments, 0, b"[]\n", b"")
