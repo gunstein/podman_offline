@@ -117,6 +117,12 @@ class DevStateStepTests(unittest.TestCase):
             ("src/dev/dev.sh", PRODUCT, 0o755),
             ("src/deploy.sh", PRODUCT, 0o755),
             ("bin/podman", PODMAN, 0o755),
+            # FAULT=paste: normalizing a pod's networks fails without output.
+            (
+                "bin/paste",
+                '#!/bin/sh\n[ "$FAULT" != paste ] || exit 1\nexec /usr/bin/paste "$@"\n',
+                0o755,
+            ),
             ("src/build/install.yaml", "kind: Pod\n", 0o600),
             ("src/build/dev/app1/config.yaml", "{}\n", 0o600),
             ("src/bundles.yaml", CATALOG, 0o644),
@@ -193,6 +199,7 @@ class DevStateStepTests(unittest.TestCase):
             ("inspect", "FAIL: cannot inspect pods, containers, volumes, Secrets"),
             ("stdout", "FAIL: ./dev/dev.sh up printed on stdout"),
             ("downpodman", "FAIL: down without the file called podman kube down"),
+            ("paste", "FAIL: cannot inspect pods, containers, volumes, Secrets"),
         ):
             with self.subTest(fault=fault):
                 result = self.run_step(fault)

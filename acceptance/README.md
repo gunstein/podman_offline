@@ -101,8 +101,9 @@ replace it. Each refusal must exit 1 with exactly one `ERROR:` line on
 stderr holding the expected text and nothing on stdout, and leave pod IDs,
 names, status and networks (sorted: Podman lists them in no fixed order),
 container IDs, states and start times, volume and Secret names and the
-whole of `build/` (types, modes and checksums) unchanged; each inspection
-is checked on its own, so a failed one fails the step. `down` runs with a
+whole of `build/` (types, modes and checksums) unchanged; each inspection,
+and each step that sorts or joins its output, is checked on its own, so a
+failed one fails the step. `down` runs with a
 recording `podman` first on `PATH`, and any call fails the step. An exit
 trap puts the original file back (also over one a faulty refusal wrote),
 restores `bundles.yaml` and the manifest and removes only the pod the step
@@ -110,7 +111,8 @@ created; the step ends with an ordinary `./dev/dev.sh up`. `test_dev_state.py`
 runs the step against stand-in commands that list networks in a changing
 order and requires a refused command that succeeds, a refusal that changes
 or creates state, a second line, output on stdout, another text, a replaced
-foreign pod, a failed inspection or a Podman call from `down` each to fail
+foreign pod, a failed inspection or network normalization (`paste`) or a
+Podman call from `down` each to fail
 it, and the checkout to be restored after a failure.
 
 After `03-dev-down`, the normal scenario starts dev again from a copy

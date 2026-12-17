@@ -1506,22 +1506,26 @@ dev-state)
     # Each inspection is checked on its own: in a command substitution a
     # failed one would otherwise be hidden by the next.
     dev_state() {
-        local pods containers volumes secrets tree sums id name status networks
+        local pods containers volumes secrets tree sums id name status networks sorted rows=''
         pods=$(podman pod ps --format '{{.Id}} {{.Name}} {{.Status}} {{.Networks}}') || return 1
         containers=$(podman ps --all --format '{{.ID}} {{.Names}} {{.State}} {{.StartedAt}}') || return 1
         volumes=$(podman volume ls --format '{{.Name}}') || return 1
         secrets=$(podman secret ls --format '{{.ID}} {{.Name}}') || return 1
         tree=$(find build -printf '%p %y %m\n') || return 1
         sums=$(find build -type f -print0 | sort -z | xargs -0 sha256sum) || return 1
-        # Podman lists a pod's networks in no fixed order.
+        # Podman lists a pod's networks in no fixed order. Every step that
+        # shapes the output is checked too: a failed sort or paste would
+        # otherwise leave the same short output before and after.
         while read -r id name status networks; do
             [[ -n $id ]] || continue
-            printf '%s %s %s %s\n' "$id" "$name" "$status" "$(tr , '\n' <<< "$networks" | sort | paste -sd , -)"
-        done <<< "$pods" | sort
-        printf '%s\n' "$containers" | sort
-        printf '%s\n' "$volumes" | sort
-        printf '%s\n' "$secrets" | sort
-        printf '%s\n' "$tree" | sort
+            sorted=$(tr , '\n' <<< "$networks" | sort | paste -sd , -) || return 1
+            rows+="$id $name $status $sorted"$'\n'
+        done <<< "$pods"
+        printf '%s' "$rows" | sort || return 1
+        printf '%s\n' "$containers" | sort || return 1
+        printf '%s\n' "$volumes" | sort || return 1
+        printf '%s\n' "$secrets" | sort || return 1
+        printf '%s\n' "$tree" | sort || return 1
         printf '%s\n' "$sums"
     }
     expect_state_refusal() {
