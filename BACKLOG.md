@@ -235,11 +235,22 @@ live pods. A name that no longer exists in Podman requires no teardown.
 - Refuse when an old pod still exists but is absent from the new documents.
 - Refuse when a live old name is on a different network, including after a
   product rename. Do not infer which checkout owns it.
-- **D3:** also refuse a live name in the new documents on a different
-  network even if it was never in the old file. A new name already on the
-  product network but absent from a usable old list is also ambiguous.
-  Treat unknown or additional networks on a matching name as ambiguous
-  until verified. An unrelated name on another network is irrelevant.
+- **D3:** also refuse when a live pod has a name in the new documents that
+  the usable old list does not hold. Both cases are refused, because
+  `--replace` would remove that pod and the checkout cannot tell whose it
+  is:
+  - the pod is on a different network (another product, or this product
+    before a rename);
+  - the pod is on the product network (another checkout of the same
+    product, or a leftover from an older state of this checkout).
+  A matching name whose networks are unknown, or include any network other
+  than the product network, is refused the same way. Without a usable old
+  list, 100.1 already refuses every pod on the product network; D3 then adds
+  only the different-network case. An unrelated name on another network is
+  irrelevant. The refusal is a possible false positive for a leftover of
+  this checkout; the message names the pod and its network and points to
+  inspection and the README, and the developer removes the leftover
+  deliberately before the next start.
 - Allow ordinary repeats with matching names on the expected network,
   changes to images and config, new names without collisions and restarts
   after clean teardown. Identical names and networks plus matching files
@@ -327,6 +338,8 @@ independent of a local Podman installation.
   one error line and no disclosure. Ensure `validate` makes no host calls.
 - For 100.2 remove a component, rename a Pod, change `product:`, exercise
   collisions with and without an old entry, shared and multiple networks,
+  a new name already live on the product network but missing from a usable
+  old list (refused under D3, not replaced),
   and an already removed pod. Include two checkouts and document the
   indistinguishable case. Test confirmed recovery and retry.
 - With no stale pods, keep the existing missing-password/retained-volume
@@ -409,8 +422,11 @@ are preflight ordering, shared demo provisioning and unsafe recovery advice.
 - **D1:** refuse detected conflicts before writes (recommended) or warn.
 - **D2:** together if the probe confirms a simple common query, otherwise
   100.1 first with its limits documented.
-- **D3:** include same-name conflicts outside the old list (recommended).
-  A collision is sufficient to refuse. It does not identify an owner.
+- **D3:** refuse a live pod whose name is in the new documents but not in the
+  usable old list, on any network (recommended). A collision is sufficient
+  to refuse. It does not identify an owner; the accepted cost is a refusal
+  for a leftover of this checkout, resolved by inspection and deliberate
+  removal.
 - **D4:** give a short recovery message for missing YAML on down (recommended).
 - **D5:** consider credential location separately. Moving credentials is
   outside item 100 and affects demo setup, the harness and item 55.
