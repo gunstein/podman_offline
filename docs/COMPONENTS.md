@@ -120,17 +120,18 @@ Uninstall refuses while an installed component still requires it.
 
 A component's source version is the `version` key of its optional
 [`components/<id>/component.yaml`](#a-components-version-and-own-images-componentyaml)
-(backlog 99), one quoted version such as `version: '1.2.3'` or
+(backlog 99). Give one version as text, for example `version: '1.2.3'` or
 `version: '1.2.1-rc.2'`; `version_file` is not accepted in `bundles.yaml`,
 and a `components/<id>/VERSION` file is not read. The value may instead be
 exactly one `@@$NAME@@`, for example `version: '@@$ORDERS_VERSION@@'`, when
 a tool such as MinVer exports the version: the named
 [environment variable](#environment-variables-name) must then hold one
 valid version wherever the version is used (backlog 97.1). Only the named
-variable is read. An unset or invalid variable is refused like an invalid
-version, with no fallback; the message names the variable and
-`component.yaml`, never the value. Any other form, such as
-`1.2.@@$PATCH@@` or an unquoted number, is refused.
+variable is read. An unset or invalid variable stops resolution without a fallback.
+The error names the variable and `component.yaml` and withholds the value.
+Quote references starting with `@` to make the file valid YAML.
+A partial reference such as `1.2.@@$PATCH@@` or a YAML number such as
+`version: 1.2` is invalid when the version is needed.
 The version is needed only where it is used (backlog 89): by a production
 build without `--version` for that component when it builds it or one of
 its direct dependents (backlog 95.2), and in dev only by

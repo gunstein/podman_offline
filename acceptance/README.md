@@ -333,9 +333,11 @@ outstanding runtime verification. Stubbed harness results are not Podman evidenc
 The shipped demo's source releases declare one `version` per component in
 its `components/<id>/component.yaml` (backlog 99; a product may omit it where
 backlog 89 allows). The upgrade builders change only the selected
-component's version (including renamed products);
-unpacked bundles keep an informational root `VERSION`. After backlog 40, rerun
-the full six-scenario lab matrix: older lab results do not verify this change.
+component's version (including renamed products). Unpacked bundles keep
+an informational root `VERSION`. Keep demo versions on a single top-level
+line such as `version: '0.4.13'`. The standard-library controller reads
+that exact form. DEV uses PyYAML. See the [product matrix](RESULTS.md#product-matrix)
+for the current scenarios.
 
 [latest results](RESULTS.md) records local verification and the
 pending lab commands. `database-runtime` now starts with a disposable direct
@@ -1017,16 +1019,11 @@ app processes, versions, protected files, network and other bundles’ trust mus
 remain unchanged. Verified HTTPS content, e2e and markers gate retirement of the
 old help release/trust.
 
-The app1-only regression then increments VERSION in VM-1's working copy and
-retains CORE_VERSION. Three scoped bundles are rebuilt, but only app1 is
-transferred; app2/help process identity, versions and trust must remain unchanged.
-A final temporary clone increments CORE_VERSION and builds/transfers an app1
-bundle. Core must change version and restart, while app2/help remain untouched.
-The prior trusted app1 release must refuse its older core before image operations,
-with all managed files and services preserved. Both apps’ e2e and markers run
-after upgrade and after refusal. No configuration initialization or credential
-generation occurs during any upgrade. Step 11 collects audit and cleans up
-transferred secrets. A failed step stops all later operations.
+In a full run, the [app1 upgrade](#portable-component-files-backlog-57)
+changes app1's `component.yaml` and reference SQL in an isolated checkout.
+Only the app1 release is built and transferred in that step. The harness
+checks the sibling services, persistent data and application markers.
+Platform and Identity upgrades follow as separate steps.
 
 Checks A–E run again after reboot and upgrade. The hash comparison
 covers each component config, generated-certificates and files, plus shared PKI/private, routes and clients. Both the e2e and
@@ -1081,8 +1078,8 @@ containers; an image layer with the same label is not accepted.
   `wait_backend` checks the curl exit and the HTTP status from the proxy.
 - `remote.sh`: `profile`/`facts` compare getenforce and systemctl; `clean`,
   `check` and `stop` check Podman lists and find output.
-- `clone`, `bundle` and `upgrade-bundle` check Git status/diff; the release steps
-  read VERSION and `upgrade` checks the trust database.
+- `clone`, `bundle` and `upgrade-bundle` check Git status or diffs.
+  The source version comes from `component.yaml` unless the build supplies it.
 - `healthy` reads Podman JSON; `check` checks the generator and the filtered journal,
   user ID and install time; `wait-boot-service` reads the systemd state.
 - LABELS reads UpperDir from inspect and restorecon lines; `audit_events` reads
