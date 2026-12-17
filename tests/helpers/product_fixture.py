@@ -268,6 +268,8 @@ class ProductFixture(DeployFixture):
         self.releases = self.root / "releases"
         self.product_name = "myproduct"  # product: in the generated bundles.yaml
         self.volumes = set()
+        # Pod name -> its networks, as `podman pod ps --format json` lists them.
+        self.pods = {}
         # image -> the ID podman save records for it; a test may change one.
         self.image_ids = {}
         self.process.side_effect = self.host_command
@@ -291,7 +293,7 @@ class ProductFixture(DeployFixture):
         self.stack.enter_context(mock.patch.dict(os.environ, PATH=path))
 
     def host_command(self, arguments, **kwargs):
-        """Record Podman/systemd; save writes an archive, volumes come from self.volumes."""
+        """Record Podman/systemd; save writes an archive, volumes and pods come from self."""
         args = list(map(str, arguments))
         status = 0
         if args[:2] == ["podman", "save"]:
@@ -302,6 +304,14 @@ class ProductFixture(DeployFixture):
             )
         elif args[:3] == ["podman", "volume", "exists"]:
             status = 0 if args[-1] in self.volumes else 1
+        elif args[:3] == ["podman", "pod", "ps"]:
+            listing = [
+                {"Name": name, "Networks": networks}
+                for name, networks in self.pods.items()
+            ]
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps(listing).encode(), b""
+            )
         elif args[:1] == ["rpmbuild"]:
             stand_in_rpmbuild(args)
         return subprocess.CompletedProcess(args, status, b"", b"")

@@ -379,6 +379,7 @@ class DatabaseTests(DeployFixture):
 
     def test_dev_checks_all_databases_before_config_or_secret_writes(self):
         self.process.side_effect = [
+            subprocess.CompletedProcess([], 0, b"[]", b""),  # no pods (backlog 100)
             subprocess.CompletedProcess([], 1),
             subprocess.CompletedProcess([], 0),
         ]

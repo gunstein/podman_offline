@@ -53,8 +53,14 @@ ID it lacks from the release defaults (nothing is written). Neither dev layer sh
 Rendering is split so validation visibly precedes side effects (0.4.10).
 `registrations.registration_stage()` reads and validates routes and client
 registrations into a temporary directory and writes nothing else. Install runs
-it before steps 1–4 below; dev `prepare` runs steps 1–4 for every component
-first, then the staging, then its first write and step 5.
+it before steps 1–4 below; dev `prepare` runs steps 1–2 for every component
+(`deploy.check_dev_declarations`), then compares the live pods with the
+previous `build/install.yaml` (`dev_state.check`, backlog 100: one read-only
+`podman pod ps`; a lost or unusable file with pods on the product network, a
+pod no longer prepared or on another network, or a live pod with a new name
+that the previous file does not list stops it), then step 3 for every
+component, checks the portable component files again (the host queries take
+time, backlog 93.1), then step 4, the staging, its first write and step 5.
 
 1. `render.effective_config()` adds the derived `PUBLIC_HOSTNAME`, the client
    settings and the `ENVIRONMENT`/`MOUNTS` recipes to a config that is already
@@ -72,8 +78,9 @@ first, then the staging, then its first write and step 5.
    pull policy, mounts, duplicates and the links to config and imported registration volumes. It
    writes nothing.
 3. `deploy.database_preflight()` reads those documents, so Podman is asked
-   about the configured volume. It is the first Podman query when a database
-   check is needed; production install checks the user-manager environment earlier.
+   about the configured volume. In production install it is the first Podman
+   query when a database check is needed (the user-manager environment is
+   checked earlier); dev `prepare` lists the pods before it.
 4. `deploy.check_selected_keys()` checks the Secret keys the Pods select,
    from declarations (the `MOUNTS` line first).
 5. `render.materialize()` then checks the component's own files and the

@@ -196,7 +196,9 @@ class InitSecretHarnessTests(unittest.TestCase):
                 "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
             )
             stub.write_text(
-                prelude + "if sys.argv[1] == 'save':\n"
+                prelude + "if sys.argv[1:3] == ['pod', 'ps']:\n"
+                "    print('[]')  # dev prepare's pod listing: none (backlog 100)\n"
+                "if sys.argv[1] == 'save':\n"
                 "    write_image_archive(Path(sys.argv[sys.argv.index('-o') + 1]),\n"
                 "                        {image: image for image in sys.argv[5:]})\n"
             )

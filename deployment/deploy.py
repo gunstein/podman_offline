@@ -17,6 +17,7 @@ import yaml
 from . import (
     catalog,
     common,
+    dev_state,
     environment,
     health,
     layout,
@@ -502,8 +503,8 @@ def image_archive():
     return archive
 
 
-def check_dev_components(known, settings, env_overrides):
-    """Validate and check every catalog component before any dev write.
+def check_dev_declarations(known, settings, env_overrides):
+    """Validate every catalog component's declarations; no host command, no write.
 
     Returns component -> (effective config, effective documents) for rendering.
     """
@@ -523,8 +524,25 @@ def check_dev_components(known, settings, env_overrides):
             catalog.imported_secrets(known[component]),
             env_overrides,
         )
-        database_preflight(config, path, documents)
         checked[component] = config, documents
+    return checked
+
+
+def check_dev_databases(checked):
+    """The database guard for every component, before any password can be created."""
+    for component, (config, documents) in checked.items():
+        path = common.BUILD / "dev" / component / "config.yaml"
+        database_preflight(config, path, documents)
+
+
+def check_dev_components(known, settings, env_overrides):
+    """dev/demo-credentials.sh's checks before it issues anything.
+
+    Every declaration, then every database. prepare runs the same two steps
+    with the dev state check (backlog 100) between them.
+    """
+    checked = check_dev_declarations(known, settings, env_overrides)
+    check_dev_databases(checked)
     return checked
 
 
@@ -532,8 +550,22 @@ def prepare_components():
     """Render the catalog components with private dev state and their registrations."""
     state = common.BUILD / "dev"
     known, settings_by_component, env_overrides = dev_settings()
-    checked = check_dev_components(known, settings_by_component, env_overrides)
+    checked = check_dev_declarations(known, settings_by_component, env_overrides)
+    # Before the database guard: live pods without their prepared file are
+    # the more basic problem, and its message names them (backlog 100).
+    dev_state.check(
+        catalog.product_name(common.ROOT),
+        [
+            doc["metadata"]["name"]
+            for _, documents in checked.values()
+            for doc, _ in rendering.pod_specs(documents)
+        ],
+    )
+    check_dev_databases(checked)
     for component, (config, documents) in checked.items():
+        # The host queries above take time: a component file that is gone
+        # by now stops prepare before its first write (backlog 93.1).
+        rendering.check_component_file_sources(config, component)
         check_selected_keys(
             config, state / component / "config.yaml", documents, component
         )

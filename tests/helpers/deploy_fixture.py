@@ -21,6 +21,17 @@ def document(kind, name, **values):
     return result
 
 
+# Dev prepare's one read-only snapshot of the user's pods (backlog 100).
+POD_LISTING = ["podman", "pod", "ps", "--format", "json"]
+
+
+def no_pods(arguments, **kwargs):
+    """An empty `podman pod ps --format json`; mock.DEFAULT for anything else."""
+    if list(map(str, arguments)) == POD_LISTING:
+        return subprocess.CompletedProcess(arguments, 0, b"[]\n", b"")
+    return mock.DEFAULT
+
+
 class DeployFixture(unittest.TestCase):
     def setUp(self):
         self.stack = contextlib.ExitStack()
@@ -45,6 +56,9 @@ class DeployFixture(unittest.TestCase):
             )
         self.stack.enter_context(mock.patch.object(layout, "check_user_manager"))
         self.process = self.stack.enter_context(mock.patch.object(subprocess, "run"))
+        # Dev prepare lists the user's pods first (backlog 100): none here.
+        # Every other command gets return_value, as a test may set it.
+        self.process.side_effect = no_pods
         # Containers report healthy unless a test says otherwise (backlog 34).
         self.container_state = self.stack.enter_context(
             mock.patch.object(
@@ -156,6 +170,12 @@ class DeployFixture(unittest.TestCase):
                 )
             ]
         )
+
+    def assert_only_pod_listing(self):
+        """Every host command was dev prepare's read-only pod listing."""
+        calls = [list(map(str, call[0][0])) for call in self.process.call_args_list]
+        self.assertTrue(calls)
+        self.assertEqual(calls, [POD_LISTING] * len(calls))
 
     def mode(self, path):
         return stat.S_IMODE(path.stat().st_mode)

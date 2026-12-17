@@ -8,6 +8,7 @@ import yaml
 from deployment import common, deploy, validation
 from deployment import render as rendering
 
+from helpers.deploy_fixture import POD_LISTING
 from helpers.product_fixture import RENAMED, WORKER, ProductFixture, pod
 
 
@@ -246,11 +247,12 @@ class ComponentDevTests(ProductFixture):
             deploy.prepare()
         self.assertEqual(self.snapshot(), before_files)
         self.assertEqual(
-            self.commands(), [["podman", "volume", "exists", "orders-data"]]
+            self.commands(),
+            [POD_LISTING, ["podman", "volume", "exists", "orders-data"]],
         )
         password.write_bytes(before[0])
         password.chmod(0o600)
         self.process.reset_mock()
         deploy.prepare()
         self.assertEqual(password.read_bytes(), before[0])
-        self.assertEqual(self.commands(), [])
+        self.assertEqual(self.commands(), [POD_LISTING])

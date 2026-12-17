@@ -794,6 +794,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             "dev-up",
             "dev-e2e",
             "dev-seed",
+            "dev-state",
         }
         normal = self.dev_steps_before_bundle()
         self.assertLessEqual(checks, set(normal))

@@ -307,9 +307,60 @@ nothing, generates no secret, reads no credential contents and runs no Podman
 or systemd command; `prepare` and `install` start with the same checks. In an
 unpacked bundle it runs as the service user, reads the bootstrap file and checks
 the prepared installation root, but needs no runtime directory. `dev/dev.sh up` runs `./deploy.sh prepare` for the catalog's
-components in dependency order, followed by `podman kube play`. Run
-`dev/dev.sh down` before removing a component from the catalog: it stops what
+components in dependency order, followed by `podman kube play`. Before it
+writes anything, `prepare` compares your pods with the previous
+`build/install.yaml` (see [Recovering the dev state](#recovering-the-dev-state)).
+Run `dev/dev.sh down` before removing a component from the catalog: it stops what
 the last prepare rendered.
+
+### Recovering the dev state
+
+`build/` is not only generated output:
+
+- Generated again by every `prepare`: `build/dev/<component>/config.yaml`,
+  import archives in `build/dev/<component>/files/`, the registrations and
+  `build/install.yaml`. `dev/dev.sh down` stops exactly the pods that
+  `build/install.yaml` names; without it, down stops nothing.
+- Credentials: generated or delivered once, such as database passwords under
+  `build/dev/<component>/credentials/` and the demo CA in `build/dev/PKI`. A
+  database volume keeps the password it was created with; a new one does not
+  open it.
+- Private inputs from elsewhere, such as
+  `build/dev/sts/dev-inputs/900-dev-users.sql`: restore them from their source.
+
+Run `./dev/dev.sh down` **before** you delete or move `build/`, remove a
+component from `bundles.yaml`, rename a Pod or change `product:`.
+
+`./deploy.sh prepare` and `./dev/dev.sh up` list your pods (`podman pod ps`)
+and compare them with the previous `build/install.yaml` before they write
+anything. They stop with one `ERROR:` line, and change nothing, when:
+
+- `build/install.yaml` is missing or unusable, but a pod is still on the
+  product network or already has a name the new files use;
+- a pod from the previous file still exists but is no longer prepared, or is
+  not on the product network alone (after a change of `product:`, for example);
+- a pod has a name the new files use, but the previous file does not list
+  it: starting would replace it, and it may belong to another checkout.
+
+The check cannot tell two checkouts apart when their pod names and network
+are the same, and it does not look at standalone containers or Secrets.
+
+To recover, as the same user, from the checkout that started the pods:
+
+1. Inspect what runs: `podman pod ps` and `podman ps -a --pod`.
+2. If `build/install.yaml` still describes that installation (all its pods
+   and Secrets), run `./dev/dev.sh down`. A refused prepare leaves the file
+   unchanged, so this also works after you changed the catalog or `product:`.
+3. If `build/install.yaml` is gone, put the whole `build/` directory back
+   (from where you moved it or from a backup) and run `./dev/dev.sh down`.
+   Without it, stop and remove only the pods you have confirmed are this
+   checkout's: `podman pod stop <pod>`, then `podman pod rm <pod>`. Volumes
+   are kept; never remove a volume to get past this check.
+4. Before you start again, put back the original credentials and private
+   inputs that belong to the kept volumes. If a database password is missing
+   while its volume exists, `prepare` refuses rather than generate a new one.
+5. A pod that belongs to another checkout or product is stopped from that
+   checkout. Then run `./dev/dev.sh up` again.
 
 ### Seed a development database
 

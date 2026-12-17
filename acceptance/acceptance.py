@@ -946,6 +946,8 @@ class Run:
                 "dev-e2e",
                 # Backlog 81: the explicit dev seeding command.
                 "dev-seed",
+                # Backlog 100: refusals of an inconsistent dev state.
+                "dev-state",
                 "registry-test",
                 "dev-down",
                 # Backlog 90: dev without component versions (backlog 99).

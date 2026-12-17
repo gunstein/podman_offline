@@ -128,7 +128,7 @@ class HostsPolicyTests(ProductFixture):
         inherited = self.write("inherited.conf", "retained override")
         podman = self.write(
             "bin/podman",
-            '#!/usr/bin/env python3\nimport configparser, json, os, sys\nargs = sys.argv[1:]\noverride = os.environ.get("CONTAINERS_CONF_OVERRIDE")\nevent = {"args": args, "override": override, "config": os.environ.get("CONTAINERS_CONF")}\nif args[:2] in (["kube", "play"], ["pod", "restart"]):\n    policy = configparser.ConfigParser()\n    policy.read(override)\n    event["base_hosts_file"] = policy["containers"]["base_hosts_file"]\n    event["no_hosts"] = policy.getboolean("containers", "no_hosts")\nwith open(os.environ["HOSTS_TEST_RECORD"], "a") as stream:\n    stream.write(json.dumps(event) + "\\n")\n',
+            '#!/usr/bin/env python3\nimport configparser, json, os, sys\nargs = sys.argv[1:]\noverride = os.environ.get("CONTAINERS_CONF_OVERRIDE")\nevent = {"args": args, "override": override, "config": os.environ.get("CONTAINERS_CONF")}\nif args[:2] in (["kube", "play"], ["pod", "restart"]):\n    policy = configparser.ConfigParser()\n    policy.read(override)\n    event["base_hosts_file"] = policy["containers"]["base_hosts_file"]\n    event["no_hosts"] = policy.getboolean("containers", "no_hosts")\nwith open(os.environ["HOSTS_TEST_RECORD"], "a") as stream:\n    stream.write(json.dumps(event) + "\\n")\nif args[:2] == ["pod", "ps"]:\n    print("[]")\n',
             0o755,
         )
         env = dict(

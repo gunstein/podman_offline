@@ -250,7 +250,7 @@ class PrepareTests(ProductFixture):
         self.assertEqual(
             claim["metadata"]["annotations"][common.IMPORT_SOURCE], str(archive)
         )
-        self.process.assert_not_called()
+        self.assert_only_pod_listing()
         output.chmod(0o666)
         deploy.prepare()
         self.assertEqual(mode(output), 0o600)

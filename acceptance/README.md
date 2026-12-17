@@ -90,6 +90,24 @@ stand-ins that run the step's actual SQL as one transaction and answer its
 actual query, with one wrong behaviour at a time, and requires each to fail
 it without the marker reaching the step's output.
 
+`03-dev-state` (normal, backlog 100) runs while the plain dev run is up. It
+moves `build/install.yaml` aside (same file system): `./dev/dev.sh up` and
+`./deploy.sh prepare` each refuse, naming `app1-postgres` on `myproduct`,
+and `./dev/dev.sh down` refuses without calling Podman. With the file back,
+`help` is removed from `bundles.yaml`: up refuses, naming `help-web`. Then
+a second help Pod `help-state` is added in `90-dev-state.yaml` while a pod of
+that name exists (`podman pod create --infra=false`): up refuses rather than
+replace it. Each refusal must exit 1 with exactly one `ERROR:` line holding
+the expected text, and leave pod IDs, names, status and networks, container
+IDs, states and start times, volume and Secret names and the whole of
+`build/` (types, modes and checksums) unchanged. An exit trap restores the
+file, `bundles.yaml` and the manifest and removes only the pod the step
+created; the step ends with an ordinary `./dev/dev.sh up`. `test_dev_state.py`
+runs the step against stand-in commands and requires a refused command that
+succeeds, a refusal that changes state, a second line, another text or a
+replaced foreign pod each to fail it, and the checkout to be restored after
+a failure.
+
 After `03-dev-down`, the normal scenario starts dev again from a copy
 without component versions (backlogs 90 and 99), as the offline copy of the
 project runs it: prebuilt images, no Git and no application sources.

@@ -25,6 +25,11 @@ case "${1:-}" in
         ;;
     down)
         # Stops what the last prepare rendered; run it before removing a component.
+        # Without the file nothing tells which pods are this checkout's (backlog 100).
+        [[ -f build/install.yaml ]] || {
+            echo 'ERROR: build/install.yaml is missing, so down cannot tell which pods to stop. Inspect them with podman pod ps and see README.md, "Recovering the dev state".' >&2
+            exit 1
+        }
         podman kube down build/install.yaml
         ;;
     *) echo 'Usage: dev/dev.sh up|restart <pod>...|down' >&2; exit 2 ;;

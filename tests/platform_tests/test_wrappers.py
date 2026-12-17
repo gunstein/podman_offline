@@ -12,6 +12,7 @@ from pathlib import Path
 
 import yaml
 
+from helpers.deploy_fixture import POD_LISTING
 from helpers.version_fixture import read_version, write_version
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +80,8 @@ def command(args, **kwargs):
     if args[:3] == ["podman", "container", "inspect"]:
         healthy = '[{"State": {"Status": "running", "Health": {"Status": "healthy"}}}]'
         return subprocess.CompletedProcess(args, 0, stdout=healthy, stderr="")
+    if args[:3] == ["podman", "pod", "ps"]:
+        return subprocess.CompletedProcess(args, 0, stdout=b"[]", stderr=b"")
     return subprocess.CompletedProcess(args, 1 if args[:3] == ["podman", "volume", "exists"] else 0, stdout=b"", stderr=b"")
 subprocess.run = command
 """
@@ -242,8 +245,12 @@ class WrapperTests(unittest.TestCase):
             run(source, "deploy.sh", "validate")
             run(source, "deploy.sh", "prepare")
             self.assertTrue((source / "build/install.yaml").is_file())
-            # This fixture has no database pods, so prepare needs no host commands.
-            self.assertFalse(commands.exists())
+            # This fixture has no database pods, so prepare's only host
+            # command is its read-only pod listing (backlog 100).
+            self.assertEqual(commands.read_text(), json.dumps(POD_LISTING) + "\n")
+            # The production checks below see only the bundle's commands.
+            commands.unlink()
+            Path(str(commands) + ".storage").unlink()
             run(source, "build-bundle.sh", "--build", "1", "--git-hash", "abc1234")
             version = read_version(source / "components/app1")
             extracted = root / "extracted"
