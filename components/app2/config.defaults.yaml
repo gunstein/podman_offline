@@ -20,7 +20,7 @@ ENVIRONMENT:
     BASE_PATH: '@@CLIENT_BASE_PATH@@'
     PUBLIC_ORIGIN: '@@PUBLIC_ORIGIN@@'
     HTTPS_PORT: '@@HTTPS_PORT@@'
-  # The database reads its password from this file (backlog 83). The path is
+  # The database reads its password from this file. The path is
   # public; the password stays in the Secret mounted below.
   db:
     POSTGRES_PASSWORD_FILE: /run/secrets/database/password

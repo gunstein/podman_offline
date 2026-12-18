@@ -1,5 +1,5 @@
 # app3's version and own images, each image with its own version and
-# overridable alone with <NAME>_OVERRIDE (backlogs 97.2 and 99). The
+# overridable alone with <NAME>_OVERRIDE. The
 # manifest gives the registry.
 version: '0.1.3'
 
