@@ -197,7 +197,7 @@ def failure(status, stderr, container):
 def seed(component, sql):
     """Run the SQL file in the component's database; return the exit status.
 
-    The order of item 81: the catalog, the SQL file, the prepared file, then
+    Checked in this order: the catalog, the SQL file, the prepared file, then
     the source Pod names and the database.
     """
     check_component(component)

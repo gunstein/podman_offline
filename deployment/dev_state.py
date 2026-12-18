@@ -1,4 +1,4 @@
-"""Compare the user's Podman pods with the dev state before prepare writes (backlog 100).
+"""Compare the user's Podman pods with the dev state before prepare writes.
 
 build/install.yaml records what the last prepare rendered: `dev/dev.sh down`
 stops exactly its pods, and `podman kube play --replace` replaces only the
@@ -7,11 +7,11 @@ reads the file and one `podman pod ps` snapshot and refuses a start that
 would mix old and new state:
 
 - the file is missing or unusable while a pod is on the product network or
-  already has a name the new file uses (100.1);
+  already has a name the new file uses;
 - a pod of the previous file still exists but is no longer prepared, or is
-  not on the product network alone, after a product rename for example (100.2);
+  not on the product network alone, after a product rename for example;
 - a pod has a name the new file uses but the previous file does not list
-  (decision D3): --replace would remove a pod this checkout cannot claim.
+  on any network: --replace would remove a pod this checkout cannot claim.
 
 The snapshot is read-only and a point in time: it cannot prevent concurrent
 changes, and identical names on the product network look like an ordinary

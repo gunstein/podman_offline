@@ -63,7 +63,7 @@ def image_variables(root):
     A release has no such file: its manifests hold literal references. Names
     and value types are checked here; a value's @@$NAME@@ is resolved only
     when an image uses the variable (image_value), so a build never needs
-    the exported variables of images it does not build (backlog 95.2).
+    the exported variables of images it does not build.
     """
     path = root / IMAGE_VARIABLES
     if not path.is_file():
@@ -100,7 +100,7 @@ def image_value(root, variables, name):
     return value
 
 
-# A component's version and own named images (backlogs 97.2 and 99), each
+# A component's version and own named images, each
 # image overridable on its own with <NAME>_OVERRIDE. Never shipped: bundles
 # hold the resolved version and references.
 COMPONENT_DECLARATIONS = "component.yaml"
@@ -120,7 +120,7 @@ def component_declarations(component):
     Both keys are optional; {} without the file. The file and its images'
     structure are checked here (catalog.load_catalog checks each component's
     file whenever the catalog is loaded). The version is not interpreted
-    here: component_version checks it only where it is used (backlog 99),
+    here: component_version checks it only where it is used,
     and an image value is resolved only when an image uses it
     (resolve_images).
     """
@@ -312,7 +312,7 @@ def resolve_images(documents, variables, component, path, version=None, override
                     )
             # One pass, as every template (templates.substitute): @@@@ is a
             # literal @@, which the reference check below then refuses.
-            # A literal image gets the same reference checks (backlog 95.2).
+            # A literal image gets the same reference checks.
             templated = "@@" in image
             resolved = templates.substitute(image, value, where) if templated else image
             source = (
@@ -367,7 +367,7 @@ def component_version(component, declarations=None):
     build (catalog.source_descriptors) without --version. declarations is
     the component's component_declarations() when the caller already has it.
     The version key holds one version or one @@$NAME@@ naming the exported
-    variable that holds it (backlog 99);
+    variable that holds it;
     neither the text nor the variable's value is ever shown. The callers say
     what needs it.
     """
@@ -381,7 +381,7 @@ def component_version(component, declarations=None):
         raise common.DeployError(
             f"{shown}: version is not text; quote it, such as version: '1.2.3'"
         )
-    # Backlog 97.1: the whole value may instead be one @@$NAME@@, the version
+    # The whole value may instead be one @@$NAME@@, the version
     # an external tool (MinVer in the offline copy) exported. Only that name
     # is read; its value is never shown, and there is no other fallback.
     reference = templates.PART.fullmatch(text)
@@ -1651,7 +1651,7 @@ def effective_documents(
     """
     # Checked again although validate_component_config checked both: a
     # component file can disappear after that. Dev prepare checks once more
-    # after its host queries, just before its first write (backlog 93.1).
+    # after its host queries, just before its first write.
     # The ENVIRONMENT and MOUNTS recipes were added after that validation.
     check_component_file_sources(config, component)
     check_templates(config, path, component)
