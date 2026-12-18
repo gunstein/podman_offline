@@ -67,7 +67,7 @@ class SeedReleaseTests(unittest.TestCase):
 
 
 class ReportLoginTests(unittest.TestCase):
-    """MOUNTS demo: the login made by the rendered seed SQL file (backlog 77)."""
+    """MOUNTS demo: the login made by the rendered seed SQL file."""
 
     MOUNTED = (0, "/seed\n/seed-secret/020-report-role.sql\n", "")
     ROLE = (0, "1\n", "")

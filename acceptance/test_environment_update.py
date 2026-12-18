@@ -105,7 +105,7 @@ class ProductTests(unittest.TestCase):
                 },
             )
             probe.write_dev_overrides(source, "envup-local")
-            # Podman stands in for dev prepare's pod listing: none (backlog 100).
+            # Podman stands in for dev prepare's pod listing: none.
             shim = Path(directory) / "bin"
             shim.mkdir()
             (shim / "podman").write_text('#!/bin/sh\necho "[]"\n')

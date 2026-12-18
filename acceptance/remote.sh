@@ -15,7 +15,7 @@ old_version=${11:-}
 bundle=${12:-app1}
 # product: in the bundles.yaml under test; it names the installation root.
 product_name=${13:-myproduct}
-# Backlog 88: the build numbers of requested_version and old_version. The
+# The build numbers of requested_version and old_version. The
 # harness builds every release as build 1 except Identity's builds 41 and 42.
 requested_build=${14:-}
 old_build=${15:-1}
@@ -25,14 +25,14 @@ old_build=${15:-1}
 [[ -z $requested_build || $requested_build =~ ^[1-9][0-9]*$ ]] || exit 2
 [[ $old_build =~ ^[1-9][0-9]*$ ]] || exit 2
 # The runtime login account deliberately differs from the product name and has
-# an ordinary home and shell (backlog 64); product files live under the root.
+# an ordinary home and shell; product files live under the root.
 service_user="${product_name:0:27}-ops"
 install_root=/var/lib/$product_name
 state=$install_root/state
 # Python steps read these from the environment; sudo passes them with env.
 export PRODUCT_NAME=$product_name SERVICE_USER=$service_user PRODUCT_ROOT=$install_root PRODUCT_STATE=$state
 as_root_env=(env PRODUCT_NAME="$product_name" SERVICE_USER="$service_user" PRODUCT_ROOT="$install_root" PRODUCT_STATE="$state")
-# Backlog 86: the lab's config/dev.yaml takes the dev public host from this
+# The lab's config/dev.yaml takes the dev public host from this
 # exported variable (dev-up), so every DEV action exports it the same way.
 export DEV_PUBLIC_HOST=myproduct-proxy
 # dev-up's certificate check exports this name instead, once.
@@ -41,8 +41,8 @@ base="$HOME/podman-offline-acceptance/$run"
 src="$base/src"
 # The renamed product generated from $src by acceptance/renamed_product.py.
 renamed="$base/renamed"
-# Backlog 90: a copy of $src without Git, application sources or component
-# versions (versionless-generate, backlog 99). The versionless-* steps run dev
+# A copy of $src without Git, application sources or component
+# versions (versionless-generate). The versionless-* steps run dev
 # there; the steps they share with the plain dev steps run in $dev_tree.
 versionless="$base/versionless"
 dev_tree=$src
@@ -56,17 +56,17 @@ erase_authorization="/run/$product_name/erase-authorization"
 product="$release_root/$product_name-$bundle-${version:-RELEASE}-$build"
 # The release delivered with old_version (app-retire, platform-downgrade).
 old_release="$release_root/$product_name-$bundle-$old_version-$old_build"
-# This release's two-line installed marker (backlog 88), as $(cat) reads it.
+# This release's two-line installed marker, as $(cat) reads it.
 installed_marker="$version"$'\n'"$build"
 private="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman-offline-$run"
 # Run commands as the runtime account from its login home with the right
 # runtime and the documented production Podman settings (docs/PRODUCTION-INSTALL.md).
-# The target environment this run deploys (backlog 85): the name the step that
+# The target environment this run deploys: the name the step that
 # placed its file recorded (place_environment), or none.
 environment_option=()
 if [[ -f $base/environment ]]; then environment_option=(--environment "$(cat "$base/environment")"); fi
-# A component directory's version as its component.yaml declares it (backlog
-# 99). The harness reads it itself, so the product resolver never computes
+# A component directory's version as its component.yaml declares it.
+# The harness reads it itself, so the product resolver never computes
 # the value a step expects.
 component_version() {
     python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["version"])' \
@@ -192,7 +192,7 @@ def main():
 main()
 INSTALLED
 }
-# Backlog 69: releases reach PROD as RPMs (built on DEV by release-rpm) and
+# Releases reach PROD as RPMs (built on DEV by release-rpm) and
 # are installed by the administrator command, as in the production manual;
 # the account and port are given as options instead of typed.
 tools_installed() {
@@ -211,7 +211,7 @@ prepare_release() {
 retire_release() {
     sudo -n "$product_name-admin" "$base/rpm-$bundle-$version-$build" </dev/null
 }
-# ./deploy.sh validate must pass for this release before it is installed (backlog 23).
+# ./deploy.sh validate must pass for this release before it is installed.
 validate_release() {
     local output
     output=$(sudo -n -H -u "$service_user" bash -c 'cd "$1" && exec bash ./deploy.sh validate "${@:2}"' bash "$product" "${environment_option[@]}")
@@ -283,7 +283,7 @@ demo_credentials() {
     as_product mv "$state/$demo/credentials" "$state/$component/credentials"
     as_product rmdir "$state/$demo"
 }
-# Backlog 70/71: app3's backend trusts the proxy through these two public files,
+# app3's backend trusts the proxy through these two public files,
 # copied from the environment's CA as dev/demo-credentials.sh does in dev.
 whoami_trust_chain() {
     local name
@@ -605,7 +605,7 @@ config_layers() {
     local -a run_python=(python3)
     if [[ $mode == prod ]]; then run_python=(as_product python3); fi
     # Scenario input written by the app1 upgrade step: that release is deployed
-    # with a target environment file that overrides the marker (backlog 85).
+    # with a target environment file that overrides the marker.
     if [[ $mode == prod && -f $base/expected-app1-layer ]]; then
         expected=$(cat "$base/expected-app1-layer")
     fi
@@ -630,7 +630,7 @@ def check_layers(paths, mode, first, second, installed=(), expected="defaults"):
         docs.extend(doc for doc in yaml.safe_load_all(path.read_text()) if doc)
     maps = {doc["metadata"]["name"]: doc.get("data", {}) for doc in docs if doc.get("kind") == "ConfigMap"}
     pods = {doc["metadata"]["name"]: doc for doc in docs if doc.get("kind") == "Pod"}
-    # Since backlog 77 there is no per-component dev layer: dev and prod use the
+    # There is no per-component dev layer: dev and prod use the
     # release default (or a build environment's override), and the sibling must
     # not receive the setting.
     for component in (first, second):
@@ -944,7 +944,7 @@ def states(expected, init):
 
 
 def check_images(paths):
-    """Each app container runs the image its installed YAML names (backlog 63)."""
+    """Each app container runs the image its installed YAML names."""
     expected = {}
     for path in paths:
         for doc in yaml.safe_load_all(path.read_text()):
@@ -1065,7 +1065,7 @@ wait_backend() {
 }
 # Every DEV build after the source clone signs its bundles with the lab key.
 # The documented host baseline (README, fapolicyd): a subject cache large
-# enough that starting processes are not evicted (backlog 29), and an existing
+# enough that starting processes are not evicted, and an existing
 # ordinary login account (home under /home, bash), created here only because
 # the lab VM is disposable; production uses an existing one.
 lab_host_baseline() {
@@ -1111,7 +1111,7 @@ invocations() {
 }
 # A command expected to fail; its output is indented so that an "Error:" line
 # from dnf is evidence here, not a harness failure.
-# Backlog 85 lab steps: the state the runtime account owns (every file's
+# Target-environment lab steps: the state the runtime account owns (every file's
 # digest, except interrupted-write temporaries) and each container's start
 # time; equal fingerprints mean nothing was written and nothing restarted.
 environment_fingerprint() {
@@ -1179,7 +1179,7 @@ if len(secrets) != 1 or base64.b64decode(secrets[0]["data"].get(line, "")) != va
 print("PASS: identity, app3's record and identity-apis follow " + expected["secret"])
 WHOAMI_KEY_CHECK
 }
-# Variables the runtime command gets exported (backlog 86), NAME=value each.
+# Variables the runtime command gets exported, NAME=value each.
 runtime_env=()
 # The runtime command as the account; its output in $output, shown, and a
 # failure stops the step with that output.
@@ -1209,7 +1209,7 @@ release_file() {
 # tree's dependency order (deployment.catalog.dependency_order, as the build
 # and install use it): the harness installs them in this order. A directory
 # listing is alphabetical and puts inventory before login-service. The tools
-# RPM must be there too (backlog 95.3); every other file must be a release
+# RPM must be there too; every other file must be a release
 # of a catalog component.
 delivered_releases() {
     local path name component components listed=0 releases=0 tool_rpms=0
@@ -1232,7 +1232,7 @@ from deployment import catalog  # noqa: E402
 print("\n".join(catalog.dependency_order(catalog.load_catalog(Path(sys.argv[1])))))
 DEPENDENCY_ORDER
 ) || return 1
-    # Component IDs are never prefixes of each other (backlog 31), so the
+    # Component IDs are never prefixes of each other, so the
     # version digit after the ID names one component.
     for component in $components; do
         for path in "$1/$product_name-$component-"[0-9]*.noarch.rpm; do
@@ -1350,7 +1350,7 @@ clone)
     git rev-parse HEAD
     component_version components/app1
     # DEV is the build machine: ./build-bundle.sh wraps each release in an
-    # RPM (backlog 95.3), and release_file reads it with rpm2cpio and cpio.
+    # RPM, and release_file reads it with rpm2cpio and cpio.
     if ! command -v rpmbuild >/dev/null || ! command -v cpio >/dev/null; then
         sudo -n dnf -y -q install rpm-build cpio
     fi
@@ -1392,7 +1392,7 @@ dev-up)
     cd "$src"
     cp config/dev.yaml.example config/dev.yaml
     chmod 600 config/dev.yaml
-    # Backlog 86: the public origin from the developer's exported variable.
+    # The public origin from the developer's exported variable.
     # Unset, demo-credentials.sh stops before it issues any certificate.
     origin='PUBLIC_ORIGIN: "https://@@$DEV_PUBLIC_HOST@@:8443"'
     sed -i "s|^PUBLIC_ORIGIN: https://myproduct-proxy:8443\$|$origin|" config/dev.yaml
@@ -1414,10 +1414,10 @@ dev-up)
     rm -- "$web/web.crt" "$web/web.key"
     # The shipped demo provisions its credentials explicitly before generic dev up.
     ./dev/demo-credentials.sh
-    # Every catalog component validates with its dev config before dev up (backlog 23).
+    # Every catalog component validates with its dev config before dev up.
     output=$(./deploy.sh validate)
     printf '%s\n' "$output"
-    # app3 (backlog 71) starts in dev but is not in the fixed install matrix.
+    # app3 starts in dev but is not in the fixed install matrix.
     [[ $output == *"[OK] validated platform, identity, app1, app2, app3, help;"* ]]
     ./dev/dev.sh up
     config_layers dev
@@ -1437,7 +1437,7 @@ dev-e2e|versionless-dev-e2e)
     for app in app1 app2; do APP_BASE_PATH=/$app "$src/.venv-smoke/bin/python" dev/smoke-test.py; done
     ;;
 dev-seed|versionless-dev-seed)
-    # Backlog 81: ./dev/seed-db.sh in app1's running dev database, whose
+    # ./dev/seed-db.sh in app1's running dev database, whose
     # seed-database init container created demo_seed. A separate query
     # checks each effect; containers and credentials stay as they were.
     cd "$dev_tree"
@@ -1482,7 +1482,7 @@ dev-seed|versionless-dev-seed)
     echo 'PASS: seed-db inserted once, repeated safely, rolled back a failure by line only; containers and credentials unchanged'
     ;;
 dev-state)
-    # Backlog 100 with the running dev installation: a lost build/install.yaml,
+    # With the running dev installation: a lost build/install.yaml,
     # a pod no longer prepared and a foreign pod with a name prepare would use
     # are refused by up and prepare before anything changes; down without the
     # file calls no Podman. Pods, containers (by start time), volumes, Secrets
@@ -1565,7 +1565,7 @@ dev-state)
     expect_state_refusal 'Pods help-web (network myproduct) from the previous' ./dev/dev.sh up
     mv "$base/dev-state-bundles.yaml" bundles.yaml
     echo 'PASS: up refused help-web, which the new catalog no longer prepares; nothing changed'
-    # A second help Pod whose name a foreign pod already holds (decision D3).
+    # A second help Pod whose name a foreign pod already holds.
     sed -e 's/^  name: help-web$/  name: help-state/' -e 's/^  - name: web$/  - name: state/' \
         components/help/manifests/70-help.yaml > "$extra"
     grep -q '^  name: help-state$' "$extra"
@@ -1585,7 +1585,7 @@ dev-whoami-e2e|versionless-dev-whoami-e2e)
     whoami_log_safety "$output"
     ;;
 versionless-generate)
-    # Backlog 90: prepare the copy; the startup is checked in versionless-dev-up.
+    # Prepare the copy; the startup is checked in versionless-dev-up.
     # Git is used here only: the copy holds the tracked files of HEAD, without
     # .git. The image versions come from $src's component.yaml files before
     # the copy's versions are removed, so the harness names no version.
@@ -1596,7 +1596,7 @@ versionless-generate)
     git -C "$src" archive HEAD | tar -x -C "$versionless"
     cd "$versionless"
     rm -r apps
-    # Backlog 99: every component.yaml loses its version; one with nothing
+    # Every component.yaml loses its version; one with nothing
     # else is deleted (app1, app2, help, platform). Identity and app3 keep
     # their image declarations without a version.
     python3 - components/*/component.yaml <<'DROP_VERSIONS'
@@ -1617,7 +1617,7 @@ DROP_VERSIONS
         test -f "components/$name/component.yaml" || { echo "FAIL: the copy has no components/$name/component.yaml"; exit 1; }
     done
     # Help names its image with a literal tag in its manifest, Identity in
-    # its component.yaml declaration (backlog 97.2).
+    # its component.yaml declaration.
     sed -i "s|localhost/demo-help:@@COMPONENT_VERSION@@\$|localhost/demo-help:$help_version|" components/help/manifests/70-help.yaml
     sed -i "s|demo-identity:@@COMPONENT_VERSION@@\$|demo-identity:$identity_version|" components/identity/component.yaml
     if grep -qs '@@COMPONENT_VERSION@@' components/*/manifests/*.yaml components/*/component.yaml; then
@@ -1702,8 +1702,8 @@ versionless-refusal)
     echo 'PASS: validate and prepare refused @@COMPONENT_VERSION@@ without a version, naming manifest, container, component, file and fix'
     ;;
 versionless-version-variable)
-    # Backlog 97.1: help's version names an exported variable (@@$NAME@@), as
-    # an offline copy with MinVer has it, in its component.yaml (backlog 99). Unset or invalid, validate and
+    # Help's version names an exported variable (@@$NAME@@), as
+    # an offline copy with MinVer has it, in its component.yaml. Unset or invalid, validate and
     # prepare refuse it without showing the value; set to a version only this
     # step uses, dev runs help's image under that tag.
     cd "$versionless"
@@ -1773,7 +1773,7 @@ versionless-version-variable)
     echo "PASS: help's version @@\$LAB_HELP_VERSION@@ refused while unset or invalid (value not shown); set to $lab_version, dev runs localhost/demo-help:$lab_version"
     ;;
 versionless-image-override)
-    # Backlog 97.2: Identity's image is declared in its component.yaml, so
+    # Identity's image is declared in its component.yaml, so
     # IDENTITY_IMAGE_OVERRIDE replaces that one image in dev; the manifest's
     # registry stays. An override with a registry part is refused unshown.
     cd "$versionless"
@@ -1872,13 +1872,13 @@ renamed-dev-down)
     ;;
 bundle-list) delivered_releases "$src/dist/delivery";;
 whoami-environment)
-    # Backlog 85: the demo's environment file with app3's registration, on
+    # The demo's environment file with app3's registration, on
     # the target as the runtime account (the manual's step 6).
     place_environment whoami < "$base/whoami.yaml"
     echo 'PASS: whoami environment file placed in the state directory'
     ;;
 whoami-environment-plain)
-    # Backlog 85, option C: app3 is an API of Identity through the
+    # app3 is an API of Identity through the
     # environment, without own overrides. Without --environment its install
     # is refused before any change, by deploy.sh and by the runtime command.
     before=$(environment_fingerprint)
@@ -1890,7 +1890,7 @@ whoami-environment-plain)
     echo 'PASS: an install without the environment is refused; state and containers unchanged'
     ;;
 whoami-environment-records)
-    # Backlog 85: an invalid environment record (bad JSON, a stray name)
+    # An invalid environment record (bad JSON, a stray name)
     # stops every entry before any change; restored, nothing is reinstalled.
     record="$state/environment/app3.json"
     kept=$(sudo -n cat "$record")
@@ -1921,7 +1921,7 @@ whoami-environment-records)
     echo 'PASS: invalid records refused everywhere before any change; restored, nothing reinstalled'
     ;;
 whoami-environment-rotate)
-    # Backlog 85: Identity names another key of app3's secret (a copy of its
+    # Identity names another key of app3's secret (a copy of its
     # value, so app3 itself is unchanged). Only Identity's line changes, so
     # app3 is installed again for the secret line alone, after Identity.
     as_product sh -c 'umask 077 && cp -- "$1/value" "$1/rotated"' - "$state/app3/credentials/api-secret"
@@ -1932,7 +1932,7 @@ whoami-environment-rotate)
     echo 'PASS: another secret line installed Identity, then app3; the registration follows'
     ;;
 whoami-environment-pending)
-    # Backlog 85: app3's install stops after its pending record (an injected
+    # app3's install stops after its pending record (an injected
     # daemon-reload failure, as the status-retry probe does); meanwhile the
     # file names the value key again. The runtime command finishes app3,
     # installs Identity, then decides app3 again: installed once more.
@@ -1978,7 +1978,7 @@ PENDING_INSTALL
     echo 'PASS: the resumed app3 was decided again after Identity; a repeat installs nothing'
     ;;
 whoami-variables)
-    # Backlogs 86 and 87 on PROD: app3's overrides in the environment file
+    # On PROD: app3's overrides in the environment file
     # use an exported variable and escaped text. Missing, the command stops
     # in its checks; each new value installs app3 again, the same value does
     # not; the running container gets exactly the text. Then the file is
@@ -2031,7 +2031,7 @@ LAB_LINES
     echo 'PASS: exported values reached app3 once per change; escaped text stayed literal; restored'
     ;;
 whoami-mounts)
-    # Backlogs 86 and 87 through MOUNTS on PROD: the lab's newer app3
+    # Through MOUNTS on PROD: the lab's newer app3
     # (app3-upgrade-bundle) mounts a file with an exported variable and
     # escaped text into its backend. Unexported, the install stops with
     # nothing changed; exported, the running container reads exactly the
@@ -2052,7 +2052,7 @@ whoami-mounts)
     echo "PASS: app3 $requested_version's mounted file has the exported value and literal @@"
     ;;
 whoami-api-registration)
-    # Identity received app3's own secret through the platform (backlog 85):
+    # Identity received app3's own secret through the platform:
     # the expected value is app3's credential, not what the product rendered.
     as_product python3 - "$state" "$install_root/config/containers/systemd/$product_name-identity.yaml" <<'WHOAMI_API'
 import base64
@@ -2141,7 +2141,7 @@ REMOVE_MANUAL
     ;;
 renamed-inventory-drop)
     # A newer inventory release without a route or a client. The catalog derives
-    # both from route.conf and client.yaml (backlog 77). Without client.yaml,
+    # both from route.conf and client.yaml. Without client.yaml,
     # @@CLIENT_ID@@/@@CLIENT_BASE_PATH@@ are refused, so the release writes the
     # values it used to receive into its ENVIRONMENT.
     cd "$renamed"
@@ -2158,8 +2158,8 @@ for name, value in (("CLIENT_ID", client["id"]), ("CLIENT_BASE_PATH", client["ba
         raise SystemExit("FAIL: inventory ENVIRONMENT no longer uses @@" + name + "@@")
     text = text.replace("@@" + name + "@@", value)
 defaults.write_text(text)
-# The next patch, only on the version line of inventory's component.yaml
-# (backlog 99), so its comment stays.
+# The next patch, only on the version line of inventory's component.yaml,
+# so its comment stays.
 declarations = pathlib.Path("components/inventory/component.yaml")
 major, minor, patch = yaml.safe_load(declarations.read_text())["version"].split(".")
 text, count = re.subn(
@@ -2202,7 +2202,7 @@ renamed-init-check)
     as_product podman volume exists inventory-data
     sudo -n test ! -e "$state/platform"
     sudo -n test ! -e "$state/app1"
-    # Only gateway's config.yaml holds PUBLIC_ORIGIN and HTTPS_PORT (backlog 77).
+    # Only gateway's config.yaml holds PUBLIC_ORIGIN and HTTPS_PORT.
     as_product python3 - <<'SHARED_SETTING'
 import os
 import pathlib
@@ -2261,7 +2261,7 @@ bundle)
     cd "$src"
     output=$(git status --porcelain)
     test -z "$output"
-    # Backlog 88: as a CI build gives it, Identity's version differs from its
+    # As a CI build gives it, Identity's version differs from its
     # checkout version (the next patch's rc.2). Its image is tagged
     # @@COMPONENT_VERSION@@, so the build tags the dev image the same way.
     checkout_identity=$(component_version components/identity)
@@ -2336,7 +2336,7 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
         subprocess.run(["podman", "build", "-t", "localhost/demo-help:" + version,
                         "-f", str(release / "apps/help/Containerfile"), str(release / "apps/help")], check=True)
     elif kind == "identity":
-        # Backlog 88: each build's own payload, observable through the running
+        # Each build's own payload, observable through the running
         # service; builds of one version share the image tag.
         payload = version + " build " + build
         if os.environ["RELEASE_ACTION"] == "identity-other-content":
@@ -2349,7 +2349,7 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
         subprocess.run(["podman", "build", "-t", "localhost/demo-identity:" + version,
                         "-f", str(release / "apps/identity/Containerfile"), str(release / "apps/identity")], check=True)
     elif kind == "app3":
-        # Backlogs 86 and 87 through MOUNTS (whoami-mounts): one more file for
+        # Through MOUNTS (whoami-mounts): one more file for
         # app3's backend, with an exported variable and escaped text. The
         # images are unchanged.
         component = release / "components/app3"
@@ -2414,7 +2414,7 @@ help-upgrade|platform-upgrade|identity-upgrade)
     fi
     ;;
 identity-build-upgrade)
-    # Backlog 88: a new build of the installed Identity version through the
+    # A new build of the installed Identity version through the
     # ordinary flow: <product>-admin, then <product>. The install of build
     # $build is interrupted once its descriptor is published (Ctrl+C), so
     # status shows build $old_build completed and $build recorded; the
@@ -2508,7 +2508,7 @@ SPLIT_STATUS
     echo "PASS: Identity $requested_version build $build installed by $product_name"
     ;;
 identity-old-build)
-    # Decision 6 (backlog 88): build $old_build of the installed version is
+    # Build $old_build of the installed version is
     # "already installed" while its package is installed; that run retires
     # it, and delivered again it is refused as older. Neither time does it
     # become the installed build.
@@ -2625,7 +2625,7 @@ def observe():
     paths = []
     for directory in ("platform", "identity", "app1", "app2", "help", "installed", "routes", "clients", "../config/containers/systemd"):
         paths.extend(path for path in (root / directory).rglob("*") if path.is_file())
-    # Quadlets live beside state/ under the installation root (backlog 64).
+    # Quadlets live beside state/ under the installation root.
     files = {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
     names = ["platform-proxy-nginx"]
     if sys.argv[1] == "platform-downgrade":
@@ -2669,7 +2669,7 @@ def main():
     else:
         # The previous app bundle is still verified/trusted; refuse its older platform.
         # The absence of "+ podman" lines below is the evidence; --verbose
-        # prints them (backlog 74). Both releases come from this checkout.
+        # prints them. Both releases come from this checkout.
         deploy = str(Path(old_release) / "deploy.sh")
         result = subprocess.run(["bash", deploy, "install", "--verbose"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, check=False)
         if result.returncode != 1 or "Platform downgrade refused" not in result.stderr or "+ podman" in result.stdout:
@@ -2755,7 +2755,7 @@ HELP_ALONE
 upgrade)
     prepare_release
     if [[ $bundle == app1 ]]; then
-        # Backlog 85: the neutral app1 release deployed with a target
+        # The neutral app1 release deployed with a target
         # environment file that overrides its marker; later installs of this
         # run use the same file (environment_option).
         place_environment lab <<'LAB_ENVIRONMENT'
@@ -2977,9 +2977,9 @@ audit-digest)
     audit_digest "${role,,}"
     ;;
 whoami-chain-mounts)
-    # Backlog 70's lab check in the running backend: both single-file subPath
+    # The trust chain in the running backend: both single-file subPath
     # mounts hold the environment's CA and the image's own CA files remain.
-    # Backlog 80: they come from MOUNTS secret files and must be read-only.
+    # They come from MOUNTS secret files and must be read-only.
     podman --version
     printf 'SELinux: %s\n' "$(getenforce)"
     # The runtime account's shell expands the script's own variables.
@@ -3051,7 +3051,7 @@ check)
     grep -q 'podman-user-wait-network-online.service' <<< "$generated"
     output=$(sudo -n podman ps -aq)
     test -z "$output"
-    # Backlog 64: the user manager (and so the Quadlet generator and every
+    # The user manager (and so the Quadlet generator and every
     # service, also after reboot) uses the installation root's config/storage.
     manager_env=$(user_service show-environment)
     grep -qx "XDG_CONFIG_HOME=$install_root/config" <<< "$manager_env"
@@ -3200,12 +3200,12 @@ def classify_line(line, customizable, upper_layers):
     if not path.startswith(prefix) or ".." in pathlib.Path(path).parts:
         raise RuntimeError("restorecon line outside storage: " + line)
     relative = path[len(prefix):]
-    # R1: container.if named transition for 'artifacts'; container.fc path default.
+    # container.if's named transition for 'artifacts'; container.fc's path default.
     if (proposal and re.fullmatch(r"overlay-containers/[0-9a-f]{64}/userdata/artifacts", relative)
             and before == "container_ro_file_t" and after == "container_var_lib_t"
             and policy_type(path) == after):
         return "ARTIFACT_DIRECTORY_TRANSITION"
-    # R2/R3: container_file_t is customizable; preserve Podman's writable labels.
+    # container_file_t is customizable; preserve Podman's writable labels.
     if preserved and before == "container_file_t" and before in customizable:
         if re.fullmatch(r"volumes/[^/]+/_data(?:/.*)?", relative) and after == "container_file_t":
             return "CUSTOM_VOLUME_CONTENT"
@@ -3688,7 +3688,7 @@ def observe():
     trust = command(["fapolicyd-cli", "--dump-db"])
     records = sorted(line for line in trust.splitlines()
                      if any("/releases/" + PRODUCT + "-" + component + "-" in line for component in components))
-    # Backlog 69: the expected trust is the delivered RPM's own inventory (the
+    # The expected trust is the delivered RPM's own inventory (the
     # scenario's input, not the installed tree): each deployment/ file of the
     # installed version with its size and digest, trusted through rpmdb.
     expected = set()
@@ -3786,7 +3786,7 @@ audit|audit-check|launch-audit-check)
     sudo -n systemctl is-active auditd
     if [[ $action == audit ]]; then audit_events collect; else audit_events check; fi
     if [[ $role == PROD ]]; then
-        # Evidence for backlog 29: early evictions can trigger ld.so pattern denials.
+        # Early subject cache evictions can trigger fapolicyd ld.so pattern denials.
         # Every audit action reports them; a clean run uses audit-check, not audit.
         # stdin is this script (bash -se), so keep the CLI away from it.
         fapolicyd_status=$(sudo -n fapolicyd-cli --check-status </dev/null 2>&1) || true
@@ -3796,9 +3796,9 @@ audit|audit-check|launch-audit-check)
     test "$diagnostic_status" = 0
     ;;
 rpms)
-    # Backlog 69 WP2: a delivery of two components and the tools RPM. The
+    # A delivery of two components and the tools RPM. The
     # bundle step built build 1 of both from this checkout: the same content
-    # again, so ./build-bundle.sh reuses their RPMs (backlog 95.3).
+    # again, so ./build-bundle.sh reuses their RPMs.
     cd "$src"
     help=$(component_version components/help) platform=$(component_version components/platform)
     output=$(./build-bundle.sh platform help --build 1 2>&1)
@@ -3807,7 +3807,7 @@ rpms)
         grep -Fqx "[OK] dist/rpm/$release.noarch.rpm (built before, same content)" <<< "$output" \
             || { echo "FAIL: $release was not reused" >&2; exit 1; }
     done
-    # The delivery (backlog 85): exactly these two release RPMs and the tools.
+    # The delivery: exactly these two release RPMs and the tools.
     test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$help-1-$help-1.noarch.rpm $product_name-platform-$platform-1-$platform-1.noarch.rpm $product_name-tools-$(cat tools/VERSION)-1.noarch.rpm "
     ls -l dist/delivery
     ;;
@@ -3833,12 +3833,12 @@ admin-erase-guard)
     echo "PASS: plain dnf remove and rpm -e refused; packages intact"
     ;;
 release-rpm)
-    # Backlog 69: the RPM of one built release from dist/rpm/, where its
+    # The RPM of one built release from dist/rpm/, where its
     # build put it, and the tools RPM of the same tree, as a supplier would
     # deliver them: dist/release-<bundle>-<version>-<build>/ holds exactly
-    # those two (backlog 85; dist/rpm also keeps earlier RPMs and their
+    # those two (dist/rpm also keeps earlier RPMs and their
     # .bundle.sha256 records). Deliveries that mix builds are assembled from
-    # dist/rpm/ (backlog 95 decision 8).
+    # dist/rpm/.
     rpm_version=${requested_version//-/\~}
     rpm_name="$product_name-$bundle-$requested_version-$build-$rpm_version-$build.noarch.rpm"
     tree=$src
@@ -3855,7 +3855,7 @@ release-rpm)
     ls "$delivery"
     ;;
 rpm-nothing-changed)
-    # After the preflight stop (backlog 69 WP6): only the tools are installed.
+    # After the preflight stop: only the tools are installed.
     installed=$(rpm -qa "$product_name-*" --queryformat '%{NAME}\n')
     [[ $installed == "$product_name-tools" ]] || { echo "FAIL: a package was installed"; exit 1; }
     sudo -n test ! -e "$install_root" || { echo "FAIL: $install_root was created"; exit 1; }
@@ -3931,7 +3931,7 @@ rpm-no-restart)
     echo "PASS: no service restarted"
     ;;
 rpm-reinstall-check)
-    # Decision 6: <product> help restarted help and only help.
+    # <product> help restarted help and only help.
     now=$(invocations)
     first_platform=$(grep "^$product_name-platform.service " "$base/invocations-first")
     first_help=$(grep "^$product_name-help.service " "$base/invocations-first")
@@ -3971,7 +3971,7 @@ rpm-upgrade-check)
     echo "PASS: help $requested_version served; platform not restarted"
     ;;
 rpm-retire-check)
-    # Decision 3: the older release is gone with its tree; the guard stays closed.
+    # The older release is gone with its tree; the guard stays closed.
     old="$product_name-help-$old_version-$old_build" new="$product_name-help-$requested_version-$build"
     if rpm -q "$old" >/dev/null 2>&1; then echo "FAIL: $old is still installed"; exit 1; fi
     sudo -n test ! -e "$release_root/$old" || { echo "FAIL: $release_root/$old is left"; exit 1; }
@@ -3986,7 +3986,7 @@ rpm-retire-check)
     echo "PASS: $old removed with its tree, $new and the others intact, a plain erase still refused"
     ;;
 rpm-release-protection)
-    # Backlog 69: the runtime account can change neither an RPM release tree
+    # The runtime account can change neither an RPM release tree
     # nor releases/ or the product root (the protection release-safety probed
     # before). The probe first proves it runs as the account and finds its
     # target; only a refusal (PermissionError) counts, any other error fails.
@@ -4048,7 +4048,7 @@ rpm-tools-intact)
     echo "PASS: the tools are intact"
     ;;
 password-guard)
-    # Backlog 82: the component's database password is a MOUNTS secret file.
+    # The component's database password is a MOUNTS secret file.
     # With the database volume kept and the password file gone, install must
     # stop before generating a new password. The file is moved aside and back,
     # never printed; install output never contains a password.
@@ -4067,7 +4067,7 @@ password-guard)
     [[ $guard_status != 0 ]] || { echo "FAIL: install did not stop"; exit 1; }
     grep -Fq "existing volume $bundle-data" <<< "$guard_output" \
         || { echo "FAIL: install stopped for another reason"; exit 1; }
-    # With the original file back, the same install succeeds (backlog 83);
+    # With the original file back, the same install succeeds;
     # later steps check the data and the password login.
     retry_status=0
     retry_output=$(as_product bash "$product/deploy.sh" install 2>&1) || retry_status=$?

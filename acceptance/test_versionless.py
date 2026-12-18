@@ -1,6 +1,6 @@
-"""Backlog 90: the normal scenario's dev run from a copy without component versions.
+"""The normal scenario's dev run from a copy without component versions.
 
-Since backlog 99 a component's version is the version key of its
+A component's version is the version key of its
 component.yaml; the copy has none, and keeps Identity's and app3's image
 declarations.
 
@@ -170,7 +170,7 @@ class VersionlessCopyTests(unittest.TestCase):
         self.generate()
         self.assertFalse((self.copy / ".git").exists())
         self.assertFalse((self.copy / "apps").exists())
-        # Backlog 99: no version anywhere; only the image declarations stay.
+        # No version anywhere; only the image declarations stay.
         self.assertEqual(
             sorted(p.parent.name for p in self.copy.glob("components/*/component.yaml")),
             ["app3", "identity"],
@@ -242,7 +242,7 @@ class VersionlessCopyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
     def test_another_component_version_user_fails_the_generation(self):
-        # app3 declares its images in component.yaml (backlog 97.2), which
+        # app3 declares its images in component.yaml, which
         # the generation's check reads as well as the manifests.
         manifest = self.src / "components/app3/component.yaml"
         text = manifest.read_text()
@@ -297,7 +297,7 @@ class VersionlessCopyTests(unittest.TestCase):
         executable(farm / "python3", f'exec "{sys.executable}" "$@"\n')
         executable(
             farm / "podman",
-            # No volumes; no pods for dev prepare's listing (backlog 100).
+            # No volumes; no pods for dev prepare's listing.
             '[[ "$1 $2" != "pod ps" ]] || { echo "[]"; exit 0; }\n'
             '[[ "$1 $2" != "volume exists" ]]\n',
         )

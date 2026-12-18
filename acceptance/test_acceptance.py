@@ -648,7 +648,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         return result, (self.root / "calls").read_text().splitlines()
 
     def test_releases_are_installed_and_retired_by_the_admin_command(self):
-        """Backlog 69 WP6: the matrix installs each release RPM as the manual does."""
+        """The matrix installs each release RPM as the manual does."""
         result, calls = self.admin_calls("prepare_release")
         self.assertEqual(result.returncode, 0, result.stderr)
         delivery = str(self.root / "rpm-worker-1.2.3-1")
@@ -800,7 +800,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         self.assertLessEqual(checks, set(normal))
         # Normal bundles after dev up: its PROD checks see no dev state.
         self.assertLess(normal.index("dev-up"), normal.index("dev-down"))
-        # Backlog 90: dev again from the copy without component versions, after
+        # Dev again from the copy without component versions, after
         # the plain dev run is down, and down again before the bundle.
         versionless = [
             "versionless-generate",
@@ -1457,7 +1457,7 @@ class HealthTests(unittest.TestCase):
         return output.getvalue(), calls
 
     def test_running_image_must_match_installed_yaml(self):
-        """Backlog 63: the running container uses the literal installed image."""
+        """The running container uses the literal installed image."""
         text = (
             "kind: Pod\nmetadata: {name: help}\nspec:\n"
             "  initContainers: [{name: init, image: localhost/init:1}]\n"
@@ -1748,7 +1748,7 @@ class LauncherDiagnosticsTests(unittest.TestCase):
         self.assertIn("audit-mode=check", result.stdout)
 
     def test_clean_prod_audit_check_reports_fapolicyd_cache(self):
-        """A clean run uses audit-check, so it must also log the backlog 29 cache figures."""
+        """A clean run uses audit-check, so it must also log the fapolicyd cache figures."""
         block = shell_code(self.remote, action="audit|audit-check|launch-audit-check")
         script = (
             "set -euo pipefail\nproduct_name=myproduct\nrun_started=123\naction=audit-check\nrole=PROD\n"
@@ -2298,7 +2298,7 @@ class SelinuxTests(unittest.TestCase):
         )
         self.namespace["os"] = self.filesystem
         # Historical run-6 evidence used the old service home; map it onto the
-        # installation root layout (backlog 64) without changing the fixture.
+        # installation root layout without changing the fixture.
         self.lines = (
             Path(__file__)
             .with_name("fixtures")
@@ -2648,7 +2648,7 @@ class SnapshotTests(unittest.TestCase):
 
 
 class PasswordGuardCheckTests(unittest.TestCase):
-    """password-guard (backlog 82): a stop without a new password, proven."""
+    """password-guard: a stop without a new password, proven."""
 
     def run_check(
         self, install, retry='echo "PASS: ./deploy.sh install completed"; return 0'

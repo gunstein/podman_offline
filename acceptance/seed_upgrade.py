@@ -29,7 +29,7 @@ def build_upgrade(source, version, revision):
             ["git", "-C", str(release), "checkout", "-q", "--detach", revision],
             check=True,
         )
-        # Only app1's version line in its component.yaml (backlog 99).
+        # Only app1's version line in its component.yaml.
         declarations = release / "components/app1/component.yaml"
         text, count = re.subn(
             r"^version: '[^'\n]*'$",
@@ -62,7 +62,7 @@ def build_upgrade(source, version, revision):
         # The source's dist/: one build machine's dist/rpm/ with every build's record.
         bundle.DIST = source / "dist"
         # The ordinary component-only build: ./build-bundle.sh app1 --build 1
-        # (build 1 of the new version, backlog 88).
+        # (build 1 of the new version).
         bundle.build(["app1"], build="1")
     print("PASS: isolated app1 SQL upgrade; source checkout unchanged")
 

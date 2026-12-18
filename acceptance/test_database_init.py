@@ -114,7 +114,7 @@ class DatabaseInitHarnessTests(unittest.TestCase):
         self.assertNotIn("INSERT INTO todos", replay)
 
     def test_probe_images_are_the_resolved_product_images(self):
-        """Backlog 63: never a source manifest's @@NAME@@ (c63 lab failure)."""
+        """Never a source manifest's @@NAME@@."""
         images = bundle.manifest_images()
         for component, container in (
             ("app1", "backend"),

@@ -1,4 +1,4 @@
-"""Keep one app3 (whoami, backlog 71) session across PROD restarts and a reboot.
+"""Keep one app3 (whoami) session across PROD restarts and a reboot.
 
     python acceptance/whoami_session.py create|check|logout FILE
 

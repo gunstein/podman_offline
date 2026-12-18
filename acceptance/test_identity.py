@@ -44,7 +44,7 @@ class IdentityHarnessTests(unittest.TestCase):
             setattr(self.harness, name, mock.Mock())
 
     def test_identity_builds_41_and_42_of_one_version_then_retire_41(self):
-        """Backlog 88: same version, new builds; retirement only after all checks."""
+        """Same version, new builds; retirement only after all checks."""
         self.harness.upgrade_identity()
         self.assertEqual(
             self.harness.transfer.call_args_list,
@@ -225,7 +225,7 @@ class IdentityEvidenceTests(unittest.TestCase):
 
 
 class OldBuildTests(unittest.TestCase):
-    """identity-old-build: decision 6 of backlog 88 on the lab host."""
+    """identity-old-build: an older build is accepted only while it is installed."""
 
     def run_action(self, admin, marker="0.4.1-rc.2\n42\n", retired=True, packages=None):
         """The real action, with the administrator command and sudo stubbed.
@@ -463,7 +463,7 @@ class InterruptedBuildTests(unittest.TestCase):
 
 
 class IdentityRangeTests(unittest.TestCase):
-    """The bundle step's check of app1's recorded Identity range (backlog 88)."""
+    """The bundle step's check of app1's recorded Identity range."""
 
     def check(self, requirement, version="0.4.16-rc.2"):
         code = base.shell_code(

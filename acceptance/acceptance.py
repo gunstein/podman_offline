@@ -33,7 +33,7 @@ WHOAMI_INJECTED = {
     "restored": "none: public variant and the environment's CA restored",
 }
 RENAMED_PRODUCT = "shop"
-# The build number of every release this harness builds (backlog 88), except
+# The build number of every release this harness builds, except
 # Identity's builds 41 and 42 (upgrade_identity).
 HARNESS_BUILD = 1
 
@@ -48,7 +48,7 @@ def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
 
     Each line is a release RPM of dist/delivery/ (remote.sh
     delivered_releases): <product>-<id>-<version>-<build>-<rpm version>-<build>.noarch.rpm,
-    with build the one this harness gave (backlog 88) and the RPM version the
+    with build the one this harness gave and the RPM version the
     version with "~" for "-". The step prints that listing alone: every
     other nonempty line, and a component listed twice, is an error, never
     skipped.
@@ -426,7 +426,7 @@ class Run:
         version = version or self.meta["bundles_built"][bundle]
         release = f"{self.product}-{bundle}-{version}-{build}"
         self.ssh("PROD", "mkdir -p " + shlex.quote(base))
-        # Demo provisioning is not in product bundles (backlog 25, F10).
+        # Demo provisioning is not in product bundles.
         self.command(
             SCP
             + [
@@ -446,7 +446,7 @@ class Run:
         self.command(
             SCP + [probe, self.host("PROD") + ":" + base + "/prepare_host_test.py.gz"]
         )
-        # Backlog 69: the release RPM of this bundle, built on DEV, in its own
+        # The release RPM of this bundle, built on DEV, in its own
         # delivery directory, and the tools RPM of the same tree.
         self.guest("DEV", "release-rpm", version, bundle=bundle, build=build)
         # RPM Version spells a prerelease with ~; Release is the build.
@@ -705,7 +705,7 @@ class Run:
         )
 
     def upgrade_identity(self):
-        """Backlog 88: Identity builds 41 and 42 of the installed version.
+        """Identity builds 41 and 42 of the installed version.
 
         The baseline Identity is build 1 of a version the build gave with
         --version (the bundle step). Builds 41 and 42 of that same version
@@ -923,7 +923,7 @@ class Run:
         commit; it also bundles after dev up, so its PROD checks prove that
         dev state stays out of the bundle. After the plain dev run it starts
         dev again from a copy without Git, application sources or component
-        versions (backlogs 90, 99), reusing the same images, smoke tests and
+        versions, reusing the same images, smoke tests and
         seed check. The other scenarios build only
         what PROD and the later DEV steps use: the images, the smoke-test
         venv and the registry fixture.
@@ -944,13 +944,13 @@ class Run:
                 "dev-up",
                 "venv",
                 "dev-e2e",
-                # Backlog 81: the explicit dev seeding command.
+                # The explicit dev seeding command.
                 "dev-seed",
-                # Backlog 100: refusals of an inconsistent dev state.
+                # Refusals of an inconsistent dev state.
                 "dev-state",
                 "registry-test",
                 "dev-down",
-                # Backlog 90: dev without component versions (backlog 99).
+                # Dev without component versions.
                 "versionless-generate",
                 "versionless-dev-up",
                 "versionless-dev-e2e",
@@ -1030,7 +1030,7 @@ class Run:
         self.step("07-check", lambda: self.guest("PROD", "check"))
         self.step("07-database-auth", lambda: self.guest("PROD", "database-auth"))
         if not self.help_only:
-            # app2's database password is a MOUNTS secret file (backlog 82).
+            # app2's database password is a MOUNTS secret file.
             self.step(
                 "07-password-guard",
                 lambda: self.guest("PROD", "password-guard", bundle="app2"),
@@ -1149,7 +1149,7 @@ class Run:
         self.step(
             "09-markers-redeploy", lambda: self.guest("DEV", "renamed-markers-check")
         )
-        # A newer inventory release without route and client removes both (item 21).
+        # A newer inventory release without route and client removes both.
         self.step(
             "10-inventory-drop-registrations",
             self.inventory_without_registrations,
@@ -1197,7 +1197,7 @@ class Run:
         """Copy the RPMs built on DEV through the controller into PROD's delivery.
 
         dist/delivery/ is what ./build-bundle.sh wrote for its components and
-        the supplier delivers (backlog 85); an upgrade built outside the checkout's
+        the supplier delivers; an upgrade built outside the checkout's
         catalog is delivered from dist/release-<bundle>-<version>/ (the
         release-rpm action). Never dist/rpm/: it keeps every RPM ever built
         and their .bundle.sha256 records.
@@ -1273,7 +1273,7 @@ class Run:
     def execute_whoami(self):
         """Install the .NET/TypeScript demo app3 offline and check its conversion risks.
 
-        Backlog 71: a focused scenario outside the fixed matrix. PROD gets only
+        A focused scenario outside the fixed matrix. PROD gets only
         platform, identity and app3. The checks cover sign-in through Duende,
         the trust chain's subPath files in the running backend, a session kept
         across a restart and a reboot (Data Protection keys), the certificate
@@ -1299,7 +1299,7 @@ class Run:
             "06-prepare-host",
             lambda: self.guest("PROD", "prepare-host", bundle="platform"),
         )
-        # Backlog 85: the demo's environment file, placed on the target, decides
+        # The demo's environment file, placed on the target, decides
         # app3's registration; every install below deploys with it.
         self.step("06-environment-file", self.transfer_whoami_environment)
         self.step(
@@ -1373,7 +1373,7 @@ class Run:
         self.meta["whoami_injected"] = WHOAMI_INJECTED["restored"]
         self.step("10-whoami-restored-e2e", lambda: self.guest("DEV", "whoami-e2e"))
         self.step("10-check-restored", lambda: self.guest("PROD", "check"))
-        # Backlog 85 on the target, app3 being Identity's API through the file:
+        # Target environments, app3 being Identity's API through the file:
         # an install without the environment, invalid records, another secret
         # line for the same version, and a pending app3 with a changed file.
         for name in ("plain", "records", "rotate", "pending"):
@@ -1388,7 +1388,7 @@ class Run:
                     "10-environment-" + name + "-e2e",
                     lambda: self.guest("DEV", "whoami-e2e"),
                 )
-        # Backlogs 86 and 87: an exported variable and escaped text in app3's
+        # An exported variable and escaped text in app3's
         # overrides, through the running container.
         self.step(
             "10-variables",
@@ -1534,12 +1534,12 @@ def main():
     parser.add_argument(
         "--whoami",
         action="store_true",
-        help="Install platform, identity and the .NET/TypeScript app3 and check backlog 71",
+        help="Install platform, identity and the .NET/TypeScript app3 and check them offline",
     )
     parser.add_argument(
         "--rpm-manual",
         action="store_true",
-        help="Run the production manual's commands for the RPM delivery (backlog 69 WP6)",
+        help="Run the production manual's commands for the RPM delivery",
     )
     parser.add_argument(
         "--strict-fapolicyd",

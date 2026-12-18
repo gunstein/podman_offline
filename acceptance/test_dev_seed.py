@@ -1,4 +1,4 @@
-"""The normal scenario's dev-seed step (backlog 81) without lab access.
+"""The normal scenario's dev-seed step without lab access.
 
 The step runs against a stand-in seed-db.sh and podman that act on what the
 step actually sends: the stand-in seed-db.sh runs the SQL file's statements
@@ -97,7 +97,7 @@ else:
 
 class DevSeedStepTests(unittest.TestCase):
     def run_step(self, fault="", rows="", action="dev-seed"):
-        """Run the step; only the tree it must run in has seed-db.sh (backlog 90)."""
+        """Run the step; only the tree it must run in has seed-db.sh."""
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         tree = "versionless" if action.startswith("versionless-") else "src"
         for path, text in (

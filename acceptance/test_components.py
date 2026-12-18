@@ -115,7 +115,7 @@ class ComponentHarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "components/app1").mkdir(parents=True)
-            # A comment and the version line, as the demo's (backlog 99).
+            # A comment and the version line, as the demo's.
             app1 = source / "components/app1/component.yaml"
             app1.write_text("# app1\nversion: '0.2.0'\n")
             # bundle.build stands in: app1's RPM (a tar of its tree) and its
@@ -270,7 +270,7 @@ class ComponentHarnessTests(unittest.TestCase):
         self.assertEqual(actions[-1], "help-siblings-after")
         self.harness.persistent_state.assert_called_once_with("after")
         build = base.shell_code(REMOTE, action="help-upgrade-bundle")
-        # The ordinary component-only build (backlog 88).
+        # The ordinary component-only build.
         self.assertIn(
             "bundle.build([kind], build=build, versions={kind: version})", build
         )
@@ -369,7 +369,7 @@ class ComponentHarnessTests(unittest.TestCase):
         self.harness.guest("PROD", "install", bundle="app2")
         header = self.harness.ssh.call_args.args[1].splitlines()[0]
         # The product name under test follows the bundle; then the build
-        # numbers (backlog 88): none given for the release, old build 1.
+        # numbers: none given for the release, old build 1.
         self.assertTrue(header.endswith(" app2 myproduct '' 1"), header)
 
 
@@ -641,7 +641,7 @@ class ComponentObservationTests(unittest.TestCase):
             for path in files:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("fixture")
-            # Backlog 69: the delivered RPM's inventory is the expectation;
+            # The delivered RPM's inventory is the expectation;
             # its deployment/ files must be trusted through rpmdb.
             deliveries = home / "deliveries"
             rpm = (

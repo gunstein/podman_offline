@@ -1,11 +1,11 @@
-"""The lab's release builders on the real product, with only git, Podman and rpmbuild stubbed (backlog 78).
+"""The lab's release builders on the real product, with only git, Podman and rpmbuild stubbed.
 
 The help, identity and platform upgrade builders in remote.sh (HELP_BUILD) edit
 a checkout of the product, commit the change and build one bundle with the
-ordinary component-only build (--build, --version; backlog 88), whose RPM
-joins the checkout's dist/rpm/ (backlog 95.3). They never
-change a manifest: help and identity tag their image @@COMPONENT_VERSION@@
-(backlog 63). These tests run that code on a
+ordinary component-only build (--build, --version), whose RPM
+joins the checkout's dist/rpm/. They never
+change a manifest: help and identity tag their image @@COMPONENT_VERSION@@.
+These tests run that code on a
 copy of the files Git tracks, so a builder that no longer fits the product's
 manifests, catalog or bundle format fails here instead of in the lab.
 """
@@ -162,7 +162,7 @@ class ReleaseBuilderTests(unittest.TestCase):
     def test_help_and_identity_builders_tag_the_new_image_and_build_one_bundle(self):
         for kind, build, image, marker in (
             ("help", "1", "localhost/demo-help:", "<p>help-release-9.9.9</p>"),
-            # Backlog 88: each Identity build serves its own payload.
+            # Each Identity build serves its own payload.
             (
                 "identity",
                 "41",
@@ -261,10 +261,10 @@ class ExpectedImageTests(unittest.TestCase):
 
 
 class ReleaseRpmDeliveryTests(unittest.TestCase):
-    """release-rpm: an upgrade's own delivery directory, not dist/rpm (backlog 85).
+    """release-rpm: an upgrade's own delivery directory, not dist/rpm.
 
-    The build put the release RPM and the tree's tools RPM into dist/rpm/
-    (backlog 95.3), beside earlier RPMs and their records; the step copies
+    The build put the release RPM and the tree's tools RPM into dist/rpm/,
+    beside earlier RPMs and their records; the step copies
     exactly those two.
     """
 

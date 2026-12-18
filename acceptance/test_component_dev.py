@@ -178,7 +178,7 @@ class ComponentDevHarnessTests(unittest.TestCase):
         """After the app1 upgrade with its target environment, only its override passes.
 
         The expectation and the environment file's value are the same
-        scenario input, written out in the upgrade step (backlog 85).
+        scenario input, written out in the upgrade step.
         """
         layer = "environment-lab"
         upgrade = shell_code(REMOTE, action="upgrade")

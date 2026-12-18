@@ -1,4 +1,4 @@
-"""The opt-in --whoami scenario (backlog 71) without lab access."""
+"""The opt-in --whoami scenario without lab access."""
 
 import ast
 import contextlib
@@ -112,7 +112,7 @@ class WhoamiScenarioTests(ScenarioFixture):
             if call.args[:2] == ("PROD", "install")
         ]
         self.assertEqual(installs, ["platform", "identity", "app3"])
-        # Backlog 85: neutral bundles; the environment file is placed on PROD
+        # Neutral bundles; the environment file is placed on PROD
         # after the host is prepared and before the first install.
         dev = [
             call.args[1]
@@ -154,14 +154,14 @@ class WhoamiScenarioTests(ScenarioFixture):
             "10-whoami-restore",
             "10-whoami-restored-e2e",
             "10-check-restored",
-            # Backlog 85: the four target-environment cases, then a check.
+            # The four target-environment cases, then a check.
             "10-environment-plain",
             "10-environment-records",
             "10-environment-rotate",
             "10-environment-rotate-e2e",
             "10-environment-pending",
             "10-environment-pending-e2e",
-            # Backlogs 86 and 87: a variable and escaped text in app3's overrides.
+            # A variable and escaped text in app3's overrides.
             "10-variables",
             "10-variables-e2e",
             # The same through a MOUNTS file of a newer app3.
@@ -211,7 +211,7 @@ class WhoamiScenarioTests(ScenarioFixture):
 
 
 class EnvironmentStepTests(unittest.TestCase):
-    """Backlog 85's lab steps: their Python parts, run as the guest runs them."""
+    """The target-environment lab steps: their Python parts, run as the guest runs them."""
 
     def run_python(self, heredoc, *arguments):
         return subprocess.run(
@@ -859,7 +859,7 @@ class WhoamiSessionTests(unittest.TestCase):
 
 
 class ChainMountCheckTests(unittest.TestCase):
-    """whoami-chain-mounts: the CA files' content and read-only mounts (backlogs 70, 80)."""
+    """whoami-chain-mounts: the CA files' content and read-only mounts."""
 
     def check(self, writable_root=False, other_ca=False):
         """Run the check's in-account script with podman answering from a fixture."""

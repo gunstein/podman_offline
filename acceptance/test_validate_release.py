@@ -1,4 +1,4 @@
-"""The lab requires ./deploy.sh validate to pass before every install (backlog 23)."""
+"""The lab requires ./deploy.sh validate to pass before every install."""
 
 import subprocess
 import unittest
