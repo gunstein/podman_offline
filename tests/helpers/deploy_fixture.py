@@ -21,7 +21,7 @@ def document(kind, name, **values):
     return result
 
 
-# Dev prepare's one read-only snapshot of the user's pods (backlog 100).
+# Dev prepare's one read-only snapshot of the user's pods.
 POD_LISTING = ["podman", "pod", "ps", "--format", "json"]
 
 
@@ -56,10 +56,10 @@ class DeployFixture(unittest.TestCase):
             )
         self.stack.enter_context(mock.patch.object(layout, "check_user_manager"))
         self.process = self.stack.enter_context(mock.patch.object(subprocess, "run"))
-        # Dev prepare lists the user's pods first (backlog 100): none here.
+        # Dev prepare lists the user's pods first: none here.
         # Every other command gets return_value, as a test may set it.
         self.process.side_effect = no_pods
-        # Containers report healthy unless a test says otherwise (backlog 34).
+        # Containers report healthy unless a test says otherwise.
         self.container_state = self.stack.enter_context(
             mock.patch.object(
                 health, "container_state", return_value=("running", "healthy")

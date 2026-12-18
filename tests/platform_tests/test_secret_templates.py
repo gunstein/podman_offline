@@ -628,7 +628,7 @@ class ConfigMapTemplateTests(DeployFixture):
                     }
                 ]
             self.write("manifests/pod.yaml", yaml.safe_dump(current))
-            # A setting is never an image value (backlog 63): only
+            # A setting is never an image value: only
             # config/images.yaml variables may stand in an image.
             pattern = (
                 "@@HOST@@, which is not in config/images.yaml"

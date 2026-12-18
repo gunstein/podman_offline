@@ -1,4 +1,4 @@
-"""Database preflight on the effective manifest (backlog item 21, section 1 and F2).
+"""Database preflight on the effective manifest.
 
 The volume, Secret and password path may come from config placeholders; Podman
 must be asked about the configured volume, never a literal @@NAME@@. Password
@@ -110,7 +110,7 @@ class ConfiguredDatabaseTests(ProductFixture):
 
 
 class UnsupportedPasswordSettingTests(ProductFixture):
-    """F2: other password forms would skip the guard; refuse them before writes."""
+    """Other password forms would skip the guard; refuse them before writes."""
 
     def test_other_password_settings_are_refused(self):
         for group in ("containers", "initContainers"):
@@ -206,7 +206,7 @@ class DataDirectoryDetectionTests(ProductFixture):
 
 
 def mounted_orders():
-    """orders with its password mounted as one file through MOUNTS (backlog 82).
+    """orders with its password mounted as one file through MOUNTS.
 
     The manifest keeps POSTGRES_PASSWORD_FILE and the data PVC; the password
     Secret's volume and mount are gone and come from MOUNTS instead.
@@ -314,7 +314,7 @@ class MountedPasswordTests(ProductFixture):
 
 
 def environment_orders(value="/run/secrets/database/password"):
-    """mounted_orders with POSTGRES_PASSWORD_FILE under ENVIRONMENT (backlog 83)."""
+    """mounted_orders with POSTGRES_PASSWORD_FILE under ENVIRONMENT."""
     product = mounted_orders()
     orders = product["orders"]
     db = orders["manifests"][1]["spec"]["containers"][0]

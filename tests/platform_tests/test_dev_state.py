@@ -1,4 +1,4 @@
-"""Backlog 100: dev prepare compares live pods with the previous build/install.yaml.
+"""Dev prepare compares live pods with the previous build/install.yaml.
 
 A renamed product (generic component IDs, product name "shop") and recorded
 Podman calls: `podman pod ps --format json` answers from self.pods. Every
@@ -117,7 +117,7 @@ class DevStateTests(ProductFixture):
         self.pods["orders-web"] = ["shop"]
         self.refused("is missing, but Podman still has pods orders-web (network shop)")
 
-    # 100.1: a missing or unusable previous file.
+    # A missing or unusable previous file.
 
     def test_missing_file_with_pods_on_the_network_is_refused(self):
         self.prepared()
@@ -134,7 +134,7 @@ class DevStateTests(ProductFixture):
         self.refused(
             "is missing, but Podman still has pods someone-else (network shop)"
         )
-        # A pod with a name the new file uses, on any network (D3).
+        # A pod with a name the new file uses, on any network.
         self.pods = {"orders-web": ["other"]}
         self.refused("is missing, but Podman still has pods orders-web (network other)")
 
@@ -294,7 +294,7 @@ class DevStateTests(ProductFixture):
         )
         self.assertEqual(dev_state.live_pods(), {})
 
-    # 100.2: changed or conflicting pods with a usable previous file.
+    # Changed or conflicting pods with a usable previous file.
 
     def test_a_removed_component_with_a_live_pod_is_refused(self):
         self.prepared()
@@ -351,7 +351,7 @@ class DevStateTests(ProductFixture):
                 self.refused(f"Pods {shown} from the previous")
 
     def test_a_live_name_the_previous_file_does_not_list_is_refused(self):
-        """D3: --replace would remove it; this checkout cannot claim it."""
+        """--replace would remove it; this checkout cannot claim it."""
         self.prepared()
         self.running(*PODS)
         self.product["manual"]["manifests"].append(
@@ -372,7 +372,7 @@ class DevStateTests(ProductFixture):
 
     def test_two_checkouts_of_one_product(self):
         """Another checkout's pods with other names on the shared network pass;
-        identical names and files are indistinguishable from a repeat (gap 6)."""
+        identical names and files are indistinguishable from a repeat."""
         self.prepared()
         self.pods = {"orders-web": ["shop"], "inventory-web": ["shop"]}
         self.prepared()
@@ -383,7 +383,7 @@ class DevStateTests(ProductFixture):
         }
         self.prepared()
 
-    # Order against the database guard and the file guard (93.1).
+    # Order against the database guard and the component file recheck.
 
     def test_state_refusal_comes_before_the_database_refusal(self):
         self.prepared()

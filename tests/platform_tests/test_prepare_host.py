@@ -524,7 +524,7 @@ class HostFapolicydTests(unittest.TestCase):
 
 
 class HostAuditTests(unittest.TestCase):
-    """prepare-host.sh records its start and result with logger (backlog 74)."""
+    """prepare-host.sh records its start and result with logger."""
 
     def run_audit(self, body):
         script = (

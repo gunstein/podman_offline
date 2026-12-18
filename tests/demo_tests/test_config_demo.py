@@ -63,7 +63,7 @@ class DemoConfigTests(ConfigFixture):
                             if "path" in source and not source["path"].startswith("../")
                         )
                 # Private files live under credentials/; app3's public CA chain
-                # uses backlog 70's documented cert/ directory.
+                # uses the documented cert/ directory.
                 self.assertTrue(
                     all(
                         path.startswith("credentials/") or path == "cert"

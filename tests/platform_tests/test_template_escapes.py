@@ -1,4 +1,4 @@
-"""@@@@ is a literal @@ in every template, read once (backlog 87).
+"""@@@@ is a literal @@ in every template, read once.
 
 Expected outputs are written out here. Each test that checks an escaped
 output also shows that reading that output again as a template would change

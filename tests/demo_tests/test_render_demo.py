@@ -83,8 +83,8 @@ class DemoRenderTests(DeployFixture):
         kinds = [doc["kind"] for doc in docs]
         self.assertEqual(kinds.count("Pod"), 9)
         # app3's API secret and recipe and app1's report password with the
-        # MOUNTS file Secret built from it. Identity's registration Secret (72)
-        # exists only in environments with app3's lines (backlog 85).
+        # MOUNTS file Secret built from it. Identity's API registration Secret
+        # exists only in environments with app3's lines.
         self.assertEqual(kinds.count("Secret"), 15)
         sql = next(
             doc for doc in docs if doc["metadata"]["name"] == "app1-seed-database-files"
@@ -95,7 +95,7 @@ class DemoRenderTests(DeployFixture):
         self.assertNotIn("@@", text)
         self.assertEqual(kinds.count("PersistentVolumeClaim"), 8)
         self.assertEqual(kinds.count("ConfigMap"), 7)
-        # app2's database gets POSTGRES_PASSWORD_FILE from ENVIRONMENT (backlog 83).
+        # app2's database gets POSTGRES_PASSWORD_FILE from ENVIRONMENT.
         db_env = next(doc for doc in docs if doc["metadata"]["name"] == "app2-db-env")
         self.assertEqual(
             db_env["data"], {"POSTGRES_PASSWORD_FILE": "/run/secrets/database/password"}

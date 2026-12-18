@@ -1,4 +1,4 @@
-"""Release RPMs built by ./build-bundle.sh with rpmbuild (backlog 69 WP1, 95.3).
+"""Release RPMs built by ./build-bundle.sh with rpmbuild.
 
 Skipped where rpmbuild is not installed. Only Podman is stubbed; rpmbuild and
 rpm run for real, and the erase guard is executed from the built package.
@@ -89,11 +89,11 @@ class ReleaseRpmTests(ProductFixture):
         self.assertIn(root + "/components/worker/files/notes.txt", paths)
         self.assertIn(root + "/images/images.tar", paths)
         self.assertIn(root + "/worker_version.txt", paths)
-        # rpm -V verifies the installed files (backlog 95 decision 3).
+        # rpm -V verifies the installed files.
         self.assertNotIn(root + "/checksums.sha256", paths)
 
     def test_a_declared_image_and_an_external_version_ship_resolved(self):
-        """Backlog 97: no component.yaml in the RPM; its version is the variable's value."""
+        """No component.yaml in the RPM; its version is the variable's value."""
         worker = self.source / "components/worker"
         (worker / "component.yaml").write_text(
             "images:\n  WORKER_IMAGE: team/worker:@@COMPONENT_VERSION@@\n"
@@ -119,7 +119,7 @@ class ReleaseRpmTests(ProductFixture):
         self.assertEqual(rpm_query(rpm, "--queryformat", "%{VERSION}"), "2.0.0~rc.1")
 
     def test_two_builds_of_a_prerelease_are_two_packages(self):
-        """Backlog 88: the build in Name, Release and tree; Version with "~"."""
+        """The build in Name, Release and tree; Version with "~"."""
         versions = {"worker": "1.2.1-rc.2"}
         (rpm_41,) = self.build(41, versions)
         (rpm_42,) = self.build(42, versions)
@@ -197,8 +197,7 @@ class ReleaseRpmTests(ProductFixture):
         """The same content is reused; other content under one build is refused."""
         (rpm,) = self.build(built_at="2026-12-14T10:00:00")
         before = rpm.read_bytes()
-        # A retry after an interruption: another build time, the same build
-        # (backlog 95 decision 2).
+        # A retry after an interruption: another build time, the same build.
         self.assertEqual(self.build(built_at="2026-12-14T11:30:00"), [rpm])
         self.assertEqual(rpm.read_bytes(), before)
         self.assertEqual(self.delivered(), sorted([rpm.name, self.tools_rpm_name()]))

@@ -1,4 +1,4 @@
-"""The .NET/TypeScript whoami demo (app3, backlog 71): credentials and source contracts."""
+"""The .NET/TypeScript whoami demo (app3): credentials and source contracts."""
 
 import json
 import re
@@ -99,7 +99,7 @@ class WhoamiCredentialTests(CertificateFixture):
         self.assertEqual(snapshots[0], snapshots[1])
 
     def test_demo_credentials_report_a_refusal_without_a_traceback(self):
-        """Backlog 86 gap: a missing variable is ERROR: <message>, nothing issued.
+        """A missing variable is ERROR: <message>, nothing issued.
 
         The dev settings lookup raises the product's own refusal, as it does
         for an unexported @@$NAME@@; the rest of the script is real.
@@ -142,7 +142,7 @@ class WhoamiSourceTests(unittest.TestCase):
             client["certificate"], files["app3-client"][0]["path"] + "/client.crt"
         )
         self.assertEqual(files["app3-ingress-trust-chain"], [{"path": "cert"}])
-        # The trust chain's two files, mounted unchanged from their Secret (backlog 80).
+        # The trust chain's two files, mounted unchanged from their Secret.
         self.assertEqual(
             defaults["MOUNTS"]["backend"],
             {
@@ -204,11 +204,11 @@ class WhoamiSourceTests(unittest.TestCase):
         self.assertIn("proxy_set_header X-Forwarded-Proto https;", route)
 
     def test_api_registration_matches_identity_and_the_backend(self):
-        """Backlog 77: app3 declares its secret; both sides name it, nothing else."""
+        """app3 declares its secret; both sides name it, nothing else."""
         backend_env = yaml.safe_load((COMPONENT / "config.defaults.yaml").read_text())[
             "ENVIRONMENT"
         ]["backend"]
-        # app3 is an optional API (backlog 85): the demo's target environment
+        # app3 is an optional API: the demo's target environment
         # file (copied to state/whoami.yaml on the target) and dev's overrides
         # hold the same Identity lines.
         with tempfile.TemporaryDirectory() as state:

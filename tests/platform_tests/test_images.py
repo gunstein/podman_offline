@@ -25,7 +25,7 @@ class ImageHelperTests(ImageHelperFixture):
         )
 
     def test_helpers_need_no_version_file_unless_an_image_uses_it(self):
-        """Backlog 89: the same Podman commands with and without a version."""
+        """The same Podman commands with and without a version."""
         self.manifest(["registry.example.test/app:2", "localhost/demo-postgres:17"])
         expected = [
             ["pull", "--policy=always", "docker.io/library/postgres:17"],

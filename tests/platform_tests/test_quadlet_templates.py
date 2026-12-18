@@ -1,4 +1,4 @@
-"""Quadlet-only names, early refusal and relocated offline lifecycle (item 59)."""
+"""Quadlet-only names, early refusal and relocated offline lifecycle."""
 
 import shutil
 from unittest import mock
@@ -15,7 +15,7 @@ INVALID = (
     "@@UNIT_NAME",
     "@@PRODUCT NAME@@",
     "@@UNIT_NAME@@@@",
-    # @@@@ is a literal @@ (backlog 87); six @ are an escape and a stray @@.
+    # @@@@ is a literal @@; six @ are an escape and a stray @@.
     "@@@@@@",
     "{name}",
     "{product}",

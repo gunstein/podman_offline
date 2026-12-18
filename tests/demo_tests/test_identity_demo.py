@@ -25,7 +25,7 @@ class DemoIdentityTests(ComponentFixture):
         self.assertNotIn("VOLUME_FILES", platform)
         self.assertNotIn("VOLUME_FILES", identity)
         self.assertEqual(DEMO["platform"]["accepts"], {"routes": "platform-routes"})
-        # app3 is an optional API (backlog 85): the common catalog has no API
+        # app3 is an optional API: the common catalog has no API
         # registration; config/whoami.yaml adds it (test_whoami_demo).
         self.assertEqual(DEMO["identity"]["accepts"], {"clients": "identity-clients"})
         self.assertEqual(identity["DB_HOST"], "identity-postgres")

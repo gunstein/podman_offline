@@ -1,6 +1,6 @@
 """Manifest validation runs before secret generation, output and host commands.
 
-Backlog item 21, section 4: on every path (install, dev prepare) a manifest
+On every path (install, dev prepare) a manifest
 error that can be decided from declarations must leave no generated secret,
 import archive, YAML or Podman call behind.
 """
@@ -114,7 +114,7 @@ class ProductValidationOrderTests(ProductFixture):
 
     def test_lifecycle_commands_query_the_user_manager_of_the_selected_root(self):
         # The root service_user selects is the one production_environment
-        # checks the user manager for; install passes it on (backlog 93.3).
+        # checks the user manager for; install passes it on.
         releases = self.build_and_unpack()
         shutil.rmtree(self.source)
         self.provide_credentials(RENAMED, common.STATE)
@@ -303,7 +303,7 @@ class ImportedVolumeMessageTests(DeployFixture):
             )
 
     def test_declared_but_unmounted_imported_volume_is_refused(self):
-        """Backlog 77, R3: a Pod volume for the PVC is not enough; mount it."""
+        """A Pod volume for the PVC is not enough; mount it."""
         container = {
             "name": "web",
             "image": "localhost/app:1",

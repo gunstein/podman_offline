@@ -1,4 +1,4 @@
-"""Image references from config/images.yaml and @@COMPONENT_VERSION@@ (backlog 63).
+"""Image references from config/images.yaml and @@COMPONENT_VERSION@@.
 
 A generic two-component product with images from two registries. The expected
 images are written out here, never computed with the resolver under test.
@@ -231,7 +231,7 @@ class ImageVariableTests(ProductFixture):
                 self.refused(message, images="@@ARTIFACTORY_2@@/web:1")
 
     def test_invalid_literal_references_are_refused_by_every_reader(self):
-        """validate, dev prepare and the bundle build, before any output (95.2)."""
+        """validate, dev prepare and the bundle build, before any output."""
         for image, message in (
             ("https://registry.example.test/team/web:1", "has a URL scheme"),
             ("registry.example.test/team/web:bad tag", "not a valid reference"),
@@ -294,7 +294,7 @@ class ImageVariableTests(ProductFixture):
         self.assertIn("value: hello", (common.BUILD / "install.yaml").read_text())
 
     def test_component_version_needs_a_valid_version(self):
-        """Backlogs 89 and 99: read where used, refused naming what needs it."""
+        """Read where used, refused naming what needs it."""
         declarations = self.source / "components/web/component.yaml"
         declarations.unlink()
         message = self.refused(

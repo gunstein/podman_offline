@@ -1,6 +1,6 @@
 """./deploy.sh validate: every component's first finding, with no writes or commands.
 
-Backlog item 23. The command reuses the lifecycle's validation (effective
+The command reuses the lifecycle's validation (effective
 documents, PostgreSQL layout, staging, install_checks), so prepare and install
 cannot disagree with it.
 """
@@ -323,7 +323,7 @@ class BundleAgreementTests(ProductFixture):
         self.assertFalse((common.STATE / "orders/credentials/database").exists())
 
     def test_existing_volume_keeps_the_restore_message_on_install(self):
-        """F1: install asks Podman first; validate names both remedies without it."""
+        """install asks Podman first; validate names both remedies without it."""
         self.edit_config(
             lambda c: c["SECRET_FILES"]["orders-database-password"][0].pop("generate")
         )

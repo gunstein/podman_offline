@@ -104,9 +104,8 @@ class ReleaseDocumentTests(BundleFixture):
                     self.assertIn(resolved, shipped)
 
 
-# Backlog 99: the demo's versions moved from components/<id>/VERSION into
-# component.yaml. Written out from the last build before the move (feeaedd),
-# never computed with the resolver under test.
+# The demo's expected ranges and images, written out by hand from a known
+# build, never computed with the resolver under test.
 PLATFORM_RANGE = {"min": "0.4.14", "before": "0.5.0"}
 IDENTITY_RANGE = {"min": "0.4.15", "before": "0.5.0"}
 TODO_IMAGES = [

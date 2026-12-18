@@ -1,4 +1,4 @@
-"""deploy.sh's argparse command line (backlog 73) and operator messages (backlog 74)."""
+"""deploy.sh's argparse command line and operator messages."""
 
 import contextlib
 import copy
@@ -138,14 +138,14 @@ class ParserTests(DeployFixture):
                     "[--verbose]"
                 )
             )
-            # Bundles are environment-neutral (backlog 85): no --environment.
+            # Bundles are environment-neutral: no --environment.
             build_1 = ["--build", "1"]
             for refused in (
                 ["--verb"] + build_1,
                 ["--verbose", "--verbose"] + build_1,
                 ["--", "app1"] + build_1,
                 ["--environment", "prod1"] + build_1,
-                # Backlog 88: the build number is always given, once.
+                # The build number is always given, once.
                 ["app1"],
                 build_1 + ["--build=2"],
                 build_1 + ["--git-hash", "a", "--git-hash", "b"],
@@ -177,7 +177,7 @@ class ParserTests(DeployFixture):
         self.assertIn("PASS: ./build-bundle.sh completed", self.stdout.getvalue())
 
     def test_deploy_environment_option(self):
-        """install, validate and init-config take --environment once (backlog 85)."""
+        """install, validate and init-config take --environment once."""
         for line, expected in (
             (["install", "--environment", "prod1"], "prod1"),
             (["validate", "--environment=prod1"], "prod1"),

@@ -1,4 +1,4 @@
-"""A fully renamed product works through declarations alone (backlog item 20)."""
+"""A fully renamed product works through declarations alone."""
 
 import json
 import shutil
@@ -58,7 +58,7 @@ class RenamedProductTests(RenamedFixture):
         # Public settings are inherited from the declared gateway, as in production.
         orders = yaml.safe_load((dev / "orders/config.yaml").read_text())
         self.assertEqual(orders["PUBLIC_ORIGIN"], "https://shop.test:9443")
-        # Backlog 77: every component except the gateway takes them, manual too.
+        # Every component except the gateway takes them, manual too.
         self.assertEqual(
             yaml.safe_load((dev / "manual/config.yaml").read_text())["PUBLIC_ORIGIN"],
             "https://shop.test:9443",

@@ -1,4 +1,4 @@
-"""ENVIRONMENT overrides in dev and on the target (backlogs 84 and 85).
+"""ENVIRONMENT overrides in dev and on the target.
 
 config/dev.yaml's reserved overrides block, or a target environment file
 /var/lib/<product>/state/<environment>.yaml applied at deployment
@@ -357,7 +357,7 @@ class TargetEnvironmentTests(OverrideFixture):
             environment.read_defaults(bundled)["main"]["Logging__Level"], "Information"
         )
         # Without an environment the release's declarations would silently
-        # replace prod2's overrides: refused before any change (backlog 85).
+        # replace prod2's overrides: refused before any change.
         before = self.state_bytes()
         with self.assertRaisesRegex(
             common.DeployError,

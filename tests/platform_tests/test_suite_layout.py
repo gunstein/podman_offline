@@ -40,7 +40,7 @@ class SuiteLayoutTests(unittest.TestCase):
             for name in ("VERSION", "PLATFORM_VERSION", "IDENTITY_VERSION"):
                 self.assertFalse((target / name).exists())
             for component in (target / "components").iterdir():
-                # Backlog 99: the version is in component.yaml, never VERSION.
+                # The version is in component.yaml, never VERSION.
                 self.assertTrue((component / "component.yaml").is_file())
                 self.assertFalse((component / "VERSION").exists())
             self.assertFalse((target / "tests/demo_tests").exists())

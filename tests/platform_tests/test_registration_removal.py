@@ -1,4 +1,4 @@
-"""A release that drops its route or client removes it (backlog item 21, section 3).
+"""A release that drops its route or client removes it.
 
 The incoming release is authoritative for its own registrations only. The
 owner work is recorded before the deletion, so a retry in a fresh process

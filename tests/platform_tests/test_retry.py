@@ -113,7 +113,7 @@ class RetryTests(RetryFixture):
                     self.assert_finished(self.attempt(), ["app1"] + expected)
 
     def test_unhealthy_owner_stays_pending_and_the_retry_finishes(self):
-        """An active but unhealthy owner is not acknowledged (backlog 34)."""
+        """An active but unhealthy owner is not acknowledged."""
         for owner, expected in (
             ("identity", ["identity", "platform"]),
             ("platform", ["platform"]),

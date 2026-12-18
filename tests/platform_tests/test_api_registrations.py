@@ -1,4 +1,4 @@
-"""API secrets (backlogs 72 and 77): the API's own declared secret, named on both sides.
+"""API secrets: the API's own declared secret, named on both sides.
 
 A product with none of the demo names: accounts is identity and receives
 ApiResources__<n>__ApiSecrets__0__Value from the platform-rendered Secret

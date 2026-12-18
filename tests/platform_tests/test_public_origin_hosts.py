@@ -1,4 +1,4 @@
-"""Host /etc/hosts entries stay out of the containers (backlog 76).
+"""Host /etc/hosts entries stay out of the containers.
 
 A host that maps the public host name to loopback must not hand that line to
 the containers: they resolve the name to the proxy in the product network.

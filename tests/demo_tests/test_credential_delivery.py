@@ -154,11 +154,11 @@ class CredentialDeliveryTests(DeployFixture):
         manifest = rendering.load_yaml_all(
             REPO / "components/identity/manifests/50-identity.yaml"
         )[0]
-        # API secrets arrive only in the platform-rendered registration Secret
-        # (backlogs 72 and 77): Identity's ENVIRONMENT line names app3's own secret,
+        # API secrets arrive only in the platform-rendered registration Secret:
+        # Identity's ENVIRONMENT line names app3's own secret,
         # the platform adds envFrom; its own config and manifest declare none.
         self.assertNotIn("envFrom", manifest["spec"]["containers"][0])
-        # app3 is an optional API (backlog 85): its line is in the environments
+        # app3 is an optional API: its line is in the environments
         # that include app3 and in dev's overrides, not in Identity's own file.
         line = (
             "ApiResources__0__ApiSecrets__0__Value: '@@secret:app3-api-secret/value@@'"

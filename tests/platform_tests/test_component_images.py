@@ -1,4 +1,4 @@
-"""A component's version and named images in component.yaml, and overrides (backlogs 97.2, 99).
+"""A component's version and named images in component.yaml, and overrides.
 
 A generic two-component product: web declares its version and its own
 images (one following the component's version, one with its own tag) next
@@ -128,7 +128,7 @@ class ComponentImageTests(ProductFixture):
         )
 
     def test_the_version_alone_declares_no_images(self):
-        """Backlog 99: version and images are independent keys of one file."""
+        """Version and images are independent keys of one file."""
         self.declarations.write_text("version: '1.4.0'\n")
         self.refused(
             "image uses @@WEB_IMAGE@@, which is not in config/images.yaml or "

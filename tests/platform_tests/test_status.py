@@ -489,7 +489,7 @@ class StatusLifecycleTests(ProductFixture):
         self.report(True, version="1.0.1", recorded="1.0.1")
 
     def test_a_new_build_of_the_same_version_is_installed_after_an_interruption(self):
-        """Backlog 88: build 2 of 1.0.0 replaces build 1; build 1 is then a downgrade.
+        """Build 2 of 1.0.0 replaces build 1; build 1 is then a downgrade.
 
         The attempt stops after build 2's descriptor is recorded and before its
         completion marker: completed build 1, recorded build 2, incomplete.
