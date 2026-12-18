@@ -180,6 +180,7 @@ class InitSecretHarnessTests(unittest.TestCase):
             self.assertIn(
                 ["podman", "kube", "down", str(Path(directory) / "private.yaml")], calls
             )
+            self.assertIn(["podman", "network", "rm", "fixture"], calls)
             for suffix in probe.SECRET_SUFFIXES:
                 self.assertIn(["podman", "volume", "rm", "fixture" + suffix], calls)
             self.assertFalse(any("-a" in call or "--all" in call for call in calls))
@@ -195,9 +196,13 @@ class InitSecretHarnessTests(unittest.TestCase):
                 f"sys.path[:0] = [{str(tests.parent)!r}, {str(tests)!r}]\n"
                 "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
             )
+            # dev prepare lists live pods (backlog 100); kube play below
+            # records the directly played pod and its networks here.
+            pods = root / "pods.json"
+            pods.write_text("[]")
             stub.write_text(
                 prelude + "if sys.argv[1:3] == ['pod', 'ps']:\n"
-                "    print('[]')  # dev prepare's pod listing: none (backlog 100)\n"
+                f"    print(Path({str(pods)!r}).read_text())\n"
                 "if sys.argv[1] == 'save':\n"
                 "    write_image_archive(Path(sys.argv[sys.argv.index('-o') + 1]),\n"
                 "                        {image: image for image in sys.argv[5:]})\n"
@@ -260,6 +265,18 @@ class InitSecretHarnessTests(unittest.TestCase):
                         "value"
                     ]
                     observed.append((value, active["nonce"]))
+                    if arguments[0] == "podman":
+                        # Without --network, Podman uses its default network.
+                        network = (
+                            arguments[arguments.index("--network") + 1]
+                            if "--network" in arguments
+                            else "podman"
+                        )
+                        pods.write_text(
+                            json.dumps([{"Name": name + "-job", "Networks": [network]}])
+                        )
+                if arguments[:3] == ["podman", "kube", "down"]:
+                    pods.write_text("[]")
                     if arguments[0] == "systemctl":
                         self.assertFalse(list(root.glob("init-probe-*/source")))
                         self.assertTrue(
@@ -311,6 +328,18 @@ class InitSecretHarnessTests(unittest.TestCase):
             self.assertFalse(list(root.glob("init-probe-*")))
             self.assertFalse(list(root.glob(".config/containers/systemd/*.kube")))
             self.assertEqual(calls[-1][:2], ["podman", "untag"])
+            # The probe's alias is localhost/<name>:probe.
+            (alias,) = [c[3] for c in calls if c[:2] == ["podman", "tag"]]
+            name = alias[len("localhost/") : -len(":probe")]
+            self.assertLess(
+                calls.index(["podman", "network", "create", name]),
+                next(
+                    i
+                    for i, c in enumerate(calls)
+                    if c[:3] == ["podman", "kube", "play"]
+                ),
+            )
+            self.assertIn(["podman", "network", "rm", name], calls)
 
     def test_render_errors_withhold_private_subprocess_diagnostics(self):
         with (

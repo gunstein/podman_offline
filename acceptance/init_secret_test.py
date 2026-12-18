@@ -266,6 +266,13 @@ def cleanup(unit, manifest, name, unit_started, played):
             command(["systemctl", "--user", "daemon-reload"])
         except (RuntimeError, OSError, subprocess.TimeoutExpired):
             failures.append(True)
+    # The probe's own product network; pods are gone after the steps above.
+    try:
+        exists = command(["podman", "network", "exists", name], allowed=(0, 1))
+        if exists.returncode == 0:
+            command(["podman", "network", "rm", name])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        failures.append(True)
     # kube down can leave Secret-backed volumes behind. Never enumerate/remove
     # unrelated volumes or secrets. All four IDs belong to this UUID fixture.
     for suffix in SECRET_SUFFIXES:
@@ -321,6 +328,9 @@ def run(probe_image=None):
             unit.parent.mkdir(parents=True, exist_ok=True)
             played = unit_started = False
             try:
+                # Like ./dev/dev.sh up: the dev pod runs on the product network.
+                # dev prepare refuses a previous pod on any other network.
+                command(["podman", "network", "create", name])
                 for index in range(2):
                     host = "dev-" + str(index) + ".invalid"
                     private_yaml(source / "config/dev.yaml", {"HOST": host})
@@ -334,7 +344,10 @@ def run(probe_image=None):
                         nonce,
                     )
                     played = True
-                    command(["podman", "kube", "play", "--replace", str(manifest)])
+                    command(
+                        ["podman", "kube", "play", "--replace", "--network", name,
+                         str(manifest)]
+                    )  # fmt: skip
                     verify(name, nonce)
                     if dev_password.read_bytes() != retained:
                         raise ProbeFailure("Secret probe changed retained dev password")

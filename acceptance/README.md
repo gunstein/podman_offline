@@ -303,7 +303,9 @@ this checkout's `deploy.sh prepare` renders the probe's product as expected.
 The normal `database-runtime` and renamed-product dev flows now run
 `init_secret_test.py`: real product rendering, an exited `always` init process,
 ordinary-container control, direct kube replacement and relocated-release Quadlet
-rerender/restart. Assertions require fresh execution and the exact nonempty value;
+rerender/restart. Like `./dev/dev.sh up`, the direct dev play uses the probe's own
+product network, so the second `deploy.sh prepare` accepts the previous pod
+(backlog 100). Assertions require fresh execution and the exact nonempty value;
 a healthy main container cannot hide a failed or skipped init. No database or
 private organisation image is required. See [the offline scenario and safe
 operator diagnostic procedure](RESULTS.md). Normal and renamed lab runs at
