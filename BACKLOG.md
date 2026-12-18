@@ -56,7 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 100. Detect an inconsistent Podman development state before startup
 
-Status: **implemented; real Podman verification outstanding** (requested
+Status: **implemented and verified on the lab** (full matrix CLEAN PASS on
+`3af785a`, 2026-12-18, [RESULTS](acceptance/RESULTS.md); requested
 by the product owner, 2026-12-17; decisions [below](#item-100-decisions-product-owner-2026-12-17);
 code map against `main` at `8ec5301`, the merge of item 99). Labels:
 *exists* (code on `8ec5301`), *reported* (the offline incident below, not
@@ -100,9 +101,13 @@ in any message.
   every refusal compares the whole source tree, absence included, and the
   call log), the updated prepare doubles, and the harness step
   `03-dev-state` (`acceptance/remote.sh`, `acceptance/test_dev_state.py`).
-- **Outstanding:** gap 5 on the lab's Podman (the listing above, stopped,
-  no-infra and multi-network pods) and the real lab plan below; no
-  `acceptance/RESULTS.md` row exists for this item yet.
+- **Lab (2026-12-18):** all ten runs of the matrix on `3af785a` were
+  CLEAN PASS; `03-dev-state` passed on Podman 5.8.2 and parsed the real
+  listing for running pods and a pod without infra. The first attempt,
+  `normal-96b938f`, failed in the lab probe `init_secret_test.py`, which
+  played its dev pod on the default network; `3af785a` plays it on the
+  probe's product network. Gap 5 is partly open: a pod on several networks
+  and a stopped pod in the real listing have product tests only.
 
 ### Background: the reported incident
 
