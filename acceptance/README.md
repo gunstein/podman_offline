@@ -90,6 +90,31 @@ stand-ins that run the step's actual SQL as one transaction and answer its
 actual query, with one wrong behaviour at a time, and requires each to fail
 it without the marker reaching the step's output.
 
+`03-dev-state` (normal, backlog 100) runs while the plain dev run is up. It
+moves `build/install.yaml` aside (same file system): `./dev/dev.sh up` and
+`./deploy.sh prepare` each refuse, naming `app1-postgres` on `myproduct`,
+and `./dev/dev.sh down` refuses without calling Podman. With the file back,
+`help` is removed from `bundles.yaml`: up refuses, naming `help-web`. Then
+a second help Pod `help-state` is added in `90-dev-state.yaml` while a pod of
+that name exists (`podman pod create --infra=false`): up refuses rather than
+replace it. Each refusal must exit 1 with exactly one `ERROR:` line on
+stderr holding the expected text and nothing on stdout, and leave pod IDs,
+names, status and networks (sorted: Podman lists them in no fixed order),
+container IDs, states and start times, volume and Secret names and the
+whole of `build/` (types, modes and checksums) unchanged; each inspection,
+and each step that sorts or joins its output, is checked on its own, so a
+failed one fails the step. `down` runs with a
+recording `podman` first on `PATH`, and any call fails the step. An exit
+trap puts the original file back (also over one a faulty refusal wrote),
+restores `bundles.yaml` and the manifest and removes only the pod the step
+created; the step ends with an ordinary `./dev/dev.sh up`. `test_dev_state.py`
+runs the step against stand-in commands that list networks in a changing
+order and requires a refused command that succeeds, a refusal that changes
+or creates state, a second line, output on stdout, another text, a replaced
+foreign pod, a failed inspection or network normalization (`paste`) or a
+Podman call from `down` each to fail
+it, and the checkout to be restored after a failure.
+
 After `03-dev-down`, the normal scenario starts dev again from a copy
 without component versions (backlogs 90 and 99), as the offline copy of the
 project runs it: prebuilt images, no Git and no application sources.
@@ -278,7 +303,9 @@ this checkout's `deploy.sh prepare` renders the probe's product as expected.
 The normal `database-runtime` and renamed-product dev flows now run
 `init_secret_test.py`: real product rendering, an exited `always` init process,
 ordinary-container control, direct kube replacement and relocated-release Quadlet
-rerender/restart. Assertions require fresh execution and the exact nonempty value;
+rerender/restart. Like `./dev/dev.sh up`, the direct dev play uses the probe's own
+product network, so the second `deploy.sh prepare` accepts the previous pod
+(backlog 100). Assertions require fresh execution and the exact nonempty value;
 a healthy main container cannot hide a failed or skipped init. No database or
 private organisation image is required. See [the offline scenario and safe
 operator diagnostic procedure](RESULTS.md). Normal and renamed lab runs at

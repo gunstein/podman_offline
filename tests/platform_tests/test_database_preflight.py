@@ -75,7 +75,12 @@ class ConfiguredDatabaseTests(ProductFixture):
                 return subprocess.CompletedProcess(arguments, 125, b"", b"private")
             return self.host_command(arguments, **kwargs)
 
-        for side_effect in (failing, OSError("no podman")):
+        def missing(arguments, **kwargs):
+            if list(arguments)[:3] == ["podman", "volume", "exists"]:
+                raise OSError("no podman")
+            return self.host_command(arguments, **kwargs)
+
+        for side_effect in (failing, missing):
             with self.subTest(side_effect=side_effect):
                 self.process.side_effect = side_effect
                 with self.assertRaisesRegex(

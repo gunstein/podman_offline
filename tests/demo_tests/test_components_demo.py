@@ -148,4 +148,4 @@ class DemoComponentTests(ComponentFixture):
             if doc.get("kind") == "Pod" and doc["metadata"]["name"] == "platform-proxy"
         )
         self.assertEqual(proxy["spec"]["hostname"], "example.test")
-        self.process.assert_not_called()
+        self.assert_only_pod_listing()

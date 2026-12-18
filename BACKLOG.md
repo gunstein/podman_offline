@@ -393,12 +393,58 @@ soon.
 
 ## 100. Detect an inconsistent Podman development state before startup
 
-Status: **proposed, not decided; no implementation** (requested by the
-product owner, 2026-12-17; code map against `main` at `8ec5301`, the merge
-of item 99). Labels: *exists* (code on `8ec5301`), *reported* (the offline
-incident below, not reproduced) and *proposed* (this analysis). Independent
-of [item 55](#55-add-an-explicit-component-scoped-dev-reset): this item
+Status: **implemented and verified on the lab** (full matrix CLEAN PASS on
+`3af785a`, 2026-12-18, [RESULTS](acceptance/RESULTS.md); requested
+by the product owner, 2026-12-17; decisions [below](#item-100-decisions-product-owner-2026-12-17);
+code map against `main` at `8ec5301`, the merge of item 99). Labels:
+*exists* (code on `8ec5301`), *reported* (the offline incident below, not
+reproduced) and *proposed* (this analysis, now implemented as described in
+[Implementation](#item-100-implementation-2026-12-17)). Independent of
+[item 55](#55-add-an-explicit-component-scoped-dev-reset): this item
 detects and explains, item 55 deletes on request.
+
+#### Item 100 decisions (product owner, 2026-12-17)
+
+The recommended options were accepted: **D1** refuse before writes; **D2**
+both parts together, implemented against the documented Podman 5.x JSON
+listing, with the gap 5 probe recorded as outstanding instead of a
+precondition (no Podman in the implementing environment); **D3** refuse a
+live pod whose name is new and not in the usable old list, on any network;
+**D4** a recovery message for `dev/dev.sh down` without the file; **D5**
+credential location stays outside item 100; **D6** no `podman pod rm -f`
+in any message.
+
+#### Item 100 implementation (2026-12-17)
+
+- `deployment/dev_state.py` (`check`, `previous_pods`, `live_pods`,
+  `conflict`), called by `deploy.prepare_components` between
+  `check_dev_declarations` (every component's declarations, no host command)
+  and `check_dev_databases`; then `render.check_component_file_sources`
+  for every component before the first write (93.1).
+  `deploy.check_dev_components` (declarations, then databases) stays the
+  preflight of `dev/demo-credentials.sh` and the renamed harness.
+- One `podman pod ps --format json`. The Podman 5.8.2 source
+  (`cmd/podman/pods/ps.go`, `pkg/domain/entities/types/pods.go`,
+  `pkg/domain/infra/abi/pods.go`) prints a JSON list (`[]` when empty)
+  of all pods, running or stopped, with `Name` and `Networks` (the infra
+  container's networks, `[]` without infra, in no fixed order). `null` is
+  read as no networks; a missing key, or a pod or network name outside
+  Podman's `NameRegex` (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`, shared by pods and
+  networks), is a malformed answer.
+- The README section is "Recovering the dev state" (not "Recovering from
+  a deleted build directory"): the same steps recover from a changed pod
+  set or product name.
+- Tests: `tests/platform_tests/test_dev_state.py` (renamed product "shop";
+  every refusal compares the whole source tree, absence included, and the
+  call log), the updated prepare doubles, and the harness step
+  `03-dev-state` (`acceptance/remote.sh`, `acceptance/test_dev_state.py`).
+- **Lab (2026-12-18):** all ten runs of the matrix on `3af785a` were
+  CLEAN PASS; `03-dev-state` passed on Podman 5.8.2 and parsed the real
+  listing for running pods and a pod without infra. The first attempt,
+  `normal-96b938f`, failed in the lab probe `init_secret_test.py`, which
+  played its dev pod on the default network; `3af785a` plays it on the
+  probe's product network. Gap 5 is partly open: a pod on several networks
+  and a stopped pod in the real listing have product tests only.
 
 ### Background: the reported incident
 
@@ -755,6 +801,9 @@ Reassess if a second inspection is required. The main regression risks
 are preflight ordering, shared demo provisioning and unsafe recovery advice.
 
 ### Decisions for the product owner
+
+Decided on 2026-12-17: the recommended options, see
+[Item 100 decisions](#item-100-decisions-product-owner-2026-12-17).
 
 - **D1:** refuse detected conflicts before writes (recommended) or warn.
 - **D2:** together if the probe confirms a simple common query, otherwise

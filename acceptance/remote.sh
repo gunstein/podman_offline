@@ -1481,6 +1481,102 @@ dev-seed|versionless-dev-seed)
     [[ $(dev_credentials) == "$credentials_before" ]] || { echo 'FAIL: seeding changed a credential'; exit 1; }
     echo 'PASS: seed-db inserted once, repeated safely, rolled back a failure by line only; containers and credentials unchanged'
     ;;
+dev-state)
+    # Backlog 100 with the running dev installation: a lost build/install.yaml,
+    # a pod no longer prepared and a foreign pod with a name prepare would use
+    # are refused by up and prepare before anything changes; down without the
+    # file calls no Podman. Pods, containers (by start time), volumes, Secrets
+    # and build/ are compared around each refusal; a failed inspection fails
+    # the step.
+    cd "$src"
+    install=build/install.yaml
+    saved="$base/dev-state-install.yaml"
+    extra=components/help/manifests/90-dev-state.yaml
+    foreign=''
+    # Restored also when a check fails, so the step can run again; only what
+    # this step made is removed.
+    restore_dev_state() {
+        # The original wins over a file a faulty refusal may have written.
+        if [[ -e $saved ]]; then mv -f "$saved" "$install"; fi
+        if [[ -e $base/dev-state-bundles.yaml ]]; then mv "$base/dev-state-bundles.yaml" bundles.yaml; fi
+        rm -f "$extra"
+        if [[ -n $foreign ]]; then podman pod rm "$foreign" >/dev/null; foreign=''; fi
+    }
+    trap restore_dev_state EXIT
+    # Each inspection is checked on its own: in a command substitution a
+    # failed one would otherwise be hidden by the next.
+    dev_state() {
+        local pods containers volumes secrets tree sums id name status networks sorted rows=''
+        pods=$(podman pod ps --format '{{.Id}} {{.Name}} {{.Status}} {{.Networks}}') || return 1
+        containers=$(podman ps --all --format '{{.ID}} {{.Names}} {{.State}} {{.StartedAt}}') || return 1
+        volumes=$(podman volume ls --format '{{.Name}}') || return 1
+        secrets=$(podman secret ls --format '{{.ID}} {{.Name}}') || return 1
+        tree=$(find build -printf '%p %y %m\n') || return 1
+        sums=$(find build -type f -print0 | sort -z | xargs -0 sha256sum) || return 1
+        # Podman lists a pod's networks in no fixed order. Every step that
+        # shapes the output is checked too: a failed sort or paste would
+        # otherwise leave the same short output before and after.
+        while read -r id name status networks; do
+            [[ -n $id ]] || continue
+            sorted=$(tr , '\n' <<< "$networks" | sort | paste -sd , -) || return 1
+            rows+="$id $name $status $sorted"$'\n'
+        done <<< "$pods"
+        printf '%s' "$rows" | sort || return 1
+        printf '%s\n' "$containers" | sort || return 1
+        printf '%s\n' "$volumes" | sort || return 1
+        printf '%s\n' "$secrets" | sort || return 1
+        printf '%s\n' "$tree" | sort || return 1
+        printf '%s\n' "$sums"
+    }
+    expect_state_refusal() {
+        local expected=$1 before after status=0 output
+        shift
+        before=$(dev_state) || { echo 'FAIL: cannot inspect pods, containers, volumes, Secrets or build/ before the command'; exit 1; }
+        # The ERROR line goes to stderr; stdout must stay empty.
+        output=$("$@" 2>&1 >"$base/dev-state-stdout") || status=$?
+        printf '%s\n' "$output"
+        [[ $status == 1 ]] || { echo "FAIL: $* exited $status, not 1"; exit 1; }
+        [[ ! -s $base/dev-state-stdout ]] || { echo "FAIL: $* printed on stdout"; exit 1; }
+        [[ $(grep -c '' <<< "$output") == 1 && $output == 'ERROR: '* ]] \
+            || { echo "FAIL: $* did not print exactly one ERROR line on stderr"; exit 1; }
+        [[ $output == *"$expected"* ]] || { echo "FAIL: $* does not say: $expected"; exit 1; }
+        after=$(dev_state) || { echo 'FAIL: cannot inspect pods, containers, volumes, Secrets or build/ after the command'; exit 1; }
+        [[ $after == "$before" ]] || { echo "FAIL: the refused $* changed pods, containers, volumes, Secrets or build/"; exit 1; }
+    }
+    mv "$install" "$saved"
+    for command in './dev/dev.sh up' './deploy.sh prepare'; do
+        # shellcheck disable=SC2086 # the command's words
+        expect_state_refusal "$install is missing, but Podman still has pods app1-postgres (network myproduct)" $command
+    done
+    # down runs with a recording podman first on PATH: any call fails the step.
+    no_podman="$base/dev-state-no-podman"
+    mkdir -p "$no_podman"
+    rm -f "$no_podman/calls"
+    printf '#!/bin/sh\necho "podman $*" >> "%s"\nexit 1\n' "$no_podman/calls" > "$no_podman/podman"
+    chmod 755 "$no_podman/podman"
+    expect_state_refusal 'build/install.yaml is missing, so down cannot tell which pods to stop' \
+        env PATH="$no_podman:$PATH" ./dev/dev.sh down
+    if [[ -e $no_podman/calls ]]; then echo "FAIL: down without the file called $(head -n 1 "$no_podman/calls")"; exit 1; fi
+    mv "$saved" "$install"
+    echo 'PASS: up and prepare refused a lost build/install.yaml, down without it called no Podman; nothing changed'
+    cp -p bundles.yaml "$base/dev-state-bundles.yaml"
+    sed -i 's/^components: \[platform, identity, app1, app2, app3, help\]$/components: [platform, identity, app1, app2, app3]/' bundles.yaml
+    grep -q '^components: \[platform, identity, app1, app2, app3\]$' bundles.yaml
+    expect_state_refusal 'Pods help-web (network myproduct) from the previous' ./dev/dev.sh up
+    mv "$base/dev-state-bundles.yaml" bundles.yaml
+    echo 'PASS: up refused help-web, which the new catalog no longer prepares; nothing changed'
+    # A second help Pod whose name a foreign pod already holds (decision D3).
+    sed -e 's/^  name: help-web$/  name: help-state/' -e 's/^  - name: web$/  - name: state/' \
+        components/help/manifests/70-help.yaml > "$extra"
+    grep -q '^  name: help-state$' "$extra"
+    foreign=$(podman pod create --infra=false --name help-state)
+    # The comparison includes pod IDs: a replaced foreign pod fails it.
+    expect_state_refusal 'Pods help-state (network none) already exist but' ./dev/dev.sh up
+    restore_dev_state
+    trap - EXIT
+    ./dev/dev.sh up
+    echo 'PASS: up refused to replace a foreign pod with a name it prepares; after restoring, up succeeds'
+    ;;
 dev-down) cd "$src"; ./dev/dev.sh down;;
 dev-whoami-e2e|versionless-dev-whoami-e2e)
     cd "$dev_tree"

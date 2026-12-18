@@ -73,13 +73,14 @@ def run_step(action, work, env=None, path=None):
 
 
 # A podman stand-in for versionless-version-variable and -image-override: it
-# records its calls, has no volumes, and "runs" the help and Identity images
+# records its calls, has no volumes or pods, and "runs" the help and Identity images
 # that build/install.yaml names. FAULT=oldimage: the earlier ones; stopped:
 # not running; lost: only the 97.x lab tags exist; storage: image exists
 # fails (125) for a lab tag.
 VARIABLE_PODMAN = (
     'echo "$*" >> "$W/podman-calls"\n'
     'case "$1" in\n'
+    "  pod) echo '[]';;\n"
     "  volume) [[ $2 != exists ]];;\n"
     "  image)\n"
     "    [[ $FAULT != storage || $3 != *:97.* ]] || exit 125\n"
@@ -296,6 +297,8 @@ class VersionlessCopyTests(unittest.TestCase):
         executable(farm / "python3", f'exec "{sys.executable}" "$@"\n')
         executable(
             farm / "podman",
+            # No volumes; no pods for dev prepare's listing (backlog 100).
+            '[[ "$1 $2" != "pod ps" ]] || { echo "[]"; exit 0; }\n'
             '[[ "$1 $2" != "volume exists" ]]\n',
         )
         self.assertIsNone(shutil.which("git", path=str(farm)))

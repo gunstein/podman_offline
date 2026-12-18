@@ -1,6 +1,7 @@
 """The environment update probe's verdict, without Podman (environment_update_test)."""
 
 import copy
+import os
 import unittest
 
 import environment_update_test as probe
@@ -104,10 +105,16 @@ class ProductTests(unittest.TestCase):
                 },
             )
             probe.write_dev_overrides(source, "envup-local")
+            # Podman stands in for dev prepare's pod listing: none (backlog 100).
+            shim = Path(directory) / "bin"
+            shim.mkdir()
+            (shim / "podman").write_text('#!/bin/sh\necho "[]"\n')
+            (shim / "podman").chmod(0o755)
             subprocess.run(
                 [str(source / "deploy.sh"), "prepare"],
                 check=True,
                 stdout=subprocess.DEVNULL,
+                env=dict(os.environ, PATH=f"{shim}{os.pathsep}{os.environ['PATH']}"),
             )
             data = {
                 doc["metadata"]["name"]: doc["data"]

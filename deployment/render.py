@@ -1650,8 +1650,8 @@ def effective_documents(
     effective_config.
     """
     # Checked again although validate_component_config checked both: a
-    # component file can disappear after that (during an earlier component's
-    # database query), and this is the last check before dev prepare writes.
+    # component file can disappear after that. Dev prepare checks once more
+    # after its host queries, just before its first write (backlog 93.1).
     # The ENVIRONMENT and MOUNTS recipes were added after that validation.
     check_component_file_sources(config, component)
     check_templates(config, path, component)

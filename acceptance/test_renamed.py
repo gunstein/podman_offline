@@ -511,11 +511,14 @@ class GeneratorTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("openssl"), "OpenSSL is required")
     def test_generated_tree_prepares_with_moved_demo_credentials(self):
-        """Run the real prepare in the generated tree with Podman reporting no volumes."""
+        """Run the real prepare in the generated tree with Podman reporting no volumes or pods."""
         work = self.target.parent
         shim = work / "bin"
         shim.mkdir()
-        (shim / "podman").write_text("#!/bin/sh\nexit 1\n")
+        # No volumes, and no pods for dev prepare's listing (backlog 100).
+        (shim / "podman").write_text(
+            '#!/bin/sh\n[ "$1 $2" = "pod ps" ] && echo "[]" && exit 0\nexit 1\n'
+        )
         (shim / "podman").chmod(0o755)
         env = dict(os.environ, PATH=str(shim) + os.pathsep + os.environ["PATH"])
         dev = self.target / "build/dev"

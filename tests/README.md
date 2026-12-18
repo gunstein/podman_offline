@@ -105,7 +105,9 @@ catalogs, renamed/minimal products, bundles and signatures, credential retention
 ENVIRONMENT and MOUNTS, environment overrides in dev and on the target
 (`test_environment_overrides.py`, backlogs 84 and 85), target environments and
 deliveries (`test_environment_components.py`; the runtime command's
-`--environment` in `test_runtime.py`), source/key validation, database preflight, installed
+`--environment` in `test_runtime.py`), source/key validation, database preflight, the
+dev state check against live pods (`test_dev_state.py`, backlog 100; Podman
+answers through the fixtures' recorded `podman pod ps`), installed
 status, scoped install/uninstall and fresh-process retry. Backlog 69's RPM
 delivery has `test_rpms.py` and `test_admin.py` (real `rpmbuild`/`rpm -qp` with a
 fake host; skipped without `rpmbuild`) and `test_runtime.py` (the runtime
