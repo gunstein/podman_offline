@@ -105,12 +105,16 @@ for comments, without refactoring code.
 
 Searched: every tracked file except Markdown, for `backlog N`, `Backlog N`,
 `backlogs N and M`, `backlog item N`, `item(s) N`, `WPn`, `#NN`, a bare
-`(95.2)` and the related forms listed under *History references other than
-backlog numbers*. Hits in product code, demo and configuration, and every
+`(95.2)`, internal finding and decision labels (`F2:`, `D1`) and the
+related forms listed under *History references other than backlog
+numbers*. Hits in product code, demo and configuration, and every
 hit outside a comment or docstring, were reviewed one by one; comment hits
 in tests and the harness were reviewed by pattern and sample.
 
-Backlog references (`backlog N`, `item N`, `WPn`, bare `(9x.y)`):
+Backlog references (`backlog N`, `item N`, `WPn`, bare `(9x.y)`), as
+search results: a line-based search counts each match on a line. One
+comment can hold several references, and one comment can hold both a
+backlog number and a decision number.
 
 | Area | Files | References |
 | --- | ---: | ---: |
@@ -120,6 +124,11 @@ Backlog references (`backlog N`, `item N`, `WPn`, bare `(9x.y)`):
 | Acceptance harness (`acceptance/`) | 24 | 169 |
 | **Total** | **98** | **317** |
 
+Two more references are split across a line break
+(`acceptance/remote.sh` lines 68–69 and `acceptance/renamed_product.py`
+lines 217–218), so the harness has 171 and the total is 319. The
+implementation search must also find references split across lines.
+
 Most references: `acceptance/remote.sh` (65), `acceptance/acceptance.py`
 (19), `acceptance/test_removed_concepts.py` (14), `acceptance/manual_run.py`
 (10), `acceptance/test_renamed.py` (9), then `deployment/render.py`,
@@ -127,7 +136,7 @@ Most references: `acceptance/remote.sh` (65), `acceptance/acceptance.py`
 and `acceptance/test_whoami.py` (6–7 each).
 
 Product code in detail: `deployment/render.py` (6), `bundle.py` (5),
-`rpms.py` (4, see also below), `deployment/catalog.py` (3),
+`deployment/catalog.py` (4), `rpms.py` (3, see also below),
 `deployment/deploy.py` (1, `item 7`) and `dev/seed_db.py` (1, `item 81`).
 `deploy.sh`, `scripts/`, `quadlet/`, `tools/`, Containerfiles and SQL files
 have none. Demo: one comment in each `components/*/component.yaml` and in
@@ -142,9 +151,9 @@ text, not comments:
 - `acceptance/acceptance.py`: two `--help` texts (`--whoami`: "check
   backlog 71"; `--rpm-manual`: "backlog 69 WP6").
 - `acceptance/manual_run.py`: one error message ends with `(backlog 99)`.
-- `acceptance/test_removed_concepts.py`: the reasons of its forbidden-pattern
-  table (`"backlog 77: only config/dev.yaml"` and 11 more) are shown when the
-  test fails.
+- `acceptance/test_removed_concepts.py`: the replacement explanations in
+  its forbidden-pattern table (for example `"backlog 77: only
+  config/dev.yaml"`) are shown when the test fails.
 - Test docstrings are shown as test descriptions in verbose unittest output.
 - `acceptance/renamed_product.py` prints its module docstring (`backlog 71`)
   as usage text.
@@ -152,35 +161,64 @@ text, not comments:
 No product output (error messages, `--help`, logs of `deploy.sh`, `dev.sh`,
 the tools or the bundle builder) contains a backlog reference.
 
-History references other than backlog numbers (31 references in 12 files):
-`Product owner, 2026-11-10: …`, `decision 3`, `(backlog 95 decision 7)`,
-`(D4)`, `Phase 1: unsigned RPMs` and `phase 2 replaces it`. They are in
-`tools/admin.py`, `tools/runtime.py`, `rpms.py`, `deployment/deploy.py`,
-`bundle.py`, five product test files and two harness files. They point to
-the same internal history as backlog numbers. Decision 7 includes them.
+History references other than backlog numbers (about 31 search results in
+13 files; some are split across lines, for example `rpms.py` lines 32–33
+and `tools/admin.py` lines 458–459): `Product owner, 2026-11-10: …`,
+`decision 3`, `(backlog 95 decision 7)`, `(D4)`, `Phase 1: unsigned RPMs`
+and `phase 2 replaces it`. They are in `tools/admin.py`, `tools/runtime.py`,
+`rpms.py`, `deployment/deploy.py`, `bundle.py`, six product test files and
+two harness files. Internal finding and decision labels are the same kind
+of history, for example `F2:` in
+`tests/platform_tests/test_database_preflight.py` line 108, `F1:` in
+`tests/platform_tests/test_validate.py` line 326 and `Backlog 89 D1` in
+`tests/platform_tests/test_dev_versions.py` line 135. They point to the
+same internal history as backlog numbers. Decision 7 includes them.
 
 Not references (kept): the lab's fixture versions `97.1.0` and `97.2.0`
 (`acceptance/remote.sh`, `acceptance/test_versionless.py`) are image tag
 values that tests assert; `stage`, `step 8` and similar words name current
-lifecycle stages; `run-6-restorecon.log` is recorded output.
+lifecycle stages; `run-6-restorecon.log` is recorded output; linter codes
+such as `# noqa: F401` are tool directives. The file name
+`/root/wp0-rules-before.txt` in `acceptance/fapolicyd-strict.sh` (lines 7
+and 12) has a historical origin but is an operational path on the lab
+host; renaming it is a functional change and stays out of this item.
 
-Dependencies on comment text: no product test or harness check reads a
-comment or a docstring of a product or demo file. The line-based readers of
-`component.yaml` (`acceptance/manual_run.py demo_version`, the Python blocks
-in `acceptance/remote.sh`) select only `version` lines, so a changed or
-removed first comment line does not affect them.
-`acceptance/test_components.py` asserts `# app1` only in a fixture it
-writes itself. Scripts that use `__doc__` as `argparse` description have no
-backlog reference, except `renamed_product.py` above.
+Dependencies on source text: no inspected test requires the existing
+backlog wording. Some checks do read source text, and their contracts must
+hold after the rewrite:
+
+- `acceptance/test_renamed.py` (lines 149–152 and 181–184) compares copied
+  `component.yaml` files byte for byte;
+- `tests/demo_tests/test_whoami_demo.py` (lines 155–196 and 258–267) and
+  `tests/demo_tests/test_credential_delivery.py` (lines 176–187) search C#
+  sources and configuration as text;
+- `acceptance/test_removed_concepts.py` (lines 41–48) searches the harness
+  files, comments included, for removed concepts, so a rewritten comment
+  must not introduce a forbidden pattern;
+- the line-based readers of `component.yaml` (`acceptance/manual_run.py`
+  `demo_version`, the Python blocks in `acceptance/remote.sh`) select only
+  `version` lines; `acceptance/test_components.py` asserts `# app1` only in
+  a fixture it writes itself;
+- scripts that use `__doc__` as `argparse` description have no backlog
+  reference, except `renamed_product.py` above.
+
+Rerun the affected tests after the rewrite.
 
 ### Delivery content and RPM identity
 
 Comment changes are content changes for the build records:
 
 - A component release contains `deploy.sh`, `deployment/`, `scripts/`,
-  `quadlet/`, `README.md` and the component's `component.yaml`,
-  `config.defaults.yaml` and manifests. `rpms.bundle_content` hashes every
-  file. After the cleanup, rebuilding a release with an existing version and
+  `quadlet/`, `README.md`, the operator documentation, the compiled
+  `bundle.yaml` descriptor, the resolved manifests and the component's
+  `config.defaults.yaml`, `route.conf`, `client.yaml` and `files/` where
+  present (`bundle.py`). Source `component.yaml` files are not shipped
+  (`tests/platform_tests/test_component_images.py` asserts it). Manifests
+  are written again with `yaml.safe_dump_all`, so manifest comments do not
+  reach the release. `rpms.bundle_content` hashes every file, so a change
+  to a file copied into a release changes its content identity: in this
+  item `deployment/*.py` and `components/*/config.defaults.yaml`; comment
+  changes in `component.yaml` and manifests do not. After the cleanup, rebuilding a release with an existing version and
   build number is refused against an existing `dist/rpm/` record, as for any
   other change. The next delivery uses a new build number, as usual; no
   component version changes. Changed comments in `apps/*/Program.cs` give new
@@ -254,13 +292,18 @@ the backlog, commit messages and relevant project documentation.
 
 This rule applies to product code, scripts, configuration examples,
 templates, demo applications, tests and the acceptance harness.
+Technical identifiers, protocol versions, standards, external
+references and numbers that describe current behavior are allowed.
 ```
 
 In `docs/REVIEW_GUIDE.md` section 6 (understandability review), one check
-after "Comments should explain why constraints/order matter.": "New or
-changed comments and docstrings follow [AGENTS.md](../AGENTS.md) 'Source
-code comments and documentation': no backlog or task references, and the
-reason is stated in the comment itself."
+after "Comments should explain why constraints/order matter.":
+
+```markdown
+New or changed comments and docstrings follow [AGENTS.md](../AGENTS.md)
+"Source code comments and documentation": no backlog or task references,
+and the reason is stated in the comment itself.
+```
 
 Other documents: `ARCHITECTURE.md`, `tests/README.md` and
 `acceptance/README.md` need no copy of the rule. `AGENTS.md` is read before
@@ -278,10 +321,17 @@ is the concrete need to revisit this.
 - No backlog, item or work-package reference remains in a non-Markdown
   tracked file, except values that are not references (listed in the final
   report).
+- Internal decision numbers, finding numbers, implementation-phase
+  references and product owner decision dates have been removed from
+  comments, docstrings and the harness and test text of decision 8.
+- `tools/VERSION` has been raised to a new valid final version.
 - Every removed or rewritten comment either still carries its technical
   reason or only repeated the code or named a task (diff review).
-- No functional change: Python files are equivalent apart from docstrings
-  and comments, and YAML files load to the same data.
+- No functional change: Python files and Python heredocs are equivalent
+  apart from docstrings, comments and the string literals approved in
+  decision 8, and YAML files load to the same data.
+- Product output is unchanged. Only the harness and test text approved in
+  decision 8 has changed.
 - `AGENTS.md` and `docs/REVIEW_GUIDE.md` contain the rule and the review
   check.
 - Tests, lint and links pass as in the verification plan.
@@ -291,16 +341,26 @@ is the concrete need to revisit this.
 1. Search the whole repository again for remaining references (step 1's
    patterns) and review the remaining hits.
 2. Review the whole diff by hand for preserved technical explanations.
-3. Show that no function changed:
+3. Show that no function changed (one-off commands in the report, not new
+   scripts in the repository):
    - Python: for each changed `.py` file, `ast.dump` of the old and new
-     source with docstrings removed must be equal (a one-off command in the
-     report, not a new script in the repository);
+     source with docstrings removed must be equal, except for the string
+     literals approved in decision 8. List and review each such literal
+     separately; no expression, control flow, argument, regular expression
+     or product output may change;
+   - Python heredocs in shell files (in `acceptance/remote.sh` for example
+     `CONFIG_LAYERS`, `HEALTHY`, `DROP_REGISTRATIONS`, `HELP_BUILD`,
+     `PLATFORM_LIFECYCLE` and `SIBLINGS`): extract each changed heredoc, for
+     example with `shell_code` from `acceptance/test_acceptance.py`, and
+     compare its AST by the same rule;
    - YAML: `yaml.safe_load_all` of the old and new file must be equal;
    - shell, C#, TypeScript and SQL: the diff contains only comment lines,
-     and `bash -n` passes for changed shell files. Check that no removed `#`
-     was inside a string or a heredoc whose text is data.
-4. Product tests: `python3 tests/run.py all`, `--isolate` for platform and
-   the demo tests.
+     and `bash -n` passes for changed shell files. Review other heredocs and
+     multiline strings explicitly: a removed `#` inside a string or a data
+     heredoc is a data change;
+   - `tools/VERSION`: verify the required increase separately.
+4. Product tests: `python3 -B tests/run.py all` (includes the demo tests)
+   and `python3 -B tests/run.py platform --isolate`.
 5. Acceptance harness: `python3 -m unittest discover -s acceptance -p
    'test_*.py'`.
 6. Lint: `ruff check` and `ruff format --check` with no new findings
@@ -308,12 +368,15 @@ is the concrete need to revisit this.
 7. Markdown: relative links and anchors, and `git diff --check`.
 
 Lab scope (decision 9): no full matrix. When step 3 shows that every
-changed file differs only in comments and docstrings, no Podman/systemd
-behavior can change, and product and harness tests cover the text that did
-change (help and failure texts of the harness). One `normal` run is the
+changed file is equivalent by its rule (comments, docstrings and the
+reviewed decision 8 literals only, plus the separate `tools/VERSION`
+increase), no Podman/systemd behavior can change, and product and harness
+tests cover the text that did change. One `normal` run is the
 proportionate check only if step 3 cannot prove a changed file equivalent,
-in practice `acceptance/remote.sh`, which only the lab runs in full. The
-final report states which of the two applied.
+in practice `acceptance/remote.sh`, which only the lab runs in full. A
+`normal` run does not exercise code that only `--whoami` or
+`--renamed-product` runs; such code must then be checked on its own. The
+final report states which of these applied.
 
 ### Estimate and risk
 
