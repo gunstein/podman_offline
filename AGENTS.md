@@ -71,3 +71,25 @@ additions within scope.
 Do not optimize for minimum line count or minimum diff at the expense of
 clarity. Do not introduce a framework or a new review document to satisfy
 these instructions.
+
+## Source code comments and documentation
+
+Do not reference backlog items, internal task numbers, work packages,
+implementation phases, product owner decisions or their dates in
+source code comments or docstrings.
+
+Source code must be understandable without access to the project's
+backlog or development history. Explain the current behavior, the
+reason for a decision or a non-obvious constraint directly.
+
+Preserve important explanations of security, data retention,
+validation order and recovery requirements. Remove comments that
+merely repeat the code or describe completed implementation work.
+
+Keep references to backlog items and implementation history in
+the backlog, commit messages and relevant project documentation.
+
+This rule applies to product code, scripts, configuration examples,
+templates, demo applications, tests and the acceptance harness.
+Technical identifiers, protocol versions, standards, external
+references and numbers that describe current behavior are allowed.

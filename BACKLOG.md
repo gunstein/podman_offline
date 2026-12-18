@@ -56,10 +56,46 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 101. Remove backlog references from source code and keep them out
 
-Status: **decided; no implementation** (requested by the product owner,
-2026-12-18, open points decided the same day; code map
-against `main` at `67f4f7f`). This item plans the cleanup and the
-permanent rule. It changes no code, `AGENTS.md` or review guide yet.
+Status: **implemented** (requested by the product owner, 2026-12-18,
+open points decided the same day; code map against `main` at `67f4f7f`,
+implemented on `main` at `74a4d52`; see
+[Implementation](#item-101-implementation-2026-12-18)).
+
+### Item 101 implementation (2026-12-18)
+
+- **Cleanup:** on `main` at `74a4d52`, which includes item 100's code, the
+  search found 348 hits in 106 files; every hit was read in context and
+  rewritten or removed by decisions 3 and 4. A wider search also found
+  bare section numbers such as `(100.1)`, `(93.1)` and `gap 6`, a lab
+  run name in a test docstring (`acceptance/test_renamed.py`) and the
+  unexplained rule labels `R1` and `R2/R3` in the restorecon classifier of
+  `acceptance/remote.sh`; they were treated the same way. Kept, as decided:
+  `/root/wp0-rules-before.txt` in `acceptance/fapolicyd-strict.sh`, the lab
+  versions `97.1.0` and `97.2.0`, linter codes and the fixture
+  `run-6-restorecon.log` name.
+- **Program text (decision 8):** the two `--help` texts of
+  `acceptance/acceptance.py`, the error message of
+  `acceptance/manual_run.py demo_version`, the explanations in
+  `acceptance/test_removed_concepts.py`, test docstrings and the usage text
+  of `acceptance/renamed_product.py`. No product output changed.
+- **Rule:** `AGENTS.md` "Source code comments and documentation", and one
+  check in `docs/REVIEW_GUIDE.md` section 6.
+- **Tools RPM:** `tools/admin.py` and `tools/runtime.py` changed, so
+  `tools/VERSION` is `0.3.10`.
+- **Verification:** the reference search finds no hit. Every changed
+  Python file has the same AST as before with docstrings removed, except
+  `acceptance/acceptance.py`, `acceptance/manual_run.py` and
+  `acceptance/test_removed_concepts.py`, whose only other differences are
+  the decision 8 string literals listed above. The seven changed Python
+  heredocs of `acceptance/remote.sh` (`CONFIG_LAYERS`, `HEALTHY`,
+  `DROP_REGISTRATIONS`, `HELP_BUILD`, `PLATFORM_LIFECYCLE`, `LABELS`,
+  `SIBLINGS`) have equal ASTs; every other changed line of the shell, C#
+  and other non-Python files is a comment line; changed YAML files load to
+  the same data; `bash -n` passes. Product tests 866 OK (39 skipped),
+  platform `--isolate` 791 OK, acceptance harness 375 OK (1 skipped); ruff,
+  ruff format and pyright have the same findings as `main`;
+  `git diff --check` is clean. No lab run (decision 9): equivalence holds
+  for every changed file.
 
 ### Background and goal
 
