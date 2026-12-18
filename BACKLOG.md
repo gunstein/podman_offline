@@ -54,6 +54,289 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 101. Remove backlog references from source code and keep them out
+
+Status: **proposed; decisions 1–6 taken, open points below; no
+implementation** (requested by the product owner, 2026-12-18; code map
+against `main` at `67f4f7f`). This item plans the cleanup and the
+permanent rule. It changes no code, `AGENTS.md` or review guide yet.
+
+### Background and goal
+
+Over time many comments and docstrings have been written as references to
+backlog items, for example `# Backlog 97.2: a component's own named images.`
+or `"""Resolve component versions (backlog 89, 95.2 and 97.1)."""`. A
+reader must then look up the backlog to understand the code. The product
+code is also copied into a separate offline project where `BACKLOG.md` may
+not exist. Traceability of decisions already lives in the backlog and the
+Git history.
+
+Goal: a developer understands every source file without the backlog or the
+development history, and new code stays that way. This continues the
+maintainability work of
+[item 75](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)
+for comments, without refactoring code.
+
+### Product owner decisions (2026-12-18)
+
+1. Backlog references are removed from source code.
+2. The rule applies to existing and future code.
+3. Comments with useful technical information are kept and rewritten to
+   stand on their own.
+4. Comments that only repeat the code or only point to an earlier task are
+   removed when they add nothing.
+5. The rule is documented permanently for developers and AI agents.
+6. The cleanup does not change product functionality.
+
+### Current state (`main` at `67f4f7f`)
+
+Searched: every tracked file except Markdown, for `backlog N`, `Backlog N`,
+`backlogs N and M`, `backlog item N`, `item(s) N`, `WPn`, `#NN`, a bare
+`(95.2)` and the related forms listed under *History references other than
+backlog numbers*. Hits in product code, demo and configuration, and every
+hit outside a comment or docstring, were reviewed one by one; comment hits
+in tests and the harness were reviewed by pattern and sample.
+
+Backlog references (`backlog N`, `item N`, `WPn`, bare `(9x.y)`):
+
+| Area | Files | References |
+| --- | ---: | ---: |
+| Product code (`deployment/`, `bundle.py`, `rpms.py`, `dev/`) | 6 | 20 |
+| Demo and configuration (`components/`, `apps/`, `config/`, `bundles.yaml`) | 16 | 19 |
+| Product tests (`tests/`: platform 39 files, demo 9, helpers 4) | 52 | 109 |
+| Acceptance harness (`acceptance/`) | 24 | 169 |
+| **Total** | **98** | **317** |
+
+Most references: `acceptance/remote.sh` (65), `acceptance/acceptance.py`
+(19), `acceptance/test_removed_concepts.py` (14), `acceptance/manual_run.py`
+(10), `acceptance/test_renamed.py` (9), then `deployment/render.py`,
+`tests/platform_tests/test_runtime.py`, `test_admin.py`, `test_bundle.py`
+and `acceptance/test_whoami.py` (6–7 each).
+
+Product code in detail: `deployment/render.py` (6), `bundle.py` (5),
+`rpms.py` (4, see also below), `deployment/catalog.py` (3),
+`deployment/deploy.py` (1, `item 7`) and `dev/seed_db.py` (1, `item 81`).
+`deploy.sh`, `scripts/`, `quadlet/`, `tools/`, Containerfiles and SQL files
+have none. Demo: one comment in each `components/*/component.yaml` and in
+some `config.defaults.yaml` and manifests, two C# files under `apps/`
+(`Program.cs` of identity and whoami-backend), and one comment each in
+`config/dev.yaml.example`, `config/images.yaml`, `config/whoami.yaml` and
+`bundles.yaml`.
+
+Almost all hits are comments or docstrings. Exceptions that are program
+text, not comments:
+
+- `acceptance/acceptance.py`: two `--help` texts (`--whoami`: "check
+  backlog 71"; `--rpm-manual`: "backlog 69 WP6").
+- `acceptance/manual_run.py`: one error message ends with `(backlog 99)`.
+- `acceptance/test_removed_concepts.py`: the reasons of its forbidden-pattern
+  table (`"backlog 77: only config/dev.yaml"` and 11 more) are shown when the
+  test fails.
+- Test docstrings are shown as test descriptions in verbose unittest output.
+- `acceptance/renamed_product.py` prints its module docstring (`backlog 71`)
+  as usage text.
+
+No product output (error messages, `--help`, logs of `deploy.sh`, `dev.sh`,
+the tools or the bundle builder) contains a backlog reference.
+
+History references other than backlog numbers (31 references in 12 files):
+`Product owner, 2026-11-10: …`, `decision 3`, `(backlog 95 decision 7)`,
+`(D4)`, `Phase 1: unsigned RPMs` and `phase 2 replaces it`. They are in
+`tools/admin.py`, `tools/runtime.py`, `rpms.py`, `deployment/deploy.py`,
+`bundle.py`, five product test files and two harness files. They point to
+the same internal history as backlog numbers. See open point P1.
+
+Not references (kept): the lab's fixture versions `97.1.0` and `97.2.0`
+(`acceptance/remote.sh`, `acceptance/test_versionless.py`) are image tag
+values that tests assert; `stage`, `step 8` and similar words name current
+lifecycle stages; `run-6-restorecon.log` is recorded output.
+
+Dependencies on comment text: no product test or harness check reads a
+comment or a docstring of a product or demo file. The line-based readers of
+`component.yaml` (`acceptance/manual_run.py demo_version`, the Python blocks
+in `acceptance/remote.sh`) select only `version` lines, so a changed or
+removed first comment line does not affect them.
+`acceptance/test_components.py` asserts `# app1` only in a fixture it
+writes itself. Scripts that use `__doc__` as `argparse` description have no
+backlog reference, except `renamed_product.py` above.
+
+### Delivery content and RPM identity
+
+Comment changes are content changes for the build records:
+
+- A component release contains `deploy.sh`, `deployment/`, `scripts/`,
+  `quadlet/`, `README.md` and the component's `component.yaml`,
+  `config.defaults.yaml` and manifests. `rpms.bundle_content` hashes every
+  file. After the cleanup, rebuilding a release with an existing version and
+  build number is refused against an existing `dist/rpm/` record, as for any
+  other change. The next delivery uses a new build number, as usual; no
+  component version changes. Changed comments in `apps/*/Program.cs` give new
+  image layers when the image is rebuilt, which is also covered by a new
+  build number.
+- The tools RPM contains `tools/admin.py`, `tools/host.py`,
+  `tools/runtime.py`, `scripts/prepare-host.sh` and three `deployment/`
+  modules (`rpms.TOOLS_FILES`). These have no backlog numbers; only the
+  history references in `tools/admin.py` and `tools/runtime.py` touch them.
+  If P1 includes them, `tools/VERSION` must be raised (rule in `rpms.py`),
+  because `tools_content` changes.
+- `bundle.py`, `rpms.py`, `dev/`, `config/`, `bundles.yaml`, `tests/` and
+  `acceptance/` are not delivered.
+
+### Implementation plan
+
+1. Search again on the latest `main` with the patterns above, plus
+   `git grep -nIiE 'backlog|\bWP[0-9]'` on non-Markdown files, and list the
+   hits per file.
+2. Rewrite or remove per hit, following decisions 3 and 4:
+   - keep and rephrase explanations of why a check exists, why a check is
+     repeated, security limits, data retention, order between operations,
+     limits of Podman, systemd or other tools, and non-obvious assumptions;
+   - remove comments that only repeat the code or only name a task;
+   - in docstrings, describe what the function or test checks;
+   - do not replace a short reference with a history of how the code came to
+     be.
+
+   Examples:
+
+   | Before | After |
+   | --- | --- |
+   | `# Backlog 99: the version is resolved only where it is used.` | `# Resolve the version only when an image or build requires it.` |
+   | `# Backlog 93.1: check component files again.` | `# A component file may have disappeared during a database query.`<br>`# Check it again before writing any development state.` |
+   | `# Backlog 97.2: load image declarations.` above `declarations = component_declarations(component)` | the line alone, no comment |
+   | `"""Read the component version (backlog 97.1 and 99)."""` | `"""Read the component version from component.yaml."""` |
+
+3. Work in reviewable commits by area: product code, demo and configuration,
+   product tests, acceptance harness, then the rule in `AGENTS.md` and
+   `docs/REVIEW_GUIDE.md`. Do not change code, control flow, interfaces,
+   file formats, configuration models or product output (decision 6).
+4. Add the permanent rule (below) and the review-guide check.
+5. Update this item's status and the review guide's known-gap list if it
+   refers to this item.
+
+Not part of this item: Markdown documents (they may keep references where
+traceability helps; `README.md`, which ships in every release, is
+unchanged), Git history, `acceptance/RESULTS.md`, and general refactoring.
+
+### Permanent rule
+
+In `AGENTS.md`, a new section after "Simplicity is an acceptance criterion":
+
+```markdown
+## Source code comments and documentation
+
+Do not reference backlog items, internal task numbers, work packages
+or implementation phases in source code comments or docstrings.
+
+Source code must be understandable without access to the project's
+backlog or development history. Explain the current behavior, the
+reason for a decision or a non-obvious constraint directly.
+
+Preserve important explanations of security, data retention,
+validation order and recovery requirements. Remove comments that
+merely repeat the code or describe completed implementation work.
+
+Keep references to backlog items and implementation history in
+the backlog, commit messages and relevant project documentation.
+
+This rule applies to product code, scripts, configuration examples,
+templates, demo applications, tests and the acceptance harness.
+```
+
+If P1 includes product owner dates and decision numbers, the first
+paragraph names them too ("…, implementation phases, product owner
+decisions or their dates…").
+
+In `docs/REVIEW_GUIDE.md` section 6 (understandability review), one check
+after "Comments should explain why constraints/order matter.": "New or
+changed comments and docstrings follow [AGENTS.md](../AGENTS.md) 'Source
+code comments and documentation': no backlog or task references, and the
+reason is stated in the comment itself."
+
+Other documents: `ARCHITECTURE.md`, `tests/README.md` and
+`acceptance/README.md` need no copy of the rule. `AGENTS.md` is read before
+every change and the review guide is used in every review, so a third copy
+would only have to be kept in step.
+
+No linter, CI job, configuration file or check script is proposed. The
+rule is simple to apply in review, a regex check would need exceptions for
+values such as `97.1.0` and for Markdown, and a reference in a comment does
+not break the product. If references return despite the review check, that
+is the concrete need to revisit this.
+
+### Acceptance criteria
+
+- No backlog, item or work-package reference remains in a non-Markdown
+  tracked file, except values that are not references (listed in the final
+  report).
+- Every removed or rewritten comment either still carries its technical
+  reason or only repeated the code or named a task (diff review).
+- No functional change: Python files are equivalent apart from docstrings
+  and comments, and YAML files load to the same data.
+- `AGENTS.md` and `docs/REVIEW_GUIDE.md` contain the rule and the review
+  check.
+- Tests, lint and links pass as in the verification plan.
+
+### Test and verification plan
+
+1. Search the whole repository again for remaining references (step 1's
+   patterns) and review the remaining hits.
+2. Review the whole diff by hand for preserved technical explanations.
+3. Show that no function changed:
+   - Python: for each changed `.py` file, `ast.dump` of the old and new
+     source with docstrings removed must be equal (a one-off command in the
+     report, not a new script in the repository);
+   - YAML: `yaml.safe_load_all` of the old and new file must be equal;
+   - shell, C#, TypeScript and SQL: the diff contains only comment lines,
+     and `bash -n` passes for changed shell files. Check that no removed `#`
+     was inside a string or a heredoc whose text is data.
+4. Product tests: `python3 tests/run.py all`, `--isolate` for platform and
+   the demo tests.
+5. Acceptance harness: `python3 -m unittest discover -s acceptance -p
+   'test_*.py'`.
+6. Lint: `ruff check` and `ruff format --check` with no new findings
+   compared with `main`; `pyright` as before.
+7. Markdown: relative links and anchors, and `git diff --check`.
+
+Lab scope (recommendation): no full matrix. When step 3 shows that every
+changed file differs only in comments and docstrings, no Podman/systemd
+behavior can change, and product and harness tests cover the text that did
+change (help and failure texts of the harness). One `normal` run is the
+proportionate check only if step 3 cannot prove a changed file equivalent,
+in practice `acceptance/remote.sh`, which only the lab runs in full. The
+final report states which of the two applied. See P3.
+
+### Estimate and risk
+
+About 350 references in about 100 files; most are one comment line each.
+Estimate 1–2 days including review, larger for `acceptance/remote.sh` and
+the test docstrings, where each reference must be read in context.
+
+Risk: low for function, because step 3 proves equivalence mechanically.
+The main risk is losing an explanation that a reference carried
+implicitly ("why is this here?"). Mitigation: rewrite rather than delete
+when in doubt, and review the diff area by area. Secondary risk: a large
+diff that conflicts with parallel work; implement on fresh `main` and merge
+soon.
+
+### Open points for the product owner
+
+- **P1. History references other than backlog numbers.** Should
+  `Product owner, <date>`, `decision N`, `(D4)` and `Phase 1/2` also be
+  removed (31 references, 12 files)? Recommendation: yes; they need the
+  backlog to be understood in the same way. Example: `Phase 1 delivers
+  unsigned RPMs (product owner decision 2026-10-26)` becomes `The RPMs are
+  unsigned, so this is the one place that turns dnf's signature check off.`
+  Consequence: `tools/admin.py` and `tools/runtime.py` change, so
+  `tools/VERSION` is raised.
+- **P2. Program text in the harness and tests.** Should the harness
+  `--help` texts, the harness error message, the reasons in
+  `test_removed_concepts.py` and the printed docstring of
+  `renamed_product.py` also lose their references? Recommendation: yes; they
+  are not product output, and decision 6 is about the product. The texts
+  describe the current reason instead.
+- **P3. Lab scope.** Confirm the recommendation above: no lab run when step
+  3 proves equivalence for every changed file, otherwise one `normal` run.
+
 ## 100. Detect an inconsistent Podman development state before startup
 
 Status: **proposed, not decided; no implementation** (requested by the
