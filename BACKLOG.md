@@ -56,8 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 101. Remove backlog references from source code and keep them out
 
-Status: **proposed; decisions 1–6 taken, open points below; no
-implementation** (requested by the product owner, 2026-12-18; code map
+Status: **decided; no implementation** (requested by the product owner,
+2026-12-18, open points decided the same day; code map
 against `main` at `67f4f7f`). This item plans the cleanup and the
 permanent rule. It changes no code, `AGENTS.md` or review guide yet.
 
@@ -87,6 +87,19 @@ for comments, without refactoring code.
    removed when they add nothing.
 5. The rule is documented permanently for developers and AI agents.
 6. The cleanup does not change product functionality.
+7. History references other than backlog numbers (`Product owner, <date>`,
+   `decision N`, `(D4)`, `Phase 1/2`) are removed in the same way. Example:
+   `Phase 1 delivers unsigned RPMs (product owner decision 2026-10-26)`
+   becomes `The RPMs are unsigned, so this is the one place that turns
+   dnf's signature check off.` `tools/VERSION` is raised because the tools
+   RPM's files change.
+8. Program text in the harness and tests that is not product output (the
+   harness `--help` texts and error message, the reasons in
+   `test_removed_concepts.py`, test docstrings and the printed docstring of
+   `renamed_product.py`) also loses its references and states the current
+   reason instead.
+9. Lab scope: no lab run when verification step 3 proves every changed
+   file equivalent; otherwise one `normal` run. No full matrix.
 
 ### Current state (`main` at `67f4f7f`)
 
@@ -144,7 +157,7 @@ History references other than backlog numbers (31 references in 12 files):
 `(D4)`, `Phase 1: unsigned RPMs` and `phase 2 replaces it`. They are in
 `tools/admin.py`, `tools/runtime.py`, `rpms.py`, `deployment/deploy.py`,
 `bundle.py`, five product test files and two harness files. They point to
-the same internal history as backlog numbers. See open point P1.
+the same internal history as backlog numbers. Decision 7 includes them.
 
 Not references (kept): the lab's fixture versions `97.1.0` and `97.2.0`
 (`acceptance/remote.sh`, `acceptance/test_versionless.py`) are image tag
@@ -177,7 +190,7 @@ Comment changes are content changes for the build records:
   `tools/runtime.py`, `scripts/prepare-host.sh` and three `deployment/`
   modules (`rpms.TOOLS_FILES`). These have no backlog numbers; only the
   history references in `tools/admin.py` and `tools/runtime.py` touch them.
-  If P1 includes them, `tools/VERSION` must be raised (rule in `rpms.py`),
+  Decision 7 changes them, so `tools/VERSION` is raised (rule in `rpms.py`),
   because `tools_content` changes.
 - `bundle.py`, `rpms.py`, `dev/`, `config/`, `bundles.yaml`, `tests/` and
   `acceptance/` are not delivered.
@@ -224,8 +237,9 @@ In `AGENTS.md`, a new section after "Simplicity is an acceptance criterion":
 ```markdown
 ## Source code comments and documentation
 
-Do not reference backlog items, internal task numbers, work packages
-or implementation phases in source code comments or docstrings.
+Do not reference backlog items, internal task numbers, work packages,
+implementation phases, product owner decisions or their dates in
+source code comments or docstrings.
 
 Source code must be understandable without access to the project's
 backlog or development history. Explain the current behavior, the
@@ -241,10 +255,6 @@ the backlog, commit messages and relevant project documentation.
 This rule applies to product code, scripts, configuration examples,
 templates, demo applications, tests and the acceptance harness.
 ```
-
-If P1 includes product owner dates and decision numbers, the first
-paragraph names them too ("…, implementation phases, product owner
-decisions or their dates…").
 
 In `docs/REVIEW_GUIDE.md` section 6 (understandability review), one check
 after "Comments should explain why constraints/order matter.": "New or
@@ -297,13 +307,13 @@ is the concrete need to revisit this.
    compared with `main`; `pyright` as before.
 7. Markdown: relative links and anchors, and `git diff --check`.
 
-Lab scope (recommendation): no full matrix. When step 3 shows that every
+Lab scope (decision 9): no full matrix. When step 3 shows that every
 changed file differs only in comments and docstrings, no Podman/systemd
 behavior can change, and product and harness tests cover the text that did
 change (help and failure texts of the harness). One `normal` run is the
 proportionate check only if step 3 cannot prove a changed file equivalent,
 in practice `acceptance/remote.sh`, which only the lab runs in full. The
-final report states which of the two applied. See P3.
+final report states which of the two applied.
 
 ### Estimate and risk
 
@@ -317,25 +327,6 @@ implicitly ("why is this here?"). Mitigation: rewrite rather than delete
 when in doubt, and review the diff area by area. Secondary risk: a large
 diff that conflicts with parallel work; implement on fresh `main` and merge
 soon.
-
-### Open points for the product owner
-
-- **P1. History references other than backlog numbers.** Should
-  `Product owner, <date>`, `decision N`, `(D4)` and `Phase 1/2` also be
-  removed (31 references, 12 files)? Recommendation: yes; they need the
-  backlog to be understood in the same way. Example: `Phase 1 delivers
-  unsigned RPMs (product owner decision 2026-10-26)` becomes `The RPMs are
-  unsigned, so this is the one place that turns dnf's signature check off.`
-  Consequence: `tools/admin.py` and `tools/runtime.py` change, so
-  `tools/VERSION` is raised.
-- **P2. Program text in the harness and tests.** Should the harness
-  `--help` texts, the harness error message, the reasons in
-  `test_removed_concepts.py` and the printed docstring of
-  `renamed_product.py` also lose their references? Recommendation: yes; they
-  are not product output, and decision 6 is about the product. The texts
-  describe the current reason instead.
-- **P3. Lab scope.** Confirm the recommendation above: no lab run when step
-  3 proves equivalence for every changed file, otherwise one `normal` run.
 
 ## 100. Detect an inconsistent Podman development state before startup
 
