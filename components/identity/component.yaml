@@ -1,5 +1,5 @@
 # Identity's version and own image, the image overridable alone with
-# IDENTITY_IMAGE_OVERRIDE (backlogs 97.2 and 99). The manifest gives the
+# IDENTITY_IMAGE_OVERRIDE. The manifest gives the
 # registry; the tag follows the version.
 version: '0.4.15'
 

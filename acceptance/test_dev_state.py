@@ -1,4 +1,4 @@
-"""The normal scenario's dev-state step (backlog 100) without lab access.
+"""The normal scenario's dev-state step without lab access.
 
 The step runs against stand-in dev/dev.sh, deploy.sh and podman that act on
 what the step changes: the stand-ins refuse as the product does, from the

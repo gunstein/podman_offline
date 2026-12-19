@@ -1,4 +1,4 @@
-"""A fixture component's version: the version key of its component.yaml (backlog 99)."""
+"""A fixture component's version: the version key of its component.yaml."""
 
 import yaml
 

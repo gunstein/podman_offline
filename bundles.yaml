@@ -22,5 +22,5 @@
 product: myproduct
 gateway: platform
 identity: identity
-# app3 is the .NET/TypeScript demo (backlog 71), not in the fixed acceptance matrix.
+# app3 is the .NET/TypeScript demo, not in the fixed acceptance matrix.
 components: [platform, identity, app1, app2, app3, help]

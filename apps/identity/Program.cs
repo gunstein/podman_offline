@@ -62,7 +62,7 @@ var registrations = JsonSerializer.Deserialize<string[]>(File.ReadAllText("/clie
 var clients = registrations.Select(path => LoadClient(Path.Combine("/clients", path))).ToArray();
 if (clients.Select(client => client.ClientId).Distinct().Count() != clients.Length)
     throw new InvalidOperationException("Duplicate OIDC client IDs");
-// API resources (backlog 77): names and scopes from ENVIRONMENT; each secret
+// API resources: names and scopes from ENVIRONMENT; each secret
 // is the API's raw value from the platform-rendered identity-apis Secret
 // (the API's own secret, named on the ApiSecrets line). A named
 // API without a secret is not installed yet and stays inactive.

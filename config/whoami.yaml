@@ -1,4 +1,4 @@
-# The demo's target environment file with app3, the optional API (backlog 85).
+# The demo's target environment file with app3, the optional API.
 # Bundles are built without it; on the target the runtime user copies it to
 # /var/lib/<product>/state/whoami.yaml and deploys with
 #   <product> --environment whoami

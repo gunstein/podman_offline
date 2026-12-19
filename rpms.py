@@ -2,9 +2,9 @@
 
 ./build-bundle.sh assembles each release and calls this module to build its
 RPM (release_rpm), the tools RPM (tools_rpm) and dist/delivery/
-(write_delivery); there is no archive between the two (backlog 95.3).
+(write_delivery); there is no archive between the two.
 
-Phase 1: unsigned RPMs (product owner 2026-10-26 and 2026-11-01).
+The RPMs are unsigned.
 Each RPM installs one release unchanged under
 /var/lib/<product>/releases/<name>/, where the target expects its releases;
 <name> is the release's <product>-<component>-<version>-<build>.
@@ -79,8 +79,8 @@ fi
 """
 
 # rpmbuild must install the files byte for byte: no shebang rewriting,
-# bytecode, stripping or generated dependencies. The payload is zstd level 3
-# (product owner, 2026-11-08): OL9's default level 19 takes minutes for a
+# bytecode, stripping or generated dependencies. The payload is zstd level 3:
+# OL9's default level 19 takes minutes for a
 # release's image archive; level 3 builds many times faster for somewhat
 # larger files.
 HEADER = """\
@@ -270,10 +270,9 @@ def bundle_content(release, descriptor):
       deployment/, scripts/, quadlet/ and documents, which the release runs or
       ships; except bundle.yaml and images/images.tar, which follow, and the
       build time, the second line of <component>_version.txt: a retry of an
-      interrupted build has another time and is the same build (backlog 95
-      decision 2);
+      interrupted build has another time and is the same build;
     - its descriptor, with its dependency version ranges: changed ranges are
-      other content and need a new build number (backlog 95 decision 7);
+      other content and need a new build number;
     - its images: image IDs and layer digests from images.tar's manifest.json,
       so the same tag with other content is a change.
     """

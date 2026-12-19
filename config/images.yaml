@@ -1,4 +1,4 @@
-# Build-time image variables (backlog 63). Used only in the image field of
+# Build-time image variables. Used only in the image field of
 # containers and initContainers as @@NAME@@; bundles ship the resolved names.
 # @@COMPONENT_VERSION@@ is built in: the component's version (--version, else
 # the version in its component.yaml). Quote every value YAML would read as

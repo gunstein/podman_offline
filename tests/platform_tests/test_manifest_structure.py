@@ -1,4 +1,4 @@
-"""Container field placement in a minimal external-image product (backlog 62)."""
+"""Container field placement in a minimal external-image product."""
 
 import copy
 import shutil

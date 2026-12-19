@@ -243,12 +243,12 @@ def load_catalog(root, env_overrides=None):
         name: registration_files(directory, env_overrides)
         for name, directory in directories.items()
     }
-    # Backlog 97.2: an override is one environment name for the whole
+    # An override is one environment name for the whole
     # catalog, so a declared image name belongs to one component.
     owners = {}
     for name, directory in directories.items():
         # Only the file and its images are checked here; the version only
-        # where it is used (backlog 99, rendering.component_version).
+        # where it is used (rendering.component_version).
         declared = rendering.component_declarations(directory).get("images", {})
         for image in declared:
             if image in owners:
@@ -697,7 +697,7 @@ def source_descriptors(root, versions=None, selected=()):
     component; each is checked. A component needs a version only when it is
     built or is a direct dependency of a built one (its version enters the
     dependency range); without a given one, the version in its
-    components/<id>/component.yaml is read (backlog 99). Other components need none (backlog 95.2). The whole catalog is
+    components/<id>/component.yaml is read. Other components need none. The whole catalog is
     still loaded and checked (load_catalog, dependency_order). The build
     number is None here; bundle.py sets it. Dev uses load_catalog's entries
     instead.

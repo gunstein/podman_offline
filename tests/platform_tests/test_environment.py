@@ -1,4 +1,4 @@
-"""ENVIRONMENT in config.defaults.yaml: each container's environment (backlog 77)."""
+"""ENVIRONMENT in config.defaults.yaml: each container's environment."""
 
 import base64
 import copy
@@ -176,7 +176,7 @@ class EnvironmentTests(ProductFixture):
             ),
             ("empty container", replace_env({}), "ENVIRONMENT.main must hold"),
             (
-                # Allowed in ENVIRONMENT (backlog 83); the database check still
+                # Allowed in ENVIRONMENT; the database check still
                 # refuses it without a mounted Secret and data PVC.
                 "database variable without its mounts",
                 env(POSTGRES_PASSWORD_FILE="/x"),

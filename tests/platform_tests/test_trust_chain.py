@@ -1,4 +1,4 @@
-"""A backend that trusts the environment's CA through two subPath mounts (backlog 70).
+"""A backend that trusts the environment's CA through two subPath mounts.
 
 The original Kubernetes installation mounts a public CA chain from one Secret as
 two single files in /etc/ssl/certs. The same declaration must validate and

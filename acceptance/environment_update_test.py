@@ -4,7 +4,7 @@
 The developer's flow, with the real command both times and nothing reset in
 between: ./dev/dev.sh up; add a variable to the component's
 config.defaults.yaml and override one regular-container and one
-init-container variable in config/dev.yaml's overrides block (backlog 84);
+init-container variable in config/dev.yaml's overrides block;
 ./dev/dev.sh up again. Uses a disposable one-component product (unique name,
 existing local image); only its own pod, volumes, network and image alias are
 removed afterwards. Prints only the test variables' names and fixed

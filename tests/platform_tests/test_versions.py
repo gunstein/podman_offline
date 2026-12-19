@@ -1,4 +1,4 @@
-"""One order of component deliveries for both Python parsers and RPM (backlog 88).
+"""One order of component deliveries for both Python parsers and RPM.
 
 deployment.catalog (releases, build side and target) and tools/host.py (the
 tools RPM, which does not ship catalog.py) each parse versions. The same

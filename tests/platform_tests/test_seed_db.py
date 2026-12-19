@@ -1,4 +1,4 @@
-"""dev/seed-db.sh: SQL in one component's running dev database (backlog 81).
+"""dev/seed-db.sh: SQL in one component's running dev database.
 
 The lookup runs on a really prepared dev installation of the renamed product.
 The run goes through a stand-in podman that executes the fixed script with
@@ -190,7 +190,7 @@ class LookupTests(SeedFixture):
         self.prepare()
         with self.assertRaisesRegex(common.DeployError, "shipping is not a component"):
             seed_db.check_component("shipping")
-        # The component's directory stays inside the checkout (backlog 89).
+        # The component's directory stays inside the checkout.
         components = self.source / "components"
         outside = self.source.parent / "outside-components"
         components.rename(outside)

@@ -251,7 +251,7 @@ def postgres_binding(pod, spec, group, container, environment=()):
     layout with a public path, a mounted Secret and a PVC at the data directory
     is supported; anything else (another password form, a path from a Secret,
     no password setting) is refused so a lost password can never be replaced
-    silently (item 7).
+    silently.
     """
     where = f"container {container.get('name', '<unnamed>')!r} ({group}) of Pod {pod.get('metadata', {}).get('name')!r}"
     env = [entry for entry in container.get("env", []) if isinstance(entry, dict)]
@@ -539,7 +539,7 @@ def check_dev_components(known, settings, env_overrides):
     """dev/demo-credentials.sh's checks before it issues anything.
 
     Every declaration, then every database. prepare runs the same two steps
-    with the dev state check (backlog 100) between them.
+    with the dev state check (dev_state.check) between them.
     """
     checked = check_dev_declarations(known, settings, env_overrides)
     check_dev_databases(checked)
@@ -552,7 +552,7 @@ def prepare_components():
     known, settings_by_component, env_overrides = dev_settings()
     checked = check_dev_declarations(known, settings_by_component, env_overrides)
     # Before the database guard: live pods without their prepared file are
-    # the more basic problem, and its message names them (backlog 100).
+    # the more basic problem, and its message names them.
     dev_state.check(
         catalog.product_name(common.ROOT),
         [
@@ -564,7 +564,7 @@ def prepare_components():
     check_dev_databases(checked)
     for component, (config, documents) in checked.items():
         # The host queries above take time: a component file that is gone
-        # by now stops prepare before its first write (backlog 93.1).
+        # by now stops prepare before its first write.
         rendering.check_component_file_sources(config, component)
         check_selected_keys(
             config, state / component / "config.yaml", documents, component
@@ -1343,7 +1343,7 @@ def recorded_environment(name):
 
 
 def check_installed_without_environment(product, name):
-    """Product owner, 2026-11-10: an environment is not dropped silently.
+    """Refuse to drop an environment silently.
 
     An install without --environment of a component whose last install got
     overrides or an API secret line from an environment would remove them

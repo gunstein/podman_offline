@@ -27,7 +27,7 @@ RPM = "dist/rpm/" + RELEASE + "-0.0.0-1.noarch.rpm"
 IMAGES = "registry-images"
 # The fixture is not a Git checkout, so the build is given a hash. Build 1 is
 # the build whose images PROD loads; the expected pull failures use build 2,
-# so they never touch build 1's record (backlog 88) and they build nothing.
+# so they never touch build 1's record and they build nothing.
 BUNDLE = ["python3", "bundle.py", "--build", "1", "--git-hash", "0000000"]
 FAILING_BUNDLE = ["python3", "bundle.py", "--build", "2", "--git-hash", "0000000"]
 MANIFEST = Path("components", COMPONENT, "manifests", "app.yaml")

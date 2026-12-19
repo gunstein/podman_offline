@@ -1,7 +1,6 @@
 """<product>: install this product's components as the runtime account.
 
-Phase 1, within the product owner's decisions of 2026-11-01. The
-<product>-tools RPM installs this file as
+The <product>-tools RPM installs this file as
 /usr/libexec/<product>-tools/runtime.py; the command is /usr/bin/<product>.
 The runtime account runs it in its own login (console or SSH), never root:
 
@@ -51,8 +50,7 @@ every deploy.sh it calls; each install records what it applied to its
 own component and the environment's name (state/environment/<id>.json).
 Without --environment, a component whose last install got overrides or an
 API secret line from an environment stops the command before any install,
-naming the environment (product owner, 2026-11-10; deploy.sh install
-refuses it too).
+naming the environment (deploy.sh install refuses it too).
 """
 
 import json
@@ -547,7 +545,7 @@ def install(product, args):
             f"{pending['component']} is not in this environment; finish it first"
         )
     if not args.environment:
-        # Product owner, 2026-11-10: an install without the environment would
+        # An install without the environment would
         # drop what it gave a component; stop before the first change.
         recorded = environment_installs(host.LIB / product / "state")
         planned = selected(

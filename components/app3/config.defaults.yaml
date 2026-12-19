@@ -1,7 +1,7 @@
 # Settings the operator may change: init-config copies them to config.yaml.
 #
 # Empty: discovery, keys and token through the public HTTPS origin and the
-# trust chain (backlog 71, variant a). Internal variant b:
+# trust chain. Internal variant:
 # http://identity-server:8080/identity (issuer and browser endpoints stay public).
 IDENTITY_INTERNAL_URL: ''
 SECRET_FILES:
@@ -27,7 +27,7 @@ ENVIRONMENT:
     Authentication__ApiName: app3-api
     Authentication__ApiSecret: '@@secret:app3-api-secret/value@@'
 
-# Files mounted read-only into a container. The environment's CA (backlog 70)
+# Files mounted read-only into a container. The environment's CA
 # goes beside the image's own CAs as two single files, unchanged from the
 # app3-ingress-trust-chain Secret.
 MOUNTS:

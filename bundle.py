@@ -2,7 +2,7 @@
 
 Each release <product>-<component>-<version>-<build> is assembled in a
 private stage and wrapped as dist/rpm/<release>-<rpm version>-<build>.noarch.rpm
-(rpms.py); there is no archive (backlog 95.3). <product> is bundles.yaml's
+(rpms.py); there is no archive. <product> is bundles.yaml's
 product name, <version> the component version (--version, else the
 version in components/<id>/component.yaml) and <build> the build number (--build); one product,
 component, version and build is one delivery with one content.
@@ -76,7 +76,7 @@ def manifest_images(manifests=None, versions=None):
     Image variables are resolved, so pull, build and bundle see the same names;
     versions as for resolved_manifests. A production build gives the versions
     of the components it builds, which name them: only their images are
-    resolved (backlog 95.2).
+    resolved.
     """
     documents = []
     if manifests:
@@ -223,7 +223,7 @@ def build_release(descriptor, git_hash, built_at, stage):
         {component: version},
         overrides,
     )
-    # Backlog 97.2 (D4): a leftover export changes a release, so it is named.
+    # A leftover export changes a release, so it is named.
     for name in sorted(overrides):
         log.info(f"{component}: image override {name} used")
     try:
@@ -309,7 +309,7 @@ def checkout_hash():
     """The checkout's HEAD as `git rev-parse --short=8`, when --git-hash is not given.
 
     At least 8 characters, as the offline copy's scripts write it; Git
-    lengthens it only when 8 are ambiguous (backlog 95.1).
+    lengthens it only when 8 are ambiguous.
     """
     try:
         result = subprocess.run(  # noqa: UP022 - Python 3.6 lacks capture_output
@@ -335,7 +335,7 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     gives {component: version} for any catalog component; a built component
     or a direct dependency of one without it uses its component.yaml
     version, and
-    other components need no version and no image variables (backlog 95.2);
+    other components need no version and no image variables;
     git_hash defaults to the checkout's HEAD. The whole catalog's structure
     is still validated. Each release is assembled in a private stage and
     wrapped as its RPM in dist/rpm/ (rpms.release_rpm); the tools RPM

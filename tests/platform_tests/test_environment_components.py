@@ -1,4 +1,4 @@
-"""A target environment's components, and environment-neutral deliveries (backlog 85).
+"""A target environment's components, and environment-neutral deliveries.
 
 Bundles and RPMs are built without an environment; the operator's file
 /var/lib/<product>/state/<environment>.yaml selects the components and their
@@ -368,7 +368,7 @@ class TargetEffectTests(ProductFixture):
             )
 
     def test_an_install_without_the_environment_does_not_drop_it(self):
-        """Product owner, 2026-11-10: plain myproduct stops, naming the environment."""
+        """Plain myproduct stops, naming the environment."""
         releases = self.releases_built
         self.place_environment(
             "prod1",
@@ -739,7 +739,7 @@ class DeliveryTests(ProductFixture):
             (bundle.DIST / "rpm/myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm").is_file()
         )
         # A dependency's new version: dist/rpm/ keeps the earlier dependent
-        # RPM for an external build system to deliver (backlog 95 decision 8).
+        # RPM for an external build system to deliver.
         write_version(self.source / "components/accounts", "1.1.0")
         bundle.build(["accounts"], build=1, git_hash="abc1234")
         self.assertEqual(

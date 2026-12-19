@@ -19,7 +19,7 @@ class CatalogTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        # A root version file is no component version (backlog 40).
+        # A root version file is no component version.
         (self.root / "VERSION").write_text("1.0.0\n")
 
     def product(self, names, files=(), **roles):
@@ -66,7 +66,7 @@ class CatalogTests(unittest.TestCase):
         descriptors = catalog.source_descriptors(self.root)
         self.assertEqual(descriptors["worker"]["version"], "2.3.4")
         self.assertEqual(descriptors["manual"]["version"], "1.0.0")
-        # Backlog 99: a file that cannot be read is refused as a file, also
+        # A file that cannot be read is refused as a file, also
         # with --version: it holds the component's image declarations too.
         (self.root / "components/manual/component.yaml").write_bytes(
             b"version: '\xff'\n"
@@ -296,7 +296,7 @@ class CatalogTests(unittest.TestCase):
         declarations = self.root / "components/app/component.yaml"
         declarations.unlink()
         os.symlink(str(outside / "component.yaml"), str(declarations))
-        # Backlogs 89 and 99: component.yaml is a regular file, never a link,
+        # component.yaml is a regular file, never a link,
         # also with --version.
         for versions in (None, {"app": "1.0.0"}):
             with self.assertRaisesRegex(common.DeployError, "component.yaml is a link"):
@@ -316,7 +316,7 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("PRIVATE-MARKER-99", str(caught.exception))
         write_version(declarations.parent, "1.0.0")
         # The checkout itself confines every component directory, also when
-        # components/ is a link (backlog 89; the version file no longer catches it).
+        # components/ is a link.
         components = self.root / "components"
         moved = outside / "components"
         components.rename(moved)
@@ -339,7 +339,7 @@ class CatalogTests(unittest.TestCase):
         self.refuse("Missing component directory", {"alias": {}})
 
     def test_an_explicit_version_replaces_the_checkout_version(self):
-        """Backlog 88: ./build-bundle.sh --version, for a dependency too."""
+        """./build-bundle.sh --version, for a dependency too."""
         self.product(["base", "app"], gateway="base")
         descriptors = catalog.source_descriptors(
             self.root, versions={"base": "1.4.0-rc.2"}
@@ -370,8 +370,8 @@ class CatalogTests(unittest.TestCase):
                 "product": "myproduct",
                 "version": "1.0.0",
                 "build": None,  # ./build-bundle.sh --build gives it
-                # The catalog names no Identity here (backlog 85: every
-                # descriptor names the catalog's, for target environments).
+                # The catalog names no Identity here (every descriptor
+                # names the catalog's, for target environments).
                 "identity": None,
                 "requires": {"base": {"min": "0.4.2", "before": "0.5.0"}},
                 "public_from": "base",

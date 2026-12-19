@@ -387,7 +387,7 @@ class CASettingsTests(CertificateFixture):
         )
 
     def test_web_certificate_for_an_earlier_host_name_is_reported(self):
-        # Backlog 76: a retained certificate must not silently keep an old name.
+        # A retained certificate must not silently keep an old name.
         target = self.root / "pki"
         web = target / "platform/credentials/web"
         self.assertEqual(

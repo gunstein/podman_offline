@@ -1,4 +1,4 @@
-"""The tools RPM and <product>-admin (backlog 69 WP2) with real RPM files.
+"""The tools RPM and <product>-admin with real RPM files.
 
 Skipped where rpmbuild is not installed. The release and tools RPMs are built
 for real and read with real rpm -qp; FakeHost stands in for everything that
@@ -546,7 +546,7 @@ def report(completed, recorded=None, pending=None, build=1, recorded_build=1):
 
 
 class AdminRetirementTests(AdminFixture):
-    """Step 8 (backlog 69 WP4, decision 3): worker 1.2.3 is installed, 1.3.0 delivered."""
+    """Step 8, retirement: worker 1.2.3 is installed, 1.3.0 delivered."""
 
     def setUp(self):
         super().setUp()
@@ -569,7 +569,7 @@ class AdminRetirementTests(AdminFixture):
     def test_an_older_release_is_removed_once_the_newer_one_is_completed(self):
         self.host.status = report("1.2.3")
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
-        # The operator's environment file (backlog 85) is in state/, which the
+        # The operator's environment file is in state/, which the
         # upgrade and the retirement below never touch.
         environment = self.host.lib / "cedar/state/prod1.yaml"
         environment.write_text("components: [worker]\n")
@@ -825,7 +825,7 @@ class RunBoundedTests(unittest.TestCase):
 
 class AdminSelectionTests(unittest.TestCase):
     def test_packages_of_this_product_are_recognised_by_name_and_path(self):
-        # A rpm -q QUERY line: name, Version, Release, first file (backlog 88).
+        # A rpm -q QUERY line: name, Version, Release, first file.
         prerelease = "/var/lib/cedar/releases/cedar-x-worker-1.2.1-rc.2-42"
         for line, expected in (
             ("cedar-tools 0.1.0 1 /usr/libexec/cedar-tools", ("", "0.1.0", 1)),
@@ -911,7 +911,7 @@ class AdminSelectionTests(unittest.TestCase):
         self.assertEqual(install, [build_42])
 
     def test_an_older_build_is_installed_only_while_it_is_still_installed(self):
-        """Product owner, 2026-12-10, decision 6."""
+        """A delivered older build is accepted only while it is still installed."""
         build_41 = self.package("worker", "1.2.1-rc.2", 41)
         build_42 = self.package("worker", "1.2.1-rc.2", 42)
         installed = [build_42._replace(file=None), build_41._replace(file=None)]

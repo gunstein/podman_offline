@@ -1,6 +1,6 @@
 """The production manual stays in step with the commands it tells the operator to type.
 
-docs/PRODUCTION-INSTALL.md is printed and followed literally (backlog 69 WP5).
+docs/PRODUCTION-INSTALL.md is printed and followed literally.
 These checks catch a renamed option, a changed prompt or a changed "next"
 line in tools/ that the manual does not follow. They do not run the
 procedure; the --rpm-manual lab scenario runs its blocks literally.

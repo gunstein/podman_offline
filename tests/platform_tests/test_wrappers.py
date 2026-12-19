@@ -143,7 +143,7 @@ class WrapperTests(unittest.TestCase):
                         "gateway": "platform",
                         "identity": "identity",
                         # Dev prepare and install resolve app1's route state
-                        # path (backlog 64 regression).
+                        # path.
                         "components": ["platform", "identity", "app1"],
                     }
                 )
@@ -246,7 +246,7 @@ class WrapperTests(unittest.TestCase):
             run(source, "deploy.sh", "prepare")
             self.assertTrue((source / "build/install.yaml").is_file())
             # This fixture has no database pods, so prepare's only host
-            # command is its read-only pod listing (backlog 100).
+            # command is its read-only pod listing.
             self.assertEqual(commands.read_text(), json.dumps(POD_LISTING) + "\n")
             # The production checks below see only the bundle's commands.
             commands.unlink()

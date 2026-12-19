@@ -1,4 +1,4 @@
-"""MOUNTS in config.defaults.yaml: release files mounted into containers (backlog 77)."""
+"""MOUNTS in config.defaults.yaml: release files mounted into containers."""
 
 import base64
 import copy
@@ -242,7 +242,7 @@ class MountsTests(ProductFixture):
                 self.assertFalse(common.BUILD.exists())
 
 
-# Backlog 80: a declared secret file mounted directly, beside a rendered file.
+# A declared secret file mounted directly, beside a rendered file.
 CA = b"-----BEGIN CERTIFICATE-----\nY2E=\n-----END CERTIFICATE-----\n"
 ROOT = b"-----BEGIN CERTIFICATE-----\ncm9vdA==\n-----END CERTIFICATE-----\n\n"
 # Not text: a NUL, invalid UTF-8, a placeholder and no final newline.

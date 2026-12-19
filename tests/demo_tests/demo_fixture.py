@@ -17,7 +17,7 @@ from helpers.version_fixture import read_version
 
 REPO = Path(__file__).resolve().parents[2]
 DEMO = catalog.load_catalog(REPO)
-# The catalog's Identity, which every compiled descriptor names (backlog 85).
+# The catalog's Identity, which every compiled descriptor names.
 IDENTITY = catalog.catalog_document(REPO)[1].get("identity")
 DEMO_COMPONENTS = tuple(DEMO)
 COMPATIBLE = {"min": "1.0.0", "before": "2.0.0"}

@@ -1,4 +1,4 @@
-"""Image assumptions the harness relies on, checked with real local Podman (backlog 78).
+"""Image assumptions the harness relies on, checked with real local Podman.
 
 Optional and never a replacement for the lab: these run only with
 LOCAL_PODMAN=1 and a working podman, and are skipped otherwise. Each test

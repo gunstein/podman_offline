@@ -10,7 +10,7 @@ owner would edit, including the product name `shop` in bundles.yaml:
 `generate` copies the files Git tracks in SOURCE (so no local dev config,
 credentials or build output) and replaces components/ and bundles.yaml. The
 renamed product models the fixed acceptance matrix, so demo components outside
-NAMES (app3, backlog 71) are left out. `credentials` runs the demo provisioning script for the matching
+NAMES (app3) are left out. `credentials` runs the demo provisioning script for the matching
 demo component and moves the result to the renamed component's directory.
 
 Public URL paths are application settings, not component IDs: orders serves
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import yaml
 
-# The product's own template reader (backlog 87: @@@@ is a literal @@):
+# The product's own template reader (@@@@ is a literal @@):
 # only real placeholders are renamed, escaped text stays as written.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deployment import templates
@@ -119,7 +119,7 @@ def rename_secrets(text):
 
 
 def rename_env(values):
-    """Rename secret references in one ENVIRONMENT container (backlog 77).
+    """Rename secret references in one ENVIRONMENT container.
 
     Identity's API secret line for a demo component left out of the renamed
     product (app3) is dropped: Identity names secrets of listed APIs only.
@@ -214,8 +214,8 @@ def rename_config(target):
     """Rename config/dev.yaml.example's overrides; drop the demo's build environments.
 
     The overrides keep only renamed components, without lines naming app3's
-    secret (rename_env). Build environment files (config/<name>.yaml, backlog
-    85) select demo components, so the renamed product has none.
+    secret (rename_env). Build environment files (config/<name>.yaml)
+    select demo components, so the renamed product has none.
     """
     path = target / "config/dev.yaml.example"
     with path.open(encoding="utf-8") as stream:
@@ -255,7 +255,7 @@ def generate(source, target):
         origin, destination = source / "components" / old, target / "components" / new
         (destination / "manifests").mkdir(parents=True)
         # The version and image names are not component IDs: component.yaml
-        # stays as written (backlog 99).
+        # stays as written.
         if (origin / "component.yaml").exists():
             shutil.copy2(
                 str(origin / "component.yaml"), str(destination / "component.yaml")

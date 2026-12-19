@@ -19,11 +19,11 @@ var origin = Required("PUBLIC_ORIGIN").TrimEnd('/');
 var appId = Required("APP_ID");
 var basePath = Required("BASE_PATH").TrimEnd('/');
 var issuer = origin + "/identity";
-// Optional internal variant (backlog 71 b): discovery, keys and token over the
+// Optional internal variant: discovery, keys and token over the
 // Podman network; the issuer and the browser's endpoints stay public.
 var internalIdentity = builder.Configuration["IDENTITY_INTERNAL_URL"]?.TrimEnd('/');
 if (string.IsNullOrEmpty(internalIdentity)) internalIdentity = null;
-// This backend is also an API resource (backlog 72): Identity holds its secret
+// This backend is also an API resource: Identity holds its secret
 // from the platform's API registration; the name matches identity-settings.
 var apiName = Required("Authentication:ApiName");
 var apiSecret = Required("Authentication:ApiSecret");

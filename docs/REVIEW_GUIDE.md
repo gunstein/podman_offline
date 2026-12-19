@@ -221,6 +221,9 @@ to answer these questions without reconstructing hidden conventions:
 Trace one successful operation and one failure/retry relevant to the change,
 naming functions and state ownership. Prefer small named functions, explicit data
 and ordinary control flow. Comments should explain why constraints/order matter.
+New or changed comments and docstrings follow [AGENTS.md](../AGENTS.md)
+"Source code comments and documentation": no backlog or task references,
+and the reason is stated in the comment itself.
 Keep the current module structure as a starting point. A small helper can be
 justified by readability; a plugin system, class hierarchy or generic transaction
 engine is not required by the current findings.

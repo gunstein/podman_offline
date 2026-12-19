@@ -48,7 +48,7 @@ class DemoComponentTests(ComponentFixture):
         )
 
     def test_certificates_and_deployment_resolve_one_exported_host_name(self):
-        """Backlog 86: demo-credentials.sh's host name is dev_settings' resolved origin."""
+        """demo-credentials.sh's host name is dev_settings' resolved origin."""
         repo = Path(__file__).resolve().parents[2]
         shutil.rmtree(self.root / "components")
         shutil.copytree(repo / "components", self.root / "components")

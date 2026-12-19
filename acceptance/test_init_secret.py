@@ -196,7 +196,7 @@ class InitSecretHarnessTests(unittest.TestCase):
                 f"sys.path[:0] = [{str(tests.parent)!r}, {str(tests)!r}]\n"
                 "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
             )
-            # dev prepare lists live pods (backlog 100); kube play below
+            # dev prepare lists live pods; kube play below
             # records the directly played pod and its networks here.
             pods = root / "pods.json"
             pods.write_text("[]")

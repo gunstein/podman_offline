@@ -1,7 +1,6 @@
 """<product>-admin: install delivered RPMs and prepare this host.
 
-Phase 1: unsigned RPMs, within the product owner's decisions of 2026-11-01.
-The <product>-tools RPM (rpms.py) installs this file as
+The RPMs are unsigned. The <product>-tools RPM (rpms.py) installs this file as
 /usr/libexec/<product>-tools/admin.py beside bundle.yaml (the product name),
 scripts/prepare-host.sh and the two deployment modules it imports; the
 command is /usr/sbin/<product>-admin.
@@ -23,7 +22,7 @@ Install, in this order, each step only after the previous one succeeded:
 6. Host preparation: persistent journal, prepare-host.sh, host.conf.
 7. Run the newest release of each component once as the runtime account, so a
    release fapolicyd does not trust stops here and not in the runtime command.
-8. Retirement (decision 3): remove an older release once the runtime account
+8. Retirement: remove an older release once the runtime account
    has completed a newer version of its component and has no unfinished
    installation of it. The newest release's own deploy.sh status --json,
    run as the account, says so; root reads only that bounded JSON. Each
@@ -89,9 +88,8 @@ STATUS_WAIT = 120  # seconds for deploy.sh status --json as the runtime account
 CREDENTIAL_LIMIT = 1024 * 1024  # bytes per credential file
 PRIVILEGED_GROUPS = {"root", "wheel", "adm", "systemd-journal"}
 
-# Phase 1 delivers unsigned RPMs (product owner decision 2026-10-26). This
-# is the one place that turns dnf's signature check off; phase 2 replaces it
-# with a check against the product's key. No repository is contacted.
+# The RPMs are unsigned, so this is the one place that turns dnf's
+# signature check off. No repository is contacted.
 DNF = ["dnf", "--disablerepo=*", "--setopt=localpkg_gpgcheck=0", "-y", "-q"]
 
 # Executables the product uses on the host, with the OL9 package providing each.
@@ -287,7 +285,7 @@ def check_services():
 
 
 def check_fapolicyd():
-    """What the product needs from fapolicyd (decision 5): trust in RPM files."""
+    """What the product needs from fapolicyd: trust in RPM files."""
     settings = {}
     for line in FAPOLICYD_CONF.read_text().splitlines():
         match = re.fullmatch(r"\s*([a-z_]+)\s*=\s*(.*?)\s*", line)
@@ -700,7 +698,7 @@ def valid_delivery(value):
 
 
 def keep_reason(package, versions, pending):
-    """Why an older release stays, or None when it may be removed (decision 3).
+    """Why an older release stays, or None when it may be removed.
 
     Deliveries are compared by version, then build.
     """

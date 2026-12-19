@@ -1,4 +1,4 @@
-"""Local checks of the --rpm-manual scenario (backlog 69 WP6), without lab hosts.
+"""Local checks of the --rpm-manual scenario, without lab hosts.
 
 The mapping from manual steps to the lab, the pseudo-terminal driver, the
 output checks and the host-state checks in remote.sh each have a negative
@@ -30,7 +30,7 @@ VALUES = {
 
 
 class DemoVersionTests(unittest.TestCase):
-    """The controller reads the demo's versions without PyYAML (backlog 99)."""
+    """The controller reads the demo's versions without PyYAML."""
 
     def test_the_line_reader_agrees_with_yaml_for_every_demo_component(self):
         for path in sorted((ROOT / "components").glob("*/component.yaml")):
@@ -411,7 +411,7 @@ class ScenarioTests(unittest.TestCase):
         manual_run.execute(run, strict=True)
         self.assertEqual(names[0], "03-build-images")
         # The upgrade is delivered from its own directory, never dist/rpm/ with
-        # every earlier RPM and its .bundle.sha256 record (backlog 85).
+        # every earlier RPM and its .bundle.sha256 record.
         old = manual_run.demo_version("help").split(".")
         new = ".".join(old[:2] + [str(int(old[2]) + 1)])
         actions["08-transfer-rpms"]()

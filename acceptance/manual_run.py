@@ -1,4 +1,4 @@
-"""Backlog 69 WP6: run the production manual's own commands on the lab hosts.
+"""Run the production manual's own commands on the lab hosts.
 
 Each operator block of docs/PRODUCTION-INSTALL.md carries a step ID
 (<!-- operator: <id> -->). STEPS maps every ID to how the lab runs it: as the
@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # A demo component's version: its component.yaml's one quoted top-level
-# version line (backlog 99). The controller uses only the standard library,
+# version line. The controller uses only the standard library,
 # so this reads the demo's fixed form instead of parsing YAML.
 COMPONENT_VERSION = (
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -40,9 +40,7 @@ def demo_version(component):
     ]
     match = DEMO_VERSION.fullmatch(lines[0]) if len(lines) == 1 else None
     if not match:
-        raise RuntimeError(
-            f"{path} must hold exactly one line version: '<version>' (backlog 99)"
-        )
+        raise RuntimeError(f"{path} must hold exactly one line version: '<version>'")
     return match[1]
 
 
@@ -58,7 +56,7 @@ STEPS = {
     "credentials": "admin",
     "umount": "substitute",  # nothing is mounted
     "credentials-scp": "laptop",  # the controller is the runtime user's laptop
-    "environment-scp": "laptop",  # backlog 85: the operator's environment file
+    "environment-scp": "laptop",  # the operator's environment file
     "runtime": "runtime",
     "runtime-environment": "runtime",
     "uninstall": "runtime",
@@ -300,7 +298,7 @@ def check_preflight_stop(output, account):
     require("[OK] installed" not in output, "a package was installed before the stop")
 
 
-# Every release of this scenario is build 1 (backlog 88): its package and
+# Every release of this scenario is build 1: its package and
 # release directory are <product>-<component>-<version>-1, and the commands
 # print "<version> build 1".
 BUILD = "1"
@@ -506,7 +504,7 @@ def laptop_step(run, step, values, directory):
 
 
 def execute(run, strict=False):
-    """The --rpm-manual scenario (backlog 69 WP6), on fapolicyd P1 or, strict, P2."""
+    """The --rpm-manual scenario, on fapolicyd P1 or, strict, P2."""
     product = run.product
     old = demo_version("help")
     major, minor, patch = old.split(".")
@@ -565,7 +563,7 @@ def execute(run, strict=False):
     run.step("05-transfer-rpms", run.transfer_rpms)
     run.step("05-transfer-medium", run.transfer_medium)
     if strict:
-        # Lab infrastructure: the WP0 P2 policy, applied after the reset.
+        # Lab infrastructure: the strict P2 fapolicyd policy, applied after the reset.
         strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
         run.step("06-fapolicyd-p2", lambda: run.command(
             ["ssh"] + SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"], strict_policy))  # fmt: skip
@@ -675,7 +673,7 @@ def execute(run, strict=False):
     admin("09-manual-admin-retire-repeat",
           lambda out: check_admin_repeat(out, values, upgraded))  # fmt: skip
 
-    # Backlog 85: the environment file (step 6), the environment form of step
+    # The environment file (step 6), the environment form of step
     # 7, an uninstall (step 9), the documented stop and the reinstall.
     def environment_scp():
         """The supplier's file in the laptop folder, then the manual's scp line."""

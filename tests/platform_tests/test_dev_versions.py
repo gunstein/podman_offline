@@ -1,4 +1,4 @@
-"""Dev without component versions; a production build needs some (backlogs 89, 95.2, 99).
+"""Dev without component versions; a production build needs some.
 
 Dev reads a component's version (the version key of its component.yaml)
 only for @@COMPONENT_VERSION@@; a production build needs an effective
@@ -132,7 +132,7 @@ class DevVersionTests(ProductFixture):
                 self.assertFalse((self.source / "build/install.yaml").exists())
 
     def test_an_unused_version_is_not_read_in_dev(self):
-        """Backlog 89 D1: a version nothing uses is never interpreted (backlog 99)."""
+        """A version nothing uses is never interpreted."""
         with_versions = self.dev_output()
         self.set_version("orders", "01.2.3")
         self.set_version("manual", ["1.0.0"])  # Not text.
@@ -142,7 +142,7 @@ class DevVersionTests(ProductFixture):
             self.assertEqual(self.dev_output(), with_versions)
 
     def test_a_leftover_version_file_is_ignored(self):
-        """Decision 6: components/<id>/VERSION is no version source, also as a link."""
+        """components/<id>/VERSION is no version source, also as a link."""
         manifest = self.component("feeds") / "manifests/10-resources.yaml"
         manifest.write_text(
             yaml.safe_dump(
@@ -163,7 +163,7 @@ class DevVersionTests(ProductFixture):
             validation.validate()
 
     def test_the_file_is_checked_wherever_the_catalog_is_loaded(self):
-        """Backlog 99: an unused component's unusable file stops dev and every build."""
+        """An unused component's unusable file stops dev and every build."""
         orders = self.declarations("orders")
         outside = self.source / "outside.yaml"
         outside.write_text("version: '1.0.0'\n")
@@ -308,7 +308,7 @@ class DevVersionTests(ProductFixture):
             )
 
     def test_a_partial_build_ignores_unrelated_components(self):
-        """Backlog 95.2: neither versions nor image variables of other components."""
+        """Neither versions nor image variables of other components."""
         self.unrelated_without_versions_or_variables()
         with mock.patch.object(common, "ENVIRON", {}):
             (archive,) = bundle.build(["orders"], build=1, git_hash="abc1234")
@@ -429,7 +429,7 @@ class DevVersionTests(ProductFixture):
             self.assertIn("registry.example.test/login:7", stream.read().decode())
 
     def test_a_given_version_of_an_unrelated_component_is_checked(self):
-        """Decision 6: accepted when valid, refused when invalid or unknown."""
+        """A given version of another component: accepted when valid, refused when invalid or unknown."""
         self.unrelated_without_versions_or_variables()
         with mock.patch.object(common, "ENVIRON", {}):
             (archive,) = bundle.build(
@@ -450,7 +450,7 @@ class DevVersionTests(ProductFixture):
                         ["orders"], build=2, versions=versions, git_hash="abc1234"
                     )
 
-    # Backlog 97.1: the version may name the exported variable that holds it.
+    # The version may name the exported variable that holds it.
 
     def bundled_text(self, archive, suffix):
         with tarfile.open(str(archive)) as tar:

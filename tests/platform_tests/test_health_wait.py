@@ -1,4 +1,4 @@
-"""install waits for running, healthy containers (backlog 34)."""
+"""install waits for running, healthy containers."""
 
 import contextlib
 import io

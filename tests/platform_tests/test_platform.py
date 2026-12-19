@@ -194,7 +194,7 @@ class PlatformSafetyTests(ComponentFixture):
                     self.assertEqual(cli.main(), status)
                     self.process.assert_not_called()
                     self.assertEqual(self.snapshot(), before)
-        # Usage errors go to stderr with the command's own usage line (backlog 73).
+        # Usage errors go to stderr with the command's own usage line.
         self.assertIn(
             "Usage: ./deploy.sh init-config <component>", self.stderr.getvalue()
         )

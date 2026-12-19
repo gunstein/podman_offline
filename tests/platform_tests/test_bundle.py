@@ -95,7 +95,7 @@ class BundleTests(BundleFixture):
                     "app_version.txt",
                 },
             )
-            # Backlog 88: version and Git hash, then the build time as date +%Y-%m-%dT%T.
+            # Version and Git hash, then the build time as date +%Y-%m-%dT%T.
             version_line, built_at = (
                 self.archive_bytes(archive, "app_version.txt").decode().splitlines()
             )
@@ -380,7 +380,7 @@ data: {image: ignored}
         self.assertFalse(bundle.DIST.exists())
 
     def test_an_interrupted_rpm_build_is_completed_by_the_retry(self):
-        """The retry has another build time; it is the same build (backlog 95)."""
+        """The retry has another build time; it is the same build."""
 
         def at(built_at):
             clock = mock.Mock(strftime=mock.Mock(return_value=built_at))
@@ -403,7 +403,7 @@ data: {image: ignored}
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
 
     def test_other_content_needs_a_new_build_number(self):
-        """Other files, images or dependency ranges are other content (decision 7)."""
+        """Other files, images or dependency ranges are other content."""
         self.write_component_catalog()
         versions = {"app1": "1.2.3", "platform": "1.0.0"}
         (rpm,) = bundle.build(["app1"], build=1, versions=versions, git_hash="abc1234")
@@ -456,7 +456,7 @@ data: {image: ignored}
         self.assertIn("PASS: ./build-bundle.sh completed", self.output.getvalue())
 
     def test_tools_builds_only_the_tools_rpm(self):
-        """--tools: the one other build (backlog 95 decision 4)."""
+        """--tools: the one other build."""
         (bundle.DIST / "delivery").mkdir(parents=True)
         (bundle.DIST / "delivery/myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm").touch()
         self.assertEqual(bundle.main(["--tools"]), 0)
@@ -657,7 +657,7 @@ data: {image: ignored}
                         "components/" + component + "/config.defaults.yaml", members
                     )
                 # The version is compiled into bundle.yaml; no component.yaml
-                # ships (backlog 99), only the informational root VERSION.
+                # ships, only the informational root VERSION.
                 self.assertNotIn("components/platform/component.yaml", members)
                 self.assertNotIn("components/identity/component.yaml", members)
                 version_file = archive.extractfile(prefix + "VERSION")
@@ -726,7 +726,7 @@ data: {image: ignored}
         self.assertTrue(self.release_rpm("myproduct-app2-1.2.3-1").is_file())
 
     def test_a_component_version_is_given_per_component(self):
-        """Backlog 88: --version sets a version, a dependency's range and its tag."""
+        """--version sets a version, a dependency's range and its tag."""
         self.write_component_catalog()
         self.write(
             "components/app1/manifests/pod.yaml",
@@ -800,7 +800,7 @@ data: {image: ignored}
 
         self.process.side_effect = git_or_save
         (archive,) = bundle.build(["help"], build=1)
-        # At least 8 characters, as the offline copy's scripts write it (backlog 95.1).
+        # At least 8 characters, as the offline copy's scripts write it.
         self.assertEqual(
             asked, [["git", "-C", str(bundle.ROOT), "rev-parse", "--short=8", "HEAD"]]
         )

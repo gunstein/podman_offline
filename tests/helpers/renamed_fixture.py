@@ -1,4 +1,4 @@
-"""A fully renamed product works through declarations alone (backlog item 20)."""
+"""A fully renamed product works through declarations alone."""
 
 import json
 import shutil

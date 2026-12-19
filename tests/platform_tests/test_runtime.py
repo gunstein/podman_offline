@@ -1,4 +1,4 @@
-"""<product>, the runtime command (backlog 69 WP3), against a fake host.
+"""<product>, the runtime command, against a fake host.
 
 The installed releases are directories with a real descriptor in
 bundle.yaml and lines of rpm -qa; FakeReleases plays each release's deploy.sh
@@ -129,7 +129,7 @@ class FakeReleases:
                 return done(status=1)
             self.installed[component] = delivery
             self.changed.discard(component)
-            # deploy.sh install removes the uninstall record (backlog 85).
+            # deploy.sh install removes the uninstall record.
             record = self.lib / "cedar/state/uninstalled" / component
             if record.is_file():
                 record.unlink()
@@ -320,7 +320,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.releases.installed["api"], ("1.1.0", 1))
 
     def test_a_new_build_of_the_same_version_is_an_upgrade(self):
-        """Backlog 88: Identity build 41, then build 42 of 1.2.1-rc.2."""
+        """Identity build 41, then build 42 of 1.2.1-rc.2."""
         self.releases.add("api", "1.2.1-rc.2", build=41)
         self.first_run()
         self.assertEqual(self.releases.installed["api"], ("1.2.1-rc.2", 41))
@@ -334,11 +334,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn("install", self.releases.commands("api"))
 
     def test_an_uninstalled_component_stays_out_until_it_is_named(self):
-        """Backlog 85: its release stays installed, but the runtime user removed it."""
+        """Its release stays installed, but the runtime user removed it."""
         self.first_run()
         del self.releases.installed["worker"]
         # The record deploy.sh uninstall writes; the status report comes from
-        # web's release and, like a release before backlog 85, never names it.
+        # web's release and does not name it.
         record = self.root / "var-lib/cedar/state/uninstalled/worker"
         record.parent.mkdir(parents=True)
         record.write_text("1.0.0\n1\n")
@@ -489,7 +489,7 @@ if __name__ == "__main__":
 
 
 class EnvironmentTests(RuntimeTests):
-    """cedar --environment <name> (backlog 85): the operator's file decides."""
+    """cedar --environment <name>: the operator's file decides."""
 
     def place(self, name, text):
         path = self.lib / "cedar/state" / (name + ".yaml")
@@ -609,7 +609,7 @@ class EnvironmentTests(RuntimeTests):
         self.assertEqual(self.releases.installed, {})
 
     def test_without_the_environment_its_components_are_not_installed(self):
-        """Product owner, 2026-11-10: plain cedar stops before the first install."""
+        """Plain cedar stops before the first install."""
         self.place("prod1", "components: [web, api, worker]\n")
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
         records = self.lib / "cedar/state/environment"

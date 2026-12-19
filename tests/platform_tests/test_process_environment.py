@@ -1,4 +1,4 @@
-"""@@$NAME@@: variables of the process environment in placeholders (backlog 86).
+"""@@$NAME@@: variables of the process environment in placeholders.
 
 Every test sets common.ENVIRON to its own dictionary, so the developer's or
 the test runner's environment never takes part. Expected values are written

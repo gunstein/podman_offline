@@ -1,4 +1,4 @@
-"""The harness must not use what the product removed (backlog 78).
+"""The harness must not use what the product removed.
 
 When a field, layout or placeholder leaves the product, add it to REMOVED in
 the same change. The lab code and its tests then fail here, locally, instead of
@@ -15,24 +15,24 @@ HERE = Path(__file__).resolve().parent
 # Pattern -> what replaced it. Mentions in Markdown history are not checked.
 REMOVED = {
     r'\["upgrade"\]|"upgrade":|upgrade: always|newer-only': (
-        "backlog 77: every install renders again; only a downgrade is refused"
+        "every install renders again; only a downgrade is refused"
     ),
-    r'"shares"': "backlog 77: PUBLIC_ORIGIN/HTTPS_PORT come from the gateway",
-    r"common\.defaults\.yaml": "backlog 77: one config.defaults.yaml per component",
-    r"components/[^/\"']+/config\.dev\.yaml": "backlog 77: only config/dev.yaml",
+    r'"shares"': "PUBLIC_ORIGIN/HTTPS_PORT come from the gateway",
+    r"common\.defaults\.yaml": "one config.defaults.yaml per component",
+    r"components/[^/\"']+/config\.dev\.yaml": "only config/dev.yaml",
     r"GENERATED_SECRETS": "generate: on a SECRET_FILES/VOLUME_FILES source",
-    r"STANDALONE_PRODUCT|examples/run\.sh": "backlog 77: no standalone mode",
-    r"with_gateway_settings": "backlog 77: catalog.operator_config",
+    r"STANDALONE_PRODUCT|examples/run\.sh": "no standalone mode",
+    r"with_gateway_settings": "catalog.operator_config",
     r"release\.py|release_tool|wait_trust|\.release\.json|bundle-signing\.gpg": (
-        "backlog 69 WP6: releases are RPMs installed by <product>-admin"
+        "releases are RPMs installed by <product>-admin"
     ),
-    r"--host-setup|--admin-rpm": "backlog 69 WP6: --rpm-manual runs the manual",
+    r"--host-setup|--admin-rpm": "--rpm-manual runs the manual",
     r"version-container|build/versions|image_versions|application_files": (
-        "backlog 95.1: no application image version; <component>_version.txt "
-        "describes the component delivery (backlog 88)"
+        "no application image version; <component>_version.txt "
+        "describes the component delivery"
     ),
     r"offline\.tar\.gz|current-bundles|BUNDLE_SIGNING_KEY|build-rpms|checksums\.sha256": (
-        "backlog 95.3: ./build-bundle.sh writes the release RPMs to dist/rpm/ "
+        "./build-bundle.sh writes the release RPMs to dist/rpm/ "
         "and this run's RPMs to dist/delivery/; rpm -V verifies installed files"
     ),
 }

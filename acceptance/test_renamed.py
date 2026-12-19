@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def rpm_name(product, component, version, build=1):
-    """A release RPM file name as dist/delivery/ lists it (backlog 95.3)."""
+    """A release RPM file name as dist/delivery/ lists it."""
     rpm_version = version.replace("-", "~")
     return f"{product}-{component}-{version}-{build}-{rpm_version}-{build}.noarch.rpm"
 
@@ -78,7 +78,7 @@ def images(directory, components="*"):
 
 
 class EscapedSecretTests(unittest.TestCase):
-    """Escaped @@@@secret:...@@@@ is text: never renamed, never dropped (backlog 87)."""
+    """Escaped @@@@secret:...@@@@ is text: never renamed, never dropped."""
 
     def test_only_real_secret_references_are_renamed_or_dropped(self):
         for values, expected in (
@@ -123,7 +123,7 @@ class GeneratorTests(unittest.TestCase):
             renamed_product.generate(ROOT, self.target)
 
     def test_dev_example_keeps_only_renamed_overrides(self):
-        """Backlog 85: the demo's app3 registration and build environments stay out."""
+        """The demo's app3 registration and build environments stay out."""
         self.assertEqual(
             sorted(path.name for path in (self.target / "config").iterdir()),
             ["dev.yaml.example", "images.yaml"],
@@ -145,7 +145,7 @@ class GeneratorTests(unittest.TestCase):
         )
         self.assertEqual(tuple(descriptors), RENAMED_ORDER)
         for old, new in renamed_product.NAMES.items():
-            # Backlog 99: component.yaml (version and images) as written.
+            # component.yaml (version and images) as written.
             self.assertEqual(
                 (self.target / "components" / new / "component.yaml").read_bytes(),
                 (ROOT / "components" / old / "component.yaml").read_bytes(),
@@ -177,7 +177,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertNotIn("app1", text)
 
     def test_declared_images_are_copied_and_resolve_the_same(self):
-        """Backlog 97.2: component.yaml is copied, and each component's images resolve as before."""
+        """component.yaml is copied, and each component's images resolve as before."""
         self.assertEqual(
             (self.target / "components/login-service/component.yaml").read_bytes(),
             (ROOT / "components/identity/component.yaml").read_bytes(),
@@ -461,8 +461,8 @@ class GeneratorTests(unittest.TestCase):
     def test_delivered_releases_follow_dependency_order(self):
         """The harness installs in this order: login-service before inventory.
 
-        The directory lists alphabetically (inventory first); lab run
-        renamed-fcd1680-r2 installed inventory before login-service and failed.
+        The directory lists alphabetically (inventory first); installing
+        inventory before login-service fails.
         """
         delivery = self.target / "dist/delivery"
         delivery.mkdir(parents=True)
@@ -515,7 +515,7 @@ class GeneratorTests(unittest.TestCase):
         work = self.target.parent
         shim = work / "bin"
         shim.mkdir()
-        # No volumes, and no pods for dev prepare's listing (backlog 100).
+        # No volumes, and no pods for dev prepare's listing.
         (shim / "podman").write_text(
             '#!/bin/sh\n[ "$1 $2" = "pod ps" ] && echo "[]" && exit 0\nexit 1\n'
         )
@@ -721,7 +721,7 @@ class ScenarioTests(unittest.TestCase):
             actions.index("renamed-remove-manual"), actions.index("install")
         )
         self.assertEqual(self.calls[-3], ("PROD", "renamed-uninstall", "manual"))
-        # Backlog 64: the login home still holds only the bootstrap file.
+        # The login home still holds only the bootstrap file.
         self.assertEqual(self.calls[-1], ("PROD", "home-unchanged", None))
         # No demo-specific production checks run in this scenario.
         for demo in ("check", "prod-e2e", "uninstall", "dev-up", "bundle"):
@@ -778,7 +778,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(
             runner.bundle_versions(orders + "\n", "shop"), {"orders": "1.2.3"}
         )
-        # Backlog 88: a line of another form is an error, never skipped.
+        # A line of another form is an error, never skipped.
         for other in (
             rpm_name("myproduct", "orders", "1.2.3"),  # another product
             "shop-orders-1.2.3-1.2.3.noarch.rpm",  # no build
@@ -846,7 +846,7 @@ class ScenarioTests(unittest.TestCase):
         harness.host = lambda role: role.lower()
         harness.guest = mock.Mock()
         rpm = "shop-gateway-0.4.7-1-0.4.7-1.noarch.rpm"
-        # release-rpm's directory: this RPM and the tree's tools RPM (backlog 85).
+        # release-rpm's directory: this RPM and the tree's tools RPM.
         harness.ssh = mock.Mock(return_value=rpm + "\nshop-tools-0.3.2-1.noarch.rpm\n")
         (harness.folder / rpm).write_bytes(b"rpm")
         harness.meta["bundles_built"] = runner.bundle_versions(rpm + "\n", "shop")
@@ -864,7 +864,7 @@ class ScenarioTests(unittest.TestCase):
         )
         targets = [str(call.args[0][-1]) for call in harness.command.call_args_list]
         self.assertEqual([t for t in targets if t.endswith(".py")], [])
-        # Backlog 69: the release RPM and the tools RPM of the renamed tree.
+        # The release RPM and the tools RPM of the renamed tree.
         self.assertEqual(harness.guest.call_args_list[0],
                          mock.call("DEV", "release-rpm", "0.4.7", bundle="gateway", build=1))  # fmt: skip
         release = "dev:podman-offline-acceptance/transfer/renamed/dist/release-gateway-0.4.7-1/"
