@@ -453,8 +453,8 @@ def select(product, delivered_packages, packages):
     package, or a delivered package installed under the same name, must have
     the same files. A delivery older than the newest installed build of its
     component is refused, so a downgrade never reaches the runtime command;
-    one that is itself still installed is reported as installed (product
-    owner, 2026-12-10), and the runtime command never activates it.
+    one that is itself still installed is reported as installed, and the runtime
+    command never activates it.
     """
 
     def identity(package):

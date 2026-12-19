@@ -364,8 +364,8 @@ class OutputCheckTests(unittest.TestCase):
             "Nov 07 20:26:40 prod myproduct: prepare-host --user myproduct-ops --port 8443: started\n"
         )
         manual_run.check_journal(journal, VALUES)
-        # As in the af22327 lab runs: journalctl in a terminal prints logger's
-        # notice-level lines in bold; run_step removes that before the checks.
+        # journalctl in a terminal prints logger's notice-level lines in bold;
+        # run_step removes that before the checks.
         bold = journal.replace(
             "myproduct: prepare-host --user myproduct-ops --port 8443: started",
             "myproduct: \x1b[0;1;39mprepare-host --user myproduct-ops --port 8443: started\x1b[0m",
@@ -581,7 +581,8 @@ class HostCheckTests(unittest.TestCase):
         ], after)  # fmt: skip
 
     def test_restart_checks_read_every_line(self):
-        # The SIGPIPE defect of f09d677: an unchanged platform must pass.
+        # A check that stops reading early makes its producer fail with SIGPIPE:
+        # an unchanged platform must pass.
         self.assertEqual(self.run_action("rpm-upgrade-check").returncode, 0)
         self.assertEqual(self.run_action("rpm-no-restart").returncode, 0)
         restarted = 'echo "myproduct-platform.service p9" > "$root/invocations-now"'

@@ -82,7 +82,8 @@ class EscapedSecretTests(unittest.TestCase):
 
     def test_only_real_secret_references_are_renamed_or_dropped(self):
         for values, expected in (
-            # The review's two cases: literal text stays as written.
+            # Escaped references to a renamed or dropped secret: literal text stays
+            # as written.
             (
                 {"Literal": "@@@@secret:app3-token/value@@@@"},
                 {"Literal": "@@@@secret:app3-token/value@@@@"},
@@ -91,7 +92,7 @@ class EscapedSecretTests(unittest.TestCase):
                 {"Literal": "@@@@secret:app1-token/value@@@@"},
                 {"Literal": "@@@@secret:app1-token/value@@@@"},
             ),
-            # Real references still behave as before.
+            # Real references are renamed, or dropped with their secret.
             (
                 {"Real": "@@secret:app1-token/value@@"},
                 {"Real": "@@secret:orders-token/value@@"},

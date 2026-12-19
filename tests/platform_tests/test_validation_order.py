@@ -105,8 +105,8 @@ class ProductValidationOrderTests(ProductFixture):
             with self.assertRaises(yaml.YAMLError):
                 deploy.install()
         self.assertNotIn("load", [args[1] for args in self.commands()])
-        # Only the generated credentials of the attempt remain, as before
-        # materialize returned documents: no metadata, record or YAML.
+        # Only the attempt's generated credentials remain: no metadata, record
+        # or YAML.
         added = set(self.files_under(common.STATE)) - set(before)
         self.assertTrue(added)
         self.assertTrue(all(path.startswith("orders/credentials/") for path in added))

@@ -168,8 +168,8 @@ def substitute(text, resolve, where):
 
     @@@@ becomes @@ and each placeholder its value, in one left-to-right
     scan of text (PART); the output is never scanned again. An inserted
-    value holding @@ is refused, as before: it is not template source, so
-    it cannot carry an escape, and it would read as an unresolved placeholder.
+    value holding @@ is refused: it is not template source, so it cannot
+    carry an escape, and it would read as an unresolved placeholder.
     """
     tokens(text, where)
 

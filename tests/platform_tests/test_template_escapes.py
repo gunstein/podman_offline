@@ -156,7 +156,7 @@ class ParserTests(ProductFixture):
         self.assertNotIn(MARKER, str(raised.exception))
 
     def test_keys_are_never_templates(self):
-        """A key is not filled in, so any @@ in one is refused, as before."""
+        """A key is not filled in, so any @@ in one is refused."""
         for document in (
             {"kind": "Pod", "metadata": {"annotations": {"@@MISSING@@": "v"}}},
             {"kind": "Pod", "metadata": {"annotations": {"a@@@@b": "v"}}},
@@ -167,12 +167,12 @@ class ParserTests(ProductFixture):
                     rendering.check_unresolved(document)
 
     def test_configmap_data_beyond_text_is_checked_as_other_values(self):
-        """The review's case: a list in ConfigMap data was stringified unchecked."""
+        """A list or mapping in ConfigMap data is checked, not stringified unchecked."""
         for data in (
             {"text": ["prefix @@MISSING@@"]},
             {"text": {"nested": "x @@MISSING@@"}},
-            # The third review's case: only the document is a ConfigMap; a
-            # nested kind: ConfigMap is an ordinary mapping.
+            # Only the document is a ConfigMap; a nested kind: ConfigMap is an
+            # ordinary mapping.
             {"text": {"kind": "ConfigMap", "data": {"nested": "prefix @@MISSING@@"}}},
         ):
             with self.subTest(data):
@@ -335,7 +335,7 @@ class RenderingTests(ProductFixture):
         reread(self, SQL_RENDERED, settings(DB_USER="shop"))
 
     def test_a_placeholder_key_stops_the_rendering(self):
-        """The review's case: dev prepare wrote it unresolved at 1219bb1."""
+        """A placeholder in a key is refused; prepare never writes it unresolved."""
         product = shop()
         product["shop"]["manifests"][0]["metadata"]["annotations"] = {
             "@@MISSING@@": "value"
@@ -346,7 +346,7 @@ class RenderingTests(ProductFixture):
         self.assertFalse((common.BUILD / "install.yaml").exists())
 
     def test_a_nested_configmap_shape_is_no_configmap(self):
-        """The third review's case through deploy.prepare(): refused, nothing written."""
+        """An unresolved placeholder in a nested mapping prevents writing install.yaml."""
         product = shop()
         product["shop"]["manifests"].append(
             {
