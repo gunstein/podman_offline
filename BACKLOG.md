@@ -73,6 +73,30 @@ implemented on `main` at `74a4d52`; see
   `/root/wp0-rules-before.txt` in `acceptance/fapolicyd-strict.sh`, the lab
   versions `97.1.0` and `97.2.0`, linter codes and the fixture
   `run-6-restorecon.log` name.
+- **Follow-up after the independent review:** the line-based search missed
+  references that span a line break or name a commit or an earlier review.
+  On `main` at `a033d30` a follow-up removed the product owner dates split
+  over two lines in `rpms.py` and in a `tools/admin.py` docstring, the
+  commit references `af22327` and `f09d677` in
+  `acceptance/test_manual_run.py` and `1219bb1` in
+  `tests/platform_tests/test_template_escapes.py`, and the wording
+  "The review's case", "The third review's case" and "The review's two
+  cases" in `test_template_escapes.py` and `acceptance/test_renamed.py`;
+  the comments now state the behavior directly. An extended multiline
+  search (`rg -nUi` over `git ls-files` without Markdown and
+  `acceptance/fixtures/`) then covered product owner and decision
+  references, backlog, item, phase and work package numbers, review and
+  finding labels, dates, history wording such as "previously" and "used
+  to", and every 7-40 digit hexadecimal word checked against the Git
+  object store. No commit reference remains. Kept after reading in
+  context: "what a product owner would edit" in
+  `acceptance/renamed_product.py` (a role, not a decision), the
+  placeholder hashes `abc1234`, `a1b2c3d`, `c0ffee12`, `f00dcafe` and
+  `badbad12` and the key type `ed25519` in tests, the runtime and
+  historical-unit terms ("no longer prepared", "historical scenario
+  flags"), the validation term "finding", the operational "review STEPS"
+  messages of `acceptance/manual_run.py`, dates used as test data and the
+  items kept above.
 - **Program text (decision 8):** the two `--help` texts of
   `acceptance/acceptance.py`, the error message of
   `acceptance/manual_run.py demo_version`, the explanations in
@@ -81,7 +105,10 @@ implemented on `main` at `74a4d52`; see
 - **Rule:** `AGENTS.md` "Source code comments and documentation", and one
   check in `docs/REVIEW_GUIDE.md` section 6.
 - **Tools RPM:** `tools/admin.py` and `tools/runtime.py` changed, so
-  `tools/VERSION` is `0.3.10`.
+  `tools/VERSION` became `0.3.10`. The follow-up changed a `tools/admin.py`
+  docstring again, so `tools/VERSION` is `0.3.11`: no recorded run built or
+  delivered `0.3.10`, but a kept `dist/rpm/` record of it cannot be ruled
+  out, and one version holds one content.
 - **Verification:** the reference search finds no hit. Every changed
   Python file has the same AST as before with docstrings removed, except
   `acceptance/acceptance.py`, `acceptance/manual_run.py` and
@@ -95,7 +122,11 @@ implemented on `main` at `74a4d52`; see
   platform `--isolate` 791 OK, acceptance harness 375 OK (1 skipped); ruff,
   ruff format and pyright have the same findings as `main`;
   `git diff --check` is clean. No lab run (decision 9): equivalence holds
-  for every changed file.
+  for every changed file. The follow-up's five Python files have the same
+  AST as before with docstrings removed. Product tests 866 OK (39
+  skipped), platform `--isolate` 791 OK (38 skipped), acceptance harness
+  375 OK (1 skipped); ruff and ruff format pass on the changed files;
+  `git diff --check` is clean. No lab run (decision 9).
 
 ### Background and goal
 

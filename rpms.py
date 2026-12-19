@@ -29,11 +29,11 @@ one of TOOLS_FILES changes. It has the same erase guard; an upgrade replaces it.
 
 One build has exactly one content: an existing RPM of the same name is
 never replaced; it is reused when it wraps the same content (bundle_content,
-tools_content) and refused otherwise. dist/rpm/ is that record (product
-owner, 2026-12-10): a build job that starts from a clean checkout keeps or
-restores it first. Every run writes dist/delivery/ with exactly its RPMs,
-the directory to deliver; releases and RPMs are environment-neutral, and the
-target applies its environment file at deployment.
+tools_content) and refused otherwise. dist/rpm/ is that record: a build job
+that starts from a clean checkout keeps or restores it first. Every run writes
+dist/delivery/ with exactly its RPMs, the directory to deliver; releases and
+RPMs are environment-neutral, and the target applies its environment file at
+deployment.
 """
 
 import hashlib
