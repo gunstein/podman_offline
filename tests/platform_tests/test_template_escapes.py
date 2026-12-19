@@ -156,7 +156,7 @@ class ParserTests(ProductFixture):
         self.assertNotIn(MARKER, str(raised.exception))
 
     def test_keys_are_never_templates(self):
-        """A key is not filled in, so any @@ in one is refused, as before."""
+        """A key is not filled in, so any @@ in one is refused."""
         for document in (
             {"kind": "Pod", "metadata": {"annotations": {"@@MISSING@@": "v"}}},
             {"kind": "Pod", "metadata": {"annotations": {"a@@@@b": "v"}}},
@@ -346,7 +346,7 @@ class RenderingTests(ProductFixture):
         self.assertFalse((common.BUILD / "install.yaml").exists())
 
     def test_a_nested_configmap_shape_is_no_configmap(self):
-        """A nested kind: ConfigMap through deploy.prepare(): refused, nothing written."""
+        """An unresolved placeholder in a nested mapping prevents writing install.yaml."""
         product = shop()
         product["shop"]["manifests"].append(
             {

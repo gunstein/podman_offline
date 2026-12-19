@@ -258,7 +258,7 @@ class DevTests(ProductFixture):
             config_maps(common.BUILD / "install.yaml")["shop-main-env"]["Endpoint"],
             "https://logs.example:9443/",
         )
-        # A secret line's inserted text is checked as before: no leading space.
+        # A secret line's inserted text is checked: no leading space.
         with environ(**dict(VALUES, LOG_PATH=" " + MARKER)):
             with self.assertRaises(common.DeployError) as raised:
                 deploy.prepare()

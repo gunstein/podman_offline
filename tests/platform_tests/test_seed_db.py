@@ -108,7 +108,7 @@ class LookupTests(SeedFixture):
         self.assertEqual(seed_db.database_container("orders"), "orders-postgres-db")
 
     def test_a_secret_is_read_by_key_names_only(self):
-        """A password path from a Secret is seen and refused as before."""
+        """A password path from a Secret is seen and refused."""
         self.prepare()
         documents = install_documents()
         db = pod(documents, "orders-postgres")["spec"]["containers"][0]

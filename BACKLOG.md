@@ -97,6 +97,17 @@ implemented on `main` at `74a4d52`; see
   flags"), the validation term "finding", the operational "review STEPS"
   messages of `acceptance/manual_run.py`, dates used as test data and the
   items kept above.
+- **Second follow-up after review of the first:** "as before" meaning the
+  earlier implementation was removed from `deployment/templates.py`
+  (`substitute` docstring) and from `test_validation_order.py`,
+  `test_template_escapes.py`, `test_seed_db.py` and
+  `test_process_environment.py` in `tests/platform_tests/`; the docstring of
+  `test_a_nested_configmap_shape_is_no_configmap` now names the unresolved
+  placeholder as the reason for the refusal. Kept: "as before" in
+  `acceptance/test_renamed.py` and `acceptance/test_dev_state.py`, which
+  compare with the state before the step under test.
+  `deployment/templates.py` is not a tools RPM file, so `tools/VERSION`
+  stays `0.3.11`.
 - **Program text (decision 8):** the two `--help` texts of
   `acceptance/acceptance.py`, the error message of
   `acceptance/manual_run.py demo_version`, the explanations in
@@ -126,7 +137,10 @@ implemented on `main` at `74a4d52`; see
   AST as before with docstrings removed. Product tests 866 OK (39
   skipped), platform `--isolate` 791 OK (38 skipped), acceptance harness
   375 OK (1 skipped); ruff and ruff format pass on the changed files;
-  `git diff --check` is clean. No lab run (decision 9).
+  `git diff --check` is clean. No lab run (decision 9). The second
+  follow-up's five Python files have the same AST as before with
+  docstrings removed; product tests 866 OK (39 skipped), platform
+  `--isolate` 791 OK (38 skipped), acceptance harness 375 OK (1 skipped).
 
 ### Background and goal
 
