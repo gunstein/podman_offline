@@ -223,16 +223,22 @@ reinstall with `myproduct --environment prod1 help`.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.
 
-PROD runs this scenario with umask 077 for every account, as on a hardened
-server (backlog 104); the fixed matrix keeps OL9's default 0022.
-`05-strict-umask` adds `pam_umask` with `umask=0077` to `/etc/pam.d/postlogin`
-(every SSH login: the administrator, `sudo` under it and the runtime account)
-and `/etc/pam.d/systemd-user` (the account's user manager, so its services,
-Podman and containers). `06-runtime-umask` checks the runtime account's SSH
-login and `07-umask` reports and checks the administrator, `sudo` and the user
-manager. `06-etc-root-only` sets `/etc/<product>` to `0700`, as older tools
+PROD runs this scenario with umask 077 for the administrator and runtime
+account (backlog 104); the fixed matrix keeps the original VM settings.
+`05-strict-umask` adds `pam_umask` with `umask=0077 nousergroups` to
+`/etc/pam.d/postlogin` (SSH logins) and `/etc/pam.d/systemd-user` (the user
+manager). The VM is reset before the next run. Each manual command on PROD
+checks and logs the mask in its SSH session first, including the mask under `sudo`
+for administrator steps. `06-runtime-umask` also checks the runtime login
+before host preparation. `07-umask` checks the administrator, `sudo`, the
+running user manager's mask and the units' effective `UMask` settings.
+It also requires a service journal record readable by the runtime account.
+Container processes may choose their own masks; the runtime checks prove the
+services work with the restricted host settings. `06-etc-root-only` sets `/etc/<product>` to `0700`, as older tools
 left it under that umask, and `06-host-repaired` checks that the repeated
-admin command made it `root 755` again.
+admin command made it `root 755` again. This tests the repair on the old
+directory state, without installing an older tools RPM first. The actual
+upgrade from tools 0.3.11 requires a separate check.
 
 DEV builds the bundles, the platform, help and tools RPMs and the demo
 supplier's web certificate in the delivery layout; the delivery directory on

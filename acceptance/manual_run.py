@@ -247,7 +247,19 @@ def run_step(
                   "-o", "ConnectTimeout=8", run.host("PROD")]  # fmt: skip
     else:
         raise ValueError(step + " does not run on the server")
-    script = driver_script(line, answers, stop)
+    # Check the actual SSH session before running the manual block. A wrong
+    # mask must fail even when the product is expected to exit with an error.
+    script = (
+        'mask=$(umask)\necho "umask: login $mask" >&2\n'
+        '[[ $mask == 0077 ]] || { echo "FAIL: login umask is not 0077" >&2; exit 4; }\n'
+    )
+    if role == "admin":
+        script += (
+            "mask=$(sudo -n sh -c umask) || exit 4\n"
+            'echo "umask: sudo $mask" >&2\n'
+            '[[ $mask == 0077 ]] || { echo "FAIL: sudo umask is not 0077" >&2; exit 4; }\n'
+        )
+    script += driver_script(line, answers, stop)
     run.write("# manual step " + step + ": " + line + "\n")
     result = subprocess.run(
         target + ["bash -s"],
@@ -565,8 +577,8 @@ def execute(run, strict=False):
     run.step("04-medium", lambda: run.guest("DEV", "admin-medium"))
     run.step("05-transfer-rpms", run.transfer_rpms)
     run.step("05-transfer-medium", run.transfer_medium)
-    # Lab infrastructure: a hardened server's umask 077 for every account; the
-    # fixed matrix keeps OL9's default 0022.
+    # Lab infrastructure: strict umask for the SSH sessions and user manager.
+    # The fixed matrix keeps the original VM settings.
     run.step("05-strict-umask", lambda: run.guest("PROD", "rpm-strict-umask"))
     if strict:
         # Lab infrastructure: the strict P2 fapolicyd policy, applied after the reset.

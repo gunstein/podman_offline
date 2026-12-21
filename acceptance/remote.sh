@@ -3855,26 +3855,39 @@ release-rpm)
     ls "$delivery"
     ;;
 rpm-strict-umask)
-    # Lab infrastructure: a hardened server's umask 077 for every account.
-    # pam_umask in postlogin reaches every SSH login (the administrator, sudo
-    # under it and the runtime account); in systemd-user it reaches the
-    # account's user manager, so the services, Podman and containers too.
-    line='session optional pam_umask.so umask=0077'
+    # On this disposable VM, configure SSH sessions and the user manager.
+    # Do not relax 077 for accounts with a private primary group. Check the
+    # effective masks in fresh sessions instead of relying on PAM file contents.
+    line='session optional pam_umask.so umask=0077 nousergroups'
     for stack in /etc/pam.d/postlogin /etc/pam.d/systemd-user; do
+        sudo -n test -f "$stack" || { echo "FAIL: missing PAM stack $stack"; exit 1; }
         sudo -n grep -Fqx "$line" "$stack" || printf '%s\n' "$line" | sudo -n tee -a "$stack" >/dev/null
+        sudo -n grep -H -Fx "$line" "$stack"
     done
-    grep -H -Fx "$line" /etc/pam.d/postlogin /etc/pam.d/systemd-user
     ;;
 rpm-umask-check)
     # The umask each account had during the run (strict umask scenario).
-    manager=$(pgrep -u "$service_user" -x systemd | head -n 1) \
-        || { echo "FAIL: no user manager of $service_user"; exit 1; }
-    administrator=$(umask) elevated=$(sudo -n sh -c umask)
+    manager=$(systemctl show --property=MainPID --value "user@$(id -u "$service_user").service")
+    [[ $manager =~ ^[1-9][0-9]*$ ]] || { echo "FAIL: no user manager of $service_user"; exit 1; }
+    administrator=$(umask)
+    elevated=$(sudo -n sh -c umask)
     services=$(sudo -n awk '$1 == "Umask:" { print $2 }' "/proc/$manager/status")
     echo "umask: administrator $administrator, sudo $elevated, $service_user user manager $services"
     [[ $administrator == 0077 ]] || { echo "FAIL: the administrator's umask is $administrator"; exit 1; }
     [[ $elevated == 0077 ]] || { echo "FAIL: the umask under sudo is $elevated"; exit 1; }
     [[ $services == 0077 ]] || { echo "FAIL: the user manager's umask is $services"; exit 1; }
+    for unit in "$product_name-platform.service" "$product_name-help.service"; do
+        mask=$(user_service show --property=UMask --value "$unit")
+        echo "umask: $unit $mask"
+        [[ $mask == 0077 ]] || { echo "FAIL: $unit has UMask=$mask"; exit 1; }
+    done
+    # Reading the journal as root would miss a mode that locks out the
+    # runtime account. Require a real service record, without showing its text.
+    record=$(as_product journalctl --user --unit "$product_name-platform.service" \
+        --lines=1 --quiet --output=json --no-pager 2>/dev/null) \
+        || { echo "FAIL: $service_user cannot read its service journal"; exit 1; }
+    [[ $record == \{* ]] || { echo "FAIL: $service_user has no readable platform service journal record"; exit 1; }
+    echo "PASS: $service_user can read its service journal"
     ;;
 rpm-etc-root-only)
     # Fault injection: /etc/<product> as tools without its explicit mode left it under

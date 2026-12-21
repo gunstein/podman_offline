@@ -1,13 +1,15 @@
-"""The tools RPM and <product>-admin with real RPM files.
+"""Host preparation, the tools RPM and <product>-admin.
 
-Skipped where rpmbuild is not installed. The release and tools RPMs are built
-for real and read with real rpm -qp; FakeHost stands in for everything that
+Host preparation has direct filesystem tests. RPM integration tests are
+skipped where rpmbuild is not installed. The release and tools RPMs are
+built for real and read with real rpm -qp; FakeHost stands in for everything that
 reads or changes the host: the RPM database (a set of installed RPM files),
 dnf, SELinux, systemd, sudo, prepare-host.sh and setpriv. The credential
 writer runs for real as the test user, and dnf remove runs the package's real
 %preun erase guard against the test's /run.
 """
 
+import contextlib
 import copy
 import grp
 import json
@@ -186,6 +188,91 @@ class FakeHost:
         return done()
 
 
+class HostPreparationTests(unittest.TestCase):
+    """Exercise the real filesystem writes without building RPMs."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.directory = root / "cedar"
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.multiple(host, ETC=root, TOOLS=root))
+        stack.enter_context(
+            mock.patch.multiple(
+                admin,
+                JOURNAL=root / "journal",
+                ROOT_UID=root.stat().st_uid,
+                run=mock.Mock(return_value=mock.Mock(returncode=0)),
+            )
+        )
+
+    def prepare(self):
+        admin.prepare_host("cedar", ACCOUNT, 8443)
+
+    def assert_public_host_conf(self):
+        self.assertEqual(
+            (self.directory.stat().st_uid, stat.S_IMODE(self.directory.stat().st_mode)),
+            (admin.ROOT_UID, 0o755),
+        )
+        conf = self.directory / "host.conf"
+        self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o644)
+        self.assertEqual(host.configured_port("cedar"), 8443)
+
+    def test_a_strict_umask_still_gives_the_runtime_account_host_conf(self):
+        for mask in (0o077, 0o027):
+            with self.subTest(umask=oct(mask)):
+                previous = os.umask(mask)
+                try:
+                    self.prepare()
+                    self.assert_public_host_conf()
+                    shutil.rmtree(str(self.directory))
+                finally:
+                    os.umask(previous)
+
+    def test_a_rerun_repairs_a_root_only_directory(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.directory.mkdir(mode=0o700)
+        (self.directory / "host.conf").write_text("HTTPS_PORT=9443\n")
+        self.prepare()
+        self.assert_public_host_conf()
+
+    def assert_refused(self):
+        with self.assertRaises(admin.ToolError) as error:
+            self.prepare()
+        self.assertEqual(
+            str(error.exception),
+            f"{self.directory} must be a directory owned by root; "
+            "inspect it, then run sudo cedar-admin again",
+        )
+
+    def test_a_link_file_or_foreign_directory_is_refused(self):
+        elsewhere = self.directory.parent / "elsewhere"
+        elsewhere.mkdir()
+        elsewhere.chmod(0o700)
+        self.directory.symlink_to(elsewhere)
+        self.assert_refused()
+        self.assertEqual(os.readlink(str(self.directory)), str(elsewhere))
+        self.assertEqual(stat.S_IMODE(elsewhere.stat().st_mode), 0o700)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.directory.unlink()
+
+        self.directory.write_text("not a directory\n")
+        before = self.directory.stat()
+        self.assert_refused()
+        self.assertEqual(self.directory.read_text(), "not a directory\n")
+        self.assertEqual(self.directory.stat().st_mode, before.st_mode)
+        self.directory.unlink()
+
+        self.directory.mkdir()
+        self.directory.chmod(0o700)
+        with mock.patch.object(admin, "ROOT_UID", admin.ROOT_UID + 1):
+            self.assert_refused()
+        self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode), 0o700)
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+
 @unittest.skipUnless(shutil.which("rpmbuild"), "rpmbuild is not installed")
 class AdminFixture(ProductFixture):
     def setUp(self):
@@ -222,7 +309,6 @@ class AdminFixture(ProductFixture):
                 JOURNAL=self.root / "journal",
                 OS_RELEASE=self.root / "os-release",
                 FAPOLICYD_CONF=self.fapolicyd,
-                # The test's own account stands in for root as the owner.
                 ROOT_UID=self.root.stat().st_uid,
                 TRUST_WAIT=0,
                 RUN=self.host.run,
@@ -501,77 +587,6 @@ class AdminInstallTests(AdminFixture):
             "Host preparation stopped; fix what it names", self.stderr.getvalue()
         )
         self.assertFalse((self.root / "etc/cedar/host.conf").exists())
-
-    def umask(self, mask):
-        self.addCleanup(os.umask, os.umask(mask))
-
-    def test_a_strict_umask_still_gives_the_runtime_account_host_conf(self):
-        """sudo keeps the administrator's umask; mkdir's mode alone is not enough."""
-        directory = self.root / "etc/cedar"
-        for mask in (0o077, 0o027):
-            with self.subTest(umask=oct(mask)):
-                self.umask(mask)
-                self.first_install()
-                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
-                conf = directory / "host.conf"
-                self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o644)
-                shutil.rmtree(str(directory))
-
-    def test_a_rerun_repairs_a_root_only_directory(self):
-        """A host prepared by tools without the explicit mode is repaired."""
-        self.umask(0o077)
-        directory = self.root / "etc/cedar"
-        directory.mkdir(mode=0o700)
-        (directory / "host.conf").write_text("HTTPS_PORT=8443\n")
-        self.first_install()
-        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
-        conf = directory / "host.conf"
-        self.assertIn("\nHTTPS_PORT=8443\n", conf.read_text())
-        self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o644)
-
-    def test_a_link_file_or_foreign_directory_is_refused(self):
-        """Never follow, replace or repair an object that is not root's directory."""
-        directory = self.root / "etc/cedar"
-        elsewhere = self.root / "elsewhere"
-        elsewhere.mkdir()
-        elsewhere.chmod(0o700)
-
-        def link():
-            directory.symlink_to(elsewhere)
-            return lambda: self.assertEqual(os.readlink(str(directory)), str(elsewhere))
-
-        def file():
-            directory.write_text("not a directory\n")
-            return lambda: self.assertEqual(directory.read_text(), "not a directory\n")
-
-        def foreign():
-            directory.mkdir()
-            directory.chmod(0o700)
-            admin.ROOT_UID = self.root.stat().st_uid + 1
-            return lambda: self.assertEqual(
-                (stat.S_IMODE(directory.stat().st_mode), list(directory.iterdir())),
-                (0o700, []),
-            )
-
-        for plant in (link, file, foreign):
-            with self.subTest(case=plant.__name__):
-                unchanged = plant()
-                self.assertEqual(
-                    self.admin(self.delivery, "--user", "operator-a", "--port", "8443"),
-                    1,
-                )
-                self.assertIn(
-                    f"ERROR: {directory} must be a directory owned by root; "
-                    "inspect it, then run sudo cedar-admin again",
-                    self.stderr.getvalue(),
-                )
-                unchanged()
-                self.assertEqual(stat.S_IMODE(elsewhere.stat().st_mode), 0o700)
-                self.assertEqual(list(elsewhere.iterdir()), [])
-                if directory.is_dir() and not directory.is_symlink():
-                    directory.rmdir()
-                else:
-                    directory.unlink()
 
     def test_an_untrusted_release_stops_with_the_fapolicyd_remedy(self):
         self.host.trusted = False

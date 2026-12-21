@@ -194,6 +194,14 @@ login of the runtime account and the administrator's `sudo` commands, and
 the report must show the umask each account had. Also run the fixed
 matrix to show case 6.
 
+The scenario checks the mask in the SSH session before each manual
+command, including under sudo for administrator steps, and checks the
+running user manager and service units after installation. It must also
+read a service journal record as the runtime account, without logging its
+content. Changing the existing directory to `0700` tests the same
+directory repair as an older installation. A real tools upgrade from
+0.3.11 is still a separate lab or documented manual check for criterion 7.
+
 If the lab finds a runtime object with a wrong mode, fix it in the product
 as above and repeat the run; a harness-side workaround is not acceptable.
 
