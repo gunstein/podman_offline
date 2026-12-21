@@ -54,6 +54,416 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 102. Separate external component version discovery from environment-specific version calculation
+
+Status: **open; mapping and plan only, not implemented** (requested by the
+product owner, 2026-12-21; code map against `main` at `1bfb02d`). Labels:
+*exists* (code on `1bfb02d`), *stated* (the product owner's description of
+the offline copy; its scripts are not in this repository and were not read),
+*decided* (the product owner's decisions below) and *proposed* (this
+analysis; function names, places, parameters and return shapes are not
+decided).
+
+### Background (stated)
+
+The offline copy of this product has its own scripts that connect the
+product to the organisation's build system: `dev.sh`,
+`bundle-component.sh`, `load-environment.sh`, `minver_version.sh` and
+`git_describe.sh`. They stay in the offline copy. It uses
+`components/<id>/component.yaml` as this repository does
+([item 99](#99-component-version-and-image-declarations-in-one-componentyaml)):
+a fixed `version: '1.2.3'`, or an external `version: '@@$APP1_VERSION@@'`.
+When an external version is needed and its variable is not already set,
+the offline copy computes it with MinVer and exports it before dev or a
+build starts.
+
+`load-environment.sh` embeds a sizeable Python block in Bash. It imports
+product modules and reads the catalog and each `component.yaml`, finds the
+external version variables, works out which components need a version in
+dev (including image overrides), selects the built components and their
+direct dependencies for a partial build, and leaves out components given
+with `--version`. Two parts repeat product rules:
+
+- `re.fullmatch(r"@@\$([A-Za-z_][A-Za-z0-9_]*)@@", version)` repeats the
+  shape and the name rule that `render.component_version` and
+  `templates.environment_name` own.
+- A local `dev_uses_version()` repeats part of `render.resolve_images`'
+  image and version resolution.
+
+A change of those rules here would then silently disagree with the offline
+copy, which no test in this repository covers.
+
+### Goal
+
+An external integration can ask, for one operation (dev, or a build of
+given components with given `--version` values), which components need an
+external version and the name of each one's variable, for example:
+
+```python
+{"app1": "APP1_VERSION", "identity": "IDENTITY_VERSION"}
+```
+
+It does so without its own rules for the `component.yaml` format, version
+references, image placeholders, overrides or component dependencies, and
+without any variable's value passing between the product and the
+integration.
+
+### Decisions (product owner, 2026-12-21)
+
+1. All substantial Python code lives in `.py` files: the Python of the
+   offline `load-environment.sh` leaves Bash.
+2. This repository owns the general rules for components, versions,
+   variable references, images and dependencies.
+3. MinVer, internal build scripts, Artifactory integration and
+   organisation-specific script paths stay the offline copy's
+   responsibility.
+4. This repository works on its own, without the offline scripts.
+5. The offline copy takes new product code from here without local changes
+   to the shared product files.
+6. The functionality and contracts of items 86, 87, 89, 95, 97 and 99 hold.
+7. Existing Python functions and validation rules are reused where
+   reasonable.
+8. No new configuration file, persistent state file or configuration layer.
+9. No new command-line command where existing Python modules and ordinary
+   functions cover the need simply.
+10. No naming convention that derives a variable such as `APP1_VERSION` from
+    the component ID `app1` (as item 97 D1 and item 99 decision 3).
+
+### What exists (`1bfb02d`)
+
+Function names were checked against the code.
+
+| Concern | Where | Behaviour |
+| --- | --- | --- |
+| Reading `component.yaml` | `render.component_declarations(component)` | The only reader: link, non-regular file, YAML, duplicate keys, a nonempty mapping of only `version` and `images`, the images' structure. Returns the mapping as written; does not interpret `version`. Called by `catalog.load_catalog` for every catalog component and by `resolve_images` per manifest |
+| Interpreting `version` | `render.component_version(component, declarations=None)` | Only where used. Missing key, non-text, invalid grammar refused; a whole value that is one `@@$NAME@@` (`templates.PART.fullmatch`, not an escape, starting with `$`) gives the name through `templates.environment_name` and the value through `templates.environment_value`, checked with `common.VERSION`. Shape detection, name check and the value lookup are one block (render.py lines 384–396); there is no function that gives the name without reading the variable |
+| Variable names | `templates.ENVIRONMENT_NAME`, `templates.environment_name(inner, where)` | `[A-Za-z_][A-Za-z0-9_]*`; an invalid name refused with a message that shows no value |
+| Variable values | `templates.environment_value(name, where)` | Reads only the named variable from `common.ENVIRON` (= `os.environ`); unset or containing `@@` refused, never shown |
+| Placeholders | `templates.placeholders(text)`, `templates.malformed`, `templates.PART` | One left-to-right pattern; `@@@@` is an escape, not a placeholder (item 87) |
+| When dev needs a version | `render.resolve_images`: closures `effective_version`, `declaration`, `value` (render.py lines 224–287) | A version is read lazily, only when an image field of a `containers`/`initContainers` entry uses `@@COMPONENT_VERSION@@` directly, or uses a declared image whose `<NAME>_OVERRIDE` is not set (presence in `common.ENVIRON`) and whose text uses `@@COMPONENT_VERSION@@`. The rule exists only inside these closures; no function answers "does this component's dev use its version" without resolving, and resolving reads the version variable |
+| Image fields | The pod and container walk inside `resolve_images` (lines 254–272) | Tolerant of malformed documents; not available on its own |
+| Dev | `./deploy.sh validate`/`prepare` (`deploy.dev_settings` → `catalog.load_catalog(root, env_overrides)`; `render.effective_documents` → `load_manifest`), `dev/pull-images.sh` and `dev/build-images.sh` (`bundle.manifest_images()` over the whole catalog) | Always the whole catalog, never `--version`; every image goes through `render.load_manifest` → `resolve_images` without a given version |
+| When a build needs a version | `catalog.source_descriptors(root, versions, selected)` | Refuses unknown selected components, unknown or invalid `--version`; `needed = built ∪ direct requires of built` (catalog.py line 724); for each needed name without `--version` calls `component_version`. Image checks then run with the descriptor's version (`bundle.manifest_images(versions={name: version})`), so a build reads a version variable only here |
+| Catalog and dependencies | `catalog.load_catalog(root, env_overrides=None)` | Whole catalog's structure, directories, `component.yaml` files, image-name owners, derived `requires`, cycles |
+| Build command line | `bundle.parser()`, `bundle.version_option`; duplicates checked in `bundle.main` (line 470) | `[<component> ...] --build <n> [--version c=v ...] [--git-hash h] [--verbose]`; `--tools` |
+| Image list | `bundle.manifest_images(manifests=None, versions=None)` | Resolves and lists images; used by the dev image helpers and the build pre-check. Not a version source |
+
+Consequences of the map:
+
+- **Exists and reusable as is:** `load_catalog` (directory checks,
+  `requires`), `component_declarations`, `templates.environment_name`,
+  `templates.placeholders`, `bundle.parser` and `version_option`.
+- **Exists but not reachable without reading a value:** the shape rule of an
+  external version (inside `component_version`), the dev use rule (inside
+  `resolve_images`) and the build's needed set (a local variable in
+  `source_descriptors`).
+- **Missing:** nothing else. No new rule is needed; the three rules above
+  need to become callable on their own, by the product itself and by an
+  integration.
+
+**Dev → `bundle.py` → `rpms.py`.** Only the dev image helpers
+(`dev/pull-images.sh`, `dev/build-images.sh`) import `bundle`, for
+`manifest_images` and `pull_images`; `bundle` imports `rpms` at module
+level. Both modules use only the standard library, PyYAML and `deployment`,
+and importing them has no side effect, so the dependency costs an import,
+not a behaviour. `dev/dev.sh up` and `./deploy.sh` do not import either.
+Moving `manifest_images` is not needed for this item and stays out of it.
+The proposed discovery lives in `deployment/` and does not import `bundle`.
+
+### Responsibility
+
+| This repository (decided: 2, 4, 6, 7) | Offline copy (decided: 1, 3, 5) |
+| --- | --- |
+| What an external version reference is (`version: '@@$NAME@@'`) and its name rule | `required-versions.py` (name stated as an example): parses its arguments, calls the product functions, prints `component NAME` lines |
+| Which components an operation needs a version for: dev's use (direct `@@COMPONENT_VERSION@@`, declarations, `<NAME>_OVERRIDE`), a build's built components and direct dependencies, `--version` | `load-environment.sh`: reads those lines, keeps a variable that is already set, computes a missing one and exports it in the calling shell |
+| Final validation and resolution of every value, with the existing messages, when the real command runs | Calls of `minver_version.sh` and `git_describe.sh`, internal script paths and build system, and which versions to compute with MinVer |
+
+The boundary carries component IDs and variable names only: no value, no
+existing variable's value and no secret crosses it. Component IDs
+(`[a-z0-9-]`) and names (`[A-Za-z_][A-Za-z0-9_]*`) contain no space, so one
+`component NAME` line per entry is unambiguous for `read -r`.
+
+### Alternatives
+
+| | A: offline only | B: offline only, no dev precision | **C: small shared functions (recommended)** | D: new CLI command here |
+| --- | --- | --- | --- | --- |
+| Summary | Move the Python block to `required-versions.py`, call existing functions directly; no change here | As A, but dev computes every external version whose variable is unset, used or not | Make the three existing rules callable; two discovery functions here; offline file calls them | `./deploy.sh versions ...` or similar prints the lines |
+| Product code | None | None | About 45–60 lines added and 25–30 moved in `render.py` and `catalog.py` (below) | C plus a subcommand, its help and output contract |
+| Offline Python | About 60–90 lines: catalog walk, the reference shape (could use `templates.PART` and `environment_name`), the needed set (one line), and a copy of the dev rule with the override check and the image walk | About 30–40 lines: no dev rule | About 25–35 lines: arguments, one call, printing | None; Bash calls the command |
+| Duplicated rules | The dev rule (about 25 lines) and the shape rule; they drift silently | The shape rule (3 lines) and the needed set (1 line), using product helpers | None | None |
+| Contract cases | All, if the copy stays right | Fails "unused version in dev" and "override replaces the only use": MinVer runs needlessly (and a failing MinVer stops dev) | All | All |
+| Decision conflicts | 2 (rules owned here) for dev | The product owner's expected cases | None | 9 |
+
+A uses private details (`templates.PART`, `common.ENVIRON`, the closures'
+rule) that refactoring here may change without a failing test, so decision
+5 holds only by luck. A variant of A that runs the real resolver with a
+recording `common.ENVIRON` and stand-in versions to see which names it
+reads was considered and rejected: it fakes values, depends on internals
+and is hard for a developer with basic Python to follow.
+
+**Is the simplest alternative enough?** For builds, nearly: the needed set
+is one expression over `load_catalog`'s `requires`, and the shape rule can
+be called through `templates`. For dev it is not: the "does dev use this
+version" rule, with overrides, exists only inside `resolve_images`, so A
+must copy it, which is the duplication this item removes. B avoids the copy
+only by dropping two expected cases. If the product owner accepts B's
+behaviour in dev, C's part 2 below is not needed (open question 1).
+
+### Recommended solution (proposed, alternative C)
+
+Expose the three rules that already exist, use them in the product's own
+code paths so there is one copy, and add two small functions that combine
+them. No new module, CLI command, setting, file or state.
+
+1. **The external version's name, without its value** (`render.py`). Split
+   the shape check out of `component_version` into one function, for
+   example `version_variable(declarations, component)`: the `NAME` of a
+   `version` that is exactly one `@@$NAME@@`, checked with
+   `templates.environment_name`; `None` for no file, no `version` key, a
+   non-text value or any other text. It reads no variable. An invalid name
+   (`@@$1X@@`) is refused with today's message. `component_version` calls it
+   and reads the value only when it returns a name; otherwise it checks the
+   grammar as today. Messages unchanged.
+2. **The build's needed set** (`catalog.py`). Move the unknown-component
+   check and `needed` out of `source_descriptors` into one function, for
+   example `build_components(catalog, selected)`: the built components and
+   their direct dependencies. `source_descriptors` calls it; behaviour and
+   messages unchanged.
+3. **Dev's use of the version** (`render.py`). Move the decision out of the
+   `resolve_images` closures into one function, for example
+   `version_use(image, declared)`: the first placeholder of one image field
+   that reads the component version, `COMPONENT_VERSION` itself or a
+   declared name whose `<NAME>_OVERRIDE` is not set (presence only, as
+   today) and whose text uses `@@COMPONENT_VERSION@@`; `None` otherwise. It
+   reads no value. `resolve_images` calls it once per image and looks the
+   version up only then, so the resolver and the discovery cannot disagree;
+   the substitution callbacks use that looked-up version. The pod and
+   container walk moves into a small generator, for example
+   `container_images(documents)`, used by both. The message that names the
+   declaration (`... (APP1_IMAGE in components/app1/component.yaml)`) stays,
+   built from the returned placeholder.
+4. **Two discovery functions** (`catalog.py`), each returning
+   `{component: NAME}` in catalog order, reading no variable's value:
+   - `dev_version_variables(root)`: loads the catalog (`load_catalog`), and
+     for each component whose raw manifests have an image field for which
+     `version_use` is not `None`, adds `version_variable` when it is a name.
+     The use is decided first, so a version that dev does not use is never
+     interpreted (item 89 D1), also an invalid reference.
+   - `build_version_variables(root, selected=(), versions=None)`:
+     `load_catalog`, `build_components`, then for each needed component not
+     in `versions` (the `--version` values), `version_variable`. Unknown
+     selected components are refused with `source_descriptors`' message;
+     `--version` values themselves are checked by the build, not here.
+
+The offline `required-versions.py` (proposed for the offline copy, not part
+of this repository):
+
+```python
+"""Print 'component NAME' for each external component version an operation needs.
+
+Sketch: dev | build [<component> ...] [--version <component>=<version> ...]
+"""
+import sys
+
+import bundle
+from deployment import catalog, common
+
+if sys.argv[1:2] == ["dev"]:
+    needed = catalog.dev_version_variables(common.ROOT)
+else:  # "build" and the arguments given to ./build-bundle.sh
+    args = bundle.parser().parse_args(sys.argv[2:])
+    needed = catalog.build_version_variables(
+        common.ROOT, args.components, dict(args.version)
+    )
+for component, name in needed.items():
+    print(component, name)
+```
+
+The exact command line belongs to the offline copy; reusing
+`bundle.parser()` keeps the build's arguments identical. `load-environment.sh`
+then reads the lines, skips a name already set (`[[ -v $name ]]`), calls
+`minver_version.sh` (or `git_describe.sh`) for the component and exports
+the result.
+
+Removed from the offline copy: the embedded Python, the version regular
+expression, `dev_uses_version()`, the dependency selection and the
+`--version` filtering (about all of the current block but the printing).
+
+**Shared variable names.** No contract stops two components from naming the
+same variable (`version: '@@$SUITE_VERSION@@'` in both); both then read the
+same value, and that is the current, tested behaviour of
+`component_version`. Discovery returns both entries. Which MinVer tag
+prefix computes such a shared value is an offline decision (open question
+2); the product needs no new rule.
+
+**Understandability.** A developer reads one function per question, each a
+few lines with ordinary loops: "what does `version` name", "which
+components does a build need", "does this image read the version". The
+resolver becomes easier to read, because the version decision is a named
+function instead of logic spread over three closures. An integrator reads
+two documented functions and needs no knowledge of `@@` syntax, overrides
+or `requires`.
+
+**Complexity added and why.** Two public functions and three extracted
+helpers in existing modules, about 45–60 lines added and 25–30 moved or
+removed. They serve decision 2 (the rules owned here) and decision 5 (the
+offline copy updates without local changes because the integration surface
+is documented and tested here). The two functions become a small supported
+interface: renaming them is a contract change (open question 3).
+
+### Cases
+
+| Case | Expected | Covered by |
+| --- | --- | --- |
+| Fixed version in `component.yaml` | No entry | `version_variable` returns `None` |
+| External reference, needed | `component NAME` with the declared name | Both functions |
+| Variable already set | Still listed (no value is read); the offline Bash keeps the value | Offline |
+| Version unused in dev (only literal tags or `config/images.yaml` images) | No entry; neither the text nor the variable is interpreted | `dev_version_variables` |
+| Image with `@@COMPONENT_VERSION@@`, directly or through a declaration | Entry | `version_use` |
+| `<NAME>_OVERRIDE` set for the only declaration that uses the version | No entry in dev (presence only, as the resolver); a build still lists it, because its descriptor needs the version | Both functions |
+| Partial build | Only built components and their direct dependencies | `build_components` |
+| Explicit `--version` | No entry for that component; its declared version is not read | `build_version_variables` |
+| No `component.yaml`, or no `version` key | No entry; the product command later refuses where the version is needed, with today's message | Unchanged product paths |
+| Invalid reference (`@@$1X@@`) | Refused with today's message where the version is needed; ignored where it is not | `version_variable`, called only after the use is decided |
+| Partial reference (`1.2.@@$PATCH@@`), non-text, invalid grammar | No entry; the product command refuses where used, as today | Unchanged product paths |
+| `@@$NAME@@` in `config/images.yaml`, settings, `ENVIRONMENT`, `MOUNTS` or an image declaration | Never listed: only the `version` key is read | `version_variable` |
+| Shared variable name | Both entries | Offline policy (open question 2) |
+| Catalog or `component.yaml` structure error | Refused by `load_catalog` with today's message | `load_catalog` |
+| Renamed product, hyphenated IDs (`login-service`) | Same results; the name is the declared one, never derived | Both functions |
+
+### Relation to other items
+
+- [86](#86-process-environment-variables-in-placeholders-name): rule 1
+  (only referenced variables are read) and rule 8 (no value in messages)
+  hold; discovery reads no value at all.
+- [87](#87-a-literal--in-templates-): `@@@@` stays an escape; the shape rule
+  uses `templates.PART` and `placeholders`, which already apply it.
+- [89](#89-remove-the-mandatory-component-version-file-requirement-for-development):
+  a version nothing uses is never interpreted, also by discovery.
+- [95](#95-simplify-version-reporting-independent-component-builds-and-rpm-only-delivery):
+  95.2's selection (built components and direct dependencies) becomes a
+  named function that the build and discovery share.
+- [97](#97-declarative-component-images-and-external-component-versions) and
+  [99](#99-component-version-and-image-declarations-in-one-componentyaml): no
+  derived variable names; `<NAME>_OVERRIDE` keeps its presence rule;
+  `component.yaml` is unchanged.
+
+### Implementation plan
+
+Two product parts, each reviewed and merged on its own, then the offline
+change.
+
+- **102.1 Build discovery** (independent): `version_variable` and its use in
+  `component_version`; `build_components` and its use in
+  `source_descriptors`; `build_version_variables`. Product tests;
+  `docs/COMPONENTS.md` (versions section: the integration functions, a short
+  example, and that only names are returned); the review guide's component
+  version contract.
+- **102.2 Dev discovery** (after 102.1; only if open question 1 keeps dev
+  precision): `version_use` and `container_images`, `resolve_images` using
+  them, `dev_version_variables`. Product tests, including the equivalence
+  test below; documentation as in 102.1.
+- **Offline** (in the offline copy, after 102.2 or 102.1): `required-versions.py`,
+  the Python removed from `load-environment.sh`. Tested there.
+
+No migration, no compatibility alias and no change to `component.yaml`,
+the CLI, messages, descriptors or RPM content beyond the changed
+`deployment/` files themselves.
+
+### Acceptance criteria
+
+| # | Case | Expected | Level |
+| --- | --- | --- | --- |
+| 1 | Every row of the cases table | As stated | Product tests |
+| 2 | Resolver and dev discovery agree | For a set of fixture manifests (direct use, declaration, override set and unset, no use, init container, several components), `dev_version_variables` lists a component exactly when `./deploy.sh validate` with the variable unset is refused for that variable | Product test |
+| 3 | Build discovery and build agree | For full, partial and `--version` builds, `build_version_variables` lists exactly the variables `source_descriptors` reads (unset ones are refused, the rest are not read) | Product test |
+| 4 | No value is read or printed | With a recording `common.ENVIRON` holding sentinel values, both functions read no variable's value (only the presence of `<NAME>_OVERRIDE` names), and neither the result nor any message holds a sentinel | Product test |
+| 5 | Existing behaviour | Every existing product, demo and harness test passes unchanged, messages included; the demo's resolved images, versions and ranges equal item 99's fixed table | Product and harness tests |
+| 6 | No new command, file or setting | Review: no new module, CLI subcommand, configuration file or state | Review |
+| 7 | Rules have one copy | `component_version` uses `version_variable`, `source_descriptors` uses `build_components`, `resolve_images` uses `version_use` | Review |
+| 8 | Documentation | `docs/COMPONENTS.md` names the two functions as the way to find needed version variables; the review guide's contract and this item's known gap are updated | Review |
+| 9 | Offline copy | `load-environment.sh` holds no Python; `required-versions.py` uses only the two functions and argument parsing; dev and component builds give the same versions as before | Offline integration tests (not here) |
+
+### Test and lab plan
+
+Product tests (next to `tests/platform_tests/test_dev_versions.py`,
+`test_catalog.py` and `test_component_images.py`, with fixture components
+named other than the demo's, as review guide section 2 asks):
+
+- Generic names and a renamed product: hyphenated IDs and a product name
+  other than the demo's, with variable names unrelated to the IDs.
+- Versionless components, fixed versions, external references, an invalid
+  reference used and unused, a partial reference, a non-text version.
+- Image overrides: one of two declarations overridden, all overridden, an
+  override for an undeclared name (ignored, as today), a direct
+  `@@COMPONENT_VERSION@@` beside an overridden declaration.
+- Partial builds and direct dependencies: a dependency's dependency is not
+  listed; an unrelated component with an invalid reference is ignored.
+- Explicit `--version` for a built component and for a dependency.
+- Criteria 2–4 above, including a test that `@@$NAME@@` elsewhere is never
+  listed.
+- Run `python3 -B tests/run.py` (all suites) and
+  `python3 -B tests/run.py platform --isolate`; lint as usual (ruff, ruff
+  format, pyright, vermin for Python 3.6, ShellCheck), compared with `main`.
+
+Harness: no change expected; its tests run unchanged.
+
+Lab: 102.1 changes only how `source_descriptors` and `component_version`
+are arranged; 102.2 changes the order of work inside `resolve_images`, which
+every dev path and build uses. After the last product part, run the
+`normal` scenario (its DEV steps, `03-versionless-*` with the external
+variable and the image override, the partial builds and upgrades) and the
+`renamed` scenario (hyphenated IDs) on one clean commit, with the commands of
+[RESULTS](acceptance/RESULTS.md#product-matrix). If the review finds the
+resolver change larger than the extraction described here, run the full
+matrix instead. Until then the change counts as verified by product and
+harness tests only.
+
+Offline integration (in the offline copy, separately): dev with every
+variable unset, with some set (kept), with an override replacing the only
+use (no MinVer call), a component build with and without `--version`, a
+partial build of a component with dependencies, and a check that no value
+appears in `required-versions.py`'s output or in logs.
+
+### Estimate and risk
+
+| Part | Product code | Tests | Risk |
+| --- | --- | --- | --- |
+| 102.1 | About 20–25 lines added, 10–15 moved | 80–120 lines | Low: refactor of two functions with full existing coverage |
+| 102.2 | About 25–35 lines added, 15 moved | 100–150 lines | Medium: the resolver's order changes; existing messages and the item 87 and 97 cases must stay exact |
+| Documentation | About 15–25 lines in `docs/COMPONENTS.md`, the review guide contract | — | Low |
+
+Further risks: the two functions become an interface the offline copy
+depends on (mitigated by documentation and tests here); the offline scripts
+were not read, so the description of `load-environment.sh` is the product
+owner's and its replacement is verified there only; discovery loads the
+catalog without `config/dev.yaml`'s overrides block, which affects only
+Identity's API roles and not versions, so dev itself still reports such
+errors.
+
+What becomes simpler: one copy of each version rule; `resolve_images`'
+version decision becomes a named function; the offline copy loses its
+embedded Python and its copies of product rules.
+
+### Open questions for the product owner
+
+1. **Dev precision.** Keep "no MinVer for a version dev does not use"
+   (102.2, about 25–35 product lines), or accept alternative B, where the
+   offline copy computes every unset external version in dev and 102.2 is
+   dropped? Recommendation: keep 102.2, because the expected cases name it
+   and it also simplifies the resolver.
+2. **Shared variable names.** Two components may name the same variable.
+   Should the offline copy refuse a shared, unset name, or compute it once
+   (with which tag prefix)? Recommendation: refuse in the offline copy
+   until a concrete shared version exists; no product rule.
+3. **Supported interface.** Document `dev_version_variables` and
+   `build_version_variables` in `docs/COMPONENTS.md` as the supported way
+   for integrations, so that renaming them is a contract change?
+   Recommendation: yes.
+4. **Confirm the offline facts** used here: whether `bundle-component.sh`
+   passes `--version`, and whether `load-environment.sh` reads anything else
+   (for example `config/dev.yaml`) that the functions should cover.
+
 ## 101. Remove backlog references from source code and keep them out
 
 Status: **implemented** (requested by the product owner, 2026-12-18,
