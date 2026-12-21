@@ -432,6 +432,16 @@ class ScenarioTests(unittest.TestCase):
         self.assertLess(
             names.index("06-nothing-changed"), names.index("06-account-created")
         )
+        # The strict umask is in place before the first manual step, the repair
+        # of an older host's /etc/<product> is checked after the repeat, and the
+        # umasks are reported once the services run.
+        self.assertLess(names.index("05-strict-umask"), names.index("06-manual-tools"))
+        self.assertLess(names.index("06-runtime-umask"), names.index("06-manual-admin"))
+        self.assertEqual(
+            names[names.index("06-etc-root-only") :][:3],
+            ["06-etc-root-only", "06-manual-admin-repeat", "06-host-repaired"],
+        )
+        self.assertLess(names.index("07-manual-runtime"), names.index("07-umask"))
         self.assertLess(names.index("07-manual-runtime-no-credentials"),
                         names.index("07-manual-credentials"))  # fmt: skip
         self.assertLess(names.index("09-manual-runtime-interrupted"),
@@ -445,6 +455,7 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-upgrade-check",
                      "rpm-retire-check",
                      "rpm-tools-damage", "rpm-tools-intact", "rpm-release-protection", "admin-baseline",
+                     "rpm-strict-umask", "rpm-umask-check", "rpm-etc-root-only",
                      "admin-erase-guard", "admin-medium", "rpms", "release-rpm",
                      "help-upgrade-bundle"):  # fmt: skip
             self.assertRegex(
@@ -619,6 +630,21 @@ class HostCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.expect("rpm-interrupted-check", [
             (old.replace("0.4.13", "0.4.14"), "help is completed at 0.4.14 build 1, not left at 0.4.13 build 1"),
+        ])  # fmt: skip
+
+    def test_umask_check_reports_every_account(self):
+        manager = "pgrep() { echo $$; }; umask 077"
+        result = self.run_action("rpm-umask-check", setup=manager)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "umask: administrator 0077, sudo 0077, myproduct-ops user manager 0077",
+            result.stdout,
+        )
+        self.expect("rpm-umask-check", [
+            ("pgrep() { return 1; }; umask 077", "no user manager of myproduct-ops"),
+            ("pgrep() { echo $$; }; umask 022", "the administrator's umask is 0022"),
+            (manager + '; sudo() { [[ $1 == -n ]] && shift; (umask 022; "$@"); }',
+             "the umask under sudo is 0022"),
         ])  # fmt: skip
 
     def test_nothing_changed_after_the_preflight_stop(self):

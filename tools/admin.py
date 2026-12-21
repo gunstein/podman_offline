@@ -80,6 +80,7 @@ JOURNAL = Path("/var/log/journal")
 RUN = Path("/run")
 OS_RELEASE = Path("/etc/os-release")
 FAPOLICYD_CONF = Path("/etc/fapolicyd/fapolicyd.conf")
+ROOT_UID = 0  # the owner of /etc/<product>
 
 DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
@@ -577,7 +578,7 @@ def prepare_host(product, account, port):
         )
     # The one source of the port for the runtime command; public, root-owned.
     directory = host.ETC / product
-    directory.mkdir(mode=0o755, exist_ok=True)
+    public_directory(product, directory)
     partial = directory / "host.conf.partial"
     partial.write_text(
         f"# Written by {product}-admin: the HTTPS port opened in the firewall.\n"
@@ -585,6 +586,27 @@ def prepare_host(product, account, port):
     )
     partial.chmod(0o644)
     os.replace(str(partial), str(host_conf(product)))
+
+
+def public_directory(product, directory):
+    """Create or repair a root-owned directory that every account may read.
+
+    The mode is set explicitly, also on an existing directory: mkdir's mode
+    is reduced by the umask, and sudo keeps a stricter one of the
+    administrator (077 makes the directory root-only, so the runtime
+    account could not read host.conf).
+    """
+    try:
+        directory.mkdir(mode=0o755)
+    except FileExistsError:
+        pass
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != ROOT_UID:
+        raise ToolError(
+            f"{directory} must be a directory owned by root; inspect it, "
+            f"then run sudo {product}-admin again"
+        )
+    directory.chmod(0o755)
 
 
 def check_trust(product, account, packages):

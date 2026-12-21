@@ -3854,6 +3854,34 @@ release-rpm)
     cp "dist/rpm/$rpm_name" "$tools" "$delivery/"
     ls "$delivery"
     ;;
+rpm-strict-umask)
+    # Lab infrastructure: a hardened server's umask 077 for every account.
+    # pam_umask in postlogin reaches every SSH login (the administrator, sudo
+    # under it and the runtime account); in systemd-user it reaches the
+    # account's user manager, so the services, Podman and containers too.
+    line='session optional pam_umask.so umask=0077'
+    for stack in /etc/pam.d/postlogin /etc/pam.d/systemd-user; do
+        sudo -n grep -Fqx "$line" "$stack" || printf '%s\n' "$line" | sudo -n tee -a "$stack" >/dev/null
+    done
+    grep -H -Fx "$line" /etc/pam.d/postlogin /etc/pam.d/systemd-user
+    ;;
+rpm-umask-check)
+    # The umask each account had during the run (strict umask scenario).
+    manager=$(pgrep -u "$service_user" -x systemd | head -n 1) \
+        || { echo "FAIL: no user manager of $service_user"; exit 1; }
+    administrator=$(umask) elevated=$(sudo -n sh -c umask)
+    services=$(sudo -n awk '$1 == "Umask:" { print $2 }' "/proc/$manager/status")
+    echo "umask: administrator $administrator, sudo $elevated, $service_user user manager $services"
+    [[ $administrator == 0077 ]] || { echo "FAIL: the administrator's umask is $administrator"; exit 1; }
+    [[ $elevated == 0077 ]] || { echo "FAIL: the umask under sudo is $elevated"; exit 1; }
+    [[ $services == 0077 ]] || { echo "FAIL: the user manager's umask is $services"; exit 1; }
+    ;;
+rpm-etc-root-only)
+    # Fault injection: /etc/<product> as tools without its explicit mode left it under
+    # umask 077; the next sudo <product>-admin must repair it.
+    sudo -n chmod 700 "/etc/$product_name"
+    sudo -n stat -c '%U %a %n' "/etc/$product_name"
+    ;;
 rpm-nothing-changed)
     # After the preflight stop: only the tools are installed.
     installed=$(rpm -qa "$product_name-*" --queryformat '%{NAME}\n')
@@ -3871,6 +3899,8 @@ rpm-host-check)
         [[ $(stat -c '%U %a' "$release_root/$name") == "root 755" ]] \
             || { echo "FAIL: $release_root/$name is not root 755"; exit 1; }
     done
+    [[ $(stat -c '%U %a' "/etc/$product_name") == "root 755" ]] \
+        || { echo "FAIL: /etc/$product_name is not root 755"; exit 1; }
     grep -Fxq "HTTPS_PORT=$port" "/etc/$product_name/host.conf" \
         || { echo "FAIL: host.conf does not hold port $port"; exit 1; }
     [[ $(stat -c '%U %a' "/etc/$product_name/host.conf") == "root 644" ]] \

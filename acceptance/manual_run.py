@@ -526,7 +526,10 @@ def execute(run, strict=False):
         "platform/credentials/web/web.crt",
         "platform/credentials/web/web.key",
     ]
-    run.meta.update(rpm_manual=True, strict_fapolicyd=strict, help_versions=[old, new])
+    run.meta.update(
+        rpm_manual=True, strict_fapolicyd=strict, strict_umask="0077",
+        help_versions=[old, new],
+    )  # fmt: skip
     port_answer = "" if values["port"] == "8443" else values["port"]
     origin = f"https://{values['host']}:{values['port']}"
 
@@ -562,6 +565,9 @@ def execute(run, strict=False):
     run.step("04-medium", lambda: run.guest("DEV", "admin-medium"))
     run.step("05-transfer-rpms", run.transfer_rpms)
     run.step("05-transfer-medium", run.transfer_medium)
+    # Lab infrastructure: a hardened server's umask 077 for every account; the
+    # fixed matrix keeps OL9's default 0022.
+    run.step("05-strict-umask", lambda: run.guest("PROD", "rpm-strict-umask"))
     if strict:
         # Lab infrastructure: the strict P2 fapolicyd policy, applied after the reset.
         strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
@@ -578,15 +584,21 @@ def execute(run, strict=False):
     run.step("06-nothing-changed", lambda: run.guest("PROD", "rpm-nothing-changed"))
     run.step("06-account-created", lambda: run.guest("PROD", "admin-baseline"))
     run.step("06-runtime-login-key", lambda: runtime_login(run, values))
+    run.step("06-runtime-umask", lambda: require(
+        run.command(run.operator_ssh + ["umask"]).strip() == "0077",
+        "the runtime account's SSH login has no umask 0077"))  # fmt: skip
     admin("06-manual-admin", lambda out: check_admin_first(out, values, first),
           answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)])  # fmt: skip
     run.step("06-host-prepared", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-release-protection",
              lambda: run.guest("PROD", "rpm-release-protection", bundle="platform"))  # fmt: skip
+    # A host prepared by older tools: the repeat repairs /etc/<product>.
+    run.step("06-etc-root-only", lambda: run.guest("PROD", "rpm-etc-root-only"))
     admin(
         "06-manual-admin-repeat",
         lambda out: check_admin_repeat(out, values, first),
     )
+    run.step("06-host-repaired", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-erase-guard", lambda: run.guest("PROD", "admin-erase-guard"))
     # The runtime user before the credentials arrive: the documented stop.
     runtime("07-manual-runtime-no-credentials",
@@ -615,6 +627,7 @@ def execute(run, strict=False):
     runtime("07-manual-runtime",
             lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first))  # fmt: skip
     run.step("07-runtime-installed", lambda: run.guest("PROD", "rpm-runtime-check"))
+    run.step("07-umask", lambda: run.guest("PROD", "rpm-umask-check"))
     runtime(
         "07-manual-runtime-repeat", lambda out: check_runtime(out, values, {}, first)
     )
