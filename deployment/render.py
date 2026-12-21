@@ -183,6 +183,64 @@ def check_relative_image(text, what):
     return text
 
 
+def image_containers(documents):
+    """Each Pod container and init container whose image is nonempty text.
+
+    Tolerant of malformed documents: their shape is reported by the usual
+    checks (pod_specs) as validate findings, and find_images names a
+    missing image. A container is yielded itself, so its image can be
+    replaced in place.
+    """
+    for document in documents:
+        if not isinstance(document, dict) or document.get("kind") != "Pod":
+            continue
+        spec = document.get("spec")
+        if not isinstance(spec, dict):
+            continue
+        for group in ("containers", "initContainers"):
+            items = spec.get(group)
+            for container in items if isinstance(items, list) else []:
+                image = container.get("image") if isinstance(container, dict) else None
+                if isinstance(image, str) and image:
+                    yield container
+
+
+def image_source(field, declared, environment):
+    """Where an image's placeholder @@field@@ takes its text from.
+
+    "environment" for @@$NAME@@, "version" for @@COMPONENT_VERSION@@,
+    "override" for a declared image whose <NAME>_OVERRIDE is among
+    environment's names (its presence decides, even when empty),
+    "declaration" for a declared image otherwise, and "variable" for
+    anything else (config/images.yaml). Only membership in environment is
+    tested: a caller that must not read values passes a set of names
+    (os.environ's membership test reads the value).
+    """
+    if field.startswith("$"):
+        return "environment"
+    if field == "COMPONENT_VERSION":
+        return "version"
+    if field in declared:
+        return "override" if field + "_OVERRIDE" in environment else "declaration"
+    return "variable"
+
+
+def image_uses_version(image, declared, environment):
+    """Whether resolving image reads the component's version.
+
+    It does for @@COMPONENT_VERSION@@ itself and for a declared image that
+    no override replaces and whose text uses it (a declaration may use no
+    other placeholder). Escapes are text. Reads no value (image_source).
+    """
+    for match in templates.placeholders(image):
+        kind = image_source(match[1], declared, environment)
+        if kind == "version" or (
+            kind == "declaration" and templates.placeholders(declared[match[1]])
+        ):
+            return True
+    return False
+
+
 def load_manifest(path, version=None, overrides=None):
     """A component manifest with its image fields resolved.
 
@@ -233,10 +291,10 @@ def resolve_images(documents, variables, component, path, version=None, override
                 "explicit image tag"
             ) from None
 
-    def declaration(name, where):
+    def declaration(name, where, kind):
         """A used declaration's text: its override, or the declaration resolved."""
         override = name + "_OVERRIDE"
-        if override in common.ENVIRON:
+        if kind == "override":
             text = templates.environment_value(override, where)
             check_relative_image(text, f"{where}: environment variable {override}")
             if overrides is not None:
@@ -251,94 +309,79 @@ def resolve_images(documents, variables, component, path, version=None, override
         )
         return check_relative_image(text, f"{declarations}: {name}")
 
-    # Tolerant of malformed documents: their shape is reported by the usual
-    # checks (pod_specs) as validate findings.
-    pods = [
-        doc.get("spec")
-        for doc in documents
-        if isinstance(doc, dict) and doc.get("kind") == "Pod"
-    ]
-    for spec in pods:
-        groups = (
-            [spec.get(group) for group in ("containers", "initContainers")]
-            if isinstance(spec, dict)
-            else []
+    for container in image_containers(documents):
+        image = container["image"]
+        where = f"{path}: container {container.get('name')!r}"
+
+        def value(group, field, where=where):
+            if group is not None:
+                raise common.DeployError(
+                    f"{where}: an image may not use a secret placeholder"
+                )
+            # The version is looked up here, when its placeholder is
+            # reached, so earlier placeholders report their errors first.
+            kind = image_source(field, declared, common.ENVIRON)
+            if kind == "environment":
+                # Build time: the building process's variable.
+                return templates.environment_value(field[1:], where)
+            if kind == "version":
+                return effective_version(where)
+            if kind in ("override", "declaration"):
+                return declaration(field, where, kind)
+            if field not in variables:
+                raise common.DeployError(
+                    f"{where}: image uses @@{field}@@, which is not in "
+                    f"{IMAGE_VARIABLES} or components/{component.name}/"
+                    f"{COMPONENT_DECLARATIONS}; add it there or fix the name"
+                )
+            text = image_value(component.parent.parent, variables, field)
+            if "@@" in text:
+                raise common.DeployError(
+                    f"{where}: @@{field}@@ gives no valid reference "
+                    f"after {IMAGE_VARIABLES}; check its values"
+                )
+            return text
+
+        # A declaration is a whole <path>:<tag>: it ends the image, right
+        # after the registry's /, so no tag or digest can follow it.
+        for match in templates.placeholders(image):
+            if match[1] in declared and (
+                match.end() != len(image) or not image[: match.start()].endswith("/")
+            ):
+                raise common.DeployError(
+                    f"{where}: @@{match[1]}@@ is a whole image <path>:<tag> from "
+                    f"{declarations}; write it last, after the registry and /, "
+                    f"as in '@@REGISTRY@@/@@{match[1]}@@'"
+                )
+        # One pass, as every template (templates.substitute): @@@@ is a
+        # literal @@, which the reference check below then refuses.
+        # A literal image gets the same reference checks.
+        templated = "@@" in image
+        resolved = templates.substitute(image, value, where) if templated else image
+        source = (
+            f"{IMAGE_VARIABLES}, the variable or the manifest"
+            if templated
+            else "the manifest"
         )
-        for container in [
-            c for group in groups if isinstance(group, list) for c in group
-        ]:
-            image = container.get("image") if isinstance(container, dict) else None
-            if not isinstance(image, str) or not image:
-                continue  # find_images names a missing image.
-            where = f"{path}: container {container.get('name')!r}"
-
-            def value(group, field, where=where):
-                if group is not None:
-                    raise common.DeployError(
-                        f"{where}: an image may not use a secret placeholder"
-                    )
-                if field.startswith("$"):
-                    # Build time: the building process's variable.
-                    return templates.environment_value(field[1:], where)
-                if field == "COMPONENT_VERSION":
-                    return effective_version(where)
-                if field in declared:
-                    return declaration(field, where)
-                if field not in variables:
-                    raise common.DeployError(
-                        f"{where}: image uses @@{field}@@, which is not in "
-                        f"{IMAGE_VARIABLES} or components/{component.name}/"
-                        f"{COMPONENT_DECLARATIONS}; add it there or fix the name"
-                    )
-                text = image_value(component.parent.parent, variables, field)
-                if "@@" in text:
-                    raise common.DeployError(
-                        f"{where}: @@{field}@@ gives no valid reference "
-                        f"after {IMAGE_VARIABLES}; check its values"
-                    )
-                return text
-
-            # A declaration is a whole <path>:<tag>: it ends the image, right
-            # after the registry's /, so no tag or digest can follow it.
-            for match in templates.placeholders(image):
-                if match[1] in declared and (
-                    match.end() != len(image)
-                    or not image[: match.start()].endswith("/")
-                ):
-                    raise common.DeployError(
-                        f"{where}: @@{match[1]}@@ is a whole image <path>:<tag> from "
-                        f"{declarations}; write it last, after the registry and /, "
-                        f"as in '@@REGISTRY@@/@@{match[1]}@@'"
-                    )
-            # One pass, as every template (templates.substitute): @@@@ is a
-            # literal @@, which the reference check below then refuses.
-            # A literal image gets the same reference checks.
-            templated = "@@" in image
-            resolved = templates.substitute(image, value, where) if templated else image
-            source = (
-                f"{IMAGE_VARIABLES}, the variable or the manifest"
-                if templated
-                else "the manifest"
+        # The image as written, never the result: an exported variable's
+        # value is never shown.
+        if "@@" in resolved or any(c.isspace() for c in resolved):
+            raise common.DeployError(
+                f"{where}: image {image!r} is not a valid reference; check {source}"
             )
-            # The image as written, never the result: an exported variable's
-            # value is never shown.
-            if "@@" in resolved or any(c.isspace() for c in resolved):
-                raise common.DeployError(
-                    f"{where}: image {image!r} is not a valid reference; check {source}"
-                )
-            if "://" in resolved:
-                raise common.DeployError(
-                    f"{where}: image {image!r} has a URL scheme; give only the "
-                    f"registry host and path in {source}"
-                )
-            if not qualified(resolved):
-                # Checked here, while the image as written is known, so that
-                # find_images never shows a value it got from the environment.
-                raise common.DeployError(
-                    f"{where}: image {image!r} must be fully qualified (a registry "
-                    "host with a dot or port, or localhost, then /)"
-                )
-            container["image"] = resolved
+        if "://" in resolved:
+            raise common.DeployError(
+                f"{where}: image {image!r} has a URL scheme; give only the "
+                f"registry host and path in {source}"
+            )
+        if not qualified(resolved):
+            # Checked here, while the image as written is known, so that
+            # find_images never shows a value it got from the environment.
+            raise common.DeployError(
+                f"{where}: image {image!r} must be fully qualified (a registry "
+                "host with a dot or port, or localhost, then /)"
+            )
+        container["image"] = resolved
     # Every container image is resolved by now, so a name still found, also
     # under another key called image (ConfigMap data), is outside one.
     outside = placeholder_names(documents)
@@ -384,10 +427,9 @@ def component_version(component, declarations=None):
     # The whole value may instead be one @@$NAME@@, the version
     # an external tool (MinVer in the offline copy) exported. Only that name
     # is read; its value is never shown, and there is no other fallback.
-    reference = templates.PART.fullmatch(text)
-    if reference and reference[0] != templates.ESCAPE and reference[1].startswith("$"):
+    name = version_variable(declarations, component)
+    if name:
         where = f"{shown}: version"
-        name = templates.environment_name(reference[1], where)
         value = templates.environment_value(name, where)
         if not common.VERSION.fullmatch(value):
             raise common.DeployError(
@@ -397,6 +439,30 @@ def component_version(component, declarations=None):
     if not common.VERSION.fullmatch(text):
         raise common.DeployError(f"{shown}: version does not hold one valid version")
     return text
+
+
+def version_variable(declarations, component):
+    """The NAME of a version key that is exactly one @@$NAME@@, else None.
+
+    declarations is the component's component_declarations(). Reads no
+    environment variable: an integration can learn which variable holds an
+    external version (catalog.build_version_variables) without its value.
+    Anything else (no version, a version that is not text, a literal version
+    or another form) gives None; component_version checks those where the
+    version is used. An invalid name is refused naming the file and key.
+    """
+    text = declarations.get("version")
+    if not isinstance(text, str):
+        return None
+    reference = templates.PART.fullmatch(text)
+    if (
+        not reference
+        or reference[0] == templates.ESCAPE
+        or not reference[1].startswith("$")
+    ):
+        return None
+    where = f"components/{component.name}/{COMPONENT_DECLARATIONS}: version"
+    return templates.environment_name(reference[1], where)
 
 
 def placeholder_names(value):
@@ -432,10 +498,10 @@ def load_yaml_all(path):
         raise common.DeployError(f"{path} is not valid UTF-8") from None
 
 
-def config_layer(path):
-    """Read one mapping, rejecting duplicate keys without exposing YAML values."""
+def checked_yaml(load, path):
+    """load(path), a YAML reader, with a failure reported without YAML values."""
     try:
-        config = load_yaml(path)
+        return load(path)
     except (common.DeployError, OSError):
         raise  # Not UTF-8, or not readable: their own messages.
     # Not only YAMLError: PyYAML's constructors raise ValueError, KeyError,
@@ -448,6 +514,10 @@ def config_layer(path):
         detail = problem if problem.startswith("duplicate key ") else "invalid YAML"
         raise yaml.YAMLError(f"{path}{location}: {detail}") from None
 
+
+def config_layer(path):
+    """Read one mapping, rejecting duplicate keys without exposing YAML values."""
+    config = checked_yaml(load_yaml, path)
     if not isinstance(config, dict):
         raise common.DeployError(f"{path} must contain KEY: value pairs")
 

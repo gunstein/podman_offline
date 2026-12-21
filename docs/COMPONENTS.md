@@ -161,6 +161,49 @@ version and build, so a changed `config.yaml` or a replaced credential takes eff
 installing again. An older version or build than the installed one is refused
 (backlog 77 removed the earlier `upgrade:` choice).
 
+#### Finding the external versions an operation needs
+
+Integrations can use the two supported functions below to find the
+external versions to compute. Their helpers are internal. For both,
+`root` is the checkout directory as a `pathlib.Path`, such as `common.ROOT`.
+They return a dictionary `{component: NAME}` in catalog order for needed
+versions declared as `version: '@@$NAME@@'`. They read source files and
+never read environment variable values. Dev also checks override names.
+A variable is listed even if already set, once per component that needs it.
+The caller keeps exported values and decides how to compute missing ones.
+Literal, missing and other forms give no entry. The command itself checks
+each version it uses.
+
+`deployment.catalog.dev_version_variables(root)` lists the components whose
+dev images use their version: `@@COMPONENT_VERSION@@` in a container or init
+container image, directly or through a `component.yaml` image that no
+`<NAME>_OVERRIDE` replaces (only the presence of the override's name is
+checked, as dev does). A version dev does not use is not listed and not
+interpreted.
+
+`deployment.catalog.build_version_variables(root, selected=(), versions=None)`
+accepts an iterable of component IDs as `selected` (empty for all) and
+the build's `--version` arguments as a `{component: version}` mapping
+(`None` for no explicit versions). It considers the built components and
+their direct dependencies, skipping those with an explicit version.
+Only the keys of `versions` are used. The build itself checks the values.
+
+```python
+from deployment import catalog, common
+
+for_dev = catalog.dev_version_variables(common.ROOT)
+for_build = catalog.build_version_variables(common.ROOT, ["orders"], {})
+# for_build == {"login-service": "LOGIN_VERSION", "orders": "ORDERS_VERSION"}
+```
+
+Both functions report catalog errors and invalid variable names in
+needed references. The build query also rejects unknown selected IDs.
+The dev query reads every manifest, even after finding a version use.
+Handle `common.DeployError` for validation failures, `yaml.YAMLError` for
+invalid YAML and `OSError` for file access errors. Diagnostics may name
+files, keys and IDs but never show exported values. Neither function
+imports `bundle.py` or `rpms.py`.
+
 ### Public settings
 
 `PUBLIC_ORIGIN` and `HTTPS_PORT` are written once, in the gateway's
