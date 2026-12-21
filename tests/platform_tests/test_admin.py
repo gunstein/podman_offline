@@ -73,6 +73,7 @@ class FakeHost:
         self.installed = {}  # package name -> installed RPM file
         self.extra_installed = []  # rpm -qa lines of packages without a file
         self.damaged = set()
+        self.authorization_modes = []  # erase-authorization's mode at each guard
         self.selinux = "Enforcing"
         self.sudo = "User {} is not allowed to run sudo on lab."
         self.trusted = True
@@ -180,6 +181,11 @@ class FakeHost:
             script = script.replace("/run/cedar", str(self.run / "cedar")).replace(
                 owner, f'"$(stat -c %u "$auth")" = {os.getuid()}'
             )
+            authorization = self.run / "cedar/erase-authorization"
+            if authorization.exists():
+                self.authorization_modes.append(
+                    stat.S_IMODE(authorization.stat().st_mode)
+                )
             guard = real(["sh", "-c", script, "preun", "0"])
             if guard.returncode != 0:
                 return done(status=1, stderr=guard.stderr)
@@ -928,12 +934,42 @@ class AdminRetirementTests(AdminFixture):
         self.assertEqual(self.removals(), [])
         self.assertEqual(list(elsewhere.iterdir()), [])
         directory.unlink()
-        # An existing directory with another mode is made root-only again.
+        directory.write_text("not a directory\n")
+        self.assertEqual(self.admin(self.delivery), 1)
+        self.assertEqual(directory.read_text(), "not a directory\n")
+        directory.unlink()
         directory.mkdir(mode=0o755)
         directory.chmod(0o755)
+        with mock.patch.object(admin, "ROOT_UID", admin.ROOT_UID + 1):
+            self.assertEqual(self.admin(self.delivery), 1)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+        self.assertEqual(list(directory.iterdir()), [])
+        self.assertEqual(self.removals(), [])
+        # The same directory, now owned by root: made root-only again.
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
         self.assertEqual(self.removals(), [["cedar-worker-1.2.3-1"]])
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+
+    def test_the_authorization_is_root_only_under_a_strict_umask(self):
+        """The guard reads an authorization of mode 0600 in a 0700 directory."""
+        self.host.status = report("1.2.3")
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.host.status = report("1.3.0")
+        for mask in (0o077, 0o027):
+            with self.subTest(umask=oct(mask)):
+                self.host.install(self.release_rpm)
+                self.host.transactions.clear()
+                previous = os.umask(mask)
+                try:
+                    self.assertEqual(
+                        self.admin(self.delivery), 0, self.stderr.getvalue()
+                    )
+                finally:
+                    os.umask(previous)
+                self.assertEqual(self.removals(), [["cedar-worker-1.2.3-1"]])
+                self.assertEqual(self.host.authorization_modes[-1], 0o600)
+                self.assertEqual(stat.S_IMODE(self.record.parent.stat().st_mode), 0o700)
+                self.assertFalse(self.record.exists())
 
     def test_the_newest_release_is_never_removed(self):
         # The account's own state claims a version newer than any release.
