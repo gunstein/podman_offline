@@ -56,8 +56,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 102. Separate external component version discovery from environment-specific version calculation
 
-Status: **open; mapping and plan only, not implemented** (requested by the
-product owner, 2026-12-21; code map against `main` at `1bfb02d`). Labels:
+Status: **decided; implementation of 102.1 and 102.2 in progress**
+(requested by the product owner, 2026-12-21; code map against `main` at
+`1bfb02d`; open questions decided the same day, decisions 11–14). Labels:
 *exists* (code on `1bfb02d`), *stated* (the product owner's description of
 the offline copy; its scripts are not in this repository and were not read),
 *decided* (the product owner's decisions below) and *proposed* (this
@@ -90,8 +91,8 @@ with `--version`. These are examples of repeated rules:
 - A local `dev_uses_version()` repeats part of `render.resolve_images`'
   image and version resolution.
 - Selecting direct dependencies and skipping explicit versions repeat part
-  of `catalog.source_descriptors`. Confirm the wrapper's actual arguments
-  before changing it (open question 4).
+  of `catalog.source_descriptors`. The wrapper's actual arguments are
+  confirmed in the offline copy (decision 14).
 
 A change of those rules here would then silently disagree with the offline
 copy, which no test in this repository covers.
@@ -131,6 +132,28 @@ The subsequent product command still consumes the exported values.
    functions cover the need simply.
 10. No naming convention that derives a variable such as `APP1_VERSION` from
     the component ID `app1` (as item 97 D1 and item 99 decision 3).
+11. **Dev precision (102.2 kept).** MinVer runs only for component versions
+    the operation actually needs, also when an image override replaces a
+    use.
+12. **Shared variable names.** The offline copy refuses automatic
+    calculation when several needed components name the same unset
+    version variable; an already set variable is kept. No new restriction
+    here.
+13. **Supported interface.** `dev_version_variables(root)` and
+    `build_version_variables(root, selected, versions)` are documented in
+    `docs/COMPONENTS.md` as supported interfaces; helper functions stay
+    internal.
+14. **Offline details.** MinVer behaviour, argument handling and the
+    existing offline scripts are settled when the offline integration is
+    implemented; they are no precondition for the work here. This
+    repository stays independent of MinVer, Artifactory and
+    organisation-specific build scripts.
+
+Implement 102.1, then 102.2, in separate commits, each reviewed
+independently; the internal helpers below are proposals, and the simplest
+implementation that keeps the contracts and avoids duplicated product
+logic is chosen. No pull request or merge before review and the agreed
+verification.
 
 ### What exists (`1bfb02d`)
 
@@ -214,9 +237,9 @@ B runs MinVer for versions dev does not use. That costs time, and a
 calculation that fails stops a dev startup that needs no version. Whether
 the offline `minver_version.sh` fails without a matching tag is not known
 here: item 95 records that MinVer with `-m 0.3` documents `0.3.0-alpha.0`
-when no tag exists, to be confirmed against the version in use (question
-4). Dropping 102.2 while keeping 102.1 is a variant of B for dev only,
-and needs an explicit change to the requested dev behaviour (question 1).
+when no tag exists, to be confirmed against the version in use (decision
+14). Dropping 102.2 while keeping 102.1 is a variant of B for dev only;
+decision 11 keeps 102.2.
 
 ### Recommended solution (proposed, alternative C)
 
@@ -300,8 +323,8 @@ decision 3). This repository only states what the interface needs:
   stderr with a nonzero exit status and without a traceback; the calling
   shell checks the status before using the list.
 - Keep a variable that is already set, also an empty one (the product then
-  refuses it). Compute only missing names, and decide shared names first
-  (question 2).
+  refuses it). Compute only missing names, and refuse a shared unset name
+  before any calculation (decision 12).
 
 Exit status, delivery cleanup, logging and the calls of `minver_version.sh`
 and `git_describe.sh` (the Git hash, never a component version) remain the
@@ -310,7 +333,7 @@ offline copy's own design.
 **Shared names.** Two needed components can both declare
 `version: '@@$SUITE_VERSION@@'`. The current resolver uses the same export
 for both. Return both pairs even when set. Choosing a MinVer tag prefix is
-an offline decision (question 2). Avoid order-dependent results where the
+not needed: the offline copy refuses a shared unset name (decision 12). Avoid order-dependent results where the
 first export silently decides the second component's version. A version
 name that is also some image's `<NAME>_OVERRIDE` would change that image
 when exported; the offline copy checks this before exporting automatically.
@@ -322,8 +345,8 @@ the same command. No saved discovery state or additional operator step.
 A developer changing override precedence updates one source choice
 and checks both resolution and discovery. The two queries and four private
 helpers are a proposal. Combine helpers if that keeps one implementation
-of each decision, the lazy callbacks and readable control flow. Document
-the public names as a supported interface only if question 3 is approved.
+of each decision, the lazy callbacks and readable control flow. The two
+queries are a supported interface (decision 13).
 
 ### Cases
 
@@ -344,7 +367,7 @@ the public names as a supported interface only if question 3 is approved.
 | `@@$NAME@@` in a manifest image, `config/images.yaml`, settings, `ENVIRONMENT` or `MOUNTS` | No entry from those fields, even if the same name is used elsewhere | Both queries |
 | `@@$NAME@@` in a component image declaration | Refused structurally even if unused. Only `@@COMPONENT_VERSION@@` is permitted there | `component_declarations` |
 | Escaped `@@@@COMPONENT_VERSION@@@@` in a manifest image | No version request. The resolver rejects the resulting literal marker as an image. Escapes in declarations are structurally invalid | Dev and resolver |
-| Shared variable name | One pair per needed component without an explicit version | Offline policy (question 2) |
+| Shared variable name | One pair per needed component without an explicit version | Offline policy (decision 12) |
 | Catalog or `component.yaml` structure error | Refused by `load_catalog` with today's message | `load_catalog` |
 | Renamed product, hyphenated IDs (`login-service`) | Same results; the name is the declared one, never derived | Both functions |
 
@@ -375,9 +398,8 @@ the last product change in the lab and run the offline checks separately.
   `source_descriptors`; `build_version_variables`. Product tests;
   update the review guide's component version contract and describe
   the shipped behaviour. Document the integration interface in
-  `docs/COMPONENTS.md` subject to question 3.
-- **102.2 Dev discovery** (after 102.1; only if open question 1 keeps dev
-  precision): `version_use` and `container_images`, `resolve_images` using
+  `docs/COMPONENTS.md` (decision 13).
+- **102.2 Dev discovery** (after 102.1; decision 11): `version_use` and `container_images`, `resolve_images` using
   them, `dev_version_variables`. Product tests, including the equivalence
   test below; documentation as in 102.1.
 - **Offline** (in the offline copy, after 102.2 or 102.1): `required-versions.py`,
@@ -399,7 +421,7 @@ modules are outside `rpms.TOOLS_FILES`.
 | 5 | Existing behaviour | Existing product, demo and harness tests pass unchanged, including error context. Compare demo versions, images and ranges with the fixed expectations from item 99 | Product and harness tests |
 | 6 | No new command, file or setting | Review: no new module, CLI subcommand, configuration file or state | Review |
 | 7 | Rules have one copy | Product paths and discovery share external reference recognition, build selection, the container walk and image source choice. No eager version lookup | Review |
-| 8 | Documentation | Describe the shipped functions according to question 3. Update the contracts and remove the known gap once covered | Review |
+| 8 | Documentation | Document the two queries as supported interfaces (decision 13). Update the contracts and remove the known gap once covered | Review |
 | 9 | Offline copy | `load-environment.sh` contains no Python. The adapter handles arguments, errors and output without duplicating product rules. Verify the same effective versions | Offline integration tests |
 
 ### Test and lab plan
@@ -469,30 +491,6 @@ container image fields. Dev validation still checks the merged inputs.
 What becomes simpler: one copy of each version rule; `resolve_images`'
 version decision becomes a named function; the offline copy loses its
 embedded Python and its copies of product rules.
-
-### Open questions for the product owner
-
-1. **Dev precision.** Keep "no MinVer for a version dev does not use"
-   (102.2), or allow eager calculation in dev while keeping 102.1?
-   Recommendation: keep 102.2. The requested cases name it, it avoids
-   MinVer calls for versions dev does not use (also when an override
-   replaces the only use), and it gives the version decision in
-   `resolve_images` a name.
-2. **Shared variable names.** Two components may name the same variable.
-   Should the offline copy refuse a shared, unset name, or compute it once
-   (with which tag prefix)? Recommendation: when more than one needed
-   component requests the same unset name, report the name and components
-   before calling MinVer and ask the user to export it once. Preserve any
-   existing export. No new product restriction.
-3. **Supported interface.** Document `dev_version_variables` and
-   `build_version_variables` in `docs/COMPONENTS.md` as the supported way
-   for integrations, so that renaming them is a contract change?
-   Recommendation: yes for the two queries, their inputs, results and
-   error boundary. Keep extraction helpers private.
-4. **Confirm the offline facts** used here: whether `bundle-component.sh`
-   passes `--version`, whether `minver_version.sh` fails without a matching
-   tag, and whether `load-environment.sh` reads anything else
-   (for example `config/dev.yaml`) that the functions should cover.
 
 ## 101. Remove backlog references from source code and keep them out
 
