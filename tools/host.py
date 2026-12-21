@@ -123,8 +123,9 @@ def configured_port(product):
     The port must come from the file the administrator command wrote, so
     it is read only from a root-owned /etc/<product> that no other account
     can write in, and never through a link: a link (also a dangling one)
-    or any other non-regular file at host.conf is refused. Nothing is
-    created or repaired here.
+    or any other non-regular file at host.conf is refused, and so is a file
+    that another account owns or can write. Nothing is created or repaired
+    here.
     """
     path = host_conf(product)
     remedy = (
@@ -144,7 +145,10 @@ def configured_port(product):
             f"{path.parent} must be a directory owned by root that only root "
             f"can write in; {remedy}"
         )
-    not_regular = f"{path} must be a regular file; {remedy}"
+    untrusted = (
+        f"{path} must be a regular file owned by root that only root can "
+        f"write; {remedy}"
+    )
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
     try:
         descriptor = os.open(str(path), flags)
@@ -152,13 +156,22 @@ def configured_port(product):
         return None
     except OSError as error:
         if error.errno == errno.ELOOP:  # a link, not followed
-            raise ToolError(not_regular) from None
+            raise ToolError(untrusted) from None
         raise
-    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+    try:
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != ROOT_UID
+            or info.st_mode & 0o022
+        ):
+            raise ToolError(untrusted)
+        with os.fdopen(descriptor, encoding="utf-8", closefd=False) as stream:
+            text = stream.read()
+    except UnicodeDecodeError:
+        raise ToolError(f"{path} is not valid UTF-8; {remedy}") from None
+    finally:
         os.close(descriptor)
-        raise ToolError(not_regular)
-    with os.fdopen(descriptor, encoding="utf-8") as stream:
-        text = stream.read()
     match = re.search(r"^HTTPS_PORT=([0-9]+)$", text, re.MULTILINE)
     if not match:
         raise ToolError(f"{path} has no HTTPS_PORT line; {remedy}")

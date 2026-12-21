@@ -11,8 +11,11 @@ It uses the releases <product>-admin installed, the newest of each component,
 in dependency order, each through its own deploy.sh (no code is shared
 across releases):
 
-1. deploy.sh init-layout: the account's bootstrap file.
-2. deploy.sh status --json: what is installed and what is pending.
+1. deploy.sh status --json: what is installed and what is pending; every
+   refusal comes before the first change, also the port from
+   /etc/<product>/host.conf (read once here, refused when it is a link or
+   not root's).
+2. deploy.sh init-layout: the account's bootstrap file.
 3. A pending install is finished first and the status read again; then each
    component not installed in its release's version and build, in order; a completed
    one is skipped (with --environment, only when it already has the

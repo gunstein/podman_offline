@@ -342,7 +342,8 @@ class HostPreparationTests(unittest.TestCase):
         other.write_text("HTTPS_PORT=9443\n")
         conf = self.directory / "host.conf"
         message = (
-            f"{conf} must be a regular file; the administrator must "
+            f"{conf} must be a regular file owned by root that only root can write; "
+            "the administrator must "
             "inspect and correct it, then run sudo cedar-admin <delivery directory>"
         )
         for plant in (
@@ -397,6 +398,57 @@ class HostPreparationTests(unittest.TestCase):
         os.mkfifo(str(self.directory / "host.conf"))
         with self.assertRaises(admin.ToolError):
             host.configured_port("cedar")
+
+    def test_the_port_is_read_only_from_a_file_only_root_writes(self):
+        """Another owner or a writable file is refused, and nothing stays open."""
+        self.directory.mkdir()
+        conf = self.directory / "host.conf"
+        conf.write_text("HTTPS_PORT=8443\n")
+        remedy = (
+            "the administrator must inspect and correct it, then run "
+            "sudo cedar-admin <delivery directory>"
+        )
+        untrusted = (
+            f"{conf} must be a regular file owned by root that only root can "
+            f"write; {remedy}"
+        )
+        directory_message = (
+            f"{self.directory} must be a directory owned by root that only root "
+            f"can write in; {remedy}"
+        )
+        open_files = len(os.listdir("/proc/self/fd"))
+
+        def refused(message):
+            with self.assertRaises(admin.ToolError) as error:
+                host.configured_port("cedar")
+            self.assertEqual(str(error.exception), message)
+            self.assertEqual(len(os.listdir("/proc/self/fd")), open_files)
+
+        # Another owner of the directory, or of the file only.
+        with mock.patch.object(host, "ROOT_UID", host.ROOT_UID + 1):
+            refused(directory_message)
+        real_fstat = os.fstat
+
+        def foreign(descriptor):
+            info = list(real_fstat(descriptor))
+            info[stat.ST_UID] = host.ROOT_UID + 1
+            return os.stat_result(info)
+
+        with mock.patch.object(host.os, "fstat", foreign):
+            refused(untrusted)
+        # A file others can write, also through a hard link to it.
+        for mode in (0o664, 0o646):
+            conf.chmod(mode)
+            refused(untrusted)
+        conf.chmod(0o600)
+        self.assertEqual(host.configured_port("cedar"), 8443)
+        conf.write_bytes(b"HTTPS_PORT=8443\n\xff\n")
+        refused(f"{conf} is not valid UTF-8; {remedy}")
+        # A failure after the open closes the descriptor too.
+        with mock.patch.object(host.os, "fstat", side_effect=OSError("fstat")):
+            with self.assertRaises(OSError):
+                host.configured_port("cedar")
+        self.assertEqual(len(os.listdir("/proc/self/fd")), open_files)
 
     def test_a_link_planted_while_the_file_is_created_is_never_opened(self):
         """Exclusive creation: another run's object at the name is refused."""
@@ -773,7 +825,8 @@ class AdminInstallTests(AdminFixture):
         transactions = list(self.host.transactions)
         self.assertEqual(self.admin(self.delivery), 1)
         self.assertIn(
-            f"ERROR: {conf} must be a regular file; the administrator must "
+            f"ERROR: {conf} must be a regular file owned by root that only root can write; "
+            "the administrator must "
             "inspect and correct it, then run sudo cedar-admin <delivery directory>",
             self.stderr.getvalue(),
         )
