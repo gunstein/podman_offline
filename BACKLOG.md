@@ -56,8 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **open, not yet decided**. Found in the independent review of item
-104 on 2026-12-21. The code map uses the branch at `982c0b7` (tools
+Status: **open, decided, awaiting implementation**. Found in the independent
+review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
 history) and
@@ -105,34 +105,69 @@ with `os.open(..., dir_fd=...)` and refuses links (`O_NOFOLLOW`), and
 Root never writes through, changes the mode of, or publishes a link that
 it did not create when it writes a host file.
 
-### Proposed (to be decided)
+### Decisions (product owner, 2026-12-21)
 
-- Write `host.conf` with one shared helper: create the temporary file with
-  `os.open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)` relative to
-  the directory, give it its mode with `fchmod`, `fsync`, then
-  `os.replace`. If the temporary name already exists, remove it when it is
-  a link or a regular file left by an interrupted run (removing a name never
-  follows a link), else refuse with a message naming the path.
-- Use the same helper for `erase-authorization`, and check
-  `/run/<product>` as `public_directory` checks `/etc/<product>`
-  (root-owned directory, no link), keeping its mode `0700`.
-- Keep the existing interruption and retry behaviour: a repeat of
-  `sudo <product>-admin` completes the write.
+1. **Remove a stale temporary name and continue.** If the temporary name
+   (`host.conf.partial`, `erase-authorization.partial`) exists as a regular
+   file, a symbolic link or a hard link, the command removes that name and
+   continues; removing a name never follows a link, so the target is left
+   unchanged. If a directory has that name, the command stops with a
+   message naming the path. No recursive removal.
+2. **Both writers in this item.** `host.conf` in `/etc/<product>` and
+   `erase-authorization` in `/run/<product>` use the same safe write. The
+   access modes stay different: `/etc/<product>` `0755` with `host.conf`
+   `0644` (the runtime account reads it), `/run/<product>` `0700` (root
+   only).
+3. **Exclusive creation.** The new temporary file is created exclusively,
+   so the write never opens an existing file, symbolic link or hard link.
+4. **Keep publication and recovery.** The file is still published
+   atomically with a rename over the final name, and a repeat of
+   `sudo <product>-admin` after an interruption completes the write.
+5. **No new lock.** Concurrent admin runs are considered within today's
+   supported operation (one administrator runs the command; dnf serializes
+   its own transactions). No locking mechanism is added without a concrete
+   need.
+6. **Simplest implementation.** No general refactoring.
+
+### Proposed implementation
+
+- One small helper in `tools/admin.py`, used by `prepare_host` and
+  `retire`: given the directory, the final name, the text and the mode,
+  remove a stale `<name>.partial` unless it is a directory (then stop
+  naming it), create it with
+  `os.open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)`,
+  write, `fchmod` to the mode (the umask must not reduce it, item 104),
+  `fsync`, close, then `os.replace` onto the final name. Use names relative
+  to the directory as the existing `--credentials` child does only if it
+  keeps the helper simpler; the directory itself is checked first.
+- `/run/<product>`: check it as `public_directory` checks `/etc/<product>`
+  (a root-owned directory, not a link) and give it mode `0700` explicitly,
+  also when it exists. Prefer a parameter for the mode over a second
+  function.
+- Give `erase-authorization` mode `0600` explicitly (proposed): only
+  root reads it, from the package's erase guard; today its mode comes from
+  the umask, inside the `0700` directory.
 - Raise `tools/VERSION`.
-
-Open questions for the product owner: is removing a stale temporary name
-acceptable, or should any existing one stop the command for inspection?
-Should `/run/<product>` be part of this item?
+- Concurrency (decision 5): with exclusive creation, a second run that
+  meets the first run's temporary file removes it and writes its own; the
+  first run's rename may then fail and that run stops with an error, and a
+  repeat completes. Neither run writes through a link. Document this in the
+  helper's docstring rather than adding a lock.
 
 ### Acceptance criteria
 
 | # | Case | Expected | Level |
 | --- | --- | --- | --- |
-| 1 | `host.conf.partial` is a link to another file | The other file is unchanged (content and mode); `host.conf` is a regular root-owned `0644` file with the port, or the command stops naming the path, per the decision | Product test |
-| 2 | `host.conf.partial` is a regular file left by an interrupted run | The repeat completes; `host.conf` holds the port | Product test |
+| 1 | `host.conf.partial` is a symbolic link to another file | The link is removed; the other file's content and mode are unchanged; `host.conf` is a regular `0644` file with the port | Product test |
+| 2 | `host.conf.partial` is a hard link to another file, or a regular file left by an interrupted run | The name is removed and the run completes; a hard-linked file's content and mode are unchanged; `host.conf` holds the port | Product test |
+| 2a | `host.conf.partial` is a directory (empty or not) | The command stops naming the path; the directory and its content are unchanged | Product test |
 | 3 | `host.conf` itself is a link | It is replaced by a regular file; the link's target is unchanged (`os.replace` already does this; keep it as a regression test) | Product test |
-| 4 | The same cases for `erase-authorization.partial` (if in scope) | As 1 and 2; the retirement's authorization still works once | Product test |
+| 4 | The same cases for `erase-authorization.partial` | As 1, 2 and 2a; the retirement's authorization still works once and is removed afterwards | Product test |
+| 4a | `/run/<product>` is a link, not a directory, owned by another account, or has another mode | A link, non-directory or foreign owner is refused naming the path; an existing root-owned directory gets `0700` | Product test |
+| 4b | Interruption after the temporary file is written, before the rename | A repeat removes it and completes; `host.conf` is never partly written | Product test |
+| 4c | Under umask `077` and `027` | `host.conf` `0644`, `/etc/<product>` `0755`, `/run/<product>` `0700`, `erase-authorization` `0600` | Product test |
 | 5 | Strict umask (item 104) and ordinary install, repeat and retirement | Unchanged results | Existing tests and the next lab run |
+| 6 | Scope | One helper, no lock, no recursive removal, no general refactoring | Review |
 
 ### Out of scope
 
