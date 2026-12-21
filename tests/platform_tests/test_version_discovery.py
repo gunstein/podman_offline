@@ -10,13 +10,19 @@ reads and never read a variable's value itself.
 
 import collections.abc
 import copy
+import subprocess
+import sys
+from pathlib import Path
 from unittest import mock
 
+import bundle
 import yaml
 from deployment import catalog, common, templates
 
 from helpers.product_fixture import RENAMED, ProductFixture, pod
 from helpers.version_fixture import drop_version, write_version
+
+REAL_RUN = subprocess.run  # The fixture records subprocess.run.
 
 # The renamed product (hyphenated login-service) plus a worker without a
 # version whose image comes from exported variables, never a version.
@@ -57,7 +63,9 @@ class TrappedEnvironment(collections.abc.Mapping):
         return len(self.names)
 
 
-class BuildVersionVariableTests(ProductFixture):
+class DiscoveryFixture(ProductFixture):
+    """The product above with its declared versions; no test methods."""
+
     def setUp(self):
         super().setUp()
         self.product_name = "shop"
@@ -77,6 +85,11 @@ class BuildVersionVariableTests(ProductFixture):
     def set_version(self, name, version):
         write_version(self.component(name), version)
 
+    def manifest_path(self, name):
+        return self.component(name) / "manifests/10-resources.yaml"
+
+
+class BuildVersionVariableTests(DiscoveryFixture):
     def discover(self, selected=(), versions=None):
         return catalog.build_version_variables(self.source, selected, versions)
 
@@ -223,3 +236,202 @@ class BuildVersionVariableTests(ProductFixture):
                         common.DeployError, f"environment variable {name} is not set"
                     ):
                         catalog.source_descriptors(self.source, versions, selected)
+
+
+# What resolving the whole catalog needs besides component versions.
+BASE_ENVIRON = {"REGISTRY_HOST": "registry.example.test", "FEEDS_TAG": "3.1.0"}
+
+
+class DevVersionVariableTests(DiscoveryFixture):
+    """dev_version_variables against the resolver every dev path uses."""
+
+    def setUp(self):
+        super().setUp()
+        # orders uses its version directly, login-service through a
+        # declaration; inventory's version is used by nothing in dev.
+        self.edit(
+            "orders", "localhost/shop-app:1", "localhost/shop-app:@@COMPONENT_VERSION@@"
+        )
+        self.declare("login-service", SIGN_IN_IMAGE="team/login:@@COMPONENT_VERSION@@")
+        self.edit("login-service", "localhost/login:1", "localhost/@@SIGN_IN_IMAGE@@")
+
+    def edit(self, name, old, new):
+        """Replace an image as written in the component's manifest."""
+        manifest = self.manifest_path(name)
+        text = manifest.read_text()
+        self.assertIn(old, text)
+        manifest.write_text(text.replace(old, new))
+
+    def declare(self, name, **images):
+        path = self.component(name) / "component.yaml"
+        data = yaml.safe_load(path.read_text())
+        data.setdefault("images", {}).update(images)
+        path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def discover(self, environ=None):
+        with mock.patch.object(common, "ENVIRON", environ or {}):
+            return catalog.dev_version_variables(self.source)
+
+    def resolve(self, environ):
+        with mock.patch.object(common, "ENVIRON", dict(BASE_ENVIRON, **environ)):
+            return bundle.manifest_images()
+
+    def test_only_versions_an_image_uses_are_listed(self):
+        expected = {"login-service": "SIGN_IN_RELEASE", "orders": "SHOP_VERSION"}
+        self.assertEqual(self.discover(), expected)
+        self.assertEqual(list(self.discover()), ["login-service", "orders"])
+        # An unused invalid reference is never interpreted.
+        self.set_version("inventory", "@@$1STOCK@@")
+        self.assertEqual(self.discover(), expected)
+        self.set_version("orders", "@@$1SHOP@@")
+        with self.assertRaisesRegex(
+            common.DeployError,
+            "components/orders/component.yaml: version: invalid environment variable",
+        ):
+            self.discover()
+
+    def test_an_override_that_replaces_the_only_use_removes_the_need(self):
+        # Presence decides, also an empty value; resolution then refuses it.
+        for value in ("team/login:dev", ""):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.discover({"SIGN_IN_IMAGE_OVERRIDE": value}),
+                    {"orders": "SHOP_VERSION"},
+                )
+        # An override of an undeclared name changes nothing.
+        self.assertEqual(
+            self.discover({"SHOP_APP_OVERRIDE": "team/shop:dev"}),
+            {"login-service": "SIGN_IN_RELEASE", "orders": "SHOP_VERSION"},
+        )
+
+    def test_every_remaining_use_counts(self):
+        """Two declarations and a direct use in a second manifest."""
+        second = self.component("login-service") / "manifests/20-tools.yaml"
+        second.write_text(
+            yaml.safe_dump(pod("login-tools", "localhost/@@SIGN_IN_TOOLS@@"))
+        )
+        override = {"SIGN_IN_IMAGE_OVERRIDE": "team/login:dev"}
+        for tools, environ, listed in (
+            ("team/login-tools:2.0.0", override, False),
+            ("team/login-tools:@@COMPONENT_VERSION@@", override, True),
+            (
+                "team/login-tools:@@COMPONENT_VERSION@@",
+                dict(override, SIGN_IN_TOOLS_OVERRIDE="team/login-tools:dev"),
+                False,
+            ),
+        ):
+            self.declare("login-service", SIGN_IN_TOOLS=tools)
+            with self.subTest(tools=tools, environ=environ):
+                self.assertEqual("login-service" in self.discover(environ), listed)
+        # A direct use beside overridden declarations still needs the version.
+        third = self.component("login-service") / "manifests/30-job.yaml"
+        third.write_text(
+            yaml.safe_dump(
+                pod("login-job", "localhost/login-job:@@COMPONENT_VERSION@@")
+            )
+        )
+        environ = dict(override, SIGN_IN_TOOLS_OVERRIDE="team/login-tools:dev")
+        self.assertIn("login-service", self.discover(environ))
+
+    def test_an_init_container_alone_needs_the_version(self):
+        documents = list(
+            yaml.safe_load_all(self.manifest_path("inventory").read_text())
+        )
+        for document in documents:
+            if document.get("kind") == "Pod":
+                document["spec"]["initContainers"] = [
+                    {
+                        "name": "prepare",
+                        "image": "localhost/stock:@@COMPONENT_VERSION@@",
+                    }
+                ]
+        self.manifest_path("inventory").write_text(yaml.safe_dump_all(documents))
+        self.assertEqual(self.discover()["inventory"], "STOCK_VERSION")
+
+    def test_escaped_markers_and_other_variables_are_no_use(self):
+        self.edit(
+            "inventory",
+            "localhost/shop-app:1",
+            "localhost/shop:@@@@COMPONENT_VERSION@@@@",
+        )
+        self.edit(
+            "manual",
+            "registry.example.test/team/manual:2",
+            "'@@REGISTRY@@/team/manual:@@$MANUAL_TAG@@'",
+        )
+        self.assertEqual(
+            self.discover(),
+            {"login-service": "SIGN_IN_RELEASE", "orders": "SHOP_VERSION"},
+        )
+
+    def test_no_environment_value_is_read(self):
+        names = ["SIGN_IN_IMAGE_OVERRIDE", "SHOP_VERSION", "REGISTRY_HOST"]
+        with mock.patch.object(common, "ENVIRON", TrappedEnvironment(names)):
+            result = catalog.dev_version_variables(self.source)
+        self.assertEqual(result, {"orders": "SHOP_VERSION"})
+
+    def test_an_unreadable_manifest_is_reported_without_its_values(self):
+        self.manifest_path("manual").write_text(
+            "kind: Pod\nspec:\n  replicas: !!int PRIVATE-MARKER-102\n"
+        )
+        with self.assertRaises(yaml.YAMLError) as caught:
+            self.discover()
+        self.assertIn(
+            "components/manual/manifests/10-resources.yaml", str(caught.exception)
+        )
+        self.assertNotIn("PRIVATE-MARKER-102", str(caught.exception))
+
+    def test_dev_resolution_reads_exactly_the_listed_variables(self):
+        versions = {"SIGN_IN_RELEASE": "1.4.0", "SHOP_VERSION": "2.0.0-rc.1"}
+        for environ in ({}, {"SIGN_IN_IMAGE_OVERRIDE": "team/login:dev"}):
+            with self.subTest(environ=environ):
+                needed = self.discover(environ)
+                given = {name: versions[name] for name in needed.values()}
+                images = self.resolve(dict(environ, **given))
+                self.assertIn("localhost/shop-app:2.0.0-rc.1", images)
+                for name in needed.values():
+                    missing = {
+                        key: value for key, value in given.items() if key != name
+                    }
+                    with self.subTest(unset=name), self.assertRaisesRegex(
+                        bundle.BundleError, f"environment variable {name} is not set"
+                    ):
+                        self.resolve(dict(environ, **missing))
+        self.assertIn("localhost/team/login:dev", images)
+
+    def test_earlier_placeholders_report_their_errors_first(self):
+        """The version is looked up when its placeholder is reached, not before."""
+        self.declare("orders", SHOP_IMAGE="team/shop:@@COMPONENT_VERSION@@")
+        self.edit(
+            "orders",
+            "localhost/shop-app:@@COMPONENT_VERSION@@",
+            "'@@$SHOP_REGISTRY@@/@@SHOP_IMAGE@@'",
+        )
+        with self.assertRaisesRegex(
+            bundle.BundleError, "environment variable SHOP_REGISTRY is not set"
+        ):
+            self.resolve({"SIGN_IN_RELEASE": "1.0.0"})
+        with self.assertRaisesRegex(
+            bundle.BundleError,
+            r"container 'main' \(SHOP_IMAGE in .*components/orders/component.yaml\) "
+            "of component orders uses @@COMPONENT_VERSION@@, but .*SHOP_VERSION is not set",
+        ):
+            self.resolve({"SIGN_IN_RELEASE": "1.0.0", "SHOP_REGISTRY": "localhost"})
+
+    def test_the_queries_need_neither_bundle_nor_rpms(self):
+        result = REAL_RUN(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                (
+                    "import sys; from deployment import catalog; "
+                    "print(sorted({'bundle', 'rpms'} & set(sys.modules)))"
+                ),
+            ],
+            cwd=str(Path(__file__).resolve().parents[2]),
+            stdout=subprocess.PIPE,
+            universal_newlines=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.strip(), "[]")

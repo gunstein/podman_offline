@@ -56,8 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 102. Separate external component version discovery from environment-specific version calculation
 
-Status: **decided; 102.1 implemented (product tests only, review pending),
-102.2 in progress**
+Status: **102.1 and 102.2 implemented; product and harness tests pass,
+independent review and lab verification pending**
 (requested by the product owner, 2026-12-21; code map against `main` at
 `1bfb02d`; open questions decided the same day, decisions 11–14). Labels:
 *exists* (code on `1bfb02d`), *stated* (the product owner's description of
@@ -65,6 +65,32 @@ the offline copy; its scripts are not in this repository and were not read),
 *decided* (the product owner's decisions below) and *proposed* (this
 analysis; function names, places, parameters and return shapes are not
 decided).
+
+### Implementation (2026-12-21)
+
+- **102.1** (`a19d5fc`): `render.version_variable` (the reference shape,
+  used by `component_version`), `catalog.build_components` (the selection,
+  used by `source_descriptors`) and `catalog.build_version_variables`.
+- **102.2** (the next commit): `render.image_containers` (the Pod walk,
+  used by `resolve_images`), `render.image_source` (the source of one image
+  placeholder: environment, version, override, declaration or variable;
+  `resolve_images` dispatches on it inside its callback, so the version is
+  still looked up only when its placeholder is reached), and
+  `render.image_uses_version` and `catalog.dev_version_variables` on top.
+  `render.checked_yaml` is `config_layer`'s value-free YAML failure
+  handling, extracted so the dev query reads manifests the same way.
+  The proposed `version_use` became `image_source`: one classifier serves
+  the resolver and the query, so neither repeats the other's rule.
+- Size: product code about 185 lines added and 40 removed or moved,
+  including docstrings (about 110 of them code); `docs/COMPONENTS.md`
+  documents both queries as supported interfaces, the review guide's
+  component version contract names them, and the known gap is removed.
+- Tests: `tests/platform_tests/test_version_discovery.py` (20 tests),
+  including agreement with `source_descriptors` and with the resolver
+  (`bundle.manifest_images`), a trapped environment that fails on any
+  value read, a value-free manifest error, the registry-first error order
+  and no `bundle`/`rpms` import. Mutations of the override rule, the use
+  check, the declaration rule and key-only access each fail them.
 
 ### Background (stated)
 

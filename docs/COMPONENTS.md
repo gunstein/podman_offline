@@ -158,10 +158,26 @@ no migration.
 
 #### Finding the external versions an operation needs
 
-A build integration that computes external versions (such as MinVer in an
-offline copy) asks the product which ones a build needs instead of repeating
-its rules. `deployment.catalog.build_version_variables(root, selected,
-versions)` is a supported interface (backlog 102): `root` is the checkout,
+An integration that computes external versions (such as MinVer in an
+offline copy) asks the product which ones dev or a build needs instead of
+repeating its rules. Two functions are supported interfaces (backlog 102).
+Both return `{component: NAME}` in catalog order, read source files only and
+never an environment variable's value, so they list a variable whether or
+not it is set; the caller keeps a value already exported and computes the
+others. Several components may name the same variable; each is listed. A
+component with a literal version, no version or another form is not
+listed: the real command refuses an unusable version where it needs it, as
+without the functions.
+
+`deployment.catalog.dev_version_variables(root)` lists the components whose
+dev images use their version: `@@COMPONENT_VERSION@@` in a container or init
+container image, directly or through a `component.yaml` image that no
+`<NAME>_OVERRIDE` replaces (only the presence of the override's name is
+checked, as dev does). A version dev does not use is not listed and not
+interpreted.
+
+`deployment.catalog.build_version_variables(root, selected, versions)`:
+`root` is the checkout,
 `selected` the components given to `./build-bundle.sh` (empty for all) and
 `versions` its `--version` values as `{component: version}`. It returns
 `{component: NAME}` in catalog order for each component whose version the
@@ -172,19 +188,18 @@ build needs (built components and their direct dependencies), that no
 ```python
 from deployment import catalog, common
 
-needed = catalog.build_version_variables(common.ROOT, ["orders"], {})
-# {"login-service": "LOGIN_VERSION", "orders": "ORDERS_VERSION"}
+for_dev = catalog.dev_version_variables(common.ROOT)
+for_build = catalog.build_version_variables(common.ROOT, ["orders"], {})
+# for_build == {"login-service": "LOGIN_VERSION", "orders": "ORDERS_VERSION"}
 ```
 
-It reads source files only and never an environment variable, so it lists
-a variable whether or not it is set; the caller keeps a value already
-exported and computes the others. Only the keys of `versions` are used: the
-build itself checks the values. Several components may name the same
-variable; each is listed. A component with a literal version, no version or
-another form is not listed; the build refuses an unusable version where it
-needs it, as without the function. It raises `common.DeployError`, without
-any value, for what loading the catalog refuses, an unknown selected
-component and an invalid name in a needed `@@$NAME@@`.
+Only the keys of `versions` are used: the build itself checks the values.
+
+Both raise `common.DeployError` or `yaml.YAMLError`, without any value, for
+what loading the catalog refuses, an invalid name in a needed `@@$NAME@@`,
+and, for `build_version_variables`, an unknown selected component; for
+`dev_version_variables`, also an unreadable manifest. Neither imports
+`bundle.py` or `rpms.py`.
 
 Every install renders and restarts the component again, also at the same
 version and build, so a changed `config.yaml` or a replaced credential takes effect by
