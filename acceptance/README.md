@@ -282,8 +282,9 @@ DEV builds the platform, help and tools RPMs as `--rpm-manual` does, two
 probe tools RPMs that differ only in `tools/VERSION` (one patch version
 lower and higher, `04-tools-fixtures`), and an ISO image with Rock Ridge
 of `dist/delivery/` plus a harmless `install.sh` (mode `0755`; it prints
-who ran it and `rpm -q` of the tools). VM-1 needs `xorriso` or
-`genisoimage` in its snapshot; `04-iso` stops naming them otherwise.
+who ran it and `rpm -q` of the tools). `04-iso` installs `xorriso` on
+VM-1 with dnf, so VM-1 needs its OL9 package repositories; the snapshot
+is not changed.
 PROD gets the strict umask of `--rpm-manual`, then P2 when asked, and
 loop-mounts the image at `/mnt/probe` with `ro,noexec,nosuid,nodev`;
 `05-mount` requires that file system, those options, exactly the

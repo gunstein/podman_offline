@@ -437,8 +437,7 @@ tools RPM, the release RPMs (platform and help) and a harmless probe `install.sh
 packages of an older and a newer version are built for the probe from the
 current tools with another `tools/VERSION` in a probe checkout
 (`./build-bundle.sh --tools`); they are probe fixtures, not deliveries.
-Check first that the lab can create and loop-mount the ISO (for example
-`xorriso` or `genisoimage` on DEV) and that the image keeps file names,
+The image is written with `xorriso` on DEV and must keep file names,
 case and modes.
 
 Record for every case: the exit status and message; the effective mount
@@ -465,8 +464,11 @@ confirm the decided flow. The probe is not verification of 106.1 or 106.2
 
 *Exists (written, not run).* `acceptance/install_probe.py`, run by
 `acceptance/acceptance.py --install-probe` (with `--strict-fapolicyd` for
-P2); the steps, what each requires and the lab prerequisite (`xorriso` or
-`genisoimage` on DEV) are in [acceptance/README.md](acceptance/README.md).
+P2); the steps and what each requires are in
+[acceptance/README.md](acceptance/README.md). The first attempt
+(`af5512d`, P1) stopped at `04-iso` before any case: the DEV snapshot had
+no ISO writer, so `04-iso` now installs `xorriso` on DEV, which is
+rolled back before every run.
 The tools line is the manual's, with `sudo -n` and `-y` for the answer the
 operator types. Recorded cases (P-1, P-2, P-4, P-6) fail only when the
 probe cannot record or a case does not start from its declared state

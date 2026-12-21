@@ -341,11 +341,24 @@ class DevScriptTests(unittest.TestCase):
             write(hosts.bin / "xorriso", '#!/bin/bash\nout=; while (($#)); do\n'
                   '[[ $1 == -o ]] && { out=$2; shift; }; last=$1; shift; done\n'
                   'cp -a "$last" "$out.tree"; touch "$out"\n')  # fmt: skip
-            result = subprocess.run(
-                ["bash", "-c", "umask 077\n" + install_probe.dev_iso_script(str(base), "cedar")],
-                capture_output=True, text=True, env=hosts.environment(), check=False,
-            )  # fmt: skip
+            installed = base / "dnf-args"
+            write(
+                hosts.bin / "dnf",
+                f'#!/bin/bash\n[[ $DNF == ok ]] && echo "$@" > {installed}\n',
+            )
+
+            def make_image(dnf):
+                return subprocess.run(
+                    ["bash", "-c", "umask 077\n" + install_probe.dev_iso_script(str(base), "cedar")],
+                    capture_output=True, text=True, env=hosts.environment(DNF=dnf), check=False,
+                )  # fmt: skip
+
+            result = make_image("broken")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("FAIL: dnf could not install xorriso on DEV", result.stdout)
+            result = make_image("ok")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(installed.read_text(), "-y -q install xorriso\n")
             tree = base / "probe/delivery.iso.tree"
             script = tree / "install.sh"
             self.assertEqual(script.stat().st_mode & 0o777, 0o755)
@@ -666,7 +679,8 @@ class ScenarioTests(unittest.TestCase):
             "mount": 'image=${@: -2:1}; [[ $image == /* && -f $image ]] || exit 1; '
                      'cp -a "$image.tree/." "${@: -1}/"',
             "findmnt": "echo iso9660 ro,nosuid,nodev,noexec,relatime",
-            "dnf": 'rpm=${@: -1}; [[ -f $rpm ]] || { echo "no file $rpm"; exit 1; }; '
+            "dnf": '[[ ${@: -1} == xorriso ]] && exit 0; '
+                   'rpm=${@: -1}; [[ -f $rpm ]] || { echo "no file $rpm"; exit 1; }; '
                    f'v=${{rpm##*-tools-}}; printf %s "${{v%-1.noarch.rpm}}" > {hosts.state}',
         }  # fmt: skip
         for name, body in stand_ins.items():

@@ -217,16 +217,14 @@ cat > "$root/install.sh" <<'INSTALL_SH'
 # root and RPMs readable by every account, the script executable.
 chmod 0755 "$root" "$root/install.sh"
 chmod 0644 "$root"/*.rpm
-if command -v xorriso >/dev/null; then
-    maker=(xorriso -as mkisofs)
-elif command -v genisoimage >/dev/null; then
-    maker=(genisoimage)
-else
-    echo "FAIL: DEV needs xorriso or genisoimage to write the ISO image; add one to the DEV snapshot"
+# DEV is rolled back before every run, so the image writer is installed
+# here instead of in its snapshot.
+sudo -n dnf -y -q install xorriso || {{
+    echo "FAIL: dnf could not install xorriso on DEV; DEV needs its OL9 package repositories"
     exit 1
-fi
+}}
 # -R: Rock Ridge with the files' own names, case and modes.
-"${{maker[@]}}" -quiet -R -J -V PROBE -o "$base/probe/delivery.iso" "$root"
+xorriso -as mkisofs -quiet -R -J -V PROBE -o "$base/probe/delivery.iso" "$root"
 (cd "$root" && ls -l)
 sha256sum "$base/probe/delivery.iso"
 """
