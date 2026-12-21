@@ -222,6 +222,8 @@ class AdminFixture(ProductFixture):
                 JOURNAL=self.root / "journal",
                 OS_RELEASE=self.root / "os-release",
                 FAPOLICYD_CONF=self.fapolicyd,
+                # The test's own account stands in for root as the owner.
+                ROOT_UID=self.root.stat().st_uid,
                 TRUST_WAIT=0,
                 RUN=self.host.run,
                 # The fake host answers every command; run_bounded has its own tests.
@@ -499,6 +501,77 @@ class AdminInstallTests(AdminFixture):
             "Host preparation stopped; fix what it names", self.stderr.getvalue()
         )
         self.assertFalse((self.root / "etc/cedar/host.conf").exists())
+
+    def umask(self, mask):
+        self.addCleanup(os.umask, os.umask(mask))
+
+    def test_a_strict_umask_still_gives_the_runtime_account_host_conf(self):
+        """sudo keeps the administrator's umask; mkdir's mode alone is not enough."""
+        directory = self.root / "etc/cedar"
+        for mask in (0o077, 0o027):
+            with self.subTest(umask=oct(mask)):
+                self.umask(mask)
+                self.first_install()
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+                conf = directory / "host.conf"
+                self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o644)
+                shutil.rmtree(str(directory))
+
+    def test_a_rerun_repairs_a_root_only_directory(self):
+        """A host prepared by tools without the explicit mode is repaired."""
+        self.umask(0o077)
+        directory = self.root / "etc/cedar"
+        directory.mkdir(mode=0o700)
+        (directory / "host.conf").write_text("HTTPS_PORT=8443\n")
+        self.first_install()
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+        conf = directory / "host.conf"
+        self.assertIn("\nHTTPS_PORT=8443\n", conf.read_text())
+        self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o644)
+
+    def test_a_link_file_or_foreign_directory_is_refused(self):
+        """Never follow, replace or repair an object that is not root's directory."""
+        directory = self.root / "etc/cedar"
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        elsewhere.chmod(0o700)
+
+        def link():
+            directory.symlink_to(elsewhere)
+            return lambda: self.assertEqual(os.readlink(str(directory)), str(elsewhere))
+
+        def file():
+            directory.write_text("not a directory\n")
+            return lambda: self.assertEqual(directory.read_text(), "not a directory\n")
+
+        def foreign():
+            directory.mkdir()
+            directory.chmod(0o700)
+            admin.ROOT_UID = self.root.stat().st_uid + 1
+            return lambda: self.assertEqual(
+                (stat.S_IMODE(directory.stat().st_mode), list(directory.iterdir())),
+                (0o700, []),
+            )
+
+        for plant in (link, file, foreign):
+            with self.subTest(case=plant.__name__):
+                unchanged = plant()
+                self.assertEqual(
+                    self.admin(self.delivery, "--user", "operator-a", "--port", "8443"),
+                    1,
+                )
+                self.assertIn(
+                    f"ERROR: {directory} must be a directory owned by root; "
+                    "inspect it, then run sudo cedar-admin again",
+                    self.stderr.getvalue(),
+                )
+                unchanged()
+                self.assertEqual(stat.S_IMODE(elsewhere.stat().st_mode), 0o700)
+                self.assertEqual(list(elsewhere.iterdir()), [])
+                if directory.is_dir() and not directory.is_symlink():
+                    directory.rmdir()
+                else:
+                    directory.unlink()
 
     def test_an_untrusted_release_stops_with_the_fapolicyd_remedy(self):
         self.host.trusted = False

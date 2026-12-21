@@ -56,7 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 104. Install and run correctly under a strict umask
 
-Status: **open, decided, awaiting implementation**. Requested by the product
+Status: **implemented, awaiting review and the strict-umask lab run**
+(`--rpm-manual` on P1 and P2, and the fixed matrix). Requested by the product
 owner on 2026-12-21 after the first installation on a physical offline
 server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
 items include

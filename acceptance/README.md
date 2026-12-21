@@ -223,6 +223,17 @@ reinstall with `myproduct --environment prod1 help`.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.
 
+PROD runs this scenario with umask 077 for every account, as on a hardened
+server (backlog 104); the fixed matrix keeps OL9's default 0022.
+`05-strict-umask` adds `pam_umask` with `umask=0077` to `/etc/pam.d/postlogin`
+(every SSH login: the administrator, `sudo` under it and the runtime account)
+and `/etc/pam.d/systemd-user` (the account's user manager, so its services,
+Podman and containers). `06-runtime-umask` checks the runtime account's SSH
+login and `07-umask` reports and checks the administrator, `sudo` and the user
+manager. `06-etc-root-only` sets `/etc/<product>` to `0700`, as older tools
+left it under that umask, and `06-host-repaired` checks that the repeated
+admin command made it `root 755` again.
+
 DEV builds the bundles, the platform, help and tools RPMs and the demo
 supplier's web certificate in the delivery layout; the delivery directory on
 PROD holds the RPMs and `platform/credentials/` as one medium would. PROD
