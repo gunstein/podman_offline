@@ -457,6 +457,26 @@ class HostPreparationTests(unittest.TestCase):
                 host.configured_port("cedar")
         self.assertEqual(len(os.listdir("/proc/self/fd")), open_files)
 
+    def test_the_port_read_has_the_range_of_the_asked_port(self):
+        """1024-65535: a hand-edited port outside it is refused."""
+        self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
+        conf = self.directory / "host.conf"
+        for port in ("1024", "8443", "65535"):
+            conf.write_text(f"HTTPS_PORT={port}\n")
+            conf.chmod(0o644)
+            self.assertEqual(host.configured_port("cedar"), int(port))
+        for port in ("0", "80", "1023", "65536", "99999", "9" * 5000):
+            conf.write_text(f"HTTPS_PORT={port}\n")
+            with self.assertRaises(admin.ToolError) as error:
+                host.configured_port("cedar")
+            self.assertEqual(
+                str(error.exception),
+                f"{conf} must have an HTTPS_PORT from 1024 to 65535; the administrator "
+                "must inspect and correct it, then run sudo cedar-admin "
+                "<delivery directory>",
+            )
+
     def test_a_link_planted_while_the_file_is_created_is_never_opened(self):
         """Exclusive creation: another run's object at the name is refused."""
         self.directory.mkdir()
@@ -841,6 +861,21 @@ class AdminInstallTests(AdminFixture):
         )
         self.assertEqual(os.readlink(str(conf)), str(other))
         self.assertEqual(other.read_text(), "HTTPS_PORT=8443\n")
+        self.assertEqual(self.host.transactions, transactions)
+
+    def test_a_host_conf_port_out_of_range_stops_the_command_before_any_change(self):
+        self.first_install()
+        conf = self.root / "etc/cedar/host.conf"
+        conf.write_text("HTTPS_PORT=80\n")
+        transactions = list(self.host.transactions)
+        self.assertEqual(self.admin(self.delivery), 1)
+        self.assertIn(
+            f"ERROR: {conf} must have an HTTPS_PORT from 1024 to 65535; the "
+            "administrator must inspect and correct it, then run sudo cedar-admin "
+            "<delivery directory>",
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(conf.read_text(), "HTTPS_PORT=80\n")
         self.assertEqual(self.host.transactions, transactions)
 
     def test_an_untrusted_release_stops_with_the_fapolicyd_remedy(self):

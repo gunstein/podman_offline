@@ -331,6 +331,46 @@ class RuntimeTests(unittest.TestCase):
         restored()
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
 
+    def test_a_missing_host_conf_stops_before_the_first_change(self):
+        """Also when no new gateway config needs the port."""
+        conf = self.root / "etc/cedar/host.conf"
+        message = (
+            f"ERROR: {conf} is missing; the administrator must run sudo cedar-admin "
+            "<delivery directory> with the original HTTPS port, then run this "
+            "command again"
+        )
+
+        def restored():
+            conf.write_text("HTTPS_PORT=9443\n")
+            conf.chmod(0o644)
+
+        def refused(*arguments):
+            conf.unlink()
+            self.assertEqual(self.run_command(*arguments), 1)
+            self.assertIn(message, self.stderr.getvalue())
+            # Only the read-only checks ran.
+            self.assertEqual(
+                {command.split()[0] for command in self.releases.commands()},
+                {"status"} | ({"check-environment"} if "--environment" in arguments else set()),
+            )
+            restored()
+
+        # A first installation.
+        refused("--public-origin", "https://shop.example:9443", "--ip-address", "10.0.0.5")
+        # An unfinished install, which a run would otherwise finish first.
+        self.releases.fail.add("api")
+        self.assertEqual(self.first_run_code(), 1)
+        self.releases.fail.clear()
+        refused()
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        # A named component and an environment, with every config in place.
+        refused("worker")
+        (self.lib / "cedar/state/prod1.yaml").write_text("components: [web, api]\n")
+        refused("--environment", "prod1")
+        self.assertEqual(
+            self.run_command("--environment", "prod1"), 0, self.stderr.getvalue()
+        )
+
     def first_run_code(self):
         return self.run_command(
             "--public-origin", "https://shop.example:9443", "--ip-address", "10.0.0.5"

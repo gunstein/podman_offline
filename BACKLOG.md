@@ -578,9 +578,8 @@ credential rotation, and changes to `runtime.py` beyond one message text.
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **implemented and reviewed three times; one question open for the
-product owner (a missing `host.conf` in the runtime command, below), then
-the lab run**. Found in the independent
+Status: **implemented and reviewed four times, decisions 8 and 9
+implemented; awaiting review of those and the lab run**. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -667,6 +666,19 @@ it did not create when it writes a host file.
    command reads it before `init-layout`, also when no new gateway config
    needs the port, so a broken `host.conf` stops every run before its
    first change.
+8. **The runtime command requires `host.conf`** (product owner, 2026-12-21,
+   after the fourth review). Every runtime run needs a valid `host.conf`
+   before its first change, also one that creates no gateway config: a
+   missing file stops it before `init-layout` and tells the administrator
+   to run `sudo <product>-admin <delivery directory>` with the original
+   HTTPS port. The administrator command still accepts a missing file
+   (a first installation asks for the port). The manual tells the
+   administrator to give the original port when recreating `host.conf`.
+9. **The port read has the asked port's range** (same decision). The port
+   in `host.conf` must be 1024–65535, checked by the same `port_number`
+   (moved to `tools/host.py`) that checks the operator's answer and
+   `--port`; outside it, both commands stop before any change.
+   `prepare-host.sh` keeps its own check.
 
 ### Proposed implementation
 
@@ -697,38 +709,6 @@ it did not create when it writes a host file.
   `host.conf` ("has no HTTPS_PORT line"): the administrator must inspect and
   correct it before retrying. No lock; the helper's docstring states this.
 
-### Open after the third review
-
-- **A missing `host.conf` in the runtime command** (existing behaviour).
-  `host.configured_port` returns `None` for a missing file, which the
-  administrator command needs for a first installation. The runtime
-  command refuses a missing file only in `gateway_answers`, so with an
-  unfinished install it runs `init-layout`, `init-config` and `install`
-  first. Proposed: refuse `None` right after the port is read in
-  `runtime.install`, before `init-layout`, which also simplifies
-  `gateway_answers`. This widens the runtime command's requirement (every
-  run needs `host.conf`, also one that installs no gateway config), so it
-  needs the product owner's decision. *Fourth review recommends A*: no
-  supported flow runs the runtime command without `host.conf`, and one rule
-  ("the administrator prepares the host completely first") is simpler than
-  a result that depends on which components need a config. Recovery needs
-  care: without `host.conf` the administrator command asks for the port
-  again with `8443` as default, so the manual must tell the administrator to
-  use the original port, and step 3's "later it asks nothing" needs
-  adjusting.
-- **The port's range** (existing behaviour, outside this item).
-  `configured_port` accepts `HTTPS_PORT=99999`; the administrator command
-  then continues to preflight and package installation, and
-  `prepare-host.sh` refuses the port later. `tools/admin.py` already has a
-  port check (`port_number`) that the reader could share. *Fourth review
-  recommends doing it in this item*: with `99999` the administrator
-  command can install new RPMs and enable the journal before
-  `prepare-host.sh` refuses the port, leaving trust check and retirement
-  undone; `HTTPS_PORT=0` makes it ask for a new port. Move `port_number` to
-  `host.py` and use it for both the operator's port and `host.conf`
-  (1024–65535); keep the check in `prepare-host.sh`. Test `0`, `1023`,
-  `1024`, `65535`, `65536`, `99999` and a very long number.
-
 ### Acceptance criteria
 
 | # | Case | Expected | Level |
@@ -737,6 +717,8 @@ it did not create when it writes a host file.
 | 2 | `host.conf.partial` is a hard link to another file, or a regular file left by an interrupted run | The name is removed and the run completes; a hard-linked file's content and mode are unchanged; `host.conf` holds the port | Product test |
 | 2a | `host.conf.partial` is a directory (empty or not) | The command stops naming the path; the directory and its content are unchanged | Product test |
 | 3 | `host.conf` itself is a link (to a file with or without a valid port, or dangling), a directory or a FIFO; `/etc/<product>` a link, a file or writable by others | The administrator and the runtime command stop before any change (the runtime command before `init-layout` and before finishing an unfinished install), naming the path; the link and its target are unchanged (decision 7). The write itself would also replace a link without following it (`os.replace`), kept as a regression test | Product test |
+| 3a | `host.conf` is missing on a prepared host: first installation, an unfinished install, a named component, `--environment` | The runtime command stops before `init-layout` naming the file and the original-port remedy; the administrator command still installs a new host (decision 8) | Product test |
+| 3b | `host.conf` holds `HTTPS_PORT=` `0`, `80`, `1023`, `65536`, `99999` or a very long number; `1024` and `65535` | Out of range: refused before preflight and before any dnf transaction; the bounds are read (decision 9) | Product test |
 | 4 | The same cases for `erase-authorization.partial` | As 1, 2 and 2a; the retirement's authorization still works once and is removed afterwards | Product test |
 | 4a | `/run/<product>` is a link, not a directory, owned by another account, or has another mode | A link, non-directory or foreign owner is refused naming the path; an existing root-owned directory gets `0700` | Product test |
 | 4b | Interruption after the temporary file is written, before the rename | A repeat removes it and completes; `host.conf` is never partly written | Product test |
