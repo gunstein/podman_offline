@@ -213,8 +213,10 @@ separate item.
 
 ## 103. Make the build number optional for component builds
 
-Status: **open, decided, awaiting implementation**. Requested by the product
-owner on 2026-12-21. The code map uses `main` at `1bfb02d`. The item 102
+Status: **implemented and reviewed**. Requested by the product
+owner on 2026-12-21. No lab run planned (decision 7): the product tests
+establish that an omitted number gives the same release and content record
+as explicit build 1. The code map uses `main` at `1bfb02d`. The item 102
 branch at `ca7b48e` has the same `bundle.py` and `rpms.py`. Related items include
 [88](#88-several-builds-of-the-same-component-version),
 [95](#95-simplify-version-reporting-independent-component-builds-and-rpm-only-delivery),
@@ -4627,6 +4629,8 @@ take the smallest variant that keeps today's mechanisms.
    scripts get each version. The build number is always given (a positive decimal integer
    without leading zeros; CI passes its increasing run number, a developer
    or offline job gives the next unused number by hand); no counter service.
+   *Revised by [item 103](#103-make-the-build-number-optional-for-component-builds):
+   the number may be omitted and is then 1; every release still has one.*
    A full build gives every built component the one build number. Without an explicit
    Git hash the build step uses the short hash of the checkout's `HEAD`
    (Git is needed only on the build side).
