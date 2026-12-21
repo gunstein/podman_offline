@@ -296,6 +296,7 @@ class HostPreparationTests(unittest.TestCase):
         for kind in ("symbolic link", "hard link", "file"):
             with self.subTest(kind=kind):
                 self.directory.mkdir()
+                self.directory.chmod(0o755)
                 other = self.plant_other()
                 if kind == "symbolic link":
                     partial.symlink_to(other)
@@ -328,6 +329,7 @@ class HostPreparationTests(unittest.TestCase):
     def test_a_linked_host_conf_is_replaced_not_followed(self):
         """The write never follows it; the command refuses one earlier (below)."""
         self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
         other = self.plant_other()
         (self.directory / "host.conf").symlink_to(other)
         self.prepare()
@@ -337,6 +339,7 @@ class HostPreparationTests(unittest.TestCase):
 
     def test_the_port_is_never_read_through_a_link(self):
         self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
         other = self.plant_other()
         other.chmod(0o644)
         other.write_text("HTTPS_PORT=9443\n")
@@ -384,7 +387,9 @@ class HostPreparationTests(unittest.TestCase):
         self.assertEqual(str(error.exception), message)
         self.directory.unlink()
         self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
         (self.directory / "host.conf").write_text("HTTPS_PORT=8443\n")
+        (self.directory / "host.conf").chmod(0o644)
         for mode in (0o775, 0o757):
             self.directory.chmod(mode)
             with self.assertRaises(admin.ToolError) as error:
@@ -402,8 +407,10 @@ class HostPreparationTests(unittest.TestCase):
     def test_the_port_is_read_only_from_a_file_only_root_writes(self):
         """Another owner or a writable file is refused, and nothing stays open."""
         self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
         conf = self.directory / "host.conf"
         conf.write_text("HTTPS_PORT=8443\n")
+        conf.chmod(0o644)
         remedy = (
             "the administrator must inspect and correct it, then run "
             "sudo cedar-admin <delivery directory>"
@@ -453,6 +460,7 @@ class HostPreparationTests(unittest.TestCase):
     def test_a_link_planted_while_the_file_is_created_is_never_opened(self):
         """Exclusive creation: another run's object at the name is refused."""
         self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
         other = self.plant_other()
         partial = self.directory / "host.conf.partial"
         real_open = os.open
@@ -490,6 +498,7 @@ class HostPreparationTests(unittest.TestCase):
     def test_the_mode_is_given_explicitly(self):
         self.addCleanup(os.umask, os.umask(0))
         self.directory.mkdir()
+        self.directory.chmod(0o755)  # a prepared host, whatever the umask
         admin.publish("cedar", self.directory / "record", "text\n", 0o600)
         self.assertEqual(
             stat.S_IMODE((self.directory / "record").stat().st_mode), 0o600

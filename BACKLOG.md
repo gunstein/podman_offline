@@ -661,13 +661,26 @@ it did not create when it writes a host file.
   `runtime.install`, before `init-layout`, which also simplifies
   `gateway_answers`. This widens the runtime command's requirement (every
   run needs `host.conf`, also one that installs no gateway config), so it
-  needs the product owner's decision.
+  needs the product owner's decision. *Fourth review recommends A*: no
+  supported flow runs the runtime command without `host.conf`, and one rule
+  ("the administrator prepares the host completely first") is simpler than
+  a result that depends on which components need a config. Recovery needs
+  care: without `host.conf` the administrator command asks for the port
+  again with `8443` as default, so the manual must tell the administrator to
+  use the original port, and step 3's "later it asks nothing" needs
+  adjusting.
 - **The port's range** (existing behaviour, outside this item).
   `configured_port` accepts `HTTPS_PORT=99999`; the administrator command
   then continues to preflight and package installation, and
   `prepare-host.sh` refuses the port later. `tools/admin.py` already has a
-  port check (`port_number`) that the reader could share. Proposed as a
-  separate follow-up item.
+  port check (`port_number`) that the reader could share. *Fourth review
+  recommends doing it in this item*: with `99999` the administrator
+  command can install new RPMs and enable the journal before
+  `prepare-host.sh` refuses the port, leaving trust check and retirement
+  undone; `HTTPS_PORT=0` makes it ask for a new port. Move `port_number` to
+  `host.py` and use it for both the operator's port and `host.conf`
+  (1024–65535); keep the check in `prepare-host.sh`. Test `0`, `1023`,
+  `1024`, `65535`, `65536`, `99999` and a very long number.
 
 ### Acceptance criteria
 

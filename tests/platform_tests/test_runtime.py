@@ -158,6 +158,9 @@ class RuntimeTests(unittest.TestCase):
         (etc / "cedar/host.conf").write_text(
             "# Written by cedar-admin\nHTTPS_PORT=9443\n"
         )
+        # As cedar-admin leaves them, whatever the test's umask.
+        (etc / "cedar").chmod(0o755)
+        (etc / "cedar/host.conf").chmod(0o644)
         tools = self.root / "tools"
         tools.mkdir()
         (tools / "bundle.yaml").write_text("product: cedar\n")
@@ -308,6 +311,7 @@ class RuntimeTests(unittest.TestCase):
         def restored():
             conf.unlink()
             conf.write_text("HTTPS_PORT=9443\n")
+            conf.chmod(0o644)
 
         # A first installation.
         linked()
