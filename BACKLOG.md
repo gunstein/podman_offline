@@ -54,6 +54,163 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 104. Install and run correctly under a strict umask
+
+Status: **open, decided, awaiting implementation**. Requested by the product
+owner on 2026-12-21 after the first installation on a physical offline
+server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
+items include
+[68](#68-human-operator-trial-on-a-fresh-vm) (human test of the
+manual),
+[69](#69-paper-first-installation-for-closed-networks) (RPM delivery
+and host preparation) and
+[96](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size)
+(another host setting the lab did not exercise at first).
+
+The labels *exists*, *observed* and *stated* distinguish repository
+behaviour, what happened on the server and the product owner's account.
+*Decided* identifies the requirements and *proposed* describes how to meet
+them.
+
+### Background
+
+*Observed.* On a physical Oracle Linux 9 server, `sudo sms-admin
+~/levering` completed after the `subj_cache_size` fix. The runtime
+account's first `sms` then stopped with:
+
+```text
+Errno 13: Permission denied /etc/sms/host.conf
+```
+
+The administrator's `umask` was `0077`, and `/etc/sms` was `drwx------`
+(root only). `host.conf` itself was `0644`. `sudo chmod 755 /etc/sms` is
+the manual workaround on that server.
+
+*Exists.* `tools/admin.py` `prepare_host` creates the directory with
+`directory.mkdir(mode=0o755, exist_ok=True)`. The kernel removes the
+caller's umask bits from that mode, and sudo keeps a stricter user umask
+(its default `umask 0022` setting is combined with the user's, not
+substituted for it). The file is given its mode explicitly
+(`partial.chmod(0o644)`); the directory is not, and an existing directory
+is never corrected. `/usr/bin/<product>` (`tools/runtime.py`) reads the
+port through `host.configured_port` as the runtime account, so it cannot
+pass a root-only `/etc/<product>`.
+
+*Exists.* The acceptance VMs run every account with OL9's default umask
+`0022`, and no product test runs host preparation under another umask.
+`test_admin.py` checks the mode of `host.conf` but not of its directory.
+The harness uses `umask 077` only for its own files and for files it
+writes as the runtime account.
+
+*Stated.* Hardened servers (for example with a CIS or STIG profile) often
+set `077` or `027` for every account. Customer servers are expected to be
+hardened.
+
+### Goal
+
+The production manual works unchanged on a server where the
+administrator and the runtime account have a strict umask (`077` or
+`027`), and this is proven by tests and by a lab run.
+
+### Decisions (product owner, 2026-12-21)
+
+1. **Handle it in the product.** A strict umask of the administrator or the
+   runtime account is a supported server configuration. The operator is
+   not asked to change it, and the manual gains no umask step.
+2. **Test it.** The fix needs regression tests at the product level and a
+   real lab run with a strict umask; documentation alone is not enough.
+3. **Repair on rerun.** A server installed with the defect is repaired by
+   the next `sudo <product>-admin <directory>` with the fixed tools, without
+   manual commands.
+
+### What exists (`d81f92b`)
+
+Objects that another account, systemd or a container must read, and how
+their mode is set today:
+
+| Created by | Object | Mode today | Strict umask |
+| --- | --- | --- | --- |
+| `tools/admin.py` `prepare_host` | `/etc/<product>/` | `mkdir(0o755)`, no chmod, existing kept | **defect**: `0700`, the runtime account cannot read `host.conf` |
+| `tools/admin.py` `prepare_host` | `/etc/<product>/host.conf` | explicit `chmod(0o644)` | correct |
+| `tools/admin.py` `prepare_host` | `/var/log/journal` | `mkdir(0o755)`, then `systemd-tmpfiles --create --prefix /var/log/journal` | expected correct (systemd's tmpfiles rule sets the mode); not verified under `077` |
+| `scripts/prepare-host.sh` | `/var/lib/<product>`, the account's directories, the systemd drop-in | `umask 077` at the top and explicit `mkdir -m`, `install -d -m`, `chmod` | correct by reading |
+| tools and release RPMs | installed files | modes from the package | not affected by umask |
+| `--credentials` (`setpriv` child as the account) | `incoming/` files and directories | explicit `0600`/`0700` | correct (private on purpose) |
+| `deployment/` as the runtime account | records, rendered files, quadlets, volume archives | explicit `0600`/`0700` for private files; quadlets `chmod(0o644)`; volume archive members `0644`/`0755` (`render.py`) | correct by reading; staged registration directories (`registrations.py`, `mkdir(0o777)`) and other default-mode writes reach containers only through those archives or Secrets; not verified under `077` |
+
+Only the first row is a confirmed defect. The runtime rows are reviewed by
+reading only. Podman, systemd user units and the containers themselves have
+never run under a strict runtime umask.
+
+### Proposed implementation
+
+- In `prepare_host`, give `/etc/<product>` mode `0755` explicitly after
+  creating it, also when it already exists (decision 3). Refuse a link or a
+  non-directory there and an owner other than root, consistent with the
+  host checks in `prepare-host.sh`, before changing the mode.
+- Keep `host.conf`'s explicit `0644`.
+- Do not set a process-wide umask in the tools or in `deploy.sh`. An
+  explicit mode where another account must read is the existing pattern,
+  and a global umask would also change what private files get by default.
+  Reassess only if the lab run finds several runtime objects that need it.
+- Fix any further object the lab run finds in the same way, with a test
+  for each.
+- `tools/admin.py` changes, so raise `tools/VERSION` (`0.3.12` unless a
+  later version is already used).
+- Update the "Host preparation" contract in `docs/REVIEW_GUIDE.md` with
+  the umask rule (objects another account reads get their mode explicitly;
+  a strict umask is supported) and the lab evidence.
+- No manual change is expected. Add a troubleshooting row only if a
+  situation remains that the operator must fix.
+
+### Acceptance criteria
+
+| # | Case | Expected | Level |
+| --- | --- | --- | --- |
+| 1 | Host preparation with umask `077` and with `027`, no `/etc/<product>` | Directory `0755` root-owned, `host.conf` `0644` | Product test |
+| 2 | Existing `/etc/<product>` with mode `0700` | Mode `0755` after the next run; `host.conf` rewritten as before | Product test |
+| 3 | `/etc/<product>` is a link, a file or owned by another account | Refused with a message naming the path; nothing changed there | Product test |
+| 4 | Runtime command reads the port as a non-root account after case 1 | Port read; no permission error | Product test (as far as the test environment allows) or lab |
+| 5 | The whole `--rpm-manual` flow with umask `077` for the administrator and the runtime account | Clean pass, including upgrade, interruption, credentials and the tools repair | Real lab |
+| 6 | Existing scenarios with umask `0022` | Unchanged results | Real lab (fixed matrix) |
+| 7 | A server installed with tools `0.3.11` under umask `077` | Delivery with the fixed tools repairs `/etc/<product>`; `<product>` then runs | Real lab or documented manual check |
+| 8 | Scope | No global umask, no new setting, no manual step for the operator | Review |
+
+### Test and lab plan
+
+Product tests in `tests/platform_tests/test_admin.py`: run `prepare_host`
+under `os.umask(0o077)` and `0o027` (restore the previous umask in
+`addCleanup`), check the directory and file modes, the repair of an
+existing `0700` directory and the refusals. Keep the existing assertion on
+`host.conf`.
+
+Lab: run the `--rpm-manual` scenario with umask `077` for the
+administrator and the runtime account. Proposed: make the strict umask
+part of that scenario's server setup (for example a profile file that sets
+`umask 077` for interactive and SSH logins) instead of adding a new flag;
+the fixed matrix keeps covering `0022`. The setup must reach the real SSH
+login of the runtime account and the administrator's `sudo` commands, and
+the report must show the umask each account had. Also run the fixed
+matrix to show case 6.
+
+If the lab finds a runtime object with a wrong mode, fix it in the product
+as above and repeat the run; a harness-side workaround is not acceptable.
+
+### Estimate and risk
+
+The confirmed defect is a few product lines and 40–80 test lines. The lab
+setup is the larger part. The risk is unknown runtime objects: Podman,
+systemd user units and container volumes have never run under a strict
+umask, so the lab run may find more.
+
+### Out of scope
+
+Other hardening settings (for example `noexec` mounts, stricter SELinux
+booleans or a full CIS profile), changes to the private modes of
+credentials and records, and a general mode audit beyond what this item
+and its lab run find. A full hardened-profile lab scenario can be a
+separate item.
+
 ## 103. Make the build number optional for component builds
 
 Status: **open, decided, awaiting implementation**. Requested by the product
