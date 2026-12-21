@@ -56,7 +56,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **open, decided, awaiting implementation**. Found in the independent
+Status: **implemented, awaiting review**. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -135,7 +135,8 @@ it did not create when it writes a host file.
   `retire`: given the directory, the final name, the text and the mode,
   remove a stale `<name>.partial` unless it is a directory (then stop
   naming it), create it with
-  `os.open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)`,
+  `os.open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)` (`O_EXCL`
+  also refuses a symbolic link, so `O_NOFOLLOW` adds nothing),
   write, `fchmod` to the mode (the umask must not reduce it, item 104),
   `fsync`, close, then `os.replace` onto the final name. Use names relative
   to the directory as the existing `--credentials` child does only if it
