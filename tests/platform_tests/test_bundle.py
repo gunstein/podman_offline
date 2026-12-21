@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import shutil
 import subprocess
 import tarfile
 import unittest
@@ -451,6 +452,85 @@ data: {image: ignored}
         )  # fmt: skip
         self.assertEqual(rpm_2.name, "myproduct-app1-1.2.3-2-1.2.3-2.noarch.rpm")
 
+    def test_an_omitted_build_number_is_build_1(self):
+        """Omitting --build, --build 1 and --build=1 make the same release."""
+        name = "myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm"
+        record = bundle.DIST / "rpm" / (name + rpms.BUNDLE_SUFFIX)
+        delivery = bundle.DIST / "delivery"
+        self.assertEqual(bundle.main(["--git-hash", "abc1234"]), 0)
+        rpm = bundle.DIST / "rpm" / name
+        content, recorded = rpm.read_bytes(), record.read_bytes()
+        with tarfile.open(str(rpm)) as archive:
+            descriptor = yaml.safe_load(self.archive_bytes(archive, "bundle.yaml"))
+            stamp = self.archive_bytes(archive, "app_version.txt").decode()
+        self.assertEqual(descriptor["build"], 1)
+        self.assertEqual(stamp.splitlines()[0], "1.2.3.abc1234")
+        for given in (["--build", "1"], ["--build=1"], []):
+            with self.subTest(given=given):
+                self.assertEqual(bundle.main(given + ["--git-hash", "abc1234"]), 0)
+                # Reused, not rebuilt: one release RPM, the same bytes and record.
+                self.assertEqual(
+                    sorted(p.name for p in (bundle.DIST / "rpm").glob("*app*.rpm")),
+                    [name],
+                )
+                self.assertEqual(rpm.read_bytes(), content)
+                self.assertEqual(record.read_bytes(), recorded)
+                self.assertIn(name, [p.name for p in delivery.iterdir()])
+        # The Python entry point has the same default.
+        self.assertEqual(bundle.build(git_hash="abc1234"), [rpm])
+        # An explicit number never changes what a later omission means.
+        (rpm_42,) = bundle.build(build=42, git_hash="abc1234")
+        self.assertEqual(rpm_42.name, "myproduct-app-1.2.3-42-1.2.3-42.noarch.rpm")
+        self.assertEqual(bundle.build(git_hash="abc1234"), [rpm])
+        # Other content under the default is refused like under --build 1.
+        self.assertEqual(bundle.main(["--git-hash", "fedcba98"]), 1)
+        self.assertIn("already exists with other content", self.errors.getvalue())
+        self.assertEqual(rpm.read_bytes(), content)
+        self.assertEqual(record.read_bytes(), recorded)
+        self.assertFalse(delivery.exists())
+        # A clean build directory gives the same name and content record.
+        shutil.rmtree(str(bundle.DIST))
+        self.assertEqual(bundle.main(["--git-hash", "abc1234"]), 0)
+        self.assertTrue(rpm.is_file())
+        self.assertEqual(record.read_bytes(), recorded)
+
+    def test_every_component_of_a_build_gets_the_default_build_number(self):
+        self.write_component_catalog()
+        version = ["--version", "platform=1.0.0", "--git-hash", "abc1234"]
+        for selected in (["app1", "help"], []):
+            with self.subTest(selected=selected):
+                self.assertEqual(bundle.main(selected + version), 0)
+                released = sorted(
+                    p.name
+                    for p in (bundle.DIST / "delivery").iterdir()
+                    if "-tools-" not in p.name
+                )
+                self.assertTrue(released)
+                self.assertEqual(len(released), len(selected) or 5)
+                for rpm in released:
+                    self.assertRegex(rpm, r"-1\.noarch\.rpm$")
+        # A --version still applies, with build 1.
+        self.assertEqual(bundle.main(["app1", "--version", "app1=2.0.0"] + version), 0)
+        self.assertIn(
+            "myproduct-app1-2.0.0-1-2.0.0-1.noarch.rpm",
+            [p.name for p in (bundle.DIST / "delivery").iterdir()],
+        )
+
+    def test_an_invalid_build_number_is_never_replaced_by_the_default(self):
+        delivery = bundle.DIST / "delivery"
+        for bad in ("0", "-1", "", "01", "1.0", "abc"):
+            for given in (["--build", bad], ["--build=" + bad]):
+                with self.subTest(given=given):
+                    delivery.mkdir(parents=True, exist_ok=True)
+                    (delivery / "earlier.rpm").write_text("earlier")
+                    self.errors.seek(0)
+                    self.errors.truncate()
+                    self.assertEqual(bundle.main(given + ["--git-hash", "abc1234"]), 1)
+                    self.assertIn("invalid build number", self.errors.getvalue())
+                    self.assertFalse(delivery.exists())
+                    self.assertFalse((bundle.DIST / "rpm").exists())
+        self.process.assert_not_called()
+
     def test_main_success(self):
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
         self.assertIn("PASS: ./build-bundle.sh completed", self.output.getvalue())
@@ -472,7 +552,6 @@ data: {image: ignored}
         """A refused command leaves no earlier delivery; --help changes nothing."""
         delivery = bundle.DIST / "delivery"
         for arguments, message in (
-            ([], "the following arguments are required: --build"),
             (["--build"], "--build: expected one argument"),
             (["--build", "1", "--version", "app"], "--version"),
             (["--tools", "app"], "--tools takes no components"),

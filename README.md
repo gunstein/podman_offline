@@ -473,15 +473,20 @@ has been verified. Demo localhost tags may be rebuilt while developing an
 unreleased version; published release tags must remain immutable.
 
 ```sh
-./build-bundle.sh --build 7
+./build-bundle.sh
 ls dist/delivery/        # this run's release RPMs and the tools RPM
 ```
 
-A delivery is identified by component, version and build (backlog 88). The
-build number is required: a positive integer without leading zeros, the same
-for every bundle of one invocation. A CI job gives its run number; without CI,
-choose the next number not yet used for that component version (`ls dist/rpm/`
-lists the builds already published). A component's version is the
+A delivery is identified by component, version and build (backlog 88).
+Every release has a build number, the same for every bundle of one
+invocation; `--build <n>` gives it (a positive integer without leading
+zeros) and without `--build` it is 1 (backlog 103). An invalid number,
+also an empty `--build=`, is refused and never replaced by 1. Build 1 is
+the ordinary case: a new component version starts at build 1. Give a
+higher number only to deliver other content under a version already
+delivered, choosing one not yet used for that version (`ls dist/rpm/`
+lists the builds already published), and then keep giving the number for
+that version; see [build numbers](#build-numbers) for the limits. A component's version is the
 `version` in its `components/<id>/component.yaml` unless `--version
 <component>=<version>` gives it (repeatable). That `version` may name an
 exported variable, `version: '@@$APP1_VERSION@@'`, so the offline copy's
@@ -504,7 +509,8 @@ release's `<component>_version.txt`, two lines: `<version>.<git hash>` and
 the build time. A published image tag is immutable: the release RPM records
 the image content of its build.
 
-A hotfix of one component, here Identity, built without CI:
+A hotfix of one component, here Identity, rebuilt under a version already
+delivered:
 
 ```sh
 ls dist/rpm/ | grep identity-1.2.1-rc.2-        # builds 41 and older exist
@@ -523,8 +529,8 @@ first. `dist/` must be on a file system with hard links (for example ext4
 or XFS, not exFAT): a build is published with a link that never replaces an
 existing file.
 
-`./build-bundle.sh --build 7` builds the release RPM of every catalog
-component; `./build-bundle.sh --build 7 app1 help` builds only the named
+`./build-bundle.sh` builds the release RPM of every catalog
+component; `./build-bundle.sh app1 help` builds only the named
 components, after validating the whole catalog's structure. `dist/rpm/`
 keeps every RPM ever built, for example for uninstalling a removed
 component; `dist/delivery/` holds exactly the last successful run's RPMs and
@@ -548,6 +554,41 @@ config, passwords and keys are not shipped. Optional component `files/` is for
 public product payloads. Declarations in common/component defaults and local/materialized dev config prevent generated
 secrets from being copied into releases, including through symlink aliases. Keep
 private files out of shipped directories and retain their declarations.
+
+### Build numbers
+
+The build number is not computed: omitted, it is always 1, with no counter,
+no shared record and no look at Git or installed releases. Omitting
+`--build` and giving `--build 1` are the same build. What that means:
+
+- **Versions between tags.** A version that does not change with every
+  commit can give two builds the same identity. MinVer with `-i`
+  (`--ignore-height`) can, for example, give every commit after the tag
+  `1.2.0` the version `1.2.1-alpha.0`. Both builds are then build 1 of that
+  version; a different Git hash alone is other content, as are changed
+  shipped files (also `README.md`), images or dependency ranges. With the
+  same `dist/rpm/` the second build is refused ("give it a new build
+  number"); give it a new version or a higher build number.
+- **Independent build jobs.** Only the `dist/rpm/` a job has can detect a
+  conflict. Jobs on other hosts, or a job that starts without the record,
+  can build other content under the same name. Keep or restore `dist/rpm/`
+  for every build job (backlog 88). On the target, the administrator
+  command compares the files of a delivery with an installed package of
+  the same name and refuses a difference; an independently rebuilt RPM
+  differs already through the build time in `<component>_version.txt`. To
+  deliver a build again, deliver its original RPM.
+- **Mixing numbers.** Omitting `--build` means 1 also after build 42 of the
+  same version, and a target with build 42 installed refuses build 1 as
+  older. Once a version has an explicit higher build, keep giving numbers
+  for that version. Rebuild an interrupted build with its original number.
+
+A wrapper that takes its number from a variable passes `--build` only when
+the variable is set, so that an unset variable means build 1 and an empty
+one is refused:
+
+```sh
+./build-bundle.sh platform ${BUILD_NUMBER+--build "$BUILD_NUMBER"}
+```
 
 ### Release RPMs (backlog 69, phase 1)
 
@@ -1231,7 +1272,7 @@ deploy and Podman do not infer a file's purpose from the name `session-key`.
 ```
 
 `--verbose` (before or after the command) also shows each host command as a
-`+ podman ...` line. `./build-bundle.sh --build <n> [<component> ...] [--verbose]` works
+`+ podman ...` line. `./build-bundle.sh [<component> ...] [--build <n>] [--verbose]` works
 the same way. Exit codes: 0 success (also `--help`), 1 failure, 2 usage error.
 Usage errors print the command's `Usage:` line and an `ERROR:` line on stderr,
 for both commands; abbreviated or repeated options (anywhere on the line) and

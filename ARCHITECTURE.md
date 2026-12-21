@@ -298,12 +298,12 @@ For each required version, `catalog.source_descriptors()` uses
 `--version <component>=<version>` when given. Otherwise it reads the
 `version` in its `components/<id>/component.yaml` (`render.component_version`,
 backlog 99), validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependency
-ranges into bundle metadata. `bundle.build()` adds the required `--build`
-number to every descriptor and writes `<component>_version.txt` with
+ranges into bundle metadata. `bundle.build()` adds the build number
+(`--build`, 1 when omitted) to every descriptor and writes `<component>_version.txt` with
 `<version>.<git hash>` and the build time; the delivery identity is component,
 version and build (backlog 88). Installed metadata keeps this version independently
 of the source files. Component names as arguments
-(`./build-bundle.sh --build 7 app1`) build only those releases after the same catalog
+(`./build-bundle.sh app1`) build only those releases after the same catalog
 validation. Every release is delivered as an RPM (backlog 95.3):
 `dist/rpm/` keeps every RPM and its content record, `dist/delivery/` exactly
 this run's RPMs, removed at the start of a run. Without `bundles.yaml`,
@@ -323,7 +323,7 @@ sequenceDiagram
     participant P as rpms
     participant FS as build/ and dist/
 
-    Dev->>B: ./build-bundle.sh --build <n>
+    Dev->>B: ./build-bundle.sh [--build <n>]
     B->>FS: remove dist/delivery/
     B->>P: require_rpmbuild
     B->>C: source_descriptors (bundles.yaml, role files; versions of the built components and their direct dependencies)

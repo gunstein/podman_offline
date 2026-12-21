@@ -133,7 +133,7 @@ class ParserTests(DeployFixture):
             self.assertEqual(bundle.main(["--help"]), 0)
             self.assertTrue(
                 self.stdout.getvalue().startswith(
-                    "Usage: ./build-bundle.sh [<component> ...] --build <number> "
+                    "Usage: ./build-bundle.sh [<component> ...] [--build <number>] "
                     "[--version <component>=<version> ...] [--git-hash <hash>] "
                     "[--verbose]"
                 )
@@ -145,8 +145,6 @@ class ParserTests(DeployFixture):
                 ["--verbose", "--verbose"] + build_1,
                 ["--", "app1"] + build_1,
                 ["--environment", "prod1"] + build_1,
-                # The build number is always given, once.
-                ["app1"],
                 build_1 + ["--build=2"],
                 build_1 + ["--git-hash", "a", "--git-hash", "b"],
                 build_1 + ["--version", "identity"],
@@ -173,6 +171,10 @@ class ParserTests(DeployFixture):
             build.assert_called_once_with(
                 ["app1", "help"], "42", {"identity": "1.2.1-rc.2"}, "a1b2c3d"
             )
+            # An omitted --build reaches bundle.build as None; it picks the default.
+            build.reset_mock()
+            self.assertEqual(bundle.main(["app1", "--verbose"]), 0)
+            build.assert_called_once_with(["app1"], None, {}, None)
         self.assertTrue(output.log.isEnabledFor(logging.DEBUG))
         self.assertIn("PASS: ./build-bundle.sh completed", self.stdout.getvalue())
 

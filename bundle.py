@@ -4,8 +4,9 @@ Each release <product>-<component>-<version>-<build> is assembled in a
 private stage and wrapped as dist/rpm/<release>-<rpm version>-<build>.noarch.rpm
 (rpms.py); there is no archive. <product> is bundles.yaml's
 product name, <version> the component version (--version, else the
-version in components/<id>/component.yaml) and <build> the build number (--build); one product,
-component, version and build is one delivery with one content.
+version in components/<id>/component.yaml) and <build> the build number
+(--build, else 1); one product, component, version and build is one
+delivery with one content.
 """
 
 import argparse
@@ -331,7 +332,8 @@ def checkout_hash():
 def build(selected=(), build=None, versions=None, git_hash=None):
     """Build the RPMs of the selected catalog components, all of them by default.
 
-    build is the build number of every release built (required); versions
+    build is the build number of every release built, 1 when it is None
+    (an explicit value is always validated, never replaced); versions
     gives {component: version} for any catalog component; a built component
     or a direct dependency of one without it uses its component.yaml
     version, and
@@ -347,7 +349,8 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     if not (ROOT / "bundles.yaml").exists():
         raise BundleError(f"Missing {ROOT / 'bundles.yaml'}")
     try:
-        build = catalog.build_number(build, "--build")
+        # The one default: omitting --build means build 1.
+        build = catalog.build_number(1 if build is None else build, "--build")
     except common.DeployError as error:
         raise BundleError(str(error)) from None
     rpms.require_rpmbuild()
@@ -398,7 +401,7 @@ def version_option(value):
 
 
 USAGE = (
-    "./build-bundle.sh [<component> ...] --build <number> "
+    "./build-bundle.sh [<component> ...] [--build <number>] "
     "[--version <component>=<version> ...] [--git-hash <hash>] [--verbose]\n"
     "       ./build-bundle.sh --tools [--verbose]"
 )
@@ -419,8 +422,9 @@ def parser():
     result.add_argument(
         "--build",
         metavar="<number>",
-        help="the build number of these bundles: CI's run number, or the next "
-        "unused number",
+        help="the build number of these bundles (default 1); give a higher "
+        "unused number for changed content of a version already delivered, "
+        "and keep giving one for that version",
     )
     result.add_argument(
         "--version",
@@ -472,8 +476,6 @@ def main(command_line=None):
             command.error(
                 "--tools takes no components, --build, --version or --git-hash"
             )
-        if not args.tools and args.build is None:
-            command.error("the following arguments are required: --build")
     except arguments.UsageError as error:
         if error.code:
             # A refused command leaves no delivery that looks current either;

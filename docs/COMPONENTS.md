@@ -144,7 +144,8 @@ version. `./build-bundle.sh --version
 `1.3.0-rc.2`; accepted versions are `X.Y.Z` and `X.Y.Z-<label>.<n>` (a
 lowercase label; no number with a leading zero, so one version has one
 spelling), ordered as `rc.2 < rc.10 <
-1.3.0`. Every build also has a required build number (`--build`), so the
+1.3.0`. Every build also has a build number (`--build <n>`, 1 when it is
+omitted; backlog 103), so the
 delivery identity is component, version and build, and builds are ordered by
 version, then build (backlog 88). Components released together keep the same
 number in their separate files. A build refuses a missing or invalid version
@@ -587,8 +588,8 @@ same command again.
 `./build-bundle.sh` wraps each release it builds as a release RPM (or
 reuses one that already wraps the same content) and writes `dist/delivery/`
 with exactly that run's RPMs and the tools RPM: the directory the supplier
-delivers, with all components (`./build-bundle.sh --build <n>`) or only those
-a customer needs (`./build-bundle.sh --build <n> platform help`). A delivery
+delivers, with all components (`./build-bundle.sh`) or only those
+a customer needs (`./build-bundle.sh platform help`). A delivery
 that mixes builds of different runs is assembled from `dist/rpm/` by the
 build system that delivers it (backlog 95 decision 8).
 `dist/rpm/` keeps every RPM ever built, is the record of what each build
@@ -603,7 +604,10 @@ dependency version ranges; and its images' IDs and layer digests from
 `images.tar`; for the tools RPM, its files). A change to the shared code, or
 a dependency's new version that changes a range, therefore needs a new build
 of every component delivered with it. Other content under the same build is
-refused with "give ... a new build number"; the tools RPM needs a new
+refused with "give ... a new build number" (a build without `--build` is
+build 1; see the README's
+[build numbers](../README.md#build-numbers) for builds in separate jobs and
+mixed numbers); the tools RPM needs a new
 `tools/VERSION`. A run interrupted after it claimed a build is completed by
 running it again. A refused or failed run leaves no delivery directory.
 
@@ -1424,9 +1428,9 @@ components: [platform, identity, app1, app2, app3, help, reports]
 ```
 
 No Python or shell file changes. `./deploy.sh prepare` and `dev/dev.sh up` start
-it; `./build-bundle.sh --build <n>` pulls the image, saves it in the release
+it; `./build-bundle.sh` pulls the image, saves it in the release
 `<product>-reports-<version>-<build>` and delivers its RPM in
-`dist/delivery/` with the others; `./build-bundle.sh --build <n> reports` builds
+`dist/delivery/` with the others; `./build-bundle.sh reports` builds
 only that release. On the target: `./deploy.sh init-config reports`,
 prepare any credentials, then `./deploy.sh install` from that release. Installing
 it restarts `reports` and `platform`.
@@ -1439,7 +1443,7 @@ A worker without a gateway needs only the manifest and its ID in the list.
    This stops only what the last prepare rendered and keeps volumes.
 2. Remove its ID from the catalog list and `components/<id>/` (and identity's
    `ApiResources__<n>__ApiSecrets__0__Value` line if it was an API). A remaining reference fails before any write and names the declaration.
-3. `./deploy.sh validate`, `dev/dev.sh up` and `./build-bundle.sh --build <n>`. The service is gone from
+3. `./deploy.sh validate`, `dev/dev.sh up` and `./build-bundle.sh`. The service is gone from
    `build/install.yaml`, the dev route/client imports and
    `dist/delivery/`. Its earlier RPMs stay in `dist/rpm/` for hosts that
    still run the service.
