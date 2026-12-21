@@ -210,8 +210,12 @@ needs the image walk and override rule. Running the real resolver against
 invented values to observe its lookups would couple discovery to unrelated
 registry inputs and the first error.
 
-B can make a valid dev startup fail when an unused component has no Git
-tag. Dropping 102.2 while keeping 102.1 is a variant of B for dev only,
+B runs MinVer for versions dev does not use. That costs time, and a
+calculation that fails stops a dev startup that needs no version. Whether
+the offline `minver_version.sh` fails without a matching tag is not known
+here: item 95 records that MinVer with `-m 0.3` documents `0.3.0-alpha.0`
+when no tag exists, to be confirmed against the version in use (question
+4). Dropping 102.2 while keeping 102.1 is a variant of B for dev only,
 and needs an explicit change to the requested dev behaviour (question 1).
 
 ### Recommended solution (proposed, alternative C)
@@ -281,31 +285,35 @@ YAML cleanup here. A malformed external name in a needed key can be
 reported by discovery with the file and key. The real command adds its
 own context. Discovery need not reproduce unrelated validation failures.
 
-**Offline adapter** (proposed in the separate project). Move the Python to
-`required-versions.py`. Accept explicit dev and build operations. For dev
-call the dev query directly. For a component build pass the selection and
-explicit versions from the actual arguments, preserving duplicate options
-until checked. Reuse `bundle.parser` and `arguments.parse` where applicable.
-The real builder remains authoritative for CLI validation. Never turn a
-malformed invocation into discovery for every component. Help and tools-only
-invocations go straight to the builder. Preserve the existing delivery
-cleanup on build failures, including a wrapper failure before the builder
-runs. Help must leave the delivery alone.
+**Offline adapter** (proposed for the offline copy, which owns it by
+decision 3). This repository only states what the interface needs:
 
-Finish discovery before printing any pairs. Report expected errors on
-stderr, with nonzero exit status and no traceback or raw YAML. The calling
-shell checks that status before processing the complete list. Resolve
-shared names before the first calculation. Preserve and export already
-set variables, including an empty one for the product to reject. Calculate
-only missing versions under the offline policy. Stop on failure without
-starting pull or build. `git_describe.sh` supplies the build's Git hash,
-never a component version. Do not trace exported values.
+- Move the Python to `required-versions.py`. It calls one of the two
+  queries for an explicit operation (dev, or a build) and prints one
+  `component NAME` line per entry.
+- For a build, pass the selection and the `--version` values from the
+  same arguments the builder gets, parsed with `bundle.parser` and
+  `arguments.parse`. The builder stays authoritative for argument
+  validation. An invocation that the builder would refuse, `--help` and
+  `--tools` must not lead to discovery for every component.
+- Finish discovery before printing anything. Report an expected error on
+  stderr with a nonzero exit status and without a traceback; the calling
+  shell checks the status before using the list.
+- Keep a variable that is already set, also an empty one (the product then
+  refuses it). Compute only missing names, and decide shared names first
+  (question 2).
+
+Exit status, delivery cleanup, logging and the calls of `minver_version.sh`
+and `git_describe.sh` (the Git hash, never a component version) remain the
+offline copy's own design.
 
 **Shared names.** Two needed components can both declare
 `version: '@@$SUITE_VERSION@@'`. The current resolver uses the same export
 for both. Return both pairs even when set. Choosing a MinVer tag prefix is
 an offline decision (question 2). Avoid order-dependent results where the
-first export silently decides the second component's version.
+first export silently decides the second component's version. A version
+name that is also some image's `<NAME>_OVERRIDE` would change that image
+when exported; the offline copy checks this before exporting automatically.
 
 **Understandability.** An operator with an explicit version for a partial
 build supplies it once. Only missing inputs for the remaining required
@@ -436,17 +444,11 @@ that affect its exported variables or escaped text. Run the full matrix for broa
 or lifecycle changes. A changed lookup order or diagnostic must be fixed
 even if the lab passes. Report only checks actually run on the revision.
 
-Offline integration (separately): compare dev and build results with known
-inputs. Record MinVer calls by component, never by returned value. Check
-unset, set, empty and shared variables, the sole use overridden and a failed
-calculation. Verify no calls for unused names, explicit versions, `--help` or
-tools-only builds. Cover a partial build with and without an explicit
-dependency version, duplicate options, rejected arguments, correct exit
-status, no partial stdout or leaked values, and no stale delivery after a
-failed build. Test a version name that is also an override name before
-allowing automatic export. Confirm the child process receives the exports and check the
-resolved images and dependency ranges. Confirm any MinVer output conversion
-against the published tags in that environment.
+Offline integration (in the offline copy, separately): the same effective
+versions as before for dev and for full, partial and `--version` builds;
+no MinVer call for an unused version, an overridden only use or an
+explicit version; already set and shared variables; a failed calculation
+stops before pull or build; no value in the adapter's output or logs.
 
 ### Estimate and risk
 
@@ -472,8 +474,10 @@ embedded Python and its copies of product rules.
 
 1. **Dev precision.** Keep "no MinVer for a version dev does not use"
    (102.2), or allow eager calculation in dev while keeping 102.1?
-   Recommendation: keep 102.2. An unused missing tag must not break
-   startup, including when an override replaces the only use.
+   Recommendation: keep 102.2. The requested cases name it, it avoids
+   MinVer calls for versions dev does not use (also when an override
+   replaces the only use), and it gives the version decision in
+   `resolve_images` a name.
 2. **Shared variable names.** Two components may name the same variable.
    Should the offline copy refuse a shared, unset name, or compute it once
    (with which tag prefix)? Recommendation: when more than one needed
@@ -486,7 +490,8 @@ embedded Python and its copies of product rules.
    Recommendation: yes for the two queries, their inputs, results and
    error boundary. Keep extraction helpers private.
 4. **Confirm the offline facts** used here: whether `bundle-component.sh`
-   passes `--version`, and whether `load-environment.sh` reads anything else
+   passes `--version`, whether `minver_version.sh` fails without a matching
+   tag, and whether `load-environment.sh` reads anything else
    (for example `config/dev.yaml`) that the functions should cover.
 
 ## 101. Remove backlog references from source code and keep them out
