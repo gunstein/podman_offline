@@ -49,9 +49,10 @@ class ManualTests(unittest.TestCase):
             with self.subTest(line=line):
                 arguments.parse(parser, rest)
                 checked.append(line)
-        # The manual's ordinary tasks: delivery, credentials and the runtime command.
+        # The manual's ordinary tasks: a delivery (credentials included) and
+        # the runtime command.
         self.assertIn("sudo myproduct-admin /mnt", checked)
-        self.assertIn("sudo myproduct-admin --credentials /mnt", checked)
+        self.assertFalse([line for line in checked if "--credentials" in line])
         self.assertIn("myproduct", checked)
         self.assertIn("myproduct --environment prod1", checked)
 
@@ -89,6 +90,16 @@ class ManualTests(unittest.TestCase):
             },
         )
         self.assertLessEqual(cited, headings)
+
+    def test_the_credentials_lines_of_the_admin_command_are_the_manual_lines(self):
+        # test_admin checks that the command prints these lines; their absence
+        # is how an operator sees tools older than the manual.
+        manual = MANUAL.read_text()
+        self.assertIn(
+            "`[OK] credentials are in /var/lib/myproduct/incoming for produser`", manual
+        )
+        self.assertIn("`[OK] incoming/...`", manual)
+        self.assertIn("is already there", manual)
 
     def test_the_next_line_of_the_admin_command_is_the_manual_line(self):
         # test_admin checks that the command prints this line for its account.

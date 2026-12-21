@@ -53,7 +53,6 @@ STEPS = {
     "mount": "substitute",  # ... which the manual allows: "use that directory"
     "tools": "admin",
     "admin": "admin",
-    "credentials": "admin",
     "umount": "substitute",  # nothing is mounted
     "credentials-scp": "laptop",  # the controller is the runtime user's laptop
     "environment-scp": "laptop",  # the operator's environment file
@@ -368,15 +367,30 @@ def check_runtime_missing_credential(output, values):
     require(f"PASS: {values['product']} completed" not in output, "the run passed")
 
 
-def check_credentials(output, files, repeat=False):
+def check_credentials(output, values, files, repeat=False):
     """Every delivered file reported (copied, or kept on a repeat), contents never."""
     for path in files:
         expected = f"[OK] incoming/{path}" + (" is already there" if repeat else "")
         require(expected in lines(output), f"no line for {path}")
     require(
+        f"[OK] credentials are in /var/lib/{values['product']}/incoming for "
+        f"{values['account']}" in lines(output),
+        "no line naming where the credentials are",
+    )
+    require(
         "PRIVATE KEY" not in output and "BEGIN " not in output,
         "credential content printed",
     )
+
+
+def check_credentials_only(output, values, files, repeat):
+    """A delivery of credentials only: they are handed over, nothing is installed."""
+    check_credentials(output, values, files, repeat)
+    printed = lines(output)
+    require(not any(line.startswith(("[OK] installed", "[OK] removed", "[OK] next:"))
+                    for line in printed),
+            "a credentials-only delivery installed, removed or prepared")  # fmt: skip
+    require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
 def check_runtime(output, values, installed, status, asked=False):
@@ -599,27 +613,53 @@ def execute(run, strict=False):
     run.step("06-runtime-umask", lambda: require(
         run.command(run.operator_ssh + ["umask"]).strip() == "0077",
         "the runtime account's SSH login has no umask 0077"))  # fmt: skip
-    admin("06-manual-admin", lambda out: check_admin_first(out, values, first),
+    # Two first installations: on P1 the delivery holds the RPMs and the
+    # platform credentials, so one command installs, prepares the host and
+    # hands them over. On P2 the credentials come later in a delivery of
+    # their own (lab infrastructure moves them out of the RPM delivery), and
+    # the runtime command stops on them first.
+    apart = strict
+    if apart:
+        run.step(
+            "06-credentials-apart", lambda: run.guest("PROD", "rpm-credentials-only")
+        )
+
+    def handed_over(out, repeat=False):
+        if not apart:
+            check_credentials(out, values, credentials, repeat)
+
+    admin("06-manual-admin",
+          lambda out: (check_admin_first(out, values, first), handed_over(out)),
           answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)])  # fmt: skip
     run.step("06-host-prepared", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-release-protection",
              lambda: run.guest("PROD", "rpm-release-protection", bundle="platform"))  # fmt: skip
     # A host prepared by older tools: the repeat repairs /etc/<product>.
     run.step("06-etc-root-only", lambda: run.guest("PROD", "rpm-etc-root-only"))
-    admin(
-        "06-manual-admin-repeat",
-        lambda out: check_admin_repeat(out, values, first),
-    )
+    admin("06-manual-admin-repeat",
+          lambda out: (check_admin_repeat(out, values, first), handed_over(out, True)))  # fmt: skip
     run.step("06-host-repaired", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-erase-guard", lambda: run.guest("PROD", "admin-erase-guard"))
-    # The runtime user before the credentials arrive: the documented stop.
-    runtime("07-manual-runtime-no-credentials",
-            lambda out: check_runtime_missing_credential(out, values),
-            answers=[("Public address", origin), ("IP address", values["ip"])], expect=1)  # fmt: skip
-    admin("07-manual-credentials", lambda out: check_credentials(out, credentials),
-          step="credentials")  # fmt: skip
-    admin("07-manual-credentials-repeat", lambda out: check_credentials(out, credentials, True),
-          step="credentials")  # fmt: skip
+    if apart:
+        # The runtime user before the credentials arrive: the documented stop.
+        runtime("07-manual-runtime-no-credentials",
+                lambda out: check_runtime_missing_credential(out, values),
+                answers=[("Public address", origin), ("IP address", values["ip"])], expect=1)  # fmt: skip
+    else:
+        # Lab infrastructure: the handed-over credentials leave the RPM
+        # delivery, so later admin runs see an RPM-only delivery.
+        run.step(
+            "07-credentials-only", lambda: run.guest("PROD", "rpm-credentials-only")
+        )
+    # A delivery of credentials only: handed over (on P1 again, so they are
+    # already there), nothing installed, removed or prepared.
+    only = dict(values, delivery="$HOME/" + base + "/credentials-only")
+    run.step("07-manual-admin-credentials-only",
+             lambda: check_credentials_only(run_step(run, "admin", only), values,
+                                            credentials, repeat=not apart))  # fmt: skip
+    run.step("07-manual-admin-credentials-only-repeat",
+             lambda: check_credentials_only(run_step(run, "admin", only), values,
+                                            credentials, repeat=True))  # fmt: skip
     # Another medium whose key differs: the documented stop, nothing copied.
     run.step("07-other-medium", lambda: run.guest("PROD", "rpm-other-medium"))
     other = dict(values, delivery="$HOME/" + base + "/other-medium")
@@ -630,14 +670,24 @@ def execute(run, strict=False):
             "a different credential was not refused",
         )
         require("other-medium-sentinel-5e1f" not in out, "credential content printed")  # fmt: skip
+        require(
+            f"PASS: {values['product']}-admin completed" not in out,
+            "the refusal passed",
+        )
 
-    run.step("07-manual-credentials-other",
-             lambda: refused(run_step(run, "credentials", other, expect=1)))  # fmt: skip
+    run.step("07-manual-admin-credentials-other",
+             lambda: refused(run_step(run, "admin", other, expect=1)))  # fmt: skip
     run.step(
         "07-credentials-delivered", lambda: run.guest("PROD", "rpm-credentials-check")
     )
+    # On P1 this is the runtime user's first command, which asks the questions.
+    questions = (
+        [] if apart else [("Public address", origin), ("IP address", values["ip"])]
+    )
     runtime("07-manual-runtime",
-            lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first))  # fmt: skip
+            lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first,
+                                      asked=not apart),
+            answers=questions)  # fmt: skip
     run.step("07-runtime-installed", lambda: run.guest("PROD", "rpm-runtime-check"))
     run.step("07-umask", lambda: run.guest("PROD", "rpm-umask-check"))
     runtime(

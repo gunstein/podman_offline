@@ -18,7 +18,7 @@ following this manual alone is still outstanding (backlog 68).
 
 | Role | Account | Does |
 | --- | --- | --- |
-| Administrator | your own account, with `sudo` | installs the tools once, then every delivery and the credentials |
+| Administrator | your own account, with `sudo` | installs the tools once, then every delivery, credentials included |
 | Runtime user | the product's login account, **without** `sudo` | runs the product's one command, `myproduct` |
 
 One person may hold both accounts. Switch between them by logging in (step 5),
@@ -105,7 +105,7 @@ ls /mnt
 
 If `mount` says the medium is already mounted, continue when `ls /mnt` shows
 the delivery.
-**Expected:** the RPM files and the component folders with credentials. If
+**Expected:** the RPM files and any component folders with credentials. If
 the delivery was copied to the server instead (for example with `scp`), use
 that directory wherever this manual says `/mnt`.
 
@@ -146,7 +146,11 @@ the default, since a different port is not supported. Run only one administrator
 at a time for this product. Installing large releases can take
 several minutes. **Expected:** lines starting with
 `[OK]`, among them `[OK] preflight`, `[OK] installed myproduct-...` for each
-new component and `[OK] produser can run ...`, and finally:
+new component and `[OK] produser can run ...`. When the delivery contains
+credentials, it copies them for the runtime user: one
+`[OK] incoming/...` line per file (a repeat says `is already there`), then
+`[OK] credentials are in /var/lib/myproduct/incoming for produser`. Their
+contents are never shown. Finally:
 
 ```text
 [OK] next: log in as produser (at the console, or ssh produser@<server>) and run myproduct
@@ -161,32 +165,32 @@ The command also removes old releases that the runtime user no longer uses,
 and says so (`[OK] removed ...`). An older release that is still in use is
 listed as `kept`; that is normal.
 
-## 4. Deliver the credentials
+A delivery of **credentials only** (the supplier sends new ones, no RPM
+files) uses the same command. It copies the credentials and changes nothing
+else, so it prints the `[OK] incoming/...` lines, the `credentials are in`
+line and `PASS: myproduct-admin completed`, with no `next` line. If it
+prints `PASS` without the `credentials are in` line, the server's tools are
+older than this manual: install a delivery with RPM files first (it brings
+the newer tools), then repeat this command.
 
-**Server, administrator**, when the delivery contains credentials (the first
-installation, and when the supplier sends new ones):
+The runtime user's next installation of a component takes its delivered
+credentials (step 7); for a component that is already installed, that is
+`myproduct <component>` (with an environment file:
+`myproduct --environment prod1 <component>`).
 
-<!-- operator: credentials -->
-```sh
-sudo myproduct-admin --credentials /mnt
-```
+## 4. Remove the medium
 
-**Expected:** one `[OK] incoming/...` line per file, then
-`[OK] credentials are in /var/lib/myproduct/incoming for produser` and
-`PASS: myproduct-admin completed`. The files are copied for the runtime user;
-their contents are never shown. A repeat says `is already there`. The
-runtime user's next installation of that component takes them (step 7); for
-a component that is already installed, that is `myproduct <component>`
-(with an environment file: `myproduct --environment prod1 <component>`).
-
-Then remove the medium:
+**Server, administrator.**
 
 <!-- operator: umount -->
 ```sh
 sudo umount /mnt
 ```
 
-**Alternative without a medium:** the runtime user copies the credential
+If the delivery was copied to the server instead, there is nothing to
+unmount.
+
+**Alternative for credentials without a medium:** the runtime user copies the credential
 folders from a laptop, one `scp -r` per component folder, run in the laptop
 folder that holds the delivered component folders, for example:
 
@@ -288,7 +292,7 @@ trusts your organisation's certificates to check it from the user's side.
 | --- | --- | --- |
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
 | After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user. |
-| New delivery (upgrade) | administrator, then runtime user | Steps 1 and 3, and 4 if it contains credentials; without credentials, still remove the medium (`sudo umount /mnt`). Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
+| New delivery (upgrade or new credentials) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7; for new credentials of an installed component, `myproduct <component>`. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
 | Remove a component a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
@@ -341,8 +345,9 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
 | `/etc/myproduct/host.conf must be a regular file ...`, `... has no HTTPS_PORT line`, `... must have an HTTPS_PORT from 1024 to 65535`, `... is not valid UTF-8` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. Check `/etc/myproduct` and `host.conf`: the file normally holds the HTTPS port step 3 wrote, for example `HTTPS_PORT=8443`. Ask for help (see below) before changing anything. Once it is corrected, repeat step 3, then the runtime user repeats the command that stopped. |
 | `/etc/myproduct/host.conf is missing; the administrator must run sudo myproduct-admin ... with the original HTTPS port` (step 7) | administrator, then runtime user | Nothing was changed. Repeat step 3; when it asks for the HTTPS port, give the port the installation used (the one in the public address), not the default. Then the runtime user runs the same command again. |
-| `... already exist with other content; nothing was copied` (step 4) | credential provider | Confirm which file is right. If the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`. |
-| `No <component>/credentials/ directory in /mnt` (step 4) | supplier | The medium has no credentials in the layout under "Before you begin". |
+| `... already exist with other content; nothing was copied` (step 3) | credential provider | Confirm which file is right. If the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`. Nothing was retired; the repeat continues. |
+| `/mnt holds no myproduct RPM file and no <component>/credentials/ directory` or `/mnt is not a directory` (step 3) | administrator, supplier | Check that the medium is mounted (step 1). If it is, the delivery is not in the layout under "Before you begin"; ask the supplier. |
+| `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
 | `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied. Confirm which is right; the runtime user removes the wrong copy in `/var/lib/myproduct/incoming/...`. |

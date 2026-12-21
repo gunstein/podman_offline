@@ -59,8 +59,10 @@ Open items follow, newest first. Finished and superseded items were removed on
 Status: **alternative D decided (product owner, 2026-12-21; see
 "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
-P1 and P2 (`ff657e3`, see "Lab probe (106.0)"), with three findings for
-the product owner; no product change**. Requested by the
+P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
+confirmed decision 6 with that evidence and the manual text against
+running the tools line over installed tools (2026-12-21); 106.1
+implemented (tools `0.3.14`), not yet lab-verified (106.3); 106.2 open**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -302,7 +304,10 @@ item's recommendations:
    is respected. The manual's prerequisites name that phase 1 RPMs are
    unsigned and need the customer's acceptance on such a host; the product
    does not try to detect or override it beyond today's documented
-   `--setopt`. P-6 records what actually happens.
+   `--setopt`. P-6 records what actually happens. *Confirmed with the P-6
+   evidence (2026-12-21), together with findings 2 and 3 of the probe: the
+   manual (106.2) says plainly not to run the tools line where the tools
+   are installed.*
 7. **Runtime user:** one command, `myproduct`, in the account's own login,
    no automation (already decision 1).
 8. **Delivery form:** a directory, on a medium or copied; an ISO image only
@@ -356,6 +361,32 @@ details *proposed* where marked)
   tools (with any RPM delivery) before the first credentials-only delivery
   under the new manual, and the manual's expected output names the
   credentials line, so its absence is visible.
+
+*Implemented (tools `0.3.14`, local tests only; the lab run is 106.3).*
+`install` scans the directory once (`scan`: product RPMs and
+`credential_folders`), refuses a directory with neither, hands over
+credentials-only directories without `answers`, preflight or retirement
+(`--user`/`--port` refused there), and in an RPM delivery calls
+`hand_over_credentials` between `check_trust` and `retire`.
+`--credentials` is gone (an unknown option, exit 2). The manual's step 3
+carries the credentials lines and the credentials-only paragraph with the
+transition note; step 4 is "Remove the medium" with the `scp`
+alternative. `--rpm-manual` runs both first-installation scenarios of the
+test plan, one per profile: on P1 the credentials come with the RPMs; on
+P2 they come in a credentials-only directory after the runtime stop. On
+both, a credentials-only repeat and a different file on another medium
+(refused, no `PASS`) follow; criterion 10 through the admin command has a
+product test, and the lab keeps the `scp` form for it.
+
+Open question for the product owner (not decided): an admin run on a
+delivery that still holds credentials the runtime user has already moved
+to `state/` copies them into `incoming/` again. Plain `myproduct` then
+warns that the component does not use them yet, and the named
+`myproduct <component>` reinstalls the component with identical files.
+Nothing is lost or changed, but the warning is noise. The manual's step 4
+removes the medium, and the lab keeps later admin runs on an RPM-only
+delivery. Skipping files identical to `state/` in the hand-over would
+change the decided design (`WRITE_INCOMING` unchanged), so it is not built.
 
 **106.2 The tools line in the manual** (*decided*: D; text *proposed*)
 

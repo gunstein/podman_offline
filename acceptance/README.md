@@ -247,11 +247,17 @@ then follows the manual: the tools with `dnf` (answering `y`); the admin
 command stops in preflight while the runtime account is missing and changes
 nothing; once the account exists it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain
-`dnf remove`/`rpm -e` are refused. The runtime user's first `myproduct`
-(public address and IP address typed) stops on the missing web credentials;
-`--credentials` delivers them (a repeat keeps them, a different file on
-another medium is refused) and the next `myproduct` installs platform and
-help without asking again (`/livez` 204, `/help/` 200); a repeat restarts
+`dnf remove`/`rpm -e` are refused. The first installation differs by
+profile. On P1 the admin command also hands the delivered credentials over
+(its repeat says `is already there`); the credentials then move to a
+directory of their own, and the admin command on it hands them over again
+and installs nothing. On P2 the credentials are moved out of the delivery
+before the admin command, the runtime user's first `myproduct` (public
+address and IP address typed) stops on the missing web credentials, and the
+admin command on the credentials-only directory delivers them (a repeat
+keeps them). On both, a different file on another medium is refused
+without `PASS`, and the next `myproduct` installs platform and help
+(`/livez` 204, `/help/` 200); a repeat restarts
 nothing and `myproduct help` restarts only help. The platform credentials,
 sent again with `scp` from the controller as the runtime user's laptop, make
 plain `myproduct` warn that platform does not use them yet, and `myproduct

@@ -395,7 +395,7 @@ root-owned installation root `/var/lib/<product>` (0755):
 | Path | Owner | Holds |
 | --- | --- | --- |
 | `releases/` | root | one RPM-installed tree per release (`rpms.py`) |
-| `incoming/` | account, 0700 | credentials delivered by `<product>-admin --credentials` or `scp`, until `<product>` moves them to `state/` |
+| `incoming/` | account, 0700 | credentials delivered by `<product>-admin <directory>` or `scp`, until `<product>` moves them to `state/` |
 | `state/` (`common.STATE`) | account, 0700 | config, credentials, import archives, metadata, markers, registrations, `pending-operation.json` |
 | `config/` | account, 0700 | `XDG_CONFIG_HOME`: `containers/systemd/` Quadlets (`common.QUADLET_DIR`), CNI lock |
 | `storage/` | account, 0700 | `XDG_DATA_HOME`: Podman graphroot `containers/storage`, volumes, caches |

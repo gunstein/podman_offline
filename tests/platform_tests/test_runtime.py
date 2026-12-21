@@ -540,7 +540,12 @@ class RuntimeTests(unittest.TestCase):
                 make(path)
                 self.assertEqual(self.run_command("worker"), 1)
                 self.assertIn(name, self.stderr.getvalue())
+                self.assertNotIn("--credentials", self.stderr.getvalue())
                 path.unlink()
+        self.assertIn(
+            "the administrator runs the same admin command with the delivery again",
+            self.stderr.getvalue(),
+        )
 
     def test_root_another_account_and_missing_releases_are_refused(self):
         with mock.patch.object(os, "geteuid", return_value=0):

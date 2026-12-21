@@ -142,7 +142,7 @@ where stated.
 
 Interruption/retry trace: every numbered step is safe to repeat. `dnf install`
 of installed tools does nothing, the admin command installs only what is
-missing and repeats host preparation idempotently, `--credentials` keeps
+missing and repeats host preparation idempotently, the credentials it hands over keep
 identical files and refuses different ones before copying, and `<product>`
 resumes the pending component first. A failure names who acts and the
 repeated command. Diagnostics to share are the printed `[OK]`/`WARNING:`/

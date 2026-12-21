@@ -317,18 +317,45 @@ class OutputCheckTests(unittest.TestCase):
 
     def test_credentials_never_print_contents(self):
         files = ["platform/credentials/web/web.key"]
-        manual_run.check_credentials(
-            "[OK] incoming/platform/credentials/web/web.key\n", files
+        where = (
+            "[OK] credentials are in /var/lib/myproduct/incoming for myproduct-ops\n"
         )
-        manual_run.check_credentials(
-            "[OK] incoming/platform/credentials/web/web.key is already there\n",
-            files,
-            True,
+        copied = "[OK] incoming/platform/credentials/web/web.key\n" + where
+        manual_run.check_credentials(copied, VALUES, files)
+        kept = (
+            "[OK] incoming/platform/credentials/web/web.key is already there\n" + where
         )
-        printed = "[OK] incoming/platform/credentials/web/web.key\n-----BEGIN PRIVATE KEY-----\n"
+        manual_run.check_credentials(kept, VALUES, files, True)
         self.assertIn(
-            "content printed", self.fails(manual_run.check_credentials, printed, files)
+            "no line for",
+            self.fails(manual_run.check_credentials, copied, VALUES, files, True),
         )
+        self.assertIn("naming where", self.fails(
+            manual_run.check_credentials, copied.replace(where, ""), VALUES, files))  # fmt: skip
+        printed = copied + "-----BEGIN PRIVATE KEY-----\n"
+        self.assertIn(
+            "content printed",
+            self.fails(manual_run.check_credentials, printed, VALUES, files),
+        )
+
+    def test_credentials_only_delivery_installs_nothing(self):
+        files = ["platform/credentials/web/web.key"]
+        output = (
+            "[OK] incoming/platform/credentials/web/web.key is already there\n"
+            "[OK] credentials are in /var/lib/myproduct/incoming for myproduct-ops\n"
+            "PASS: myproduct-admin completed\n"
+        )
+        manual_run.check_credentials_only(output, VALUES, files, True)
+        self.assertIn("no line for", self.fails(
+            manual_run.check_credentials_only, output, VALUES, files, False))  # fmt: skip
+        for extra in ("[OK] installed myproduct-help-0.4.14-1\n",
+                      "[OK] removed myproduct-help-0.4.13-1\n",
+                      "[OK] next: log in as myproduct-ops\n"):  # fmt: skip
+            with self.subTest(extra=extra):
+                self.assertIn("installed, removed or prepared", self.fails(
+                    manual_run.check_credentials_only, extra + output, VALUES, files, True))  # fmt: skip
+        self.assertIn("no PASS line", self.fails(
+            manual_run.check_credentials_only, output.replace("PASS", "FAIL"), VALUES, files, True))  # fmt: skip
 
     def test_upgrade_retire_tools_and_journal(self):
         upgrade = (
@@ -422,8 +449,9 @@ class ScenarioTests(unittest.TestCase):
         # Each ordinary manual step runs, including the stops and the repair.
         for expected in (
             "06-manual-tools", "06-manual-admin-no-account", "06-manual-admin",
-            "07-manual-runtime-no-credentials", "07-manual-credentials",
-            "07-manual-credentials-other", "07-manual-runtime", "07-manual-runtime-repeat",
+            "07-manual-runtime-no-credentials", "07-manual-admin-credentials-only",
+            "07-manual-admin-credentials-only-repeat", "07-manual-admin-credentials-other",
+            "07-manual-runtime", "07-manual-runtime-repeat",
             "08-manual-credentials-scp", "08-manual-runtime-waiting",
             "08-manual-runtime-platform", "09-manual-runtime-interrupted",
             "09-manual-runtime-resumed", "09-manual-admin-retire",
@@ -443,14 +471,21 @@ class ScenarioTests(unittest.TestCase):
             ["06-etc-root-only", "06-manual-admin-repeat", "06-host-repaired"],
         )
         self.assertLess(names.index("07-manual-runtime"), names.index("07-umask"))
+        # On P2 the RPM delivery holds no credentials: the runtime stops on
+        # them, then a credentials-only delivery hands them over.
+        self.assertLess(
+            names.index("06-credentials-apart"), names.index("06-manual-admin")
+        )
         self.assertLess(names.index("07-manual-runtime-no-credentials"),
-                        names.index("07-manual-credentials"))  # fmt: skip
+                        names.index("07-manual-admin-credentials-only"))  # fmt: skip
+        self.assertLess(names.index("07-credentials-delivered"),
+                        names.index("07-manual-runtime"))  # fmt: skip
         self.assertLess(names.index("09-manual-runtime-interrupted"),
                         names.index("09-left-unfinished"))  # fmt: skip
         self.assertLess(names.index("09-left-unfinished"),
                         names.index("09-manual-runtime-resumed"))  # fmt: skip
         self.assertTrue(run.finished)
-        for name in ("rpm-nothing-changed", "rpm-host-check", "rpm-other-medium",
+        for name in ("rpm-nothing-changed", "rpm-host-check", "rpm-credentials-only", "rpm-other-medium",
                      "rpm-credentials-check", "rpm-runtime-check", "rpm-no-restart",
                      "rpm-reinstall-check", "rpm-before-upgrade", "rpm-interrupted-check",
                      "rpm-upgrade-check",
@@ -462,6 +497,30 @@ class ScenarioTests(unittest.TestCase):
             self.assertRegex(
                 REMOTE, r"(?m)^(?:[a-z0-9|-]*\|)?" + name + r"(?:\|[a-z0-9|-]*)?\)"
             )
+
+    def test_p1_delivers_the_credentials_with_the_rpms(self):
+        run = mock.Mock()
+        run.id, run.product = "rpm-manual-1", "myproduct"
+        run.cfg = {
+            "PROD_HOST": "prod.lab.test",
+            "PROD_IP": "192.0.2.77",
+            "HTTPS_PORT": "8443",
+        }
+        names = []
+        run.step.side_effect = lambda name, action: names.append(name)
+        manual_run.execute(run, strict=False)
+        self.assertNotIn("06-credentials-apart", names)
+        self.assertNotIn("07-manual-runtime-no-credentials", names)
+        # The credentials leave the RPM delivery only after the first admin
+        # run and its repeat handed them over, and before any later admin run.
+        self.assertLess(
+            names.index("06-manual-admin-repeat"), names.index("07-credentials-only")
+        )
+        self.assertLess(names.index("07-credentials-only"),
+                        names.index("07-manual-admin-credentials-only"))  # fmt: skip
+        self.assertLess(
+            names.index("07-credentials-delivered"), names.index("07-manual-runtime")
+        )
 
     def test_manual_step_checks_the_login_and_elevated_umask(self):
         run = mock.Mock()
