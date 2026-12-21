@@ -696,8 +696,8 @@ def dev_version_variables(root):
     A supported interface for dev integrations that compute external
     versions (such as MinVer) before ./dev/dev.sh up. Dev needs a
     component's version only where an image of its manifests uses it
-    (rendering.image_uses_version): @@COMPONENT_VERSION@@ itself, or a
-    declared image that no <NAME>_OVERRIDE replaces. Such a component is
+    (rendering.image_uses_version): @@COMPONENT_VERSION@@ directly or in
+    a declaration that no <NAME>_OVERRIDE replaces. Such a component is
     listed when its component.yaml declares version: '@@$NAME@@'; an unused
     version is never interpreted. Reads source files and the environment's
     variable names only, never a value, so a listed variable may already be
@@ -712,13 +712,14 @@ def dev_version_variables(root):
         directory = root / "components" / name
         declarations = rendering.component_declarations(directory)
         declared = declarations.get("images", {})
-        uses = any(
-            rendering.image_uses_version(container["image"], declared, names)
-            for path in sorted((directory / "manifests").glob("*.yaml"))
-            for container in rendering.image_containers(
-                rendering.checked_yaml(rendering.load_yaml_all, path)
+        uses = False
+        for path in sorted((directory / "manifests").glob("*.yaml")):
+            # A later manifest must still be readable after the first use.
+            documents = rendering.checked_yaml(rendering.load_yaml_all, path)
+            uses = uses or any(
+                rendering.image_uses_version(container["image"], declared, names)
+                for container in rendering.image_containers(documents)
             )
-        )
         if not uses:
             continue
         variable = rendering.version_variable(declarations, directory)

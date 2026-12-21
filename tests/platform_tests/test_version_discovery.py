@@ -10,6 +10,7 @@ reads and never read a variable's value itself.
 
 import collections.abc
 import copy
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -373,6 +374,42 @@ class DevVersionVariableTests(DiscoveryFixture):
         self.manifest_path("inventory").write_text(yaml.safe_dump_all(documents))
         self.assertEqual(self.discover()["inventory"], "STOCK_VERSION")
 
+    def test_standalone_worker_uses_a_declaration_only_in_an_init_container(self):
+        self.write_catalog(["feeds"], gateway="", identity="")
+        self.set_version("feeds", "@@$JOB_RELEASE@@")
+        self.declare("feeds", SETUP_IMAGE="team/setup:@@COMPONENT_VERSION@@")
+        worker = pod(
+            "feeds-job",
+            "localhost/worker:1",
+            initContainers=[{"name": "setup", "image": "localhost/@@SETUP_IMAGE@@"}],
+        )
+        config = {"kind": "ConfigMap", "data": {"image": "@@COMPONENT_VERSION@@"}}
+        self.manifest_path("feeds").write_text(yaml.safe_dump_all([worker, config]))
+        self.assertEqual(self.discover(), {"feeds": "JOB_RELEASE"})
+        self.assertIn(
+            "localhost/team/setup:1.2.3", self.resolve({"JOB_RELEASE": "1.2.3"})
+        )
+        override = {"SETUP_IMAGE_OVERRIDE": "team/setup:dev"}
+        self.assertEqual(self.discover(override), {})
+        self.assertIn("localhost/team/setup:dev", self.resolve(override))
+
+    def test_a_shared_version_is_needed_by_each_consumer_independently(self):
+        self.set_version("orders", "@@$SIGN_IN_RELEASE@@")
+        self.assertEqual(
+            self.discover(),
+            {"login-service": "SIGN_IN_RELEASE", "orders": "SIGN_IN_RELEASE"},
+        )
+        for name, other in (("orders", "login-service"), ("login-service", "orders")):
+            with self.subTest(component=name):
+                self.set_version(other, "1.0.0")
+                self.assertEqual(self.discover(), {name: "SIGN_IN_RELEASE"})
+                with self.assertRaisesRegex(
+                    bundle.BundleError,
+                    f"component {name} uses .*SIGN_IN_RELEASE is not set",
+                ):
+                    self.resolve({})
+                self.set_version(other, "@@$SIGN_IN_RELEASE@@")
+
     def test_escaped_markers_and_other_variables_are_no_use(self):
         self.edit(
             "inventory",
@@ -396,30 +433,59 @@ class DevVersionVariableTests(DiscoveryFixture):
         self.assertEqual(result, {"orders": "SHOP_VERSION"})
 
     def test_an_unreadable_manifest_is_reported_without_its_values(self):
-        self.manifest_path("manual").write_text(
-            "kind: Pod\nspec:\n  replicas: !!int PRIVATE-MARKER-102\n"
-        )
+        # The first manifest already uses the version.
+        path = self.component("orders") / "manifests/20-extra.yaml"
+        path.write_text("kind: Pod\nspec:\n  replicas: !!int PRIVATE-MARKER-102\n")
         with self.assertRaises(yaml.YAMLError) as caught:
             self.discover()
-        self.assertIn(
-            "components/manual/manifests/10-resources.yaml", str(caught.exception)
-        )
+        self.assertIn(str(path), str(caught.exception))
         self.assertNotIn("PRIVATE-MARKER-102", str(caught.exception))
+
+    def test_a_manifest_that_cannot_be_opened_raises_an_os_error(self):
+        path = self.manifest_path("manual")
+        path.unlink()
+        path.symlink_to("missing.yaml")
+        with self.assertRaises(FileNotFoundError):
+            self.discover()
+
+    def test_queries_are_silent_and_never_expose_exported_values(self):
+        names = ("SHOP_VERSION", "SIGN_IN_IMAGE_OVERRIDE", "REGISTRY_HOST")
+        environ = dict.fromkeys(names, "PRIVATE-MARKER")
+        output = io.StringIO()
+        with mock.patch.object(common, "ENVIRON", environ), mock.patch.object(
+            sys, "stdout", output
+        ), mock.patch.object(sys, "stderr", output):
+            for query in (
+                catalog.build_version_variables,
+                catalog.dev_version_variables,
+            ):
+                self.set_version("orders", "@@$SHOP_VERSION@@")
+                self.assertNotIn("PRIVATE-MARKER", str(query(self.source)))
+                self.set_version("orders", "@@$1INVALID@@")
+                with self.assertRaises(common.DeployError) as caught:
+                    query(self.source)
+                self.assertNotIn("PRIVATE-MARKER", str(caught.exception))
+        self.assertEqual(output.getvalue(), "")
 
     def test_dev_resolution_reads_exactly_the_listed_variables(self):
         versions = {"SIGN_IN_RELEASE": "1.4.0", "SHOP_VERSION": "2.0.0-rc.1"}
         for environ in ({}, {"SIGN_IN_IMAGE_OVERRIDE": "team/login:dev"}):
             with self.subTest(environ=environ):
-                needed = self.discover(environ)
+                needed = {"orders": "SHOP_VERSION"}
+                if not environ:
+                    needed["login-service"] = "SIGN_IN_RELEASE"
+                self.assertEqual(self.discover(environ), needed)
                 given = {name: versions[name] for name in needed.values()}
                 images = self.resolve(dict(environ, **given))
                 self.assertIn("localhost/shop-app:2.0.0-rc.1", images)
-                for name in needed.values():
+                for component, name in needed.items():
                     missing = {
                         key: value for key, value in given.items() if key != name
                     }
                     with self.subTest(unset=name), self.assertRaisesRegex(
-                        bundle.BundleError, f"environment variable {name} is not set"
+                        bundle.BundleError,
+                        f"container 'main'.*component {component} uses .*"
+                        f"environment variable {name} is not set",
                     ):
                         self.resolve(dict(environ, **missing))
         self.assertIn("localhost/team/login:dev", images)
@@ -450,9 +516,12 @@ class DevVersionVariableTests(DiscoveryFixture):
                 "-B",
                 "-c",
                 (
-                    "import sys; from deployment import catalog; "
+                    "import sys; from pathlib import Path; from deployment import catalog; "
+                    "root = Path(sys.argv[1]); catalog.build_version_variables(root); "
+                    "catalog.dev_version_variables(root); "
                     "print(sorted({'bundle', 'rpms'} & set(sys.modules)))"
                 ),
+                str(self.source),
             ],
             cwd=str(Path(__file__).resolve().parents[2]),
             stdout=subprocess.PIPE,

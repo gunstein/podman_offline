@@ -156,18 +156,23 @@ informational root `VERSION` and `<component>_version.txt`
 installed metadata stores its compiled version, so existing installations need
 no migration.
 
+Every install renders and restarts the component again, also at the same
+version and build, so a changed `config.yaml` or a replaced credential takes effect by
+installing again. An older version or build than the installed one is refused
+(backlog 77 removed the earlier `upgrade:` choice).
+
 #### Finding the external versions an operation needs
 
-An integration that computes external versions (such as MinVer in an
-offline copy) asks the product which ones dev or a build needs instead of
-repeating its rules. Two functions are supported interfaces (backlog 102).
-Both return `{component: NAME}` in catalog order, read source files only and
-never an environment variable's value, so they list a variable whether or
-not it is set; the caller keeps a value already exported and computes the
-others. Several components may name the same variable; each is listed. A
-component with a literal version, no version or another form is not
-listed: the real command refuses an unusable version where it needs it, as
-without the functions.
+Integrations can use the two supported functions below to find the
+external versions to compute. Their helpers are internal. For both,
+`root` is the checkout directory as a `pathlib.Path`, such as `common.ROOT`.
+They return a dictionary `{component: NAME}` in catalog order for needed
+versions declared as `version: '@@$NAME@@'`. They read source files and
+never read environment variable values. Dev also checks override names.
+A variable is listed even if already set, once per component that needs it.
+The caller keeps exported values and decides how to compute missing ones.
+Literal, missing and other forms give no entry. The command itself checks
+each version it uses.
 
 `deployment.catalog.dev_version_variables(root)` lists the components whose
 dev images use their version: `@@COMPONENT_VERSION@@` in a container or init
@@ -179,11 +184,9 @@ interpreted.
 `deployment.catalog.build_version_variables(root, selected=(), versions=None)`
 accepts an iterable of component IDs as `selected` (empty for all) and
 the build's `--version` arguments as a `{component: version}` mapping
-(`None` for no explicit versions). It returns
-`{component: NAME}` in catalog order for each component whose version the
-build needs (built components and their direct dependencies), that no
-`--version` gives, and whose `component.yaml` declares
-`version: '@@$NAME@@'`:
+(`None` for no explicit versions). It considers the built components and
+their direct dependencies, skipping those with an explicit version.
+Only the keys of `versions` are used. The build itself checks the values.
 
 ```python
 from deployment import catalog, common
@@ -193,18 +196,13 @@ for_build = catalog.build_version_variables(common.ROOT, ["orders"], {})
 # for_build == {"login-service": "LOGIN_VERSION", "orders": "ORDERS_VERSION"}
 ```
 
-Only the keys of `versions` are used: the build itself checks the values.
-
-Both raise `common.DeployError` or `yaml.YAMLError`, without any value, for
-what loading the catalog refuses, an invalid name in a needed `@@$NAME@@`,
-and, for `build_version_variables`, an unknown selected component; for
-`dev_version_variables`, also an unreadable manifest. Neither imports
-`bundle.py` or `rpms.py`.
-
-Every install renders and restarts the component again, also at the same
-version and build, so a changed `config.yaml` or a replaced credential takes effect by
-installing again. An older version or build than the installed one is refused
-(backlog 77 removed the earlier `upgrade:` choice).
+Both functions report catalog errors and invalid variable names in
+needed references. The build query also rejects unknown selected IDs.
+The dev query reads every manifest, even after finding a version use.
+Handle `common.DeployError` for validation failures, `yaml.YAMLError` for
+invalid YAML and `OSError` for file access errors. Diagnostics may name
+files, keys and IDs but never show exported values. Neither function
+imports `bundle.py` or `rpms.py`.
 
 ### Public settings
 

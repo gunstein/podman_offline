@@ -56,22 +56,20 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 102. Separate external component version discovery from environment-specific version calculation
 
-Status: **102.1 and 102.2 implemented; product and harness tests pass,
-independent review and lab verification pending**
+Status: **102.1 and 102.2 implemented and reviewed. Lab verification pending.**
 (requested by the product owner, 2026-12-21; code map against `main` at
 `1bfb02d`; open questions decided the same day, decisions 11–14). Labels:
 *exists* (code on `1bfb02d`), *stated* (the product owner's description of
 the offline copy; its scripts are not in this repository and were not read),
-*decided* (the product owner's decisions below) and *proposed* (this
-analysis; function names, places, parameters and return shapes are not
-decided).
+*decided* (the product owner's decisions below) and *proposed* (the
+original design before implementation).
 
 ### Implementation (2026-12-21)
 
 - **102.1** (`a19d5fc`): `render.version_variable` (the reference shape,
   used by `component_version`), `catalog.build_components` (the selection,
   used by `source_descriptors`) and `catalog.build_version_variables`.
-- **102.2** (the next commit): `render.image_containers` (the Pod walk,
+- **102.2** (`36aaee0`): `render.image_containers` (the Pod walk,
   used by `resolve_images`), `render.image_source` (the source of one image
   placeholder: environment, version, override, declaration or variable;
   `resolve_images` dispatches on it inside its callback, so the version is
@@ -81,11 +79,13 @@ decided).
   handling, extracted so the dev query reads manifests the same way.
   The proposed `version_use` became `image_source`: one classifier serves
   the resolver and the query, so neither repeats the other's rule.
-- Size: product code about 185 lines added and 40 removed or moved,
-  including docstrings (about 110 of them code); `docs/COMPONENTS.md`
-  documents both queries as supported interfaces, the review guide's
-  component version contract names them, and the known gap is removed.
-- Tests: `tests/platform_tests/test_version_discovery.py` (20 tests),
+- Review fixes: consume the selected IDs once so iterators work. Check
+  every manifest for read errors even after the first use of a version.
+- Size after review: 189 lines added and 40 removed in `deployment/`
+  against `526221d` (including docstrings, ignoring whitespace with
+  `git diff -w --numstat`). `docs/COMPONENTS.md` documents the two
+  supported interfaces. The review guide records the contract.
+- Tests: `tests/platform_tests/test_version_discovery.py` (26 tests),
   including agreement with `source_descriptors` and with the resolver
   (`bundle.manifest_images`), a trapped environment that fails on any
   value read, a value-free manifest error, the registry-first error order
@@ -118,8 +118,8 @@ with `--version`. These are examples of repeated rules:
 - A local `dev_uses_version()` repeats part of `render.resolve_images`'
   image and version resolution.
 - Selecting direct dependencies and skipping explicit versions repeat part
-  of `catalog.source_descriptors`. The wrapper's actual arguments are
-  confirmed in the offline copy (decision 14).
+  of `catalog.source_descriptors`. The wrapper's actual arguments still
+  need confirmation in the offline copy (decision 14).
 
 A change of those rules here would then silently disagree with the offline
 copy, which no test in this repository covers.
@@ -383,7 +383,7 @@ queries are a supported interface (decision 13).
 | External reference, needed | `component NAME` with the declared name | Both functions |
 | Variable already set, including empty | Still listed. The shell preserves and exports it. The product rejects empty or invalid values when used | Both queries and offline adapter |
 | Version unused in dev (only literal tags or `config/images.yaml` images) | No entry; neither the text nor the variable is interpreted | `dev_version_variables` |
-| Direct or declared version in a regular or init container | One entry for a needed external version even across multiple images or manifests | `version_use` |
+| Direct or declared version in a regular or init container | One entry for a needed external version even across multiple images or manifests | `image_uses_version` |
 | `<NAME>_OVERRIDE` set for the only declaration that uses the version | No entry in dev (presence only, as the resolver); a build still lists it, because its descriptor needs the version | Both functions |
 | Empty or invalid override | Presence suppresses that declaration's default. Resolution rejects the override without fallback. Any independent direct version use still counts | Dev and resolver |
 | Full or partial build | All when unselected, otherwise selected components and their direct dependencies only. A dependency's images are resolved only if it too is built | `build_components` |
@@ -394,7 +394,7 @@ queries are a supported interface (decision 13).
 | `@@$NAME@@` in a manifest image, `config/images.yaml`, settings, `ENVIRONMENT` or `MOUNTS` | No entry from those fields, even if the same name is used elsewhere | Both queries |
 | `@@$NAME@@` in a component image declaration | Refused structurally even if unused. Only `@@COMPONENT_VERSION@@` is permitted there | `component_declarations` |
 | Escaped `@@@@COMPONENT_VERSION@@@@` in a manifest image | No version request. The resolver rejects the resulting literal marker as an image. Escapes in declarations are structurally invalid | Dev and resolver |
-| Shared variable name | One pair per needed component without an explicit version | Offline policy (decision 12) |
+| Shared variable name | One pair per needed component without an explicit version | Both queries. Offline calculation follows decision 12 |
 | Catalog or `component.yaml` structure error | Refused by `load_catalog` with today's message | `load_catalog` |
 | Renamed product, hyphenated IDs (`login-service`) | Same results; the name is the declared one, never derived | Both functions |
 
