@@ -1575,6 +1575,65 @@ class AdminCredentialTests(AdminFixture):
         )
         self.assertTrue(out.endswith("PASS: cedar-admin completed\n"), out)
 
+    def test_a_delivery_given_through_a_link_is_read(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        link = self.root / "delivery"
+        link.symlink_to(self.delivery)
+        self.assertEqual(self.admin(link), 0, self.stderr.getvalue())
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "delivered-secret-value\n",
+        )
+
+    def test_an_interrupted_copy_of_several_files_is_completed(self):
+        (self.password.parent / "user").write_text("reports\n")
+        # The state an interruption leaves: the first file copied, the second
+        # only as a partial file.
+        database = self.incoming / "worker/credentials/database"
+        database.mkdir(parents=True)
+        (database / "password").write_text("delivered-secret-value\n")
+        (database / "user.partial").write_text("rep")
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        self.assertIn("password is already there", self.stdout.getvalue())
+        self.assertIn(
+            "[OK] incoming/worker/credentials/database/user\n", self.stdout.getvalue()
+        )
+        self.assertEqual(
+            sorted(p.name for p in database.iterdir()), ["password", "user"]
+        )
+        self.assertEqual((database / "user").read_text(), "reports\n")
+
+    def test_a_repeat_after_the_runtime_took_the_files_leaves_state_alone(self):
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        # The runtime command moved them from incoming/ to state/.
+        state = self.host.lib / "cedar/state/worker/credentials/database/password"
+        state.parent.mkdir(parents=True)
+        shutil.move(
+            str(self.incoming / "worker/credentials/database/password"), str(state)
+        )
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        # The delivery is handed over again; the runtime command finds it
+        # identical to state/ and names the component to run.
+        self.assertEqual(state.read_text(), "delivered-secret-value\n")
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "delivered-secret-value\n",
+        )
+
+    def test_the_restarted_tools_hand_the_credentials_over(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        self.host.installed.clear()
+        with self.assertRaises(Restarted):
+            self.admin(self.delivery)
+        self.assertFalse(self.incoming.joinpath("worker").exists())
+        # The new process: the same delivery and the answers the first one read.
+        (_, argv), _ = admin.os.execv.call_args
+        self.assertEqual(self.admin(*argv[1:]), 0, self.stderr.getvalue())
+        self.assertIn("[OK] credentials are in", self.stdout.getvalue())
+        self.assertTrue(
+            self.stdout.getvalue().endswith("PASS: cedar-admin completed\n")
+        )
+
     def test_an_rpm_delivery_without_credentials_says_nothing_about_them(self):
         self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
         self.assertNotIn("credentials", self.stdout.getvalue() + self.stderr.getvalue())

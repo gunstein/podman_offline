@@ -123,6 +123,9 @@ REQUIRED = {
 }
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+# The delivery directory itself is the administrator's argument and may be a
+# link, as for the RPM files; links inside it are refused.
+DELIVERY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
@@ -958,7 +961,7 @@ def read_tree(parent, name, path, relative, files):
 def credential_folders(directory):
     """The names of directory's subdirectories that hold credentials/; no links."""
     names = []
-    top = os.open(str(directory), DIRECTORY_FLAGS)
+    top = os.open(str(directory), DELIVERY_FLAGS)
     try:
         for entry in sorted(os.listdir(top)):
             info = os.stat(entry, dir_fd=top, follow_symlinks=False)
@@ -978,7 +981,7 @@ def credential_folders(directory):
 def read_credentials(product, directory, names, components):
     """{<component>/credentials/...: bytes} from each names/credentials/."""
     files = {}
-    top = os.open(str(directory), DIRECTORY_FLAGS)
+    top = os.open(str(directory), DELIVERY_FLAGS)
     try:
         for entry in names:
             if entry not in components:
