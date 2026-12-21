@@ -124,8 +124,8 @@ def configured_port(product):
     it is read only from a root-owned /etc/<product> that no other account
     can write in, and never through a link: a link (also a dangling one)
     or any other non-regular file at host.conf is refused, and so is a file
-    that another account owns or can write. Nothing is created or repaired
-    here.
+    that another account owns or can write. The port must be 1024-65535,
+    as when it is first asked. Nothing is created or repaired here.
     """
     path = host_conf(product)
     remedy = (
@@ -175,7 +175,19 @@ def configured_port(product):
     match = re.search(r"^HTTPS_PORT=([0-9]+)$", text, re.MULTILINE)
     if not match:
         raise ToolError(f"{path} has no HTTPS_PORT line; {remedy}")
-    return int(match.group(1))
+    try:
+        return port_number(match.group(1))
+    except ValueError:
+        raise ToolError(
+            f"{path} must have an HTTPS_PORT from 1024 to 65535; {remedy}"
+        ) from None
+
+
+def port_number(value):
+    """argparse type: an unprivileged TCP port."""
+    if not value.isdigit() or not 1024 <= int(value) <= 65535:
+        raise ValueError(value)
+    return int(value)
 
 
 def prepared_account(product):
