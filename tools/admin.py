@@ -621,9 +621,11 @@ def publish(product, path, text, mode):
     command and is left as it is. The new file is created exclusively
     (O_EXCL also refuses a symbolic link at the name), so nothing that
     already exists is opened, and it gets its mode explicitly (the umask
-    must not reduce it). Two runs at the same time never write through a
-    link either; one of them may stop with an error, and a repeat
-    completes.
+    must not reduce it). The complete, atomic replacement assumes one
+    admin command at a time, as the manual has it; there is no lock. Two
+    runs at the same time still never write through a link, but one can
+    rename the other's unfinished file into place; a repeat writes it
+    again.
     """
     partial = path.with_name(path.name + ".partial")
     try:

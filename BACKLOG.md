@@ -56,7 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **implemented, awaiting review**. Found in the independent
+Status: **implemented and reviewed; one question open for the product
+owner (criterion 3, a linked `host.conf`)**. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -149,11 +150,13 @@ it did not create when it writes a host file.
   root reads it, from the package's erase guard; today its mode comes from
   the umask, inside the `0700` directory.
 - Raise `tools/VERSION`.
-- Concurrency (decision 5): with exclusive creation, a second run that
-  meets the first run's temporary file removes it and writes its own; the
-  first run's rename may then fail and that run stops with an error, and a
-  repeat completes. Neither run writes through a link. Document this in the
-  helper's docstring rather than adding a lock.
+- Concurrency (decision 5): the complete, atomic replacement holds for
+  one admin command at a time. Two runs at the same time never write
+  through a link, but the review of the implementation showed that one run
+  can rename the other's unfinished temporary file into place (for a moment
+  an empty `host.conf`; left so if the other run is also interrupted before
+  writing), or stop with an error; a repeat writes the file again. No lock
+  (decision 5); the helper's docstring states the assumption.
 
 ### Acceptance criteria
 
@@ -162,7 +165,7 @@ it did not create when it writes a host file.
 | 1 | `host.conf.partial` is a symbolic link to another file | The link is removed; the other file's content and mode are unchanged; `host.conf` is a regular `0644` file with the port | Product test |
 | 2 | `host.conf.partial` is a hard link to another file, or a regular file left by an interrupted run | The name is removed and the run completes; a hard-linked file's content and mode are unchanged; `host.conf` holds the port | Product test |
 | 2a | `host.conf.partial` is a directory (empty or not) | The command stops naming the path; the directory and its content are unchanged | Product test |
-| 3 | `host.conf` itself is a link | It is replaced by a regular file; the link's target is unchanged (`os.replace` already does this; keep it as a regression test) | Product test |
+| 3 | `host.conf` itself is a link | The write replaces it with a regular file; the link's target is unchanged (`os.replace` already does this; keep it as a regression test). The full command reads the port from `host.conf` first (`host.configured_port`, through the link): a target without a valid `HTTPS_PORT` line stops it with "has no HTTPS_PORT line; inspect it" before any write, as before this item. Whether the command should refuse or repair a linked `host.conf` is open for the product owner | Product test |
 | 4 | The same cases for `erase-authorization.partial` | As 1, 2 and 2a; the retirement's authorization still works once and is removed afterwards | Product test |
 | 4a | `/run/<product>` is a link, not a directory, owned by another account, or has another mode | A link, non-directory or foreign owner is refused naming the path; an existing root-owned directory gets `0700` | Product test |
 | 4b | Interruption after the temporary file is written, before the rename | A repeat removes it and completes; `host.conf` is never partly written | Product test |
