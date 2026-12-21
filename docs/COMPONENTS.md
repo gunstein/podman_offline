@@ -176,10 +176,10 @@ container image, directly or through a `component.yaml` image that no
 checked, as dev does). A version dev does not use is not listed and not
 interpreted.
 
-`deployment.catalog.build_version_variables(root, selected, versions)`:
-`root` is the checkout,
-`selected` the components given to `./build-bundle.sh` (empty for all) and
-`versions` its `--version` values as `{component: version}`. It returns
+`deployment.catalog.build_version_variables(root, selected=(), versions=None)`
+accepts an iterable of component IDs as `selected` (empty for all) and
+the build's `--version` arguments as a `{component: version}` mapping
+(`None` for no explicit versions). It returns
 `{component: NAME}` in catalog order for each component whose version the
 build needs (built components and their direct dependencies), that no
 `--version` gives, and whose `component.yaml` declares

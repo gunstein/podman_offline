@@ -127,7 +127,26 @@ class BuildVersionVariableTests(DiscoveryFixture):
             self.discover(["orders"], {"login-service": "x", "orders": "y"}), {}
         )
 
+    def test_a_selection_can_be_iterated_just_once(self):
+        self.assertEqual(
+            self.discover(iter(["orders"])),
+            {"login-service": "SIGN_IN_RELEASE", "orders": "SHOP_VERSION"},
+        )
+        self.assertEqual(self.discover(iter(())), self.discover())
+
     def test_a_dependency_of_a_dependency_is_not_needed(self):
+        # The fixture's gateway is also a direct dependency of every component.
+        graph = {
+            "worker": {"requires": ["login-service"]},
+            "login-service": {"requires": ["gateway"]},
+            "gateway": {"requires": []},
+        }
+        self.assertEqual(
+            catalog.build_components(graph, ["worker"]),
+            (["worker"], {"worker", "login-service"}),
+        )
+
+    def test_a_dependency_does_not_pull_in_its_dependents(self):
         # login-service depends on gateway; orders on both, inventory on both.
         self.set_version("gateway", "@@$EDGE_VERSION@@")
         self.assertEqual(
@@ -205,16 +224,22 @@ class BuildVersionVariableTests(DiscoveryFixture):
         """source_descriptors, the build's version reader, agrees with discovery."""
         self.set_version("inventory", "@@$SHOP_VERSION@@")  # One name, two users.
         self.set_version("feeds", "1.0.0")  # A full build needs every version.
+        login = {"login-service": "SIGN_IN_RELEASE"}
+        stock = {"inventory": "SHOP_VERSION"}
         cases = (
-            ((), None),
-            (["orders"], None),
-            (["inventory"], {"login-service": "3.0.0"}),
-            (["orders", "inventory"], {"orders": "1.0.0", "manual": "1.0.0"}),
-            (["manual"], None),
+            ((), None, dict(login, orders="SHOP_VERSION", **stock)),
+            (["orders"], None, dict(login, orders="SHOP_VERSION")),
+            (["inventory"], {"login-service": "3.0.0"}, stock),
+            (
+                ["orders", "inventory"],
+                {"orders": "1.0.0", "manual": "1.0.0"},
+                dict(login, **stock),
+            ),
+            (["manual"], None, {}),
         )
-        for selected, versions in cases:
+        for selected, versions, expected in cases:
             with self.subTest(selected=selected, versions=versions):
-                expected = self.discover(selected, versions)
+                self.assertEqual(self.discover(selected, versions), expected)
                 read = []
 
                 def environment_value(name, where, read=read):

@@ -734,7 +734,8 @@ def build_components(catalog, selected=()):
     direct dependencies, whose versions enter the dependency ranges. No other
     component's version is needed. An unknown selected component is refused.
     """
-    unknown = sorted(set(selected) - set(catalog))
+    selected = set(selected)
+    unknown = sorted(selected - set(catalog))
     if unknown:
         raise common.DeployError(
             "Unknown component " + ", ".join(unknown) + "; see bundles.yaml"
