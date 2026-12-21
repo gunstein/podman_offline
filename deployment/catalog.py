@@ -690,6 +690,52 @@ def component_directory(root, name):
     return directory
 
 
+def build_components(catalog, selected=()):
+    """(built, needed) of a build of the selected components, all by default.
+
+    built lists the built components in catalog order; needed adds their
+    direct dependencies, whose versions enter the dependency ranges. No other
+    component's version is needed. An unknown selected component is refused.
+    """
+    unknown = sorted(set(selected) - set(catalog))
+    if unknown:
+        raise common.DeployError(
+            "Unknown component " + ", ".join(unknown) + "; see bundles.yaml"
+        )
+    built = [name for name in catalog if not selected or name in selected]
+    needed = set(built).union(*(catalog[name]["requires"] for name in built))
+    return built, needed
+
+
+def build_version_variables(root, selected=(), versions=None):
+    """{component: NAME} of the external versions a build needs, in catalog order.
+
+    A supported interface for build integrations that compute external
+    versions (such as MinVer) before ./build-bundle.sh: selected and
+    versions are the build's components and --version values. A component
+    is listed when the build needs its version (build_components), no
+    --version gives it, and its component.yaml declares version:
+    '@@$NAME@@'. Only versions' keys are used; the build checks the values.
+    Reads source files only, never an environment variable, so a listed
+    variable may already be set. Refuses what loading the catalog refuses,
+    an unknown selected component and an invalid NAME in a needed version.
+    """
+    catalog = load_catalog(root)
+    needed = build_components(catalog, selected)[1]
+    given = set(versions or {})
+    result = {}
+    for name in catalog:
+        if name not in needed or name in given:
+            continue
+        directory = root / "components" / name
+        variable = rendering.version_variable(
+            rendering.component_declarations(directory), directory
+        )
+        if variable:
+            result[name] = variable
+    return result
+
+
 def source_descriptors(root, versions=None, selected=()):
     """Compile the selected catalog entries, all by default, into build descriptors.
 
@@ -704,12 +750,7 @@ def source_descriptors(root, versions=None, selected=()):
     """
     catalog = load_catalog(root)
     product = catalog_document(root)[1]["product"]
-    unknown = sorted(set(selected) - set(catalog))
-    if unknown:
-        raise common.DeployError(
-            "Unknown component " + ", ".join(unknown) + "; see bundles.yaml"
-        )
-    built = [name for name in catalog if not selected or name in selected]
+    built, needed = build_components(catalog, selected)
     given = dict(versions or {})
     for name in sorted(set(given) - set(catalog)):
         raise common.DeployError(
@@ -721,7 +762,6 @@ def source_descriptors(root, versions=None, selected=()):
             version_number(version)
         except common.DeployError as error:
             raise common.DeployError(f"--version {name}: {error}") from None
-    needed = set(built).union(*(catalog[name]["requires"] for name in built))
     versions = {}
     for name in catalog:
         if name not in needed:

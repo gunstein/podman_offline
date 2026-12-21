@@ -156,6 +156,36 @@ informational root `VERSION` and `<component>_version.txt`
 installed metadata stores its compiled version, so existing installations need
 no migration.
 
+#### Finding the external versions an operation needs
+
+A build integration that computes external versions (such as MinVer in an
+offline copy) asks the product which ones a build needs instead of repeating
+its rules. `deployment.catalog.build_version_variables(root, selected,
+versions)` is a supported interface (backlog 102): `root` is the checkout,
+`selected` the components given to `./build-bundle.sh` (empty for all) and
+`versions` its `--version` values as `{component: version}`. It returns
+`{component: NAME}` in catalog order for each component whose version the
+build needs (built components and their direct dependencies), that no
+`--version` gives, and whose `component.yaml` declares
+`version: '@@$NAME@@'`:
+
+```python
+from deployment import catalog, common
+
+needed = catalog.build_version_variables(common.ROOT, ["orders"], {})
+# {"login-service": "LOGIN_VERSION", "orders": "ORDERS_VERSION"}
+```
+
+It reads source files only and never an environment variable, so it lists
+a variable whether or not it is set; the caller keeps a value already
+exported and computes the others. Only the keys of `versions` are used: the
+build itself checks the values. Several components may name the same
+variable; each is listed. A component with a literal version, no version or
+another form is not listed; the build refuses an unusable version where it
+needs it, as without the function. It raises `common.DeployError`, without
+any value, for what loading the catalog refuses, an unknown selected
+component and an invalid name in a needed `@@$NAME@@`.
+
 Every install renders and restarts the component again, also at the same
 version and build, so a changed `config.yaml` or a replaced credential takes effect by
 installing again. An older version or build than the installed one is refused

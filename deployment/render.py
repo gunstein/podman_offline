@@ -384,10 +384,9 @@ def component_version(component, declarations=None):
     # The whole value may instead be one @@$NAME@@, the version
     # an external tool (MinVer in the offline copy) exported. Only that name
     # is read; its value is never shown, and there is no other fallback.
-    reference = templates.PART.fullmatch(text)
-    if reference and reference[0] != templates.ESCAPE and reference[1].startswith("$"):
+    name = version_variable(declarations, component)
+    if name:
         where = f"{shown}: version"
-        name = templates.environment_name(reference[1], where)
         value = templates.environment_value(name, where)
         if not common.VERSION.fullmatch(value):
             raise common.DeployError(
@@ -397,6 +396,30 @@ def component_version(component, declarations=None):
     if not common.VERSION.fullmatch(text):
         raise common.DeployError(f"{shown}: version does not hold one valid version")
     return text
+
+
+def version_variable(declarations, component):
+    """The NAME of a version key that is exactly one @@$NAME@@, else None.
+
+    declarations is the component's component_declarations(). Reads no
+    environment variable: an integration can learn which variable holds an
+    external version (catalog.build_version_variables) without its value.
+    Anything else (no version, a version that is not text, a literal version
+    or another form) gives None; component_version checks those where the
+    version is used. An invalid name is refused naming the file and key.
+    """
+    text = declarations.get("version")
+    if not isinstance(text, str):
+        return None
+    reference = templates.PART.fullmatch(text)
+    if (
+        not reference
+        or reference[0] == templates.ESCAPE
+        or not reference[1].startswith("$")
+    ):
+        return None
+    where = f"components/{component.name}/{COMPONENT_DECLARATIONS}: version"
+    return templates.environment_name(reference[1], where)
 
 
 def placeholder_names(value):

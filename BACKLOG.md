@@ -56,7 +56,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 102. Separate external component version discovery from environment-specific version calculation
 
-Status: **decided; implementation of 102.1 and 102.2 in progress**
+Status: **decided; 102.1 implemented (product tests only, review pending),
+102.2 in progress**
 (requested by the product owner, 2026-12-21; code map against `main` at
 `1bfb02d`; open questions decided the same day, decisions 11–14). Labels:
 *exists* (code on `1bfb02d`), *stated* (the product owner's description of
