@@ -6,6 +6,7 @@ case that fails for exactly the defect they report.
 """
 
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -462,6 +463,44 @@ class ScenarioTests(unittest.TestCase):
                 REMOTE, r"(?m)^(?:[a-z0-9|-]*\|)?" + name + r"(?:\|[a-z0-9|-]*)?\)"
             )
 
+    def test_manual_step_checks_the_login_and_elevated_umask(self):
+        run = mock.Mock()
+        run.operator_ssh = ["ssh", "runtime"]
+        execute = subprocess.run
+        for step, mask, elevated, succeeds in (
+            ("runtime", "077", "077", True),
+            ("runtime", "022", "077", False),
+            ("admin", "077", "077", True),
+            ("admin", "022", "077", False),
+            ("admin", "077", "022", False),
+        ):
+            with self.subTest(step=step, mask=mask, elevated=elevated):
+
+                def ssh(_args, input, mask=mask, elevated=elevated, **kwargs):
+                    script = (
+                        f"umask {mask}\n"
+                        f'sudo() {{ (umask {elevated}; shift; "$@"); }}\n' + input
+                    )
+                    return execute(["bash", "-s"], input=script, **kwargs)
+
+                with (
+                    mock.patch.object(manual_run.subprocess, "run", side_effect=ssh),
+                    mock.patch.object(
+                        manual_run,
+                        "driver_script",
+                        return_value="echo manual-ran\nexit 1",
+                    ),
+                ):
+                    if succeeds:
+                        result = manual_run.run_step(run, step, VALUES, expect=1)
+                        self.assertEqual(result.strip(), "manual-ran")
+                    else:
+                        with self.assertRaisesRegex(
+                            RuntimeError, "exited 4, expected 1"
+                        ):
+                            manual_run.run_step(run, step, VALUES, expect=1)
+                        self.assertNotIn("manual-ran", run.log_streams.call_args[0][0])
+
     def test_only_the_runtime_step_takes_a_component(self):
         run = mock.Mock()
         with self.assertRaisesRegex(ValueError, "does not document"):
@@ -632,19 +671,58 @@ class HostCheckTests(unittest.TestCase):
             (old.replace("0.4.13", "0.4.14"), "help is completed at 0.4.14 build 1, not left at 0.4.13 build 1"),
         ])  # fmt: skip
 
+    def test_strict_umask_configures_both_pam_stacks(self):
+        line = "session optional pam_umask.so umask=0077 nousergroups"
+        remote = REMOTE.replace("/etc/pam.d/", "$root/")
+        # postlogin already has the rule via its authselect symlink.
+        # The setup must add the other rule without duplicating this one.
+        setup = (
+            f'echo {shlex.quote(line)} > "$root/authselect"; '
+            'ln -s "$root/authselect" "$root/postlogin"; '
+            'touch "$root/systemd-user"'
+        )
+        with mock.patch(__name__ + ".REMOTE", remote):
+            result = self.run_action("rpm-strict-umask", setup=setup)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                [part.split(":", 1)[1] for part in result.stdout.splitlines()],
+                [line, line],
+            )
+            self.expect(
+                "rpm-strict-umask",
+                [(setup + '; rm "$root/systemd-user"', "missing PAM stack")],
+            )
+
     def test_umask_check_reports_every_account(self):
-        manager = "pgrep() { echo $$; }; umask 077"
+        manager = (
+            "id() { echo 1234; }; "
+            'systemctl() { [[ "$*" == "show --property=MainPID --value user@1234.service" ]] '
+            "|| return 1; echo $$; }; "
+            "user_service() { echo 0077; }; "
+            'as_product() { [[ "$*" == "journalctl --user --unit myproduct-platform.service --lines=1 --quiet --output=json --no-pager" ]] '
+            """|| return 1; echo '{"MESSAGE":"private journal record"}'; }; umask 077"""
+        )
         result = self.run_action("rpm-umask-check", setup=manager)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(
             "umask: administrator 0077, sudo 0077, myproduct-ops user manager 0077",
             result.stdout,
         )
+        self.assertIn("umask: myproduct-platform.service 0077", result.stdout)
+        self.assertIn("umask: myproduct-help.service 0077", result.stdout)
+        self.assertIn("can read its service journal", result.stdout)
+        self.assertNotIn("private journal record", result.stdout + result.stderr)
         self.expect("rpm-umask-check", [
-            ("pgrep() { return 1; }; umask 077", "no user manager of myproduct-ops"),
-            ("pgrep() { echo $$; }; umask 022", "the administrator's umask is 0022"),
+            (manager + "; systemctl() { echo 0; }", "no user manager of myproduct-ops"),
+            (manager + "; umask 022", "the administrator's umask is 0022"),
             (manager + '; sudo() { [[ $1 == -n ]] && shift; (umask 022; "$@"); }',
              "the umask under sudo is 0022"),
+            (manager + "; awk() { echo 0022; }", "the user manager's umask is 0022"),
+            (manager + "; awk() { :; }", "the user manager's umask is "),
+            (manager + '; user_service() { [[ ${*: -1} == myproduct-help.service ]] && echo 0022 || echo 0077; }',
+             "myproduct-help.service has UMask=0022"),
+            (manager + "; as_product() { return 1; }", "cannot read its service journal"),
+            (manager + "; as_product() { :; }", "no readable platform service journal record"),
         ])  # fmt: skip
 
     def test_nothing_changed_after_the_preflight_stop(self):
