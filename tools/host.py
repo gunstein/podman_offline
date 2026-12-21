@@ -6,6 +6,7 @@ is /etc/<product>/host.conf (written by <product>-admin). Nothing here is
 stored twice.
 """
 
+import errno
 import os
 import pwd
 import re
@@ -25,6 +26,7 @@ TOOLS = Path(__file__).resolve().parent
 # Host paths; tests point them at temporary directories.
 LIB = Path("/var/lib")
 ETC = Path("/etc")
+ROOT_UID = 0  # the owner of /etc/<product> and /run/<product>
 # Where a release RPM installs its tree (rpms.py); release RPMs are recognised by it.
 RELEASE_PATH = "/var/lib/{product}/releases/{name}"
 
@@ -118,22 +120,48 @@ def host_conf(product):
 def configured_port(product):
     """The HTTPS port from host.conf, or None before the first preparation.
 
-    A link or any other non-regular file there is refused, not followed:
-    the port must come from the file the administrator command wrote.
+    The port must come from the file the administrator command wrote, so
+    it is read only from a root-owned /etc/<product> that no other account
+    can write in, and never through a link: a link (also a dangling one)
+    or any other non-regular file at host.conf is refused. Nothing is
+    created or repaired here.
     """
     path = host_conf(product)
+    remedy = (
+        "the administrator must inspect and correct it, then run "
+        f"sudo {product}-admin <delivery directory>"
+    )
     try:
-        info = path.lstat()
+        directory = path.parent.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(info.st_mode):
+    if (
+        not stat.S_ISDIR(directory.st_mode)
+        or directory.st_uid != ROOT_UID
+        or directory.st_mode & 0o022
+    ):
         raise ToolError(
-            f"{path} must be a regular file, not a link; the administrator "
-            f"inspects it, then runs sudo {product}-admin again"
+            f"{path.parent} must be a directory owned by root that only root "
+            f"can write in; {remedy}"
         )
-    match = re.search(r"^HTTPS_PORT=([0-9]+)$", path.read_text(), re.MULTILINE)
+    not_regular = f"{path} must be a regular file; {remedy}"
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        descriptor = os.open(str(path), flags)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        if error.errno == errno.ELOOP:  # a link, not followed
+            raise ToolError(not_regular) from None
+        raise
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise ToolError(not_regular)
+    with os.fdopen(descriptor, encoding="utf-8") as stream:
+        text = stream.read()
+    match = re.search(r"^HTTPS_PORT=([0-9]+)$", text, re.MULTILINE)
     if not match:
-        raise ToolError(f"{path} has no HTTPS_PORT line; inspect it")
+        raise ToolError(f"{path} has no HTTPS_PORT line; {remedy}")
     return int(match.group(1))
 
 

@@ -165,7 +165,9 @@ class RuntimeTests(unittest.TestCase):
         for component in ("web", "api", "worker"):
             self.releases.add(component, "1.0.0")
         self.stack.enter_context(
-            mock.patch.multiple(host, LIB=lib, ETC=etc, TOOLS=tools)
+            mock.patch.multiple(
+                host, LIB=lib, ETC=etc, TOOLS=tools, ROOT_UID=self.root.stat().st_uid
+            )
         )
         self.stack.enter_context(
             mock.patch.object(subprocess, "run", side_effect=self.releases.command)
@@ -287,6 +289,47 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("ERROR: Give --public-origin", self.stderr.getvalue())
         self.assertFalse((self.lib / "cedar/state/web/config.yaml").exists())
         self.assertNotIn("install", self.releases.commands())
+
+    def test_a_linked_host_conf_stops_before_the_first_change(self):
+        """Read before init-layout, a resumed install and any new config."""
+        conf = self.root / "etc/cedar/host.conf"
+        other = self.root / "other"
+        other.write_text("HTTPS_PORT=9443\n")
+        message = (
+            f"ERROR: {conf} must be a regular file; the administrator must inspect "
+            "and correct it, then run sudo cedar-admin <delivery directory>"
+        )
+
+        def linked():
+            conf.unlink()
+            conf.symlink_to(other)
+
+        def restored():
+            conf.unlink()
+            conf.write_text("HTTPS_PORT=9443\n")
+
+        # A first installation.
+        linked()
+        self.assertEqual(self.first_run_code(), 1)
+        self.assertIn(message, self.stderr.getvalue())
+        self.assertEqual(self.releases.commands(), ["status --json"])
+        # An unfinished install, which a run would otherwise finish first.
+        restored()
+        self.releases.fail.add("api")
+        self.assertEqual(self.first_run_code(), 1)
+        self.releases.fail.clear()
+        linked()
+        self.assertEqual(self.run_command(), 1)
+        self.assertIn(message, self.stderr.getvalue())
+        self.assertEqual(self.releases.commands(), ["status --json"])
+        self.assertEqual(other.read_text(), "HTTPS_PORT=9443\n")
+        restored()
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+
+    def first_run_code(self):
+        return self.run_command(
+            "--public-origin", "https://shop.example:9443", "--ip-address", "10.0.0.5"
+        )
 
     def test_a_failed_install_stops_and_the_next_run_resumes_it_first(self):
         self.releases.fail.add("api")
