@@ -335,9 +335,9 @@ class RuntimeTests(unittest.TestCase):
         """Also when no new gateway config needs the port."""
         conf = self.root / "etc/cedar/host.conf"
         message = (
-            f"ERROR: {conf} is missing; the administrator must run sudo cedar-admin "
-            "<delivery directory> with the original HTTPS port, then run this "
-            "command again"
+            f"ERROR: {conf} is missing. The administrator must run sudo cedar-admin "
+            "<delivery directory> with the original HTTPS port. Then retry this "
+            "command as the runtime user"
         )
 
         def restored():
@@ -370,6 +370,18 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(
             self.run_command("--environment", "prod1"), 0, self.stderr.getvalue()
         )
+
+    def test_a_host_conf_port_out_of_range_stops_before_the_first_change(self):
+        conf = self.root / "etc/cedar/host.conf"
+        conf.write_text("HTTPS_PORT=99999\n")
+        self.assertEqual(self.first_run_code(), 1)
+        self.assertIn(
+            f"ERROR: {conf} must have an HTTPS_PORT from 1024 to 65535; the "
+            "administrator must inspect and correct it, then run sudo cedar-admin "
+            "<delivery directory>",
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(self.releases.commands(), ["status --json"])
 
     def first_run_code(self):
         return self.run_command(
