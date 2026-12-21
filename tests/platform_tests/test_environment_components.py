@@ -202,8 +202,9 @@ class TargetEffectTests(ProductFixture):
         """tools/runtime.py's install, each deploy.sh call run by its release in-process.
 
         Only the host is simulated: the installed packages are the unpacked
-        releases, /var/lib/myproduct/state is the fixture's state, and the
-        final plain status (which asks systemd) passes.
+        releases, /var/lib/myproduct/state is the fixture's state, host.conf
+        holds the port of a prepared host, and the final plain status (which
+        asks systemd) passes.
         """
         lib = self.root / "var-lib"
         (lib / "myproduct").mkdir(parents=True, exist_ok=True)
@@ -240,7 +241,9 @@ class TargetEffectTests(ProductFixture):
             check_account=mock.Mock(),
             releases=mock.Mock(return_value=found),
             deploy=deploy_sh,
-        ), mock.patch.object(host, "LIB", lib), self.environment():
+        ), mock.patch.multiple(
+            host, LIB=lib, configured_port=mock.Mock(return_value=8443)
+        ), self.environment():
             with contextlib.redirect_stdout(io.StringIO()):
                 runtime.install("myproduct", args)
         return installs

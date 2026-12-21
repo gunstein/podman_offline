@@ -65,6 +65,7 @@ from host import (
     installed,
     newest_releases,
     package_key,
+    port_number,
     prepared_account,
     product_name,
     run,
@@ -213,13 +214,6 @@ def last_line(result):
 
 
 # Answers -----------------------------------------------------------------
-
-
-def port_number(value):
-    """argparse type: an unprivileged TCP port."""
-    if not value.isdigit() or not 1024 <= int(value) <= 65535:
-        raise ValueError(value)
-    return int(value)
 
 
 def answers(product, args):

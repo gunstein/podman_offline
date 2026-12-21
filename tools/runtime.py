@@ -332,13 +332,8 @@ def suggested_address():
 def gateway_answers(product, args, port):
     """Settings for the gateway's new config: asked, or from the options.
 
-    port is host.conf's, read before the first change (None when missing).
+    port is host.conf's, read before the first change.
     """
-    if port is None:
-        raise ToolError(
-            f"{host.host_conf(product)} is missing; the administrator runs "
-            f"sudo {product}-admin <delivery directory>"
-        )
     origin = args.public_origin or ask(
         "Public address (https://<host name>:<port>)",
         f"https://{socket.getfqdn()}:{port}",
@@ -565,8 +560,15 @@ def install(product, args):
                     + (f" {name}" if args.component else "")
                 )
     # host.conf is read now, before the first change, also when no new
-    # gateway config needs the port: a link or an invalid file stops here.
+    # gateway config needs the port: a missing, linked or invalid file
+    # stops here.
     port = host.configured_port(product)
+    if port is None:
+        raise ToolError(
+            f"{host.host_conf(product)} is missing; the administrator must run "
+            f"sudo {product}-admin <delivery directory> with the original HTTPS "
+            "port, then run this command again"
+        )
     deployed(first, "init-layout")
     done = []
 

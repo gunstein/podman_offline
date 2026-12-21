@@ -132,14 +132,17 @@ Later deliveries update the tools by themselves in step 3.
 sudo myproduct-admin /mnt
 ```
 
-The first time it asks two questions; later it asks nothing:
+The first time it asks two questions; later it asks nothing, because it
+reads them from the host (the port from `/etc/myproduct/host.conf`):
 
 ```text
 Runtime account (an existing login account without sudo): produser
 HTTPS port [8443]:
 ```
 
-Press Enter to accept a value in brackets. Run only one administrator command
+Press Enter to accept a value in brackets. If it asks for the port again on
+an installed host, `host.conf` is gone: answer with the original port, not
+the default, since a different port is not supported. Run only one administrator command
 at a time for this product. Installing large releases can take
 several minutes. **Expected:** lines starting with
 `[OK]`, among them `[OK] preflight`, `[OK] installed myproduct-...` for each
@@ -336,7 +339,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
-| `/etc/myproduct/host.conf must be a regular file ...`, `... has no HTTPS_PORT line`, `... is not valid UTF-8` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. Check `/etc/myproduct` and `host.conf`: the file normally holds the HTTPS port step 3 wrote, for example `HTTPS_PORT=8443`. Ask for help (see below) before changing anything. Once it is corrected, repeat step 3, then the runtime user repeats the command that stopped. |
+| `/etc/myproduct/host.conf must be a regular file ...`, `... has no HTTPS_PORT line`, `... must have an HTTPS_PORT from 1024 to 65535`, `... is not valid UTF-8` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. Check `/etc/myproduct` and `host.conf`: the file normally holds the HTTPS port step 3 wrote, for example `HTTPS_PORT=8443`. Ask for help (see below) before changing anything. Once it is corrected, repeat step 3, then the runtime user repeats the command that stopped. |
+| `/etc/myproduct/host.conf is missing; the administrator must run sudo myproduct-admin ... with the original HTTPS port` (step 7) | administrator, then runtime user | Nothing was changed. Repeat step 3; when it asks for the HTTPS port, give the port the installation used (the one in the public address), not the default. Then the runtime user runs the same command again. |
 | `... already exist with other content; nothing was copied` (step 4) | credential provider | Confirm which file is right. If the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`. |
 | `No <component>/credentials/ directory in /mnt` (step 4) | supplier | The medium has no credentials in the layout under "Before you begin". |
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
