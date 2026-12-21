@@ -326,9 +326,11 @@ def suggested_address():
     return match.group(1) if result.returncode == 0 and match else None
 
 
-def gateway_answers(product, args):
-    """Settings for the gateway's new config: asked, or from the options."""
-    port = host.configured_port(product)
+def gateway_answers(product, args, port):
+    """Settings for the gateway's new config: asked, or from the options.
+
+    port is host.conf's, read before the first change (None when missing).
+    """
     if port is None:
         raise ToolError(
             f"{host.host_conf(product)} is missing; the administrator runs "
@@ -559,6 +561,9 @@ def install(product, args):
                     f"Run {product} --environment {recorded[name]}"
                     + (f" {name}" if args.component else "")
                 )
+    # host.conf is read now, before the first change, also when no new
+    # gateway config needs the port: a link or an invalid file stops here.
+    port = host.configured_port(product)
     deployed(first, "init-layout")
     done = []
 
@@ -568,7 +573,7 @@ def install(product, args):
         if not config.exists():
             settings = []
             if "routes" in descriptor["accepts"]:
-                settings = gateway_answers(product, args)
+                settings = gateway_answers(product, args, port)
             command = ["init-config", component] + option
             for setting in settings:
                 command += ["--set", setting]

@@ -139,7 +139,8 @@ Runtime account (an existing login account without sudo): produser
 HTTPS port [8443]:
 ```
 
-Press Enter to accept a value in brackets. Installing large releases can take
+Press Enter to accept a value in brackets. Run only one administrator command
+at a time for this product. Installing large releases can take
 several minutes. **Expected:** lines starting with
 `[OK]`, among them `[OK] preflight`, `[OK] installed myproduct-...` for each
 new component and `[OK] produser can run ...`, and finally:
@@ -335,6 +336,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
+| `/etc/myproduct/host.conf must be a regular file`, `... has no HTTPS_PORT line` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. The file holds the port step 3 wrote (`HTTPS_PORT=8443`); it was changed by hand, or two administrator commands ran at once. Ask for help (see below) before changing it. |
 | `... already exist with other content; nothing was copied` (step 4) | credential provider | Confirm which file is right. If the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`. |
 | `No <component>/credentials/ directory in /mnt` (step 4) | supplier | The medium has no credentials in the layout under "Before you begin". |
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
