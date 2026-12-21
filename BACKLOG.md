@@ -56,7 +56,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 103. Make the build number optional for component builds
 
-Status: **implemented, awaiting review**. Requested by the product
+Status: **implemented and reviewed**. Requested by the product
 owner on 2026-12-21. No lab run planned (decision 7): the product tests
 establish that an omitted number gives the same release and content record
 as explicit build 1. The code map uses `main` at `1bfb02d`. The item 102
