@@ -565,9 +565,9 @@ def install(product, args):
     port = host.configured_port(product)
     if port is None:
         raise ToolError(
-            f"{host.host_conf(product)} is missing; the administrator must run "
+            f"{host.host_conf(product)} is missing. The administrator must run "
             f"sudo {product}-admin <delivery directory> with the original HTTPS "
-            "port, then run this command again"
+            "port. Then retry this command as the runtime user"
         )
     deployed(first, "init-layout")
     done = []

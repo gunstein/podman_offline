@@ -868,7 +868,12 @@ class AdminInstallTests(AdminFixture):
         conf = self.root / "etc/cedar/host.conf"
         conf.write_text("HTTPS_PORT=80\n")
         transactions = list(self.host.transactions)
-        self.assertEqual(self.admin(self.delivery), 1)
+        with mock.patch.multiple(
+            admin, preflight=mock.DEFAULT, install_packages=mock.DEFAULT
+        ) as later:
+            self.assertEqual(self.admin(self.delivery), 1)
+        later["preflight"].assert_not_called()
+        later["install_packages"].assert_not_called()
         self.assertIn(
             f"ERROR: {conf} must have an HTTPS_PORT from 1024 to 65535; the "
             "administrator must inspect and correct it, then run sudo cedar-admin "
