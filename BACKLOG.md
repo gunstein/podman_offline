@@ -58,7 +58,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 Status: **alternative D decided (product owner, 2026-12-21; see
 "Decisions"); independent review of the item incorporated the same day;
-questions 4–10 open; nothing implemented, no lab run**. Requested by the
+questions 4–10 decided the same day; nothing implemented, no lab run;
+next: the lab probe 106.0**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -185,7 +186,7 @@ environment file `<product> --environment prod1 <component>`). A delivered
 file that differs from the one in `state/` stops that command before
 anything is copied; the files in `state/` are never replaced silently, and
 the manual's stops table says how to resolve it. This item keeps that
-behaviour (question 10) and the manual must show it for a credential
+behaviour (decision 10) and the manual must show it for a credential
 delivery to an installed component.
 
 ### Security constraints that decide the design
@@ -234,7 +235,7 @@ setting in `/etc/dnf/dnf.conf`. Whether a host's RPM verification policy
 (for example `%_pkgverify_level`) still requires a signature is *to verify*
 (P-6). The product's preflight cannot guard the first tools installation,
 because it is part of the tools; what a host that requires signed local
-packages means for phase 1 is question 6.
+packages means for phase 1 is decided in decision 6.
 
 ### Alternatives
 
@@ -249,7 +250,7 @@ packages means for phase 1 is question 6.
 | Upgrade / interruption | delegated to dnf and the admin command | hard to repeat safely | as today | as today; `dnf install` of installed tools does nothing |
 | Phase 2 signing | conflicts with the decided bootstrap | the starter RPM must itself be verified first: same bootstrap | fits | fits; the phase 2 bootstrap replaces the one tools line |
 
-Delivery form (question 8):
+Delivery form (decision 8):
 
 - **A directory (recommended, *exists*):** RPMs, optional environment file
   and `<component>/credentials/` folders, on a medium (USB, DVD) or copied.
@@ -275,21 +276,49 @@ Delivery form (question 8):
 2. **Credentials in the main command.** The admin command hands over any
    `<component>/credentials/` in the directory; `--credentials` is removed;
    a credentials-only directory uses the same command (106.1). What else
-   that command does for a credentials-only directory is question 9.
+   that command does for a credentials-only directory is decision 9.
 3. **Order of work.** The lab probe 106.0 comes before the product changes
    of 106.1 and 106.2. It confirms the decided flow (P-3 to P-6) and records
    evidence for the rejected `install.sh` (P-1, P-2); a result that
    contradicts the decision goes back to the product owner.
 
-Questions 1–3 of the first version of this item are closed by these
-decisions.
+Questions 4–10 below were decided the same day by accepting the
+item's recommendations:
+
+4. **Versioned tools file name.** The tools RPM keeps its versioned name in
+   `dist/rpm/` and `dist/delivery/`; the manual's tools line keeps its glob.
+5. **Assembling a delivery** from independent builds stays a documented
+   supplier task: one directory with the builds' RPMs, the environment file,
+   the credential folders and exactly one tools RPM, the newest. No
+   build-side command now.
+6. **Hosts that require signed local packages:** the customer's requirement
+   is respected. The manual's prerequisites name that phase 1 RPMs are
+   unsigned and need the customer's acceptance on such a host; the product
+   does not try to detect or override it beyond today's documented
+   `--setopt`. P-6 records what actually happens.
+7. **Runtime user:** one command, `myproduct`, in the account's own login,
+   no automation (already decision 1).
+8. **Delivery form:** a directory, on a medium or copied; an ISO image only
+   as a transport form.
+9. **Credentials-only and empty directories:** a directory with
+   credentials and no product RPM only hands them over (no installation,
+   removal, host preparation or retirement; it needs a prepared host and an
+   installed release of each component addressed). A directory with
+   neither product RPMs nor credentials is refused. The transition from
+   older tools is documented, without compatibility code.
+10. **New credentials for an installed component:** today's behaviour stays;
+    the runtime user runs the named `myproduct <component>` command to take
+    them. Automatic reinstallation would be its own item.
+
+Questions 1–3 of the first version of this item are closed by decisions 1
+and 2.
 
 ### Decided flow and its details
 
 **106.1 Credentials in `sudo <product>-admin <directory>`** (*decided*;
 details *proposed* where marked)
 
-- RPM delivery, order (*proposed*): `answers`, `preflight`,
+- RPM delivery, order: `answers`, `preflight`,
   `install_packages`, `prepare_host`, `check_trust`, credential hand-over,
   `retire`, the "next" line, `PASS`. The releases must be installed before
   the credential folders are checked against them, and `incoming/` must
@@ -298,24 +327,23 @@ details *proposed* where marked)
 - The delivery is read once: the same scan finds the product RPMs and the
   credential folders. A delivery without credentials is normal. Reuse
   `read_credentials` and `WRITE_INCOMING` with their checks; only the
-  "no credentials" error goes (*proposed*).
-- Credentials-only directory, no product RPM (*proposed*, question 9):
+  "no credentials" error goes.
+- Credentials-only directory, no product RPM (decision 9):
   keep today's narrow effect. It needs a prepared host and an installed
   release of each component addressed; it hands over the credentials and
   does not install or remove RPMs, prepare the host again or retire. This
-  is decided from the directory's content, with no option or setting. The
-  difference from today: the `--credentials` path skipped `answers` and so
-  item 105's `host.conf` check; the narrow path keeps skipping them.
-- A directory with neither product RPMs nor credentials (*proposed*,
-  question 9): refused with one `ERROR:` naming the directory and the
-  expected layout. Today the admin command accepts it (nothing installed,
+  is decided from the directory's content, with no option or setting. Like
+  today's `--credentials`, it does not run `answers`, so item 105's
+  `host.conf` check is not part of it.
+- A directory with neither product RPMs nor credentials (decision 9):
+  refused with one `ERROR:` naming the directory and the expected layout. Today the admin command accepts it (nothing installed,
   host prepared again, retirement); the manual's "repeat step 3" for
   retirement is with the delivery mounted, so it still holds RPMs.
 - Messages: a successful hand-over still ends with
   `[OK] credentials are in /var/lib/<product>/incoming for <account>`; the
   runtime command's message for an interrupted copy no longer names
   `--credentials` (`tools/runtime.py`, text only).
-- Transition (*proposed*, documentation, no compatibility code): a server
+- Transition (decision 9; documentation, no compatibility code): a server
   whose tools predate this item ignores credentials in a credentials-only
   directory and can still report `PASS`. The supplier delivers the new
   tools (with any RPM delivery) before the first credentials-only delivery
@@ -334,9 +362,9 @@ details *proposed* where marked)
   and newer tools; an ordinary `dnf install` of the same version does not
   restore a missing file (item 91 covers the message).
 - The tools RPM keeps its versioned file name in `dist/rpm/` and
-  `dist/delivery/`, and the tools line its glob (question 4, recommended
-  no change). A supplier-assembled delivery holds exactly one tools RPM,
-  the newest (question 5).
+  `dist/delivery/`, and the tools line its glob (decision 4). A
+  supplier-assembled delivery holds exactly one tools RPM, the newest
+  (decision 5).
 
 **Runtime user** (*decided*: no automation). One command, `myproduct`, in
 the account's own login. Automating it from the admin command would need
@@ -363,7 +391,7 @@ setting, mode, file format or state record.
 | --- | --- | --- | --- |
 | 106.0 Lab probe (before any product change) | see "Lab probe" below; probe only, no product code | one lab session; a small probe script and fixtures under `acceptance/` | medium (baselines, ISO and test packages) |
 | 106.1 Credentials in the main command | `tools/admin.py` (`install`, the content check, the credentials-only path, the empty-directory refusal, removal of `--credentials` and its usage line); the message in `tools/runtime.py`; `tools/VERSION`; `tests/platform_tests/test_admin.py`, `tests/platform_tests/test_manual.py`; `docs/PRODUCTION-INSTALL.md` steps 3–4, everyday tasks and stops; `README.md` and `ARCHITECTURE.md` (`--credentials`); `acceptance/manual_run.py` and `acceptance/test_manual_run.py` (both scenarios below); `acceptance/README.md`; `acceptance/test_removed_concepts.py` (`--credentials` gone); review guide "Host preparation" contract | about 40–80 product lines, 120–250 test and harness lines | medium (order of stops, the two paths, the harness rework) |
-| 106.2 Manual for the tools line | `docs/PRODUCTION-INSTALL.md` (note, stop row, "Repair the tools"); `test_manual`; `manual_run.py` (`STEPS`); walkthrough counts in `acceptance/OPERATOR-REVIEW.md` | manual text, 20–60 test and harness lines | low |
+| 106.2 Manual for the tools line | `docs/PRODUCTION-INSTALL.md` (note, stop row, "Repair the tools"; the prerequisite that unsigned phase 1 RPMs need the customer's acceptance where local packages must be signed, decision 6; the supplier's delivery layout, decision 5); `test_manual`; `manual_run.py` (`STEPS`); walkthrough counts in `acceptance/OPERATOR-REVIEW.md` | manual text, 20–60 test and harness lines | low |
 | 106.3 Lab run | `--rpm-manual` on P1 and P2 with the item 104 strict umask, the delivery on a read-only `noexec` mount, and a real tools upgrade between two tools versions; the fixed matrix | lab | as item 104 |
 
 `docs/RPM-DELIVERY-PLAN.md` and `docs/INSTALL-SET-PLAN.md` are historical
@@ -376,9 +404,9 @@ plans; they get no change beyond what their existing status notes require.
 | 1 | New server, tools not installed, delivery on a read-only `noexec` mount | the manual's tools line, then `sudo myproduct-admin /mnt`, completes; a first attempt without tools stops with `command not found` and the manual's row resolves it; nothing executed from the medium | real lab |
 | 2 | First installation with credentials in the delivery | one admin command installs, prepares the host and puts the credentials in `incoming/`; `myproduct` then installs without a credential stop | product test and real lab |
 | 3 | RPM delivery without credentials | completes; no credential message, no error | product test |
-| 4 | Credentials-only directory on a prepared host (as decided in question 9) | credentials handed over; no RPM installed **or removed**, no host preparation, no retirement (if question 9 is decided so); identical repeat says `is already there` | product test and real lab |
+| 4 | Credentials-only directory on a prepared host | credentials handed over; no RPM installed **or removed**, no host preparation, no retirement; identical repeat says `is already there` | product test and real lab |
 | 5 | Credentials-only directory on an unprepared host, or for a component without an installed release | refused naming what is missing; nothing changed | product test |
-| 6 | A directory with neither product RPMs nor credentials, or only another product's files | refused with one `ERROR:` (question 9) | product test |
+| 6 | A directory with neither product RPMs nor credentials, or only another product's files | refused with one `ERROR:` | product test |
 | 7 | A delivered credential differs from one in `incoming/` | stops before copying, naming the file; installed packages stay; no retirement and no `PASS`; the repeat after the fix completes | product test |
 | 8 | A credential stop while an older release qualifies for retirement | nothing retired until the stop is resolved | product test |
 | 9 | Interruption at each stage (tools, releases, host preparation, credentials with several files, retirement) | a new process with the same command completes; files already in `incoming/` intact | product tests; real lab (interruption step) |
@@ -425,7 +453,7 @@ reported apart from any denial in the supported path.
 | P-4 `sudo myproduct-admin /mnt` | no tools (run before any tools installation) | the exact message the operator sees, for the note and the stops table |
 | P-3 the tools line | no tools; the same version; an older one; a newer one installed | installs, upgrades, or reports nothing to do; exit status and message for each |
 | P-5 `sudo myproduct-admin /mnt` from the ISO mount after the tools line | tools installed, a valid runtime account, `subj_cache_size` and the documented OS prerequisites | completes on P1 and P2 without denials |
-| P-6 the tools line with `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf`, with and without the line's `--setopt` | no tools | what the setopt overrides, whether the RPM verification policy still refuses an unsigned package, what the operator sees (question 6) |
+| P-6 the tools line with `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf`, with and without the line's `--setopt` | no tools | what the setopt overrides, whether the RPM verification policy still refuses an unsigned package, what the operator sees (decision 6) |
 
 P-1 and P-2 record evidence for the rejected `install.sh`; P-3 to P-6
 confirm the decided flow. The probe is not verification of 106.1 or 106.2
@@ -472,42 +500,8 @@ deciding from the delivery's content which existing steps run.
 
 ### Open questions for the product owner
 
-Questions 1–3 are closed by decisions 1 and 2.
-
-4. **Tools RPM file name in the delivery:** keep the versioned name and the
-   glob (recommended: the fixed name saves two characters and a glob, but
-   hides the version the repair table compares, lets an older tools RPM
-   overwrite a newer one when deliveries are assembled, and breaks
-   acceptance checks that expect versioned names), or a fixed
-   `<product>-tools.rpm`?
-5. **Assembling a delivery from independent builds (M4):** a documented
-   supplier task (copy the RPMs of the builds, the environment file and the
-   credential folders into one directory with exactly one, the newest,
-   tools RPM; the admin command already takes the newest of each component
-   and refuses inconsistent builds), or a build-side command? Recommended:
-   a documented task now, a command only when a supplier needs it.
-6. **Hosts that require signed local packages:** phase 1 sets
-   `localpkg_gpgcheck=0`. On a host whose policy requires signatures for
-   local packages, should the installation require the customer's explicit
-   acceptance of unsigned phase 1 RPMs before installing (the product's
-   preflight cannot guard the first tools installation), or is the
-   documented phase 1 exception enough? Recommended: respect the customer's
-   requirement; the manual's prerequisites name it, and P-6 shows what
-   actually happens.
-7. **Runtime user:** decided by decision 1 (one command in the account's own
-   login, no automation); listed only so nothing else is expected here.
-8. **Delivery form:** a directory (on a medium or copied), with an ISO image
-   only as a transport form? Recommended: yes.
-9. **Credentials-only and empty directories:** when a directory holds only
-   certificates, keys or passwords, does the command hand them over only
-   (no host preparation, no installation and no retirement; recommended),
-   or run the whole installation flow? And is a directory with neither
-   product RPMs nor credentials refused (recommended)?
-10. **New credentials for an installed component:** keep today's behaviour,
-    where the runtime user runs the named component command
-    (`myproduct <component>`) to take them (recommended), or should plain
-    `myproduct` reinstall such a component automatically? The latter
-    changes `runtime.py` and would be its own item.
+None. Questions 1–10 are closed by decisions 1–10 above. A lab result that
+contradicts a decision goes back to the product owner (decision 3).
 
 ### Out of scope
 
