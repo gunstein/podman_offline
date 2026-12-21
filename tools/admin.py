@@ -80,7 +80,7 @@ JOURNAL = Path("/var/log/journal")
 RUN = Path("/run")
 OS_RELEASE = Path("/etc/os-release")
 FAPOLICYD_CONF = Path("/etc/fapolicyd/fapolicyd.conf")
-ROOT_UID = 0  # the owner of /etc/<product>
+ROOT_UID = 0  # the owner of /etc/<product> and /run/<product>
 
 DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
@@ -578,26 +578,29 @@ def prepare_host(product, account, port):
         )
     # The one source of the port for the runtime command; public, root-owned.
     directory = host.ETC / product
-    public_directory(product, directory)
-    partial = directory / "host.conf.partial"
-    partial.write_text(
+    root_directory(product, directory, 0o755)
+    publish(
+        product,
+        host_conf(product),
         f"# Written by {product}-admin: the HTTPS port opened in the firewall.\n"
-        f"HTTPS_PORT={port}\n"
+        f"HTTPS_PORT={port}\n",
+        0o644,
     )
-    partial.chmod(0o644)
-    os.replace(str(partial), str(host_conf(product)))
 
 
-def public_directory(product, directory):
-    """Create or repair a root-owned directory that every account may read.
+def root_directory(product, directory, mode):
+    """Create or repair a root-owned directory with mode.
 
-    The mode is set explicitly, also on an existing directory: mkdir's mode
-    is reduced by the umask, and sudo keeps a stricter one of the
-    administrator (077 makes the directory root-only, so the runtime
-    account could not read host.conf).
+    0755 for /etc/<product>, which the runtime account reads; 0700 for
+    /run/<product>, which only root uses. The mode is set explicitly, also
+    on an existing directory: mkdir's mode is reduced by the umask, and
+    sudo keeps a stricter one of the administrator (077 would make
+    /etc/<product> root-only, so the runtime account could not read
+    host.conf). A link, a non-directory or another owner is refused
+    before anything changes there.
     """
     try:
-        directory.mkdir(mode=0o755)
+        directory.mkdir(mode=mode)
     except FileExistsError:
         pass
     info = directory.lstat()
@@ -606,7 +609,38 @@ def public_directory(product, directory):
             f"{directory} must be a directory owned by root; inspect it, "
             f"then run sudo {product}-admin again"
         )
-    directory.chmod(0o755)
+    directory.chmod(mode)
+
+
+def publish(product, path, text, mode):
+    """Replace path with text in one rename, never writing through an existing object.
+
+    The text is written to <path>.partial first. One left by an interrupted
+    run is removed, whether a file, a symbolic link or a hard link
+    (removing a name never follows it); a directory there stops the
+    command and is left as it is. The new file is created exclusively
+    (O_EXCL also refuses a symbolic link at the name), so nothing that
+    already exists is opened, and it gets its mode explicitly (the umask
+    must not reduce it). Two runs at the same time never write through a
+    link either; one of them may stop with an error, and a repeat
+    completes.
+    """
+    partial = path.with_name(path.name + ".partial")
+    try:
+        if stat.S_ISDIR(partial.lstat().st_mode):
+            raise ToolError(
+                f"{partial} is a directory; inspect it, then run sudo {product}-admin again"
+            )
+        partial.unlink()
+    except FileNotFoundError:
+        pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
+    with os.fdopen(os.open(str(partial), flags, mode), "w", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), mode)
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(str(partial), str(path))
 
 
 def check_trust(product, account, packages):
@@ -757,12 +791,10 @@ def remove(product, package):
         ["rpm", "-q", "--queryformat", "%{NAME}-%{VERSION}-%{RELEASE}", package.name]
     ).stdout.strip()
     record = RUN / product / "erase-authorization"
-    record.parent.mkdir(mode=0o700, exist_ok=True)
-    partial = record.with_name(record.name + ".partial")
+    root_directory(product, record.parent, 0o700)
     # Field 22 of /proc/<pid>/stat, the start time: a reused PID differs.
     started = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
-    partial.write_text(f"{identity} {os.getpid()} {started}\n")
-    os.replace(str(partial), str(record))
+    publish(product, record, f"{identity} {os.getpid()} {started}\n", 0o600)
     try:
         result = run(DNF + ["remove", package.name], check=False)
     finally:

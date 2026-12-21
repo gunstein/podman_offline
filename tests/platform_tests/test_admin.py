@@ -272,6 +272,106 @@ class HostPreparationTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode), 0o700)
         self.assertEqual(list(self.directory.iterdir()), [])
 
+    def plant_other(self):
+        """A file of someone else's that a planted link points to."""
+        other = self.directory.parent / "other"
+        other.write_text("keep\n")
+        other.chmod(0o600)
+        return other
+
+    def assert_other_unchanged(self, other):
+        self.assertEqual(other.read_text(), "keep\n")
+        self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
+
+    def test_a_stale_temporary_name_is_removed_without_touching_its_target(self):
+        """Never write through a symbolic or hard link left at host.conf.partial."""
+        partial = self.directory / "host.conf.partial"
+        for kind in ("symbolic link", "hard link", "file"):
+            with self.subTest(kind=kind):
+                self.directory.mkdir()
+                other = self.plant_other()
+                if kind == "symbolic link":
+                    partial.symlink_to(other)
+                elif kind == "hard link":
+                    os.link(str(other), str(partial))
+                else:
+                    partial.write_text("HTTPS_PORT=1\n")
+                self.prepare()
+                self.assert_public_host_conf()
+                conf = self.directory / "host.conf"
+                self.assertTrue(stat.S_ISREG(conf.lstat().st_mode))
+                self.assertEqual(conf.stat().st_nlink, 1)
+                self.assertFalse(partial.exists() or partial.is_symlink())
+                self.assert_other_unchanged(other)
+                shutil.rmtree(str(self.directory))
+                other.unlink()
+
+    def test_a_directory_at_the_temporary_name_stops_the_command(self):
+        partial = self.directory / "host.conf.partial"
+        (partial / "inside").mkdir(parents=True)
+        with self.assertRaises(admin.ToolError) as error:
+            self.prepare()
+        self.assertEqual(
+            str(error.exception),
+            f"{partial} is a directory; inspect it, then run sudo cedar-admin again",
+        )
+        self.assertEqual([p.name for p in partial.iterdir()], ["inside"])
+        self.assertFalse((self.directory / "host.conf").exists())
+
+    def test_a_linked_host_conf_is_replaced_not_followed(self):
+        self.directory.mkdir()
+        other = self.plant_other()
+        (self.directory / "host.conf").symlink_to(other)
+        self.prepare()
+        self.assert_public_host_conf()
+        self.assertFalse((self.directory / "host.conf").is_symlink())
+        self.assert_other_unchanged(other)
+
+    def test_a_link_planted_while_the_file_is_created_is_never_opened(self):
+        """Exclusive creation: another run's object at the name is refused."""
+        self.directory.mkdir()
+        other = self.plant_other()
+        partial = self.directory / "host.conf.partial"
+        real_open = os.open
+
+        def planted_first(path, flags, mode=0o777, **kwargs):
+            if path == str(partial):
+                partial.symlink_to(other)
+            return real_open(path, flags, mode, **kwargs)
+
+        with mock.patch.object(admin.os, "open", planted_first):
+            with self.assertRaises(FileExistsError):
+                self.prepare()
+        self.assert_other_unchanged(other)
+        self.assertFalse((self.directory / "host.conf").exists())
+        # The next run removes the link and completes.
+        self.prepare()
+        self.assert_public_host_conf()
+        self.assert_other_unchanged(other)
+
+    def test_an_interrupted_write_keeps_the_published_file_and_a_repeat_completes(self):
+        self.prepare()
+        conf = self.directory / "host.conf"
+        published = conf.read_text()
+        with mock.patch.object(admin.os, "replace", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                admin.prepare_host("cedar", ACCOUNT, 9443)
+        self.assertEqual(conf.read_text(), published)
+        self.assertIn(
+            "HTTPS_PORT=9443", (self.directory / "host.conf.partial").read_text()
+        )
+        self.prepare()
+        self.assertEqual(conf.read_text(), published)
+        self.assertFalse((self.directory / "host.conf.partial").exists())
+
+    def test_the_mode_is_given_explicitly(self):
+        self.addCleanup(os.umask, os.umask(0))
+        self.directory.mkdir()
+        admin.publish("cedar", self.directory / "record", "text\n", 0o600)
+        self.assertEqual(
+            stat.S_IMODE((self.directory / "record").stat().st_mode), 0o600
+        )
+
 
 @unittest.skipUnless(shutil.which("rpmbuild"), "rpmbuild is not installed")
 class AdminFixture(ProductFixture):
@@ -768,6 +868,72 @@ class AdminRetirementTests(AdminFixture):
                     self.stderr.getvalue(),
                 )
                 self.assertEqual(self.removals(), [])
+
+    def retire_older(self, expect=0):
+        """Install 1.3.0, then the run whose retirement removes 1.2.3."""
+        self.host.status = report("1.2.3")
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.host.status = report("1.3.0")
+        self.assertEqual(self.admin(self.delivery), expect, self.stderr.getvalue())
+
+    def test_a_stale_authorization_name_is_removed_without_touching_its_target(self):
+        """The authorization is written as host.conf is: never through a link."""
+        partial = self.record.with_name("erase-authorization.partial")
+        other = self.root / "other"
+        other.write_text("keep\n")
+        other.chmod(0o600)
+        partial.parent.mkdir(mode=0o700)
+        self.host.status = report("1.2.3")
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.host.status = report("1.3.0")
+        for kind in ("symbolic link", "hard link", "file"):
+            with self.subTest(kind=kind):
+                # 1.2.3 installed again: each run retires it once more.
+                self.host.install(self.release_rpm)
+                self.host.transactions.clear()
+                if kind == "symbolic link":
+                    partial.symlink_to(other)
+                elif kind == "hard link":
+                    os.link(str(other), str(partial))
+                else:
+                    partial.write_text("cedar-worker-1.2.3-1 1 1\n")
+                self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+                self.assertEqual(self.removals(), [["cedar-worker-1.2.3-1"]])
+                self.assertFalse(partial.exists() or partial.is_symlink())
+                self.assertFalse(self.record.exists())
+                self.assertEqual(other.read_text(), "keep\n")
+                self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o600)
+
+    def test_a_directory_at_the_authorization_name_stops_the_retirement(self):
+        partial = self.record.with_name("erase-authorization.partial")
+        (partial / "inside").mkdir(parents=True)
+        self.retire_older(expect=1)
+        self.assertIn(
+            f"ERROR: {partial} is a directory; inspect it, then run sudo cedar-admin again",
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(self.removals(), [])
+        self.assertEqual([p.name for p in partial.iterdir()], ["inside"])
+
+    def test_the_authorization_directory_is_root_only(self):
+        directory = self.record.parent
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        directory.symlink_to(elsewhere)
+        self.retire_older(expect=1)
+        self.assertIn(
+            f"ERROR: {directory} must be a directory owned by root; inspect it",
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(self.removals(), [])
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        directory.unlink()
+        # An existing directory with another mode is made root-only again.
+        directory.mkdir(mode=0o755)
+        directory.chmod(0o755)
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.assertEqual(self.removals(), [["cedar-worker-1.2.3-1"]])
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
 
     def test_the_newest_release_is_never_removed(self):
         # The account's own state claims a version newer than any release.
