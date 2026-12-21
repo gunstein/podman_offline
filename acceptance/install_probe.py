@@ -1,0 +1,368 @@
+"""Lab probe: start the installation from a mounted delivery medium.
+
+A focused scenario (--install-probe, with --strict-fapolicyd for P2) that
+answers, with recorded evidence, how the administrator's first commands
+behave when the delivery is a read-only ISO image mounted with noexec,
+nosuid and nodev, under SELinux Enforcing, fapolicyd P1 or P2 and a strict
+umask (077). It changes no product code and is not verification of a
+product change.
+
+Cases (step names carry the IDs):
+
+- P-4 `sudo <product>-admin <medium>` before the tools are installed: the
+  message the operator sees.
+- P-1 `sudo <medium>/install.sh` and P-2 `sudo sh <medium>/install.sh`: a
+  delivered script, which the product does not use; recorded only.
+- P-3 the manual's tools line with no tools, the same, a newer and an older
+  version installed.
+- P-5 `sudo <product>-admin <medium> --user ... --port ...` after the tools
+  line.
+- P-6 after a reset to the snapshot: the tools line with
+  localpkg_gpgcheck=1 in /etc/dnf/dnf.conf, without and with the line's
+  --setopt; recorded only.
+
+Recorded cases never fail on their result; they fail only when the probe
+itself cannot record (wrong umask, a failed audit lookup) or when they
+change the state the next case starts from. The supported path (P-3, P-5)
+must succeed without any FANOTIFY or AVC event. Each case's exit status,
+event count and tools version before and after go into the report's
+metadata (install_probe_cases).
+"""
+
+import re
+import shlex
+
+import manual_run
+
+MEDIUM = "/mnt/probe"
+# The probe's own script on the medium: it prints who ran it and changes
+# nothing, so the cases after it start from the same state.
+INSTALL_SH = """#!/bin/sh
+echo "install.sh ran as $(id -un)"
+rpm -q {product}-tools || true
+"""
+RESULT = re.compile(
+    r"(?m)^PROBE case=(?P<case>\S+) exit=(?P<exit>\d+) denials=(?P<denials>\d+) "
+    r"before=(?P<before>\S+) after=(?P<after>\S+) verify=(?P<verify>\S+)$"
+)
+
+
+def tools_versions(current):
+    """(older, newer) tools fixture versions around tools/VERSION."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current)
+    if not match or int(match[3]) == 0:
+        raise ValueError(f"tools/VERSION {current!r} must be X.Y.Z with Z > 0")
+    major, minor, patch = match[1], match[2], int(match[3])
+    return f"{major}.{minor}.{patch - 1}", f"{major}.{minor}.{patch + 1}"
+
+
+def tools_line(product, gpgcheck_option=True):
+    """The manual's tools line for the medium, with -y instead of the typed y.
+
+    Without gpgcheck_option the line's --setopt=localpkg_gpgcheck=0 is
+    removed, so dnf follows /etc/dnf/dnf.conf (P-6).
+    """
+    values = {"delivery": MEDIUM, "account": "", "host": "", "ip": "", "port": ""}
+    line = manual_run.command("tools", dict(values, product=product))
+    if not line.startswith("sudo dnf "):
+        raise ValueError("The manual's tools line no longer starts with sudo dnf")
+    line = "sudo -n dnf -y " + line[len("sudo dnf ") :]
+    if not gpgcheck_option:
+        option = " --setopt=localpkg_gpgcheck=0"
+        if option not in line:
+            raise ValueError("The manual's tools line has no " + option.strip())
+        line = line.replace(option, "")
+    return line
+
+
+def case_script(case, command, product):
+    """Run one case on PROD as the administrator and print its PROBE line.
+
+    The command's output and the audit events are indented, so the
+    harness's own Error:/FAIL: detection never matches them. The harness
+    runs scripts with bash -e; errexit is turned off so a failing command
+    is recorded instead of ending the script.
+    """
+    tools = shlex.quote(product + "-tools")
+    return f"""set +e -u
+case_id={shlex.quote(case)}
+login=$(umask)
+elevated=$(sudo -n sh -c umask)
+echo "umask: login $login sudo $elevated"
+[[ $login == 0077 && $elevated == 0077 ]] || {{ echo "FAIL: umask is not 0077"; exit 4; }}
+installed() {{
+    if rpm -q --quiet {tools}; then rpm -q --queryformat '%{{VERSION}}' {tools}; else echo none; fi
+}}
+before=$(installed)
+sleep 1
+start=$(date +%s)
+output=$(cd / && {{ {command}; }} 2>&1)
+status=$?
+sleep 2
+printf '$ %s\\n' {shlex.quote(command)}
+printf '%s\\n' "$output" | sed 's/^/| /'
+events=$(LC_ALL=C sudo -n ausearch --input-logs -m FANOTIFY,AVC,USER_AVC \\
+    -ts "$(LC_ALL=C date -d "@$start" +%x)" "$(date -d "@$start" +%H:%M:%S)" -i 2>&1)
+lookup=$?
+if [[ $lookup == 1 && $events == '<no matches>' ]]; then
+    denials=0
+elif [[ $lookup == 0 ]]; then
+    printf '%s\\n' "$events" | sed 's/^/> /'
+    denials=$(grep -c -E '^type=(FANOTIFY|AVC|USER_AVC) ' <<< "$events")
+else
+    printf '%s\\n' "$events" | sed 's/^/> /'
+    echo "FAIL: ausearch exited $lookup"
+    exit 4
+fi
+after=$(installed)
+verify=none
+if [[ $after != none ]]; then
+    if rpm -V {tools} >/dev/null 2>&1; then verify=ok; else verify=changed; fi
+fi
+echo "PROBE case=$case_id exit=$status denials=$denials before=$before after=$after verify=$verify"
+"""
+
+
+def parse(output, case):
+    """The one PROBE line of a case's output, as a dict."""
+    found = [m.groupdict() for m in RESULT.finditer(output)]
+    if len(found) != 1 or found[0]["case"] != case:
+        raise RuntimeError(f"{case}: expected exactly one PROBE line for this case")
+    result = found[0]
+    for key in ("exit", "denials"):
+        result[key] = int(result[key])
+    printed = [line[2:] for line in output.splitlines() if line.startswith("| ")]
+    # The first and last lines carry the message an operator reads.
+    result["message"] = printed[:3] + printed[3:][-3:]
+    return result
+
+
+def check(result, status=None, before=None, after=None, denials=None):
+    """Fail the step when a stated expectation is not met."""
+    for key, expected in (
+        ("exit", status),
+        ("before", before),
+        ("after", after),
+        ("denials", denials),
+    ):
+        if expected is not None and result[key] != expected:
+            raise RuntimeError(
+                f"{result['case']}: {key} is {result[key]}, expected {expected}"
+            )
+    if result["after"] != "none" and result["verify"] != "ok":
+        raise RuntimeError(f"{result['case']}: rpm -V reports changed tools files")
+
+
+def dev_fixtures_script(base, product, older, newer):
+    """Two tools RPMs that differ from the delivered one only in tools/VERSION."""
+    return f"""set -euo pipefail
+base={shlex.quote(base)}
+mkdir -p "$base/probe/fixtures"
+for version in {older} {newer}; do
+    tree="$base/probe/tools-$version"
+    rm -rf "$tree"
+    git clone -q "$base/src" "$tree"
+    printf '%s\\n' "$version" > "$tree/tools/VERSION"
+    (cd "$tree" && ./build-bundle.sh --tools)
+    cp "$tree/dist/delivery/{product}-tools-$version-1.noarch.rpm" "$base/probe/fixtures/"
+done
+ls -l "$base/probe/fixtures"
+"""
+
+
+def dev_iso_script(base, product):
+    """The delivery (dist/delivery/ and install.sh) as an ISO image with Rock Ridge."""
+    install = INSTALL_SH.format(product=product)
+    return f"""set -euo pipefail
+base={shlex.quote(base)}
+root="$base/probe/iso-root"
+rm -rf "$root" "$base/probe/delivery.iso"
+mkdir -p "$root"
+cp "$base"/src/dist/delivery/*.rpm "$root/"
+cat > "$root/install.sh" <<'INSTALL_SH'
+{install}INSTALL_SH
+chmod 0755 "$root/install.sh"
+if command -v xorriso >/dev/null; then
+    maker=(xorriso -as mkisofs)
+elif command -v genisoimage >/dev/null; then
+    maker=(genisoimage)
+else
+    echo "FAIL: DEV needs xorriso or genisoimage to write the ISO image; add one to the DEV snapshot"
+    exit 1
+fi
+# -R: Rock Ridge with the files' own names, case and modes.
+"${{maker[@]}}" -quiet -R -J -V PROBE -o "$base/probe/delivery.iso" "$root"
+(cd "$root" && ls -l)
+sha256sum "$base/probe/delivery.iso"
+"""
+
+
+def prod_mount_script(base, names):
+    """Mount the image read-only with noexec, nosuid and nodev; check it is the delivery."""
+    expected = " ".join(sorted(names))
+    return f"""set -euo pipefail
+sudo -n mkdir -p {MEDIUM}
+if ! mountpoint -q {MEDIUM}; then
+    sudo -n mount -o loop,ro,noexec,nosuid,nodev -t iso9660 \\
+        {shlex.quote(base)}/probe/delivery.iso {MEDIUM}
+fi
+read -r fstype options < <(findmnt -n -o FSTYPE,OPTIONS {MEDIUM})
+echo "mount: $fstype $options"
+[[ $fstype == iso9660 ]] || {{ echo "FAIL: {MEDIUM} is $fstype, not iso9660"; exit 1; }}
+for option in ro noexec nosuid nodev; do
+    [[ ,$options, == *,$option,* ]] || {{ echo "FAIL: {MEDIUM} lacks $option"; exit 1; }}
+done
+found=$(cd {MEDIUM} && ls | LC_ALL=C sort | tr '\\n' ' ')
+[[ $found == {shlex.quote(expected + " ")} ]] \\
+    || {{ echo "FAIL: {MEDIUM} holds $found"; exit 1; }}
+[[ $(stat -c %a {MEDIUM}/install.sh) == 755 ]] \\
+    || {{ echo "FAIL: install.sh lost its mode 0755 in the image"; exit 1; }}
+ls -lZ {MEDIUM}
+ls -dZ {MEDIUM}
+"""
+
+
+FACTS = """set -euo pipefail
+echo "selinux: $(getenforce)"
+[[ $(getenforce) == Enforcing ]] || { echo "FAIL: SELinux is not Enforcing"; exit 1; }
+sudo -n systemctl is-active fapolicyd
+sudo -n grep -E '^[[:space:]]*(trust|integrity|permissive|watch_fs)[[:space:]]*=' \\
+    /etc/fapolicyd/fapolicyd.conf
+sudo -n fapolicyd-cli --list </dev/null
+echo "rpm _pkgverify_level: $(rpm --eval '%{_pkgverify_level}')"
+sudo -n python3 -I -c 'import dnf
+base = dnf.Base()
+base.conf.read()
+print("dnf localpkg_gpgcheck:", base.conf.localpkg_gpgcheck)
+print("dnf gpgcheck:", base.conf.gpgcheck)'
+"""
+
+# Hardened profiles set this in dnf.conf; P-6 shows what the tools line does then.
+GPGCHECK_ON = """set -euo pipefail
+if sudo -n grep -q '^localpkg_gpgcheck' /etc/dnf/dnf.conf; then
+    sudo -n sed -i 's/^localpkg_gpgcheck.*/localpkg_gpgcheck=1/' /etc/dnf/dnf.conf
+else
+    sudo -n sed -i '/^\\[main\\]/a localpkg_gpgcheck=1' /etc/dnf/dnf.conf
+fi
+sudo -n grep -n '^localpkg_gpgcheck=1$' /etc/dnf/dnf.conf
+"""
+
+
+def execute(run, scp, strict=False):
+    """The --install-probe scenario on fapolicyd P1 or, strict, P2.
+
+    scp is the harness's scp command with its options.
+    """
+    product = run.product
+    base = "podman-offline-acceptance/" + run.id
+    home_base = "$HOME/" + base
+    current = (manual_run.ROOT / "tools/VERSION").read_text().strip()
+    older, newer = tools_versions(current)
+    account = product[:27] + "-ops"  # as remote.sh
+    cases = run.meta.setdefault("install_probe_cases", {})
+    run.meta.update(
+        install_probe=True, strict_fapolicyd=strict, strict_umask="0077",
+        tools_versions={"older": older, "current": current, "newer": newer},
+    )  # fmt: skip
+    files = []  # the RPMs on the image, from DEV
+    fixtures = [f"{product}-tools-{v}-1.noarch.rpm" for v in (older, newer)]
+    transferred = ["delivery.iso"] + ["fixtures/" + name for name in fixtures]
+
+    def case(name, command, **expected):
+        """Run one case; record it; check what the step requires."""
+
+        def action():
+            output = run.ssh("PROD", case_script(name, command, product))
+            result = parse(output, name)
+            cases[name] = result
+            run.write(f"result={result}\n")
+            check(result, **expected)
+
+        run.step(name, action)
+
+    def transfer():
+        """DEV to PROD through the controller; the controller keeps a copy."""
+        run.ssh("PROD", f"mkdir -p {home_base}/probe/fixtures")
+        for name in transferred:
+            local = run.folder / name.replace("/", "-")
+            if not local.exists():
+                run.command(scp + [f"{run.host('DEV')}:{base}/probe/{name}", local])
+            run.command(scp + [local, f"{run.host('PROD')}:{base}/probe/{name}"])
+
+    def iso():
+        output = run.ssh("DEV", dev_iso_script(home_base, product))
+        names = sorted(n for n in output.split() if n.endswith(".noarch.rpm"))
+        tools = [n for n in names if n.startswith(product + "-tools-")]
+        if tools != [f"{product}-tools-{current}-1.noarch.rpm"] or len(names) < 2:
+            raise RuntimeError("Unexpected delivery on the image: " + repr(names))
+        files[:] = names
+
+    def prepare_prod(prefix):
+        # Lab infrastructure, as in --rpm-manual: strict umask, then P2
+        # before anything of the product is installed.
+        run.step(
+            prefix + "-strict-umask", lambda: run.guest("PROD", "rpm-strict-umask")
+        )
+        if strict:
+            policy = (manual_run.ROOT / "acceptance/fapolicyd-strict.sh").read_text()
+            run.step(prefix + "-fapolicyd-p2", lambda: run.command(
+                ["ssh"] + manual_run.SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"],
+                policy))  # fmt: skip
+        run.step(prefix + "-transfer", transfer)
+        run.step(prefix + "-mount", lambda: run.ssh(
+            "PROD", prod_mount_script(home_base, files + ["install.sh"])))  # fmt: skip
+        run.step(prefix + "-facts", lambda: run.ssh("PROD", FACTS))
+
+    admin = f"sudo -n {product}-admin {MEDIUM}"
+    setup = "sudo -n dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 -y"
+    fixture = f"{home_base}/probe/fixtures/{product}-tools-"
+
+    for action in ("build-images", "pull-images"):
+        run.step("03-" + action, lambda a=action: run.guest("DEV", a))
+    run.step("04-bundle", lambda: run.guest("DEV", "bundle"))
+    run.step("04-rpms", lambda: run.guest("DEV", "rpms"))
+    run.step("04-tools-fixtures", lambda: run.ssh(
+        "DEV", dev_fixtures_script(home_base, product, older, newer)))  # fmt: skip
+    run.step("04-iso", iso)
+    prepare_prod("05")
+    # No tools installed: the operator's first attempt and the rejected script.
+    case("06-p4-admin-without-tools", admin, before="none", after="none")
+    case("06-p1-direct-script", f"sudo -n {MEDIUM}/install.sh", after="none")
+    case("06-p2-sh-script", f"sudo -n sh {MEDIUM}/install.sh", after="none")
+    # The supported path: the manual's tools line in every installed state.
+    line = tools_line(product)
+    case("07-p3-none", line, status=0, before="none", after=current, denials=0)
+    case("07-p3-same", line, status=0, before=current, after=current, denials=0)
+    case("07-p3-setup-newer", f"{setup} install {fixture}{newer}-1.noarch.rpm",
+         status=0, after=newer)  # fmt: skip
+    case("07-p3-newer-installed", line, before=newer, denials=0)
+    case("07-p3-setup-older", f"{setup} downgrade {fixture}{older}-1.noarch.rpm",
+         status=0, after=older)  # fmt: skip
+    case(
+        "07-p3-older-installed", line, status=0, before=older, after=current, denials=0
+    )
+    run.step("08-account", lambda: run.guest("PROD", "admin-baseline"))
+    case(
+        "08-p5-admin",
+        f"{admin} --user {account} --port {run.cfg['HTTPS_PORT']}",
+        status=0, after=current, denials=0,
+    )  # fmt: skip
+    run.step("08-p5-passed", lambda: require_line(
+        cases["08-p5-admin"], f"PASS: {product}-admin completed"))  # fmt: skip
+    # P-6 needs a host without tools again.
+    run.step("09-reset-prod", lambda: run.reset("PROD"))
+    run.step("09-isolate-prod", lambda: run.guest("PROD", "isolate"))
+    prepare_prod("09")
+    run.step("10-gpgcheck-on", lambda: run.ssh("PROD", GPGCHECK_ON))
+    run.step("10-facts", lambda: run.ssh("PROD", FACTS))
+    case("10-p6-without-setopt", tools_line(product, gpgcheck_option=False),
+         before="none")  # fmt: skip
+    case("10-p6-with-setopt", line)
+    for name in transferred:
+        (run.folder / name.replace("/", "-")).unlink(missing_ok=True)
+    run.finished = True
+
+
+def require_line(result, text):
+    if text not in result["message"]:
+        raise RuntimeError(f"{result['case']}: no line {text!r}")
