@@ -9,6 +9,7 @@ stored twice.
 import os
 import pwd
 import re
+import stat
 import subprocess
 import sys
 from collections import namedtuple
@@ -115,10 +116,21 @@ def host_conf(product):
 
 
 def configured_port(product):
-    """The HTTPS port from host.conf, or None before the first preparation."""
+    """The HTTPS port from host.conf, or None before the first preparation.
+
+    A link or any other non-regular file there is refused, not followed:
+    the port must come from the file the administrator command wrote.
+    """
     path = host_conf(product)
-    if not path.exists():
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
         return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ToolError(
+            f"{path} must be a regular file, not a link; the administrator "
+            f"inspects it, then runs sudo {product}-admin again"
+        )
     match = re.search(r"^HTTPS_PORT=([0-9]+)$", path.read_text(), re.MULTILINE)
     if not match:
         raise ToolError(f"{path} has no HTTPS_PORT line; inspect it")
