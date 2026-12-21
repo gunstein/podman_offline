@@ -80,7 +80,6 @@ JOURNAL = Path("/var/log/journal")
 RUN = Path("/run")
 OS_RELEASE = Path("/etc/os-release")
 FAPOLICYD_CONF = Path("/etc/fapolicyd/fapolicyd.conf")
-ROOT_UID = 0  # the owner of /etc/<product> and /run/<product>
 
 DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
@@ -604,7 +603,7 @@ def root_directory(product, directory, mode):
     except FileExistsError:
         pass
     info = directory.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != ROOT_UID:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != host.ROOT_UID:
         raise ToolError(
             f"{directory} must be a directory owned by root; inspect it, "
             f"then run sudo {product}-admin again"
@@ -621,11 +620,12 @@ def publish(product, path, text, mode):
     command and is left as it is. The new file is created exclusively
     (O_EXCL also refuses a symbolic link at the name), so nothing that
     already exists is opened, and it gets its mode explicitly (the umask
-    must not reduce it). The complete, atomic replacement assumes one
+    must not reduce it). The complete, atomic replacement requires one
     admin command at a time, as the manual has it; there is no lock. Two
     runs at the same time still never write through a link, but one can
-    rename the other's unfinished file into place; a repeat writes it
-    again.
+    publish the other's unfinished file. If that leaves an invalid
+    host.conf, the administrator inspects and corrects it before running
+    the command again.
     """
     partial = path.with_name(path.name + ".partial")
     try:

@@ -204,12 +204,13 @@ class HostPreparationTests(unittest.TestCase):
         self.directory = root / "cedar"
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
-        stack.enter_context(mock.patch.multiple(host, ETC=root, TOOLS=root))
+        stack.enter_context(
+            mock.patch.multiple(host, ETC=root, TOOLS=root, ROOT_UID=root.stat().st_uid)
+        )
         stack.enter_context(
             mock.patch.multiple(
                 admin,
                 JOURNAL=root / "journal",
-                ROOT_UID=root.stat().st_uid,
                 run=mock.Mock(return_value=mock.Mock(returncode=0)),
             )
         )
@@ -220,7 +221,7 @@ class HostPreparationTests(unittest.TestCase):
     def assert_public_host_conf(self):
         self.assertEqual(
             (self.directory.stat().st_uid, stat.S_IMODE(self.directory.stat().st_mode)),
-            (admin.ROOT_UID, 0o755),
+            (host.ROOT_UID, 0o755),
         )
         conf = self.directory / "host.conf"
         self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o644)
@@ -273,7 +274,7 @@ class HostPreparationTests(unittest.TestCase):
 
         self.directory.mkdir()
         self.directory.chmod(0o700)
-        with mock.patch.object(admin, "ROOT_UID", admin.ROOT_UID + 1):
+        with mock.patch.object(host, "ROOT_UID", host.ROOT_UID + 1):
             self.assert_refused()
         self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode), 0o700)
         self.assertEqual(list(self.directory.iterdir()), [])
@@ -341,8 +342,8 @@ class HostPreparationTests(unittest.TestCase):
         other.write_text("HTTPS_PORT=9443\n")
         conf = self.directory / "host.conf"
         message = (
-            f"{conf} must be a regular file, not a link; the administrator "
-            "inspects it, then runs sudo cedar-admin again"
+            f"{conf} must be a regular file; the administrator must "
+            "inspect and correct it, then run sudo cedar-admin <delivery directory>"
         )
         for plant in (
             lambda: conf.symlink_to(other),
@@ -359,6 +360,43 @@ class HostPreparationTests(unittest.TestCase):
                 conf.unlink()
         self.assertEqual(other.read_text(), "HTTPS_PORT=9443\n")
         self.assertIsNone(host.configured_port("cedar"))
+
+    def test_the_port_is_read_only_from_a_directory_only_root_writes(self):
+        """A linked or writable /etc/<product> is refused; root-only is read."""
+        elsewhere = self.directory.parent / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "host.conf").write_text("HTTPS_PORT=9443\n")
+        message = (
+            f"{self.directory} must be a directory owned by root that only root "
+            "can write in; the administrator must inspect and correct it, then "
+            "run sudo cedar-admin <delivery directory>"
+        )
+        self.directory.symlink_to(elsewhere)
+        with self.assertRaises(admin.ToolError) as error:
+            host.configured_port("cedar")
+        self.assertEqual(str(error.exception), message)
+        self.directory.unlink()
+        self.directory.write_text("HTTPS_PORT=9443\n")
+        self.directory.chmod(0o644)
+        with self.assertRaises(admin.ToolError) as error:
+            host.configured_port("cedar")
+        self.assertEqual(str(error.exception), message)
+        self.directory.unlink()
+        self.directory.mkdir()
+        (self.directory / "host.conf").write_text("HTTPS_PORT=8443\n")
+        for mode in (0o775, 0o757):
+            self.directory.chmod(mode)
+            with self.assertRaises(admin.ToolError) as error:
+                host.configured_port("cedar")
+            self.assertEqual(str(error.exception), message)
+        # A root-only directory, as older tools left it: read, then repaired.
+        self.directory.chmod(0o700)
+        self.assertEqual(host.configured_port("cedar"), 8443)
+        # A FIFO is refused without waiting for a writer.
+        (self.directory / "host.conf").unlink()
+        os.mkfifo(str(self.directory / "host.conf"))
+        with self.assertRaises(admin.ToolError):
+            host.configured_port("cedar")
 
     def test_a_link_planted_while_the_file_is_created_is_never_opened(self):
         """Exclusive creation: another run's object at the name is refused."""
@@ -433,7 +471,12 @@ class AdminFixture(ProductFixture):
         self.fapolicyd.write_text("trust = rpmdb,file\nsubj_cache_size = 16381\n")
         self.stack.enter_context(
             mock.patch.multiple(
-                host, TOOLS=tools, LIB=self.host.lib, ETC=self.root / "etc"
+                host,
+                TOOLS=tools,
+                LIB=self.host.lib,
+                ETC=self.root / "etc",
+                # The test's own account stands in for root as the owner.
+                ROOT_UID=self.root.stat().st_uid,
             )
         )
         self.stack.enter_context(
@@ -442,7 +485,6 @@ class AdminFixture(ProductFixture):
                 JOURNAL=self.root / "journal",
                 OS_RELEASE=self.root / "os-release",
                 FAPOLICYD_CONF=self.fapolicyd,
-                ROOT_UID=self.root.stat().st_uid,
                 TRUST_WAIT=0,
                 RUN=self.host.run,
                 # The fake host answers every command; run_bounded has its own tests.
@@ -731,8 +773,8 @@ class AdminInstallTests(AdminFixture):
         transactions = list(self.host.transactions)
         self.assertEqual(self.admin(self.delivery), 1)
         self.assertIn(
-            f"ERROR: {conf} must be a regular file, not a link; the administrator "
-            "inspects it, then runs sudo cedar-admin again",
+            f"ERROR: {conf} must be a regular file; the administrator must "
+            "inspect and correct it, then run sudo cedar-admin <delivery directory>",
             self.stderr.getvalue(),
         )
         self.assertEqual(os.readlink(str(conf)), str(other))
@@ -981,12 +1023,25 @@ class AdminRetirementTests(AdminFixture):
         directory.unlink()
         directory.write_text("not a directory\n")
         self.assertEqual(self.admin(self.delivery), 1)
+        self.assertIn(
+            f"ERROR: {directory} must be a directory owned by root; inspect it",
+            self.stderr.getvalue(),
+        )
         self.assertEqual(directory.read_text(), "not a directory\n")
         directory.unlink()
         directory.mkdir(mode=0o755)
         directory.chmod(0o755)
-        with mock.patch.object(admin, "ROOT_UID", admin.ROOT_UID + 1):
-            self.assertEqual(self.admin(self.delivery), 1)
+        # Another owner of /run/cedar only: remove() itself, after /etc/cedar
+        # was checked with the real owner.
+        (package,) = [p for p in admin.installed("cedar") if p.version == "1.2.3"]
+        with mock.patch.object(host, "ROOT_UID", host.ROOT_UID + 1):
+            with self.assertRaises(admin.ToolError) as error:
+                admin.remove("cedar", package)
+        self.assertEqual(
+            str(error.exception),
+            f"{directory} must be a directory owned by root; inspect it, "
+            "then run sudo cedar-admin again",
+        )
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
         self.assertEqual(list(directory.iterdir()), [])
         self.assertEqual(self.removals(), [])

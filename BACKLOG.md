@@ -529,8 +529,8 @@ credential rotation, and changes to `runtime.py` beyond one message text.
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **implemented and reviewed; decision 7 implemented, awaiting the
-lab run**. Found in the independent
+Status: **implemented; the follow-up of the second review awaits review,
+then the lab run**. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -606,9 +606,15 @@ it did not create when it writes a host file.
    implementation review). Reading the port never follows a link: if
    `/etc/<product>/host.conf` is a link or any other non-regular file,
    the command stops before any change and asks the administrator to
-   inspect it. This applies to every reader of the port
+   inspect and correct it. This applies to every reader of the port
    (`host.configured_port`: the administrator command and the runtime
-   command).
+   command). Implemented by reading only from a root-owned
+   `/etc/<product>` that no other account can write in (`0700` is read and
+   later repaired by the administrator command), opening `host.conf` with
+   `O_NOFOLLOW` and checking the open file with `fstat`. The runtime
+   command reads it before `init-layout`, also when no new gateway config
+   needs the port, so a broken `host.conf` stops every run before its
+   first change.
 
 ### Proposed implementation
 
@@ -630,13 +636,14 @@ it did not create when it writes a host file.
   root reads it, from the package's erase guard; today its mode comes from
   the umask, inside the `0700` directory.
 - Raise `tools/VERSION`.
-- Concurrency (decision 5): the complete, atomic replacement holds for
-  one admin command at a time. Two runs at the same time never write
-  through a link, but the review of the implementation showed that one run
-  can rename the other's unfinished temporary file into place (for a moment
-  an empty `host.conf`; left so if the other run is also interrupted before
-  writing), or stop with an error; a repeat writes the file again. No lock
-  (decision 5); the helper's docstring states the assumption.
+- Concurrency (decision 5): complete, atomic replacement requires one
+  admin command at a time; the manual's step 3 says so. Two runs at the
+  same time never write through a link, but the review of the
+  implementation showed that one can publish the other's unfinished file
+  (for example an empty `host.conf`, left so if the other run is also
+  interrupted before writing). A repeat then stops at the invalid
+  `host.conf` ("has no HTTPS_PORT line"): the administrator must inspect and
+  correct it before retrying. No lock; the helper's docstring states this.
 
 ### Acceptance criteria
 
@@ -645,7 +652,7 @@ it did not create when it writes a host file.
 | 1 | `host.conf.partial` is a symbolic link to another file | The link is removed; the other file's content and mode are unchanged; `host.conf` is a regular `0644` file with the port | Product test |
 | 2 | `host.conf.partial` is a hard link to another file, or a regular file left by an interrupted run | The name is removed and the run completes; a hard-linked file's content and mode are unchanged; `host.conf` holds the port | Product test |
 | 2a | `host.conf.partial` is a directory (empty or not) | The command stops naming the path; the directory and its content are unchanged | Product test |
-| 3 | `host.conf` itself is a link (to a file with or without a valid port, or dangling) or a directory | The command stops before any change, naming the path; the link and its target are unchanged (decision 7). The write itself would also replace a link without following it (`os.replace`), kept as a regression test | Product test |
+| 3 | `host.conf` itself is a link (to a file with or without a valid port, or dangling), a directory or a FIFO; `/etc/<product>` a link, a file or writable by others | The administrator and the runtime command stop before any change (the runtime command before `init-layout` and before finishing an unfinished install), naming the path; the link and its target are unchanged (decision 7). The write itself would also replace a link without following it (`os.replace`), kept as a regression test | Product test |
 | 4 | The same cases for `erase-authorization.partial` | As 1, 2 and 2a; the retirement's authorization still works once and is removed afterwards | Product test |
 | 4a | `/run/<product>` is a link, not a directory, owned by another account, or has another mode | A link, non-directory or foreign owner is refused naming the path; an existing root-owned directory gets `0700` | Product test |
 | 4b | Interruption after the temporary file is written, before the rename | A repeat removes it and completes; `host.conf` is never partly written | Product test |
