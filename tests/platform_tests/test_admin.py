@@ -325,6 +325,7 @@ class HostPreparationTests(unittest.TestCase):
         self.assertFalse((self.directory / "host.conf").exists())
 
     def test_a_linked_host_conf_is_replaced_not_followed(self):
+        """The write never follows it; the command refuses one earlier (below)."""
         self.directory.mkdir()
         other = self.plant_other()
         (self.directory / "host.conf").symlink_to(other)
@@ -332,6 +333,32 @@ class HostPreparationTests(unittest.TestCase):
         self.assert_public_host_conf()
         self.assertFalse((self.directory / "host.conf").is_symlink())
         self.assert_other_unchanged(other)
+
+    def test_the_port_is_never_read_through_a_link(self):
+        self.directory.mkdir()
+        other = self.plant_other()
+        other.chmod(0o644)
+        other.write_text("HTTPS_PORT=9443\n")
+        conf = self.directory / "host.conf"
+        message = (
+            f"{conf} must be a regular file, not a link; the administrator "
+            "inspects it, then runs sudo cedar-admin again"
+        )
+        for plant in (
+            lambda: conf.symlink_to(other),
+            lambda: conf.symlink_to(self.directory / "missing"),
+            conf.mkdir,
+        ):
+            plant()
+            with self.assertRaises(admin.ToolError) as error:
+                host.configured_port("cedar")
+            self.assertEqual(str(error.exception), message)
+            if conf.is_dir() and not conf.is_symlink():
+                conf.rmdir()
+            else:
+                conf.unlink()
+        self.assertEqual(other.read_text(), "HTTPS_PORT=9443\n")
+        self.assertIsNone(host.configured_port("cedar"))
 
     def test_a_link_planted_while_the_file_is_created_is_never_opened(self):
         """Exclusive creation: another run's object at the name is refused."""
@@ -693,6 +720,24 @@ class AdminInstallTests(AdminFixture):
             "Host preparation stopped; fix what it names", self.stderr.getvalue()
         )
         self.assertFalse((self.root / "etc/cedar/host.conf").exists())
+
+    def test_a_linked_host_conf_stops_the_command_before_any_change(self):
+        self.first_install()
+        conf = self.root / "etc/cedar/host.conf"
+        other = self.root / "other"
+        other.write_text("HTTPS_PORT=8443\n")
+        conf.unlink()
+        conf.symlink_to(other)
+        transactions = list(self.host.transactions)
+        self.assertEqual(self.admin(self.delivery), 1)
+        self.assertIn(
+            f"ERROR: {conf} must be a regular file, not a link; the administrator "
+            "inspects it, then runs sudo cedar-admin again",
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(os.readlink(str(conf)), str(other))
+        self.assertEqual(other.read_text(), "HTTPS_PORT=8443\n")
+        self.assertEqual(self.host.transactions, transactions)
 
     def test_an_untrusted_release_stops_with_the_fapolicyd_remedy(self):
         self.host.trusted = False
