@@ -56,8 +56,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 106. One installation command per role
 
-Status: **proposed, awaiting product owner decisions; nothing implemented,
-no lab run**. Requested by the product owner on 2026-12-21. Priority: high.
+Status: **option D decided (product owner, 2026-12-21; see "Decisions");
+questions 4–8 open; nothing implemented, no lab run**. Requested by the
+product owner on 2026-12-21. Priority: high.
 The code map uses the branch at `01baf61` (tools `0.3.13`). Related items:
 [69](#69-paper-first-installation-for-closed-networks) (RPM delivery, one
 command per role, phase 2 signing),
@@ -252,7 +253,7 @@ separation the review guide relies on. It saves one short command. Not
 recommended now; the admin command's last line already names the next
 command.
 
-### Recommendation (*proposed*)
+### Recommendation (*proposed*; alternative D decided, see "Decisions")
 
 Alternative **D**, with C left to each customer as an organisational choice
 that needs no product change:
@@ -359,17 +360,37 @@ verification of 106.1 or 106.2 (106.3 does).
   read-only `noexec` mount and the item 104 strict umask, then the fixed
   matrix. `acceptance/RESULTS.md` gets only the new results.
 
+### Decisions (product owner, 2026-12-21)
+
+1. **Alternative D.** `sudo <product>-admin <directory>` is the one product
+   command for the administrator on every delivery. No `install.sh`, no
+   installation RPM and no automation of the runtime step are built
+   (questions 1 and 2). The tools line on a new server is the documented
+   remedy for the `command not found` stop (106.2). Pre-installing the tools
+   in a server's baseline (C) remains each customer's organisational choice
+   and needs no product change.
+2. **Credentials in the main command.** The admin command hands over any
+   `<component>/credentials/` in the directory; `--credentials` is removed;
+   a credentials-only directory uses the same command (question 3, 106.1).
+3. **Order of work.** The recommendation stands: the lab probe 106.0 comes
+   before the product changes of 106.1 and 106.2. It now confirms the
+   decided flow (P-3 to P-6) and records evidence for the rejected
+   `install.sh` (P-1, P-2); a result that contradicts the decision goes back
+   to the product owner.
+
+Questions 4–8 below are still open.
+
 ### Open questions for the product owner
 
-1. **`install.sh`:** accept that it is not built, because it fails on P2 and
+1. **`install.sh`:** *decided: not built (decision 1).* Accept that it is not built, because it fails on P2 and accept that it is not built, because it fails on P2 and
    with `noexec` (to be confirmed by 106.0) and conflicts with the decided
    phase 2 bootstrap? The alternative would support it only on permissive
    hosts, which gives a second installation way.
-2. **First tools installation:** D (the tools line as the documented stop on
+2. **First tools installation:** *decided: D (decision 1).* D (the tools line as the documented stop on
    a new server, recommended), or move it to the server's preparation by the
    system administrator (C) in the manual's "Before you begin"? Either way
    the product code is the same.
-3. **Credentials:** hand over through the main command and remove
+3. **Credentials:** *decided (decision 2).* Hand over through the main command and remove
    `--credentials` (recommended)? Is a credentials-only medium with the same
    command acceptable?
 4. **Tools RPM file name in the delivery:** `<product>-tools.rpm` without a
