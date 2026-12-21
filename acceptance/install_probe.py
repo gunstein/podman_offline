@@ -14,7 +14,7 @@ Cases (step names carry the IDs):
 - P-1 `sudo <medium>/install.sh` and P-2 `sudo sh <medium>/install.sh`: a
   delivered script, which the product does not use; recorded only.
 - P-3 the manual's tools line with no tools, the same, a newer and an older
-  version installed.
+  version installed; with a newer one the version left is recorded.
 - P-5 `sudo <product>-admin <medium> --user ... --port ...` after the tools
   line.
 - P-6 after a reset to the snapshot: the tools line with
@@ -391,10 +391,12 @@ def execute(run, scp, strict=False):
         case("07-p3-same", line, status=0, before=current, after=current, denials=0)
         case("07-p3-setup-newer", f"{setup} install {fixture}{newer}-1.noarch.rpm",
              status=0, before=current, after=newer)  # fmt: skip
-        # A newer version stays installed; the exit status is recorded.
-        case("07-p3-newer-installed", line, before=newer, after=newer, denials=0)
+        # Recorded: the version left (dnf replaces a newer installed version
+        # with the file named on the line) and the exit status.
+        case("07-p3-newer-installed", line, before=newer, denials=0)
+        # Reaches the older version from either recorded result.
         case("07-p3-setup-older", f"{setup} downgrade {fixture}{older}-1.noarch.rpm",
-             status=0, before=newer, after=older)  # fmt: skip
+             status=0, after=older)  # fmt: skip
         case("07-p3-older-installed", line,
              status=0, before=older, after=current, denials=0)  # fmt: skip
         run.step("08-account", lambda: run.guest("PROD", "admin-baseline"))

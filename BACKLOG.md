@@ -472,10 +472,33 @@ rolled back before every run.
 The tools line is the manual's, with `sudo -n` and `-y` for the answer the
 operator types. Recorded cases (P-1, P-2, P-4, P-6) fail only when the
 probe cannot record or a case does not start from its declared state
-(checked before its command); P-3
-with a newer version installed records the exit status but requires that
-the newer version stays and no event occurs; the supported path (P-3, P-5)
-fails on any FANOTIFY, AVC or USER_AVC event. The final audit step collects without the check,
+(checked before its command); P-3 with a newer version installed records
+the version left and the exit status and requires no event; the supported
+path (P-3, P-5) fails on any FANOTIFY, AVC or USER_AVC event.
+
+*First lab results (partial, `3c4d260`, fapolicyd P1,
+`install-probe-p1-3c4d260-20261221-2013`).* The run stopped at
+`07-p3-newer-installed`, which then required the newer version to stay;
+no P2 run completed (both P2 attempts were stopped by hand). Recorded
+before the stop, all without FANOTIFY, AVC or USER_AVC events:
+
+- P-4 without tools: exit 1, `sudo: myproduct-admin: command not found`.
+- P-1 `sudo /mnt/probe/install.sh`: exit 1, `sudo: unable to execute
+  /mnt/probe/install.sh: Permission denied` (the `noexec` mount; no audit
+  record).
+- P-2 `sudo sh /mnt/probe/install.sh` on P1: exit 0 (allowed, as expected
+  on P1).
+- P-3 without tools and with the same version, and the newer fixture's
+  setup: as expected.
+- **P-3 with a newer version installed (0.3.14): the manual's tools line
+  downgraded the tools to the delivered 0.3.13**, exit 0 (`Downgrading:
+  myproduct-tools 0.3.13-1`, `Complete!`). `dnf install` of a named RPM
+  file replaces a newer installed version without asking. The tools line
+  is therefore only safe where no tools, or the same or an older version,
+  are installed; 106.2 directs it to new servers, and "Repair the tools"
+  covers newer tools. The probe now records this case instead of
+  requiring the newer version. Not a verdict on P-3 and P-5 as a whole:
+  the rerun is outstanding. The final audit step collects without the check,
 because P-1 and P-2 may be denied on purpose. Local checks:
 `acceptance/test_install_probe.py`.
 
