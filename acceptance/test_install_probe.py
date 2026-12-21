@@ -264,7 +264,7 @@ class DevScriptTests(unittest.TestCase):
                   '[[ $1 == -o ]] && { out=$2; shift; }; last=$1; shift; done\n'
                   'cp -a "$last" "$out.tree"; touch "$out"\n')  # fmt: skip
             result = subprocess.run(
-                ["bash", "-c", install_probe.dev_iso_script(str(base), "cedar")],
+                ["bash", "-c", "umask 077\n" + install_probe.dev_iso_script(str(base), "cedar")],
                 capture_output=True, text=True, env=hosts.environment(), check=False,
             )  # fmt: skip
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -275,7 +275,9 @@ class DevScriptTests(unittest.TestCase):
                 script.read_text(), install_probe.INSTALL_SH.format(product="cedar")
             )
             self.assertIn("$(id -un)", script.read_text())
-            self.assertTrue((tree / "cedar-tools-0.3.13-1.noarch.rpm").exists())
+            rpm = tree / "cedar-tools-0.3.13-1.noarch.rpm"
+            self.assertEqual(rpm.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(tree.stat().st_mode & 0o777, 0o755)
 
 
 class FakeRun:

@@ -181,7 +181,10 @@ mkdir -p "$root"
 cp "$base"/src/dist/delivery/*.rpm "$root/"
 cat > "$root/install.sh" <<'INSTALL_SH'
 {install}INSTALL_SH
-chmod 0755 "$root/install.sh"
+# Explicit modes, so the image does not depend on DEV's umask: the medium's
+# root and RPMs readable by every account, the script executable.
+chmod 0755 "$root" "$root/install.sh"
+chmod 0644 "$root"/*.rpm
 if command -v xorriso >/dev/null; then
     maker=(xorriso -as mkisofs)
 elif command -v genisoimage >/dev/null; then
