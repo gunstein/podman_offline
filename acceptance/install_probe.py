@@ -49,15 +49,6 @@ RESULT = re.compile(
 )
 
 
-def tools_versions(current):
-    """(older, newer) tools fixture versions around tools/VERSION."""
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current)
-    if not match or int(match[3]) == 0:
-        raise ValueError(f"tools/VERSION {current!r} must be X.Y.Z with Z > 0")
-    major, minor, patch = match[1], match[2], int(match[3])
-    return f"{major}.{minor}.{patch - 1}", f"{major}.{minor}.{patch + 1}"
-
-
 def tools_line(product, gpgcheck_option=True):
     """The manual's tools line for the medium, with -y instead of the typed y.
 
@@ -185,23 +176,6 @@ def check(result, status=None, after=None, denials=None):
         raise RuntimeError(f"{case}: rpm -V reports changed tools files after")
 
 
-def dev_fixtures_script(base, product, older, newer):
-    """Two tools RPMs that differ from the delivered one only in tools/VERSION."""
-    return f"""set -euo pipefail
-base={shlex.quote(base)}
-mkdir -p "$base/probe/fixtures"
-for version in {older} {newer}; do
-    tree="$base/probe/tools-$version"
-    rm -rf "$tree"
-    git clone -q "$base/src" "$tree"
-    printf '%s\\n' "$version" > "$tree/tools/VERSION"
-    (cd "$tree" && ./build-bundle.sh --tools)
-    cp "$tree/dist/delivery/{product}-tools-$version-1.noarch.rpm" "$base/probe/fixtures/"
-done
-ls -l "$base/probe/fixtures"
-"""
-
-
 def dev_iso_script(base, product):
     """The delivery (dist/delivery/ and install.sh) as an ISO image with Rock Ridge."""
     install = INSTALL_SH.format(product=product)
@@ -307,7 +281,7 @@ def execute(run, scp, strict=False):
     # Relative to the login directory, where SSH sessions and scp start.
     base = "podman-offline-acceptance/" + run.id
     current = (manual_run.ROOT / "tools/VERSION").read_text().strip()
-    older, newer = tools_versions(current)
+    older, newer = manual_run.tools_versions(current)
     account = product[:27] + "-ops"  # as remote.sh
     cases = run.meta.setdefault("install_probe_cases", {})
     run.meta.update(
@@ -378,7 +352,8 @@ def execute(run, scp, strict=False):
         run.step("04-bundle", lambda: run.guest("DEV", "bundle"))
         run.step("04-rpms", lambda: run.guest("DEV", "rpms"))
         run.step("04-tools-fixtures", lambda: run.ssh(
-            "DEV", dev_fixtures_script(base, product, older, newer)))  # fmt: skip
+            "DEV", manual_run.tools_fixtures_script(
+                base, product, [older, newer], "probe/fixtures")))  # fmt: skip
         run.step("04-iso", iso)
         prepare_prod("05")
         # No tools installed: the operator's first attempt and the rejected script.

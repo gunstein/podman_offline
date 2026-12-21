@@ -81,12 +81,12 @@ esac
 
 class VersionAndLineTests(unittest.TestCase):
     def test_fixture_versions_surround_the_current_tools_version(self):
-        self.assertEqual(install_probe.tools_versions("0.3.13"), ("0.3.12", "0.3.14"))
+        self.assertEqual(manual_run.tools_versions("0.3.13"), ("0.3.12", "0.3.14"))
         for value in ("0.3.0", "0.3", "0.3.13-rc.1", ""):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                install_probe.tools_versions(value)
+                manual_run.tools_versions(value)
         current = (ROOT / "tools/VERSION").read_text().strip()
-        install_probe.tools_versions(current)
+        manual_run.tools_versions(current)
 
     def test_the_tools_line_is_the_manuals_with_only_the_answer_given(self):
         manual = manual_run.command(
@@ -324,7 +324,9 @@ class MediumTests(unittest.TestCase):
 class DevScriptTests(unittest.TestCase):
     def test_the_dev_scripts_are_valid_bash(self):
         for script in (
-            install_probe.dev_fixtures_script("a/b", "cedar", "0.3.12", "0.3.14"),
+            manual_run.tools_fixtures_script(
+                "a/b", "cedar", ["0.3.12", "0.3.14"], "probe/fixtures"
+            ),
             install_probe.dev_iso_script("a/b", "cedar"),
             install_probe.FACTS,
             install_probe.GPGCHECK_ON,
@@ -591,7 +593,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_a_wrong_result_or_starting_state_stops_the_run(self):
         current = FakeRun(self.folder).tools
-        older, newer = install_probe.tools_versions(current)
+        older, newer = manual_run.tools_versions(current)
         for case, result, reason in (
             ("07-p3-none", (0, 1, "none", current, "Complete!"), "denials"),
             ("07-p3-none", (1, 0, "none", "none", "Error: nothing provides python3"),
@@ -624,7 +626,7 @@ class ScenarioTests(unittest.TestCase):
     def test_the_setup_steps_use_the_dnf_action_that_reaches_the_fixture(self):
         run = FakeRun(self.folder)
         install_probe.execute(run, ["scp"])
-        older, newer = install_probe.tools_versions(run.tools)
+        older, newer = manual_run.tools_versions(run.tools)
         sent = {step: script for step, role, script in run.scripts}
         fixtures = "/probe/fixtures/cedar-tools-"
         for step, action, version in (("07-p3-setup-newer", "install", newer),
@@ -658,7 +660,7 @@ class ScenarioTests(unittest.TestCase):
         with mock.patch.object(install_probe, "MEDIUM", str(medium)):
             install_probe.execute(run, ["scp"])
         sent = {step: script for step, role, script in run.scripts}
-        older, newer = install_probe.tools_versions(run.tools)
+        older, newer = manual_run.tools_versions(run.tools)
 
         src = home / "podman-offline-acceptance/probe-test/src"
         (src / "tools").mkdir(parents=True)

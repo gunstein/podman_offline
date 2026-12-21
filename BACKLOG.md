@@ -62,7 +62,8 @@ questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
 confirmed decision 6 with that evidence and the manual text against
 running the tools line over installed tools (2026-12-21); 106.1
-and 106.2 implemented (tools `0.3.14`), not yet lab-verified (106.3)**. Requested by the
+and 106.2 implemented (tools `0.3.14`) and the 106.3 harness built; the
+lab run is outstanding**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -418,6 +419,21 @@ row, the warning and the prerequisite; `--rpm-manual` runs the admin
 command before the tools (`06-manual-admin-no-tools`) and requires the
 documented stop. Step IDs are unchanged. The walkthrough counts in
 `acceptance/OPERATOR-REVIEW.md` are recounted.
+
+*106.3 harness (built, local tests only).* `--rpm-manual` delivers every
+delivery as an ISO image written on DEV and mounted at `/mnt` with
+`ro,noexec,nosuid,nodev`; the manual's `umount` line runs before each next
+medium (`check_medium` requires the options, the content and the modes:
+RPMs `0644`, credentials private, all root-owned). The first medium carries
+a tools RPM one patch version older than `tools/VERSION`, built from a clone
+of the checkout with only that file changed (as the probe's fixtures); the
+upgrade medium carries this checkout's tools, so `09-manual-admin-upgrade`
+is a real tools upgrade through the admin command, which must install and
+start the newer tools and continue to `PASS` (`check_tools_upgrade`). Both
+tools packages hold the same code: the transition from tools that predate
+106.1 (criterion 15) stays a review and manual check. The fixed matrix is
+unchanged. The tools fixture script and the version arithmetic moved from
+the probe to `manual_run.py`, which both scenarios use.
 
 **Runtime user** (*decided*: no automation). One command, `myproduct`, in
 the account's own login. Automating it from the admin command would need

@@ -1202,47 +1202,30 @@ class Run:
         self.step("10-home-unchanged", lambda: self.guest("PROD", "home-unchanged"))
         self.finished = True
 
-    def transfer_rpms(self, directory="dist/delivery"):
-        """Copy the RPMs built on DEV through the controller into PROD's delivery.
+    def transfer_image(self, name):
+        """Copy the delivery image media/<name>.iso from DEV through the controller to PROD.
 
-        dist/delivery/ is what ./build-bundle.sh wrote for its components and
-        the supplier delivers; an upgrade built outside the checkout's
-        catalog is delivered from dist/release-<bundle>-<version>/ (the
-        release-rpm action). Never dist/rpm/: it keeps every RPM ever built
-        and their .bundle.sha256 records.
+        The controller's copy is removed once PROD has it.
         """
         base = "podman-offline-acceptance/" + self.id
-        names = self.ssh(
-            "DEV", "cd " + shlex.quote(base + "/src/" + directory) + " && ls"
-        ).split()
-        if not names or not all(
-            re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.noarch\.rpm", name) for name in names
-        ):
-            raise RuntimeError("Unexpected RPM file names on DEV: " + repr(names))
-        self.ssh("PROD", "mkdir -p " + shlex.quote(base + "/delivery"))
-        for name in names:
-            local = self.folder / name
-            self.command(
-                SCP
-                + [
-                    self.host("DEV") + ":" + base + "/src/" + directory + "/" + name,
-                    local,
-                ]
-            )
-            self.command(
-                SCP + [local, self.host("PROD") + ":" + base + "/delivery/" + name]
-            )
-            local.unlink()
-        self.meta["rpms"] = names
-        self.write("rpms=" + json.dumps(names) + "\n")
+        path = base + "/media/" + name + ".iso"
+        local = self.folder / (name + ".iso")
+        self.ssh("PROD", "mkdir -p " + shlex.quote(base + "/media"))
+        try:
+            self.command(SCP + [self.host("DEV") + ":" + path, local])
+            self.command(SCP + [local, self.host("PROD") + ":" + path])
+        finally:
+            local.unlink(missing_ok=True)
+        self.write("image=" + name + "\n")
 
     def transfer_medium(self):
         """The demo supplier's credential medium: DEV to PROD through private files.
 
-        platform/credentials/ (the delivery layout) goes into PROD's delivery
-        directory beside the RPMs, as on one medium; the public CA certificate
-        goes to medium/ for the harness's own HTTPS checks; the CA key stays
-        on DEV. The controller keeps its copy in the private directory (the
+        PROD's private medium/ gets platform/credentials/ (the delivery
+        layout), which the harness compares with what was handed over, and
+        the public CA certificate for its own HTTPS checks; the delivery
+        media themselves are images (transfer_image). The CA key stays on
+        DEV. The controller keeps its copy in the private directory (the
         runtime user's laptop, for scp) until cleanup.
         """
         assert self.private is not None
@@ -1262,7 +1245,7 @@ class Run:
         self.ssh("PROD", "mkdir -m 700 " + shlex.quote(base + "/medium"))
         self.command(
             SCP
-            + ["-r", local / "platform", self.host("PROD") + ":" + base + "/delivery/"]
+            + ["-r", local / "platform", self.host("PROD") + ":" + base + "/medium/"]
         )
         self.command(
             SCP + ["-r", local / "PKI", self.host("PROD") + ":" + base + "/medium/"]

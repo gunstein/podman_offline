@@ -3928,13 +3928,6 @@ rpm-host-check)
     test -d /var/log/journal || { echo "FAIL: no persistent journal"; exit 1; }
     echo "PASS: releases installed with dnf, host prepared for $service_user"
     ;;
-rpm-credentials-only)
-    # Lab infrastructure: the delivered credentials move to a directory of
-    # their own, which leaves the delivery with the RPMs only.
-    mkdir -p "$base/credentials-only"
-    mv "$base/delivery/platform" "$base/credentials-only/"
-    (cd "$base" && find delivery credentials-only -type f | sort)
-    ;;
 rpm-other-medium)
     # Lab infrastructure: a second medium whose web.key differs.
     other="$base/other-medium/platform/credentials/web"
@@ -3950,7 +3943,7 @@ rpm-credentials-check)
         || { echo "FAIL: $target is not $service_user 600"; exit 1; }
     [[ $(sudo -n stat -c '%U %a' "${target%/*}") == "$service_user 700" ]] \
         || { echo "FAIL: ${target%/*} is not $service_user 700"; exit 1; }
-    sudo -n cmp -s "$target" "$base/credentials-only/$key" \
+    sudo -n cmp -s "$target" "$base/medium/$key" \
         || { echo "FAIL: $target differs from the delivered key"; exit 1; }
     echo "PASS: incoming/$key is the delivered key, $service_user 600"
     ;;
@@ -3960,7 +3953,7 @@ rpm-runtime-check)
     [[ -z $remaining ]] || { echo "FAIL: delivered credentials left in incoming/"; exit 1; }
     [[ $(sudo -n stat -c '%U %a' "$state/platform/credentials/web/web.key") == "$service_user 600" ]] \
         || { echo "FAIL: the web key in state/ is not $service_user 600"; exit 1; }
-    sudo -n cmp -s "$state/platform/credentials/web/web.key" "$base/credentials-only/platform/credentials/web/web.key" \
+    sudo -n cmp -s "$state/platform/credentials/web/web.key" "$base/medium/platform/credentials/web/web.key" \
         || { echo "FAIL: the web key in state/ is not the delivered one"; exit 1; }
     sudo -n grep -Fxq "PUBLIC_ORIGIN: https://$prod_host:$port" "$state/platform/config.yaml" \
         || { echo "FAIL: the typed public address is not in config.yaml"; exit 1; }

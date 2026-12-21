@@ -240,37 +240,46 @@ admin command made it `root 755` again. This tests the repair on the old
 directory state, without installing an older tools RPM first. The actual
 upgrade from tools 0.3.11 requires a separate check.
 
-DEV builds the bundles, the platform, help and tools RPMs and the demo
-supplier's web certificate in the delivery layout; the delivery directory on
-PROD holds the RPMs and `platform/credentials/` as one medium would. PROD
-then follows the manual: the admin command before the tools stops with
+DEV builds the bundles, the platform, help and tools RPMs, the demo
+supplier's web certificate in the delivery layout and a tools RPM one patch
+version older than `tools/VERSION` (a clone of the checkout with only that
+file changed). Each delivery reaches PROD as an ISO image written on DEV
+(`xorriso`, root-owned, RPMs `0644`, credential folders and files private)
+and mounted by the lab at `/mnt` with `ro,noexec,nosuid,nodev`, so nothing
+on a medium can run; the manual's own device and mount lines are
+substituted, its `umount` line runs before the next medium is inserted.
+The first medium holds the releases and the older tools, and on P1 also
+`platform/credentials/`; a second medium holds only the credentials; the
+upgrade medium holds the newer help release and this checkout's tools.
+PROD then follows the manual: the admin command before the tools stops with
 `command not found`; the tools with `dnf` (answering `y`); the admin
 command stops in preflight while the runtime account is missing and changes
 nothing; once the account exists it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain
 `dnf remove`/`rpm -e` are refused. The first installation differs by
 profile. On P1 the admin command also hands the delivered credentials over
-(its repeat says `is already there`); the credentials then move to a
-directory of their own, and the admin command on it hands them over again
-and installs nothing. On P2 the credentials are moved out of the delivery
-before the admin command, the runtime user's first `myproduct` (public
+(its repeat says `is already there`); after `umount` the credentials-only
+medium hands them over again and installs nothing. On P2 the first medium
+has no credentials: the runtime user's first `myproduct` (public
 address and IP address typed) stops on the missing web credentials, and the
-admin command on the credentials-only directory delivers them (a repeat
+admin command on the credentials-only medium delivers them (a repeat
 keeps them). On both, a different file on another medium is refused
 without `PASS`, and the next `myproduct` installs platform and help
 (`/livez` 204, `/help/` 200); a repeat restarts
 nothing and `myproduct help` restarts only help. The platform credentials,
 sent again with `scp` from the controller as the runtime user's laptop, make
 plain `myproduct` warn that platform does not use them yet, and `myproduct
-platform` takes them. A newer help release follows: the admin command keeps
-the older help,
+platform` takes them. A newer help release follows on its own medium: one
+admin command installs the newer tools, starts them and continues to `PASS`,
+keeping the older help;
 `myproduct` is interrupted (the terminal closes once podman has loaded the
 new help image; help is checked to be still completed at the old version)
 and a fresh login completes it, platform keeps running, and the next admin run
 removes the older release while a plain `rpm -e` stays refused. Last, with a
 tools module removed, the admin command fails with the documented symptom,
 `rpm -q` names the delivered version, the documented reinstall repairs it,
-and the journal lines for sharing are checked. The audit check requires no
+and the journal lines for sharing are checked; the last `umount` removes
+the medium. The audit check requires no
 FANOTIFY/AVC denial. Local checks: `acceptance/test_manual_run.py`.
 The interruption comes before the install records its pending attempt (it
 logs nothing between that record and its health line); resuming a recorded
