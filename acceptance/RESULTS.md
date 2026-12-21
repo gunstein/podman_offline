@@ -92,6 +92,8 @@ Not covered by the lab (product and harness tests only):
 | `--status-retry` | `status-retry-3af785a` | 119 | CLEAN PASS |
 | `--rpm-manual` (fapolicyd P1) | `rpm-manual-3af785a` | 63 | CLEAN PASS |
 | `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-3af785a` | 64 | CLEAN PASS |
+| `--install-probe` (fapolicyd P1) | `install-probe-p1-ff657e3-20261221-2027` | 41 | CLEAN PASS |
+| `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
 All on `3af785a`, same OS and Podman as above. The `--host-setup` scenario
 was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
@@ -116,8 +118,30 @@ the interrupted `myproduct` each state what happened and what to run next. One
 message is not operator-friendly: with the tools module removed,
 `myproduct-admin` ends with Python's "can't open file
 '/usr/libexec/myproduct-tools/admin.py'" (the manual describes this
-symptom and its `dnf reinstall` remedy). Not covered: mounting a medium,
-the restart after newer tools.
+symptom and its `dnf reinstall` remedy). Not covered: mounting a medium
+(see the install probe below), the restart after newer tools.
+
+The install probe (backlog 106.0) ran on `ff657e3` (branch
+`claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run
+after the other, Oracle Linux Server 9.8, Podman 5.8.2, systemd 252. It
+changes no product code and verifies no product change: it records how
+the administrator's first commands behave from the delivery as an ISO
+image loop-mounted `ro,noexec,nosuid,nodev` (`iso9660`, label
+`iso9660_t`), SELinux Enforcing, umask 0077 in the session and under
+`sudo`. Both runs recorded the same results, every case without
+FANOTIFY, AVC or USER_AVC records; fapolicyd watches `iso9660` in both
+profiles (`watch_fs`), and `%_pkgverify_level` is `digest`. Results and
+their meaning for backlog 106 are in that item's "Lab probe (106.0)"
+section. In short: `sudo <medium>/install.sh` is refused by `noexec`
+(`Permission denied`, no audit record); `sudo sh <medium>/install.sh`
+runs as root on P1 and P2; the manual's tools line installs, does nothing
+for the same version, upgrades an older one and downgrades a newer one
+(exit 0 each); `sudo myproduct-admin /mnt/probe --user ... --port ...`
+then completes; with `localpkg_gpgcheck=1` the line without its
+`--setopt` is refused ("is not signed", `Error: GPG check FAILED`) and the
+line as documented installs. An earlier P1 attempt on `3c4d260` stopped
+at the newer-installed case, which then required the newer version to
+stay; the probe now records that case.
 
 ## fapolicyd subject cache in these runs (backlog 96)
 

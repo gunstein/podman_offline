@@ -58,8 +58,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 Status: **alternative D decided (product owner, 2026-12-21; see
 "Decisions"); independent review of the item incorporated the same day;
-questions 4–10 decided the same day; the lab probe 106.0 is written
-(`--install-probe`, local tests only) and has not run; no product change**. Requested by the
+questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
+P1 and P2 (`ff657e3`, see "Lab probe (106.0)"), with three findings for
+the product owner; no product change**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -200,9 +201,11 @@ Mounted media and ISO file systems were not part of that run.
 
 *Exists.* The P2 profile (`acceptance/fapolicyd-strict.sh`) removes exactly
 that shell-script rule and the two root rules, and sets `trust = rpmdb`,
-`integrity = sha256`. Whether a given file is checked also depends on the
-effective rules and on which file systems fapolicyd watches, so what P2
-allows from a mounted medium is *to verify*.
+`integrity = sha256`. *Lab-verified (106.0):* fapolicyd watches `iso9660`
+in both profiles, yet P2 does not stop `sudo sh <medium>/install.sh`: the
+trusted `sh` only opens the script, `text/x-shellscript` is not among
+`%languages`, and the last rule `allow perm=open all : all` allows the
+open. P2 denies executing untrusted files, not reading a script.
 
 *Decided (item 69).* The design builds only on `trust = rpmdb` and no other
 permissive rule; a site is never asked to relax its policy. Phase 2 signs
@@ -212,11 +215,11 @@ uses OS tools only).
 
 | Setting | `sudo /mnt/install.sh` | `sudo sh /mnt/install.sh` | `sudo dnf ... install /mnt/<tools>.rpm`, then `sudo myproduct-admin /mnt` |
 | --- | --- | --- | --- |
-| Medium mounted `noexec` (common in CIS/STIG profiles for removable media) | expected refused by the kernel (*to verify*) | not affected by `noexec` | nothing is executed from the medium (*to verify* from a `noexec` ISO mount) |
-| fapolicyd P1 | expected allowed by the shell-script rule (*to verify* on an ISO mount) | expected allowed (*to verify*) | trusted through rpmdb; lab-verified from a copied directory (`--rpm-manual`), *to verify* from a mounted medium |
-| fapolicyd P2 | expected denied (*to verify*) | expected denied (*to verify*) | as P1 |
-| SELinux Enforcing | *to verify* for a script on a removable-media or ISO label run through `sudo` | *to verify* | lab-verified from a copied directory; *to verify* from a mounted medium |
-| Strict umask (077) | *to verify* with the probe | as left | item 104 |
+| Medium mounted `noexec` (common in CIS/STIG profiles for removable media) | refused: `sudo: unable to execute ...: Permission denied`, no audit record (lab, P-1) | not affected: ran as root (lab, P-2) | nothing is executed from the medium; installs and completes from a `noexec` ISO mount (lab, P-3, P-5) |
+| fapolicyd P1 | refused by `noexec` before fapolicyd is reached (lab) | allowed (lab) | trusted through rpmdb; lab-verified from a copied directory (`--rpm-manual`) and from a mounted ISO (106.0) |
+| fapolicyd P2 | refused by `noexec` (lab) | **allowed** (lab): the script is opened, not executed; see above | as P1 (lab) |
+| SELinux Enforcing | no AVC; the refusal is the mount's (lab, label `iso9660_t`) | no AVC (lab) | no AVC from the ISO mount (lab) |
+| Strict umask (077) | umask 0077 in the session and under `sudo` in every case (lab) | as left | item 104; no effect seen from the medium (lab) |
 | Phase 1, unsigned | the script is unauthenticated root code, like the unsigned tools RPM (accepted phase 1 exception) | same | the documented phase 1 exception |
 | Phase 2, signed | **conflicts with the decided bootstrap**: supplier code runs as root before any signature is checked, and a script has no RPM signature | same | fits: OS tools verify the tools RPM first; the admin command then verifies every package |
 
@@ -231,9 +234,13 @@ between ways of starting code.
 
 `localpkg_gpgcheck` (*exists*, phase 1 exception): the tools line and `DNF`
 set `localpkg_gpgcheck=0` on the command line, which overrides that dnf
-setting in `/etc/dnf/dnf.conf`. Whether a host's RPM verification policy
-(for example `%_pkgverify_level`) still requires a signature is *to verify*
-(P-6). The product's preflight cannot guard the first tools installation,
+setting in `/etc/dnf/dnf.conf`. *Lab-verified (P-6):* with
+`localpkg_gpgcheck=1` in effect and `%_pkgverify_level` `digest` (OL9's
+default), the line without its `--setopt` is refused (`Package
+myproduct-tools-0.3.13-1.noarch.rpm is not signed`, `Error: GPG check
+FAILED`, exit 1), and the line as documented installs the unsigned
+package (exit 0, no event). The RPM policy does not stop it; on such a
+host the documented line overrides the site's requirement. The product's preflight cannot guard the first tools installation,
 because it is part of the tools; what a host that requires signed local
 packages means for phase 1 is decided in decision 6.
 
@@ -462,45 +469,62 @@ P-1 and P-2 record evidence for the rejected `install.sh`; P-3 to P-6
 confirm the decided flow. The probe is not verification of 106.1 or 106.2
 (106.3 is).
 
-*Exists (written, not run).* `acceptance/install_probe.py`, run by
+*Exists.* `acceptance/install_probe.py`, run by
 `acceptance/acceptance.py --install-probe` (with `--strict-fapolicyd` for
 P2); the steps and what each requires are in
-[acceptance/README.md](acceptance/README.md). The first attempt
-(`af5512d`, P1) stopped at `04-iso` before any case: the DEV snapshot had
-no ISO writer, so `04-iso` now installs `xorriso` on DEV, which is
-rolled back before every run.
+[acceptance/README.md](acceptance/README.md). `04-iso` installs `xorriso`
+on DEV, which is rolled back before every run.
 The tools line is the manual's, with `sudo -n` and `-y` for the answer the
 operator types. Recorded cases (P-1, P-2, P-4, P-6) fail only when the
 probe cannot record or a case does not start from its declared state
 (checked before its command); P-3 with a newer version installed records
 the version left and the exit status and requires no event; the supported
-path (P-3, P-5) fails on any FANOTIFY, AVC or USER_AVC event.
+path (P-3, P-5) fails on any FANOTIFY, AVC or USER_AVC event. The final
+audit step collects without the check, because P-1 and P-2 may be denied
+on purpose. Local checks: `acceptance/test_install_probe.py`.
 
-*First lab results (partial, `3c4d260`, fapolicyd P1,
-`install-probe-p1-3c4d260-20261221-2013`).* The run stopped at
-`07-p3-newer-installed`, which then required the newer version to stay;
-no P2 run completed (both P2 attempts were stopped by hand). Recorded
-before the stop, all without FANOTIFY, AVC or USER_AVC events:
+*Lab results (`ff657e3`, 2026-12-21).* `install-probe-p1-ff657e3-20261221-2027`
+(41 steps) and `install-probe-p2-ff657e3-20261221-2027` (43 steps), both
+CLEAN PASS, recorded the same results; no case had a FANOTIFY, AVC or
+USER_AVC record ([acceptance/RESULTS.md](acceptance/RESULTS.md)). Mount
+`iso9660 ro,nosuid,nodev,noexec`, label `iso9660_t`; fapolicyd watches
+`iso9660` in both profiles; umask 0077 in the session and under `sudo`.
 
-- P-4 without tools: exit 1, `sudo: myproduct-admin: command not found`.
-- P-1 `sudo /mnt/probe/install.sh`: exit 1, `sudo: unable to execute
-  /mnt/probe/install.sh: Permission denied` (the `noexec` mount; no audit
-  record).
-- P-2 `sudo sh /mnt/probe/install.sh` on P1: exit 0 (allowed, as expected
-  on P1).
-- P-3 without tools and with the same version, and the newer fixture's
-  setup: as expected.
-- **P-3 with a newer version installed (0.3.14): the manual's tools line
-  downgraded the tools to the delivered 0.3.13**, exit 0 (`Downgrading:
-  myproduct-tools 0.3.13-1`, `Complete!`). `dnf install` of a named RPM
-  file replaces a newer installed version without asking. The tools line
-  is therefore only safe where no tools, or the same or an older version,
-  are installed; 106.2 directs it to new servers, and "Repair the tools"
-  covers newer tools. The probe now records this case instead of
-  requiring the newer version. Not a verdict on P-3 and P-5 as a whole:
-  the rerun is outstanding. The final audit step collects without the check,
-because P-1 and P-2 may be denied on purpose. Local checks:
-`acceptance/test_install_probe.py`.
+| Case | Result (P1 and P2) |
+| --- | --- |
+| P-4 admin command without tools | exit 1, `sudo: myproduct-admin: command not found` |
+| P-1 `sudo /mnt/probe/install.sh` | exit 1, `sudo: unable to execute /mnt/probe/install.sh: Permission denied` (`noexec`) |
+| P-2 `sudo sh /mnt/probe/install.sh` | exit 0, ran as root, also on P2 |
+| P-3 no tools | exit 0, installed 0.3.13 |
+| P-3 same version | exit 0, `Package ... is already installed.`, `Nothing to do.` |
+| P-3 newer (0.3.14) installed | exit 0, **downgraded to 0.3.13** without asking |
+| P-3 older (0.3.12) installed | exit 0, upgraded to 0.3.13 |
+| P-5 admin command after the tools line | exit 0, `PASS: myproduct-admin completed`; tools unchanged (`rpm -V`) |
+| P-6 `localpkg_gpgcheck=1`, line without `--setopt` | exit 1, `... is not signed`, `Error: GPG check FAILED` |
+| P-6 `localpkg_gpgcheck=1`, line as documented | exit 0, installed the unsigned 0.3.13 |
+
+Findings for the product owner (not decided):
+
+1. **The decided flow works from a restricted medium.** The tools line and
+   the admin command install and complete from a read-only `noexec` ISO
+   on P1 and P2 with no denial; nothing has to run from the medium. P-4's
+   message is the one the 106.2 note and stops table describe.
+2. **The tools line downgrades newer tools** (P-3). `dnf install` of a
+   named RPM file replaces a newer installed version, exit 0. The line is
+   safe only where no tools, or the same or an older version, are
+   installed. 106.2 already directs it to new servers and sends newer
+   tools to "Repair the tools"; the manual must say plainly not to run it
+   where the tools are installed.
+3. **On a host that requires signed local packages, the documented line
+   installs unsigned tools anyway** (P-6). This is what decision 6 accepts
+   as the phase 1 exception with a stated prerequisite; the lab confirms
+   that the RPM policy does not stop it, so the prerequisite text is the
+   only safeguard until phase 2 signing. The product owner should confirm
+   decision 6 with this evidence.
+4. **`install.sh` is not stopped by P2** (P-2, `sudo sh`); only `noexec`
+   stops the direct form (P-1). This does not change the decision against
+   alternative A, which rests on the phase 2 conflict, and the earlier
+   expectation in the security table is corrected above.
 
 ### Product and lab test plan
 
