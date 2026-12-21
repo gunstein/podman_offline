@@ -7,6 +7,7 @@ a stand-in harness. Each check has a case that fails for the defect it reports.
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -52,7 +53,7 @@ case "$1 $2" in
 esac
 """,
         )
-        # AUSEARCH: none (no events), events (two denials), node (the same
+        # AUSEARCH: none (no events), events (three records), node (the same
         # with node= prefixes), empty or unknown (exit 0 without a known
         # record) or broken.
         write(
@@ -60,7 +61,8 @@ esac
             """#!/bin/bash
 events() {
     printf '%s\\n' '----' "${1}type=FANOTIFY msg=audit(1): resp=2" \\
-        "${1}type=SYSCALL msg=audit(1): comm=sh" "${1}type=AVC msg=audit(2): denied"
+        "${1}type=SYSCALL msg=audit(1): comm=sh" "${1}type=AVC msg=audit(2): denied" \\
+        "${1}type=USER_AVC msg=audit(3): denied"
 }
 case ${AUSEARCH:-none} in
     none) echo '<no matches>' >&2; exit 1;;
@@ -124,8 +126,8 @@ class CaseScriptTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.hosts = StandIns(directory.name)
 
-    def run_case(self, command, mask="077", **extra):
-        script = install_probe.case_script("06-test", command, "cedar")
+    def run_case(self, command, mask="077", before=None, **extra):
+        script = install_probe.case_script("06-test", command, "cedar", before)
         return subprocess.run(
             # As the harness runs remote scripts: bash -se.
             ["bash", "-e", "-c", f"umask {mask}\n" + script],
@@ -159,8 +161,27 @@ class CaseScriptTests(unittest.TestCase):
         probe = install_probe.parse(self.run_case(f"touch {changed}").stdout, "06-test")
         self.assertEqual((probe["verify_before"], probe["verify_after"]),
                          ("ok", "changed"))  # fmt: skip
-        probe = install_probe.parse(self.run_case("true").stdout, "06-test")
-        self.assertEqual(probe["verify_before"], "changed")
+
+    def test_a_case_stops_before_its_command_on_another_starting_state(self):
+        marker = Path(self.hosts.bin.parent) / "ran"
+        self.hosts.state.write_text("0.3.14")
+        result = self.run_case(f"touch {marker}", before="0.3.13")
+        self.assertEqual(result.returncode, 4)
+        self.assertIn(
+            "FAIL: 06-test started with tools 0.3.14, expected 0.3.13", result.stdout
+        )
+        result = self.run_case(f"touch {marker}", before="none")
+        self.assertIn("started with tools 0.3.14, expected none", result.stdout)
+        Path(str(self.hosts.state) + ".changed").touch()
+        result = self.run_case(f"touch {marker}", before="0.3.14")
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("changed tools files before the command", result.stdout)
+        self.assertFalse(marker.exists())
+        Path(str(self.hosts.state) + ".changed").unlink()
+        probe = install_probe.parse(
+            self.run_case("true", before="0.3.14").stdout, "06-test"
+        )
+        self.assertEqual(probe["before"], "0.3.14")
 
     def test_a_failed_rpm_lookup_is_not_recorded_as_no_tools(self):
         broken = Path(str(self.hosts.state) + ".broken")
@@ -190,7 +211,7 @@ class CaseScriptTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 result = self.run_case("true", AUSEARCH=mode)
                 probe = install_probe.parse(result.stdout, "06-test")
-                self.assertEqual(probe["denials"], 2)
+                self.assertEqual(probe["denials"], 3)
                 self.assertIn("type=AVC msg=audit(2): denied", result.stdout)
                 self.assertNotRegex(result.stdout, r"(?m)^(node=\S+ )?type=")
 
@@ -234,19 +255,13 @@ class ResultTests(unittest.TestCase):
 
     def test_each_expectation_is_checked(self):
         result = install_probe.parse(self.LINE, "07-x")
-        install_probe.check(result, status=0, before="none", after="0.3.13", denials=0)
-        for expected in ({"status": 1}, {"before": "0.3.13"}, {"after": "none"},
-                         {"denials": 1}):  # fmt: skip
+        install_probe.check(result, status=0, after="0.3.13", denials=0)
+        for expected in ({"status": 1}, {"after": "none"}, {"denials": 1}):
             with self.subTest(expected=expected), self.assertRaises(RuntimeError):
                 install_probe.check(result, **expected)
         changed = install_probe.parse(self.LINE.replace("=ok", "=changed"), "07-x")
         with self.assertRaisesRegex(RuntimeError, "rpm -V.*after"):
             install_probe.check(changed)
-        changed = dict(result, before="0.3.13", verify_before="changed")
-        with self.assertRaisesRegex(RuntimeError, "rpm -V.*before"):
-            install_probe.check(changed)
-        with self.assertRaisesRegex(RuntimeError, "started with tools none"):
-            install_probe.check(result, before="0.3.13")
         install_probe.check(dict(result, exit=126, denials=3))  # recorded only
 
 
@@ -343,6 +358,31 @@ class DevScriptTests(unittest.TestCase):
             self.assertEqual(tree.stat().st_mode & 0o777, 0o755)
 
 
+class FactsTests(unittest.TestCase):
+    def test_a_failed_rpm_policy_lookup_stops_the_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            hosts = StandIns(directory)
+            for name, body in {
+                "getenforce": "echo Enforcing",
+                "systemctl": "echo active",
+                "grep": "echo trust=rpmdb",
+                "fapolicyd-cli": "echo rules",
+                "python3": "echo dnf",
+                "rpm": '[[ $RPM_EVAL == ok ]] && echo 1 || exit 1',
+            }.items():  # fmt: skip
+                write(hosts.bin / name, f"#!/bin/bash\n{body}\n")
+            for outcome, code in (("ok", 0), ("broken", 1)):
+                with self.subTest(outcome=outcome):
+                    result = subprocess.run(
+                        ["bash", "-se"], input=install_probe.FACTS, text=True,
+                        capture_output=True, check=False,
+                        env=hosts.environment(RPM_EVAL=outcome),
+                    )  # fmt: skip
+                    self.assertEqual(result.returncode, code, result.stdout)
+                    if code == 0:
+                        self.assertIn("rpm _pkgverify_level: 1", result.stdout)
+
+
 class GpgcheckTests(unittest.TestCase):
     """GPGCHECK_ON against a copy of dnf.conf and a stand-in dnf module."""
 
@@ -386,9 +426,11 @@ class FakeRun:
     """A harness stand-in: steps run in order and stop at the first failure.
 
     PROD's installed tools version is state: each case starts from the
-    version the previous case or the reset left, so a case whose declared
-    starting state does not follow from the one before fails here too.
-    Every script sent over SSH is kept with its step for running locally.
+    version the previous case or the reset left, and a case script that
+    names another starting version fails as the real one does. The setup
+    commands act on the fixture they name as dnf would: install only
+    upgrades, downgrade only downgrades. Every script sent over SSH is kept
+    with its step for running locally.
     """
 
     def __init__(self, folder, product="cedar", results=None):
@@ -440,17 +482,48 @@ class FakeRun:
         if case in self.results:
             exit_status, denials, before, after, message = self.results[case]
         else:
-            exit_status, denials, after, message = self.expected(case)
             before = self.installed
+            exit_status, denials, after, message = self.dnf(script) or self.expected(
+                case
+            )
+        found = re.search(r"^expected='?([\w.]*)'?$", script, re.MULTILINE)
+        expected = found[1] if found else ""
+        if expected and before != expected:
+            # The case script's own stop, as run.ssh reports a FAIL: line.
+            raise RuntimeError(
+                f"FAIL: {case} started with tools {before}, expected {expected}"
+            )
         self.installed = after
         verify = {v: "none" if v == "none" else "ok" for v in (before, after)}
         return (f"| {message}\nPROBE case={case} exit={exit_status} denials={denials} "
                 f"before={before} after={after} "
                 f"verify_before={verify[before]} verify_after={verify[after]}\n")  # fmt: skip
 
+    def dnf(self, script):
+        """The result of a setup command on a probe fixture, or None."""
+        found = re.search(
+            r" (install|downgrade) \S*/probe/fixtures/cedar-tools-([\d.]+)-1\.noarch\.rpm",
+            script,
+        )
+        if not found:
+            return None
+        action, version = found[1], found[2]
+        installed = self.installed
+
+        def key(value):
+            return tuple(map(int, value.split(".")))
+
+        if installed == "none":
+            changes = action == "install"
+        elif action == "install":
+            changes = key(version) > key(installed)
+        else:
+            changes = key(version) < key(installed)
+        return (0, 0, version if changes else installed, "Complete!")
+
     def expected(self, case):
         """Exit status, events, version after and message of a passing lab run."""
-        older, newer = install_probe.tools_versions(self.tools)
+        newer = install_probe.tools_versions(self.tools)[1]
         current = self.tools
         return {
             "06-p4-admin-without-tools": (1, 0, "none", "sudo: cedar-admin: command not found"),
@@ -458,9 +531,7 @@ class FakeRun:
             "06-p2-sh-script": (126, 2, "none", "Operation not permitted"),
             "07-p3-none": (0, 0, current, "Complete!"),
             "07-p3-same": (0, 0, current, "Nothing to do."),
-            "07-p3-setup-newer": (0, 0, newer, "Complete!"),
             "07-p3-newer-installed": (0, 0, newer, "Nothing to do."),
-            "07-p3-setup-older": (0, 0, older, "Complete!"),
             "07-p3-older-installed": (0, 0, current, "Complete!"),
             "08-p5-admin": (0, 0, current, "PASS: cedar-admin completed"),
             "10-p6-without-setopt": (1, 0, "none", "is not signed"),
@@ -526,7 +597,7 @@ class ScenarioTests(unittest.TestCase):
             # The next case then starts from the wrong state.
             ("06-p4-admin-without-tools", (1, 0, "none", "0.0.1", "?"), "after"),
             ("10-p6-without-setopt", (0, 0, "none", current, "Complete!"),
-             "10-p6-with-setopt: started with tools"),
+             "10-p6-with-setopt started with tools"),
         ):  # fmt: skip
             with (
                 self.subTest(case=case, result=result),
@@ -538,6 +609,27 @@ class ScenarioTests(unittest.TestCase):
                 self.assertFalse(run.finished)
                 # No delivery copy stays in the run folder after a failure.
                 self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_the_setup_steps_use_the_dnf_action_that_reaches_the_fixture(self):
+        run = FakeRun(self.folder)
+        install_probe.execute(run, ["scp"])
+        older, newer = install_probe.tools_versions(run.tools)
+        sent = {step: script for step, role, script in run.scripts}
+        fixtures = "/probe/fixtures/cedar-tools-"
+        for step, action, version in (("07-p3-setup-newer", "install", newer),
+                                      ("07-p3-setup-older", "downgrade", older)):  # fmt: skip
+            with self.subTest(step=step):
+                self.assertIn(f" {action} ", sent[step])
+                self.assertIn(f"{fixtures}{version}-1.noarch.rpm", sent[step])
+                self.assertEqual(
+                    run.meta["install_probe_cases"][step]["after"], version
+                )
+        # The stand-in dnf, as the real one, does not downgrade by install.
+        run.installed = newer
+        installed = run.dnf(
+            sent["07-p3-setup-older"].replace(" downgrade ", " install ")
+        )
+        self.assertEqual(installed and installed[2], newer)
 
     def test_the_scripts_work_from_the_login_directory_as_sent(self):
         """Run the scripts execute() sends, by bash -se from a home directory.
@@ -629,6 +721,48 @@ class HarnessTests(unittest.TestCase):
             run.cleanup = mock.Mock()
             run.finalize()
             run.guest.assert_called_once_with("PROD", "audit")
+
+    def test_a_failed_removal_of_the_copies_is_not_a_clean_run(self):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            with mock.patch.object(self.runner, "RUNS", Path(root)):
+                run = self.runner.Run("probe", "not-used")
+            stand_in = FakeRun(run.folder)
+            for name in ("guest", "reset", "command", "ssh", "host"):
+                setattr(run, name, getattr(stand_in, name))
+            run.cfg = stand_in.cfg
+            stand_in.steps = []
+            real_step = run.step
+
+            def step(name, action):
+                stand_in.steps.append(name)
+                real_step(name, action)
+
+            run.step = step
+            unlink = Path.unlink
+
+            def refuse(path, missing_ok=False):
+                if path.name == "delivery.iso":
+                    raise PermissionError("simulated unlink error")
+                unlink(path, missing_ok=missing_ok)
+
+            with (
+                mock.patch.object(self.runner.Run, "product", stand_in.product),
+                mock.patch.object(Path, "unlink", refuse),
+                self.assertRaisesRegex(RuntimeError, "STOP at 11-remove-copies"),
+            ):
+                install_probe.execute(run, ["scp"])
+            self.assertFalse(run.finished)
+            records = [json.loads(line) for line in
+                       (run.folder / "record.jsonl").read_text().splitlines()]  # fmt: skip
+            self.assertEqual(
+                (records[-1]["step"], records[-1]["result"]),
+                ("11-remove-copies", "FAIL"),
+            )
+            self.assertFalse(run.report())
+            self.assertIn("**NOT CLEAN**", (run.folder / "REPORT.md").read_text())
 
     def test_the_probe_is_a_separate_focused_scenario(self):
         for extra in (["--status-retry"], ["--rpm-manual"], ["--whoami"]):

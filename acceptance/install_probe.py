@@ -77,7 +77,7 @@ def tools_line(product, gpgcheck_option=True):
     return line
 
 
-def case_script(case, command, product):
+def case_script(case, command, product, before=None):
     """Run one case on PROD as the administrator and print its PROBE line.
 
     The command's output and the audit events are indented, so the
@@ -85,7 +85,8 @@ def case_script(case, command, product):
     runs scripts with bash -e; errexit is turned off so a failing command
     is recorded instead of ending the script. A lookup that cannot be read
     (rpm, ausearch) stops the case: a guessed "none" or "0" would be
-    recorded as evidence.
+    recorded as evidence. With before, the case stops before its command
+    unless it starts from that tools version with unchanged files.
     """
     tools = shlex.quote(product + "-tools")
     absent = shlex.quote(f"package {product}-tools is not installed")
@@ -115,6 +116,16 @@ verified() {{
 }}
 before=$(installed) || {{ echo "FAIL: rpm -q {tools} failed before the command"; exit 4; }}
 verify_before=$(verified "$before")
+expected={shlex.quote(before or "")}
+if [[ -n $expected && $before != "$expected" ]]; then
+    echo "FAIL: $case_id started with tools $before, expected $expected;" \\
+        "an earlier step left another state"
+    exit 4
+fi
+if [[ $verify_before == changed ]]; then
+    echo "FAIL: $case_id: rpm -V reports changed tools files before the command"
+    exit 4
+fi
 sleep 1
 start=$(date +%s)
 output=$(cd / && {{ {command}; }} 2>&1)
@@ -129,7 +140,7 @@ if [[ $lookup == 1 && $events == '<no matches>' ]]; then
     denials=0
 elif [[ $lookup == 0 ]]; then
     printf '%s\\n' "$events" | sed 's/^/> /'
-    # One record per event; a node= prefix appears when auditd names nodes.
+    # Count matching audit records, including those prefixed with node=.
     denials=$(grep -c -E '^(node=[^ ]+ )?type=(FANOTIFY|AVC|USER_AVC) ' <<< "$events")
     if [[ $denials == 0 ]]; then
         echo "FAIL: ausearch found events but none in a known record format"
@@ -161,20 +172,17 @@ def parse(output, case):
     return result
 
 
-def check(result, status=None, before=None, after=None, denials=None):
-    """Fail the step when a stated expectation is not met."""
+def check(result, status=None, after=None, denials=None):
+    """Fail the step when a stated expectation of the result is not met.
+
+    The starting state is checked by the case script, before the command.
+    """
     case = result["case"]
-    if before is not None and result["before"] != before:
-        raise RuntimeError(
-            f"{case}: started with tools {result['before']}, expected {before}; "
-            "an earlier step left another state"
-        )
     for key, expected in (("exit", status), ("after", after), ("denials", denials)):
         if expected is not None and result[key] != expected:
             raise RuntimeError(f"{case}: {key} is {result[key]}, expected {expected}")
-    for when in ("before", "after"):
-        if result[when] != "none" and result["verify_" + when] != "ok":
-            raise RuntimeError(f"{case}: rpm -V reports changed tools files {when}")
+    if result["after"] != "none" and result["verify_after"] != "ok":
+        raise RuntimeError(f"{case}: rpm -V reports changed tools files after")
 
 
 def dev_fixtures_script(base, product, older, newer):
@@ -263,7 +271,10 @@ sudo -n systemctl is-active fapolicyd
 sudo -n grep -E '^[[:space:]]*(trust|integrity|permissive|watch_fs)[[:space:]]*=' \\
     /etc/fapolicyd/fapolicyd.conf
 sudo -n fapolicyd-cli --list </dev/null
-echo "rpm _pkgverify_level: $(sudo -n rpm --eval '%{_pkgverify_level}')"
+# A separate assignment, so set -e stops on a failed rpm; an undefined
+# macro is printed as itself and recorded.
+level=$(sudo -n rpm --eval '%{_pkgverify_level}')
+echo "rpm _pkgverify_level: $level"
 sudo -n python3 -I -c 'import dnf
 base = dnf.Base()
 base.conf.read()
@@ -309,17 +320,21 @@ def execute(run, scp, strict=False):
     fixtures = [f"{product}-tools-{v}-1.noarch.rpm" for v in (older, newer)]
     transferred = ["delivery.iso"] + ["fixtures/" + name for name in fixtures]
 
-    def case(name, command, **expected):
+    def case(name, command, before=None, **expected):
         """Run one case; record it; check what the step requires."""
 
         def action():
-            output = run.ssh("PROD", case_script(name, command, product))
+            output = run.ssh("PROD", case_script(name, command, product, before))
             result = parse(output, name)
             cases[name] = result
             run.write(f"result={result}\n")
             check(result, **expected)
 
         run.step(name, action)
+
+    def remove_copies():
+        for name in transferred:
+            (run.folder / name.replace("/", "-")).unlink(missing_ok=True)
 
     def transfer():
         """DEV to PROD through the controller; the controller keeps a copy."""
@@ -403,11 +418,11 @@ def execute(run, scp, strict=False):
         without = tools_line(product, gpgcheck_option=False)
         case("10-p6-without-setopt", without, before="none")
         case("10-p6-with-setopt", line, before="none")
-        run.finished = True
     finally:
         # The run folder must not keep delivery copies, also after a failure.
-        for name in transferred:
-            (run.folder / name.replace("/", "-")).unlink(missing_ok=True)
+        # A step, so a failed removal is recorded and the run is not clean.
+        run.step("11-remove-copies", remove_copies)
+    run.finished = True
 
 
 def require_line(result, text):

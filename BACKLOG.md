@@ -469,7 +469,8 @@ P2); the steps, what each requires and the lab prerequisite (`xorriso` or
 `genisoimage` on DEV) are in [acceptance/README.md](acceptance/README.md).
 The tools line is the manual's, with `sudo -n` and `-y` for the answer the
 operator types. Recorded cases (P-1, P-2, P-4, P-6) fail only when the
-probe cannot record or a case does not start from its declared state; P-3
+probe cannot record or a case does not start from its declared state
+(checked before its command); P-3
 with a newer version installed records the exit status but requires that
 the newer version stays and no event occurs; the supported path (P-3, P-5)
 fails on any FANOTIFY, AVC or USER_AVC event. The final audit step collects without the check,

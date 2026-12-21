@@ -302,8 +302,9 @@ with "package ... is not installed", or when `ausearch` fails or finds
 records in no known format (`type=...`, optionally after `node=...`). Its
 result (exit status, events, versions, `rpm -V` before and after, the
 first and last lines) is in the report's metadata under
-`install_probe_cases`. Every case that names a starting version fails
-when it starts from another one.
+`install_probe_cases`. Every case that names a starting version stops
+before its command when it starts from another one or with changed tools
+files.
 
 | Step | Command | Required |
 | --- | --- | --- |
@@ -319,8 +320,9 @@ Recorded cases fail only when the probe cannot record or the state the next
 case starts from changed. Because P-1 and P-2 may be denied on purpose, the
 final audit step collects the events without the check (`audit`, not
 `audit-check`). The controller keeps a copy of the image and the fixtures in
-the run folder for the second transfer after the reset, and removes them
-when the scenario ends, also after a failure. Local checks: `acceptance/test_install_probe.py`.
+the run folder for the second transfer after the reset; `11-remove-copies`
+removes them when the scenario ends, also after a failure, and a failed
+removal makes the run NOT CLEAN. Local checks: `acceptance/test_install_probe.py`.
 
 Focused lab results, exact tested commits, the six conversion points and the
 public versus internal comparison are in [latest results](RESULTS.md).
