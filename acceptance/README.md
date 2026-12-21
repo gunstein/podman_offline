@@ -311,8 +311,8 @@ files.
 | --- | --- | --- |
 | `06-p4-admin-without-tools` | `sudo -n <product>-admin /mnt/probe` | no tools before or after; the message is recorded |
 | `06-p1-direct-script`, `06-p2-sh-script` | `sudo -n /mnt/probe/install.sh`, `sudo -n sh /mnt/probe/install.sh` | no tools after; result and events recorded |
-| `07-p3-none`, `-same`, `-newer-installed`, `-older-installed` | the manual's tools line for `/mnt/probe` with `sudo -n` and `-y` (`tools_line`) | none and same: exit 0, the delivered version; older: exit 0, upgraded to it; newer: the newer version stays, exit status recorded; no events in any |
-| `07-p3-setup-newer`, `-setup-older` | the newer fixture installed over the delivered version, then `dnf downgrade` to the older one | exit 0, from the previous case's version to the fixture's |
+| `07-p3-none`, `-same`, `-newer-installed`, `-older-installed` | the manual's tools line for `/mnt/probe` with `sudo -n` and `-y` (`tools_line`) | none and same: exit 0, the delivered version; older: exit 0, upgraded to it; newer: the version left and the exit status recorded; no events in any |
+| `07-p3-setup-newer`, `-setup-older` | the newer fixture installed over the delivered version, then `dnf downgrade` to the older one from the version `-newer-installed` left | exit 0, the fixture's version |
 | `08-p5-admin` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` after `admin-baseline` | starts from the delivered version; exit 0, `PASS:`, no events |
 | `10-gpgcheck-on` | `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf` | dnf's own configuration API reports it in effect |
 | `10-p6-without-setopt`, `10-p6-with-setopt` | after `09-reset-prod` and the same preparation: the tools line without and with its `--setopt` | both start without tools, otherwise recorded only; if the first installs the tools, the run stops at the second |

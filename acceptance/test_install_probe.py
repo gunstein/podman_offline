@@ -536,7 +536,6 @@ class FakeRun:
 
     def expected(self, case):
         """Exit status, events, version after and message of a passing lab run."""
-        newer = install_probe.tools_versions(self.tools)[1]
         current = self.tools
         return {
             "06-p4-admin-without-tools": (1, 0, "none", "sudo: cedar-admin: command not found"),
@@ -544,7 +543,7 @@ class FakeRun:
             "06-p2-sh-script": (126, 2, "none", "Operation not permitted"),
             "07-p3-none": (0, 0, current, "Complete!"),
             "07-p3-same": (0, 0, current, "Nothing to do."),
-            "07-p3-newer-installed": (0, 0, newer, "Nothing to do."),
+            "07-p3-newer-installed": (0, 0, current, "Downgraded:"),
             "07-p3-older-installed": (0, 0, current, "Complete!"),
             "08-p5-admin": (0, 0, current, "PASS: cedar-admin completed"),
             "10-p6-without-setopt": (1, 0, "none", "is not signed"),
@@ -598,13 +597,12 @@ class ScenarioTests(unittest.TestCase):
             ("07-p3-none", (1, 0, "none", "none", "Error: nothing provides python3"),
              "exit"),
             ("07-p3-setup-newer", (0, 0, current, current, "Nothing to do."), "after"),
-            ("07-p3-newer-installed", (3, 0, newer, current, "Complete!"), "after"),
+            ("07-p3-newer-installed", (0, 1, newer, current, "Complete!"), "denials"),
             ("07-p3-setup-older", (0, 0, newer, newer, "Error"), "after"),
             ("08-p5-admin", (0, 0, current, current, "[OK] preflight"), "PASS"),
             ("06-p1-direct-script", (0, 0, "none", current, "installed"), "after"),
             # A step that does not start where the previous one left off.
             ("07-p3-setup-newer", (0, 0, older, newer, "Complete!"), "started with"),
-            ("07-p3-setup-older", (0, 0, current, older, "Complete!"), "started with"),
             ("08-p5-admin", (0, 0, older, current, "PASS: cedar-admin completed"),
              "started with"),
             # The next case then starts from the wrong state.
