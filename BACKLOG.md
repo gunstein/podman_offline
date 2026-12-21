@@ -54,6 +54,91 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 105. Write root-owned host files without following a planted link
+
+Status: **open, not yet decided**. Found in the independent review of item
+104 on 2026-12-21. The code map uses the branch at `982c0b7` (tools
+`0.3.12`); `main` at `9258845` behaves the same. Related items include
+46 (done; the same class of problem in `prepare-host.sh`, text in the git
+history) and
+[104](#104-install-and-run-correctly-under-a-strict-umask).
+
+### Background
+
+*Exists.* `tools/admin.py` `prepare_host` writes the port as root through
+a fixed temporary name, then renames it:
+
+```python
+partial = directory / "host.conf.partial"
+partial.write_text(...)   # follows a link at that name
+partial.chmod(0o644)      # follows it too
+os.replace(str(partial), str(host_conf(product)))
+```
+
+If `/etc/<product>/host.conf.partial` already exists as a symbolic link,
+root writes the port text into the link's target and gives that target
+mode `0644`. `os.replace` then moves the link itself to `host.conf`, so
+`host.conf` points to the other file afterwards. Only an account that can
+write in `/etc/<product>` can plant such a link. Since item 104 the
+directory must be owned by root and gets mode `0755` before the write, so
+the link must have been planted while the directory was writable by
+another account, or by root itself (for example a leftover from manual
+work).
+
+*Exists.* The reviewer reproduced the overwrite in an isolated test
+directory on `9258845` and on `ca88512`.
+
+*Exists, same pattern.* `retire` writes `/run/<product>/erase-authorization`
+through `erase-authorization.partial` with `write_text` and `os.replace`,
+after `mkdir(mode=0o700, exist_ok=True)`, which neither checks nor repairs
+an existing directory. `/run` is root-owned and only root writes under
+`/run/<product>`, so this is lower risk; it is listed so the decision
+covers both writers.
+
+*Exists, already safe.* The `--credentials` child writes `incoming/` files
+with `os.open(..., dir_fd=...)` and refuses links (`O_NOFOLLOW`), and
+`prepare-host.sh` refuses links and foreign owners before changing modes
+(item 46).
+
+### Goal
+
+Root never writes through, changes the mode of, or publishes a link that
+it did not create when it writes a host file.
+
+### Proposed (to be decided)
+
+- Write `host.conf` with one shared helper: create the temporary file with
+  `os.open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)` relative to
+  the directory, give it its mode with `fchmod`, `fsync`, then
+  `os.replace`. If the temporary name already exists, remove it when it is
+  a link or a regular file left by an interrupted run (removing a name never
+  follows a link), else refuse with a message naming the path.
+- Use the same helper for `erase-authorization`, and check
+  `/run/<product>` as `public_directory` checks `/etc/<product>`
+  (root-owned directory, no link), keeping its mode `0700`.
+- Keep the existing interruption and retry behaviour: a repeat of
+  `sudo <product>-admin` completes the write.
+- Raise `tools/VERSION`.
+
+Open questions for the product owner: is removing a stale temporary name
+acceptable, or should any existing one stop the command for inspection?
+Should `/run/<product>` be part of this item?
+
+### Acceptance criteria
+
+| # | Case | Expected | Level |
+| --- | --- | --- | --- |
+| 1 | `host.conf.partial` is a link to another file | The other file is unchanged (content and mode); `host.conf` is a regular root-owned `0644` file with the port, or the command stops naming the path, per the decision | Product test |
+| 2 | `host.conf.partial` is a regular file left by an interrupted run | The repeat completes; `host.conf` holds the port | Product test |
+| 3 | `host.conf` itself is a link | It is replaced by a regular file; the link's target is unchanged (`os.replace` already does this; keep it as a regression test) | Product test |
+| 4 | The same cases for `erase-authorization.partial` (if in scope) | As 1 and 2; the retirement's authorization still works once | Product test |
+| 5 | Strict umask (item 104) and ordinary install, repeat and retirement | Unchanged results | Existing tests and the next lab run |
+
+### Out of scope
+
+A general audit of every root write on the host, and changes to
+`prepare-host.sh` (item 46 covers it).
+
 ## 104. Install and run correctly under a strict umask
 
 Status: **implemented and reviewed, awaiting the strict-umask lab run**
