@@ -56,37 +56,38 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 103. Make the build number optional for component builds
 
-Status: **open; decided, not implemented** (requested by the product owner,
-2026-12-21, with the adjustments of the same day's review; code map against
-`main` at `1bfb02d`, unchanged in `bundle.py` and `rpms.py` on the item 102
-branch at `ca7b48e`). Related:
+Status: **open, decided, awaiting implementation**. Requested by the product
+owner on 2026-12-21. The code map uses `main` at `1bfb02d`. The item 102
+branch at `ca7b48e` has the same `bundle.py` and `rpms.py`. Related items include
 [88](#88-several-builds-of-the-same-component-version),
 [95](#95-simplify-version-reporting-independent-component-builds-and-rpm-only-delivery),
-[99](#99-component-version-and-image-declarations-in-one-componentyaml),
+[99](#99-component-version-and-image-declarations-in-one-componentyaml) and
 [102](#102-separate-external-component-version-discovery-from-environment-specific-version-calculation).
-Labels: *exists* (code on `1bfb02d`), *stated* (the product owner's
-description of the offline copy, whose scripts are not in this repository),
-*decided* and *proposed*.
 
-### Background (stated)
+The labels *exists* and *stated* distinguish repository behaviour from
+the product owner's account of the offline copy. *Decided* identifies the
+requirements and *proposed* describes how to meet them.
 
-Item 88 introduced build numbers so that one component version can be
-delivered several times with different content. Every component build
-requires one today; the offline copy's wrapper passes it from
-`BUILD_NUMBER`:
+### Background
+
+*Exists.* Item 88 introduced build numbers so that one component version
+can be delivered several times with different content. The component
+build command currently requires `--build`.
+
+*Stated.* The offline wrapper takes its number from `BUILD_NUMBER`.
 
 ```bash
 BUILD_NUMBER=1 ./bundle-component.sh platform
 ```
 
-There, component versions come from MinVer, and builds may run on
-different servers from different checkouts without shared build history.
-Keeping a separate build number by hand adds coordination; deriving the next
-number from `dist/rpm/` would need shared or persistent build storage.
+The offline copy uses MinVer for component versions. Its scripts are
+outside this repository. Builds may run on different servers from different
+checkouts without shared build records. Selecting the next number from the local
+`dist/rpm/` would miss builds made elsewhere.
 
 ### Goal
 
-Build a component from its component version alone:
+Build a component without supplying a separate build number.
 
 ```bash
 ./build-bundle.sh platform
@@ -98,133 +99,158 @@ version.
 ### Decisions (product owner, 2026-12-21)
 
 1. **Default build number 1.** Without `--build`, every built component
-   gets build number `1`. `./build-bundle.sh platform` and
-   `./build-bundle.sh --build 1 platform` give the same release identity
-   and the same content record (`<rpm>.bundle.sha256`; the build time in
-   `<component>_version.txt` is outside it, item 95 decision 2).
-2. **Item 88 decision 2 is revised.** Its sentence "The build number is
-   always given" no longer holds; everything else in item 88 does: the
-   identity component + version + build, the ordering (version, then
-   build), RPM `Release`, installed and pending records, and "one identity,
-   one content".
-3. **Explicit numbers unchanged.** `--build <n>` keeps today's grammar
-   (`catalog.build_number`: a positive decimal integer without leading
-   zeros). An explicitly given invalid value, also an empty one, is refused
-   as today; it never falls back to the default.
-4. **One place for the default.** The product build command owns it; the
-   offline wrapper passes `--build` only when `BUILD_NUMBER` is set and does
-   not repeat the default.
-5. **No numbering state.** No counter file, shared directory, numbering
-   service, network access, Git commit count, timestamp or inspection of
-   installed releases.
-6. **Documented limitation, no extra check.** A local `dist/rpm/` detects
-   other content under an existing identity only on the same build host
-   (item 88 decision 5); independent servers can publish different content
-   under one identity, which the target refuses only where the first one is
-   installed. The supplier gives a new version or an explicit build number
-   for changed content. Mixing explicit and default numbers for one version
-   is documented, not checked (below).
-7. **Lab.** No new lab run if the change stays within argument handling, the
-   default and documentation: the lab and the RPM manual always pass
-   `--build`, and identity, installation, upgrade, retry and recovery do not
-   change. Product and harness tests are the verification.
+   gets build number `1`. Given the same inputs, `./build-bundle.sh platform`
+   and `./build-bundle.sh --build 1 platform` give the same release identity
+   and content record (`<rpm>.bundle.sha256`). The build time is excluded
+   on the build side only (item 95 decision 2).
+2. **Revision of item 88 decision 2.** Only the requirement to supply the
+   number changes. Every release still has a build number. Identity
+   (component, version, build), ordering (version, then build), RPM
+   `Release`, installed and pending records and the one-content rule stay
+   in force, including the refinements in item 95 decisions 2 and 7.
+3. **Explicit numbers unchanged.** For component builds, `--build <n>`
+   still requires a positive decimal integer without leading zeros. An
+   invalid value, including an empty string, never selects the default.
+4. **One place for the default.** The product build command owns it. The
+   offline wrapper omits the option when `BUILD_NUMBER` is unset and
+   passes `--build "$BUILD_NUMBER"` when set, even if empty.
+5. **No numbering state.** Choosing the default requires no counter file,
+   shared storage, service, network access, Git history, timestamp or
+   inspection of installed releases. Publication records still apply.
+6. **Documented limitation, no extra check.** Conflict detection depends
+   on the records available to the build job and the packages available
+   to the target (item 88 decision 5). The supplier coordinates identities
+   across jobs. Document the limits and the mixed-number rule below.
+7. **Lab.** No new lab run for argument handling, the default and
+   documentation alone, provided local tests establish equivalence to
+   explicit build 1. Installation, upgrade, retry and recovery stay unchanged.
 
 ### What exists (`1bfb02d`)
 
 | Concern | Where | Behaviour |
 | --- | --- | --- |
 | Requirement | `bundle.main` lines 475–476 | Without `--tools`, `args.build is None` is a usage error: "the following arguments are required: --build" (exit 2, `dist/delivery/` removed) |
-| Validation | `bundle.build` line 350 → `catalog.build_number(build, "--build")`, `catalog.BUILD` | `[1-9][0-9]*` as text or a positive int; anything else, also `None` and `''`, refused with "invalid build number" |
-| Tools | `bundle.main` lines 471–474 | `--tools` with components, `--build`, `--version` or `--git-hash` is refused. The check tests `args.build` for truth, so an argparse default would refuse every `--tools` run, and `--tools --build ''` passes it today (pre-existing; out of scope) |
-| Repeats | `arguments.parse(..., flags=("--build", "--git-hash"))` | `--build` given twice is refused |
-| Text | `bundle.USAGE` (line 401: `--build <number>`), the `--build` help ("CI's run number, or the next unused number"), `bundle.build` docstring ("required") | Shown by `--help` and usage errors |
-| Identity and content | `catalog.release_name`, `rpms.release_rpm`, `rpms.built_or_reused`, `dist/rpm/<rpm>.bundle.sha256` | Same content reuses the RPM; other content under the same name is refused; unchanged by this item |
-| Tests naming the requirement | `tests/platform_tests/test_bundle.py` line 475 (`[]` → "required: --build"), `tests/platform_tests/test_cli_output.py` line 136 (usage text) | Must change with the behaviour |
-| Documentation naming it | `README.md` (build section, about lines 476–530 and 1234), `docs/COMPONENTS.md` line 147 ("a required build number"), `ARCHITECTURE.md` line 301 ("the required `--build`"), the review guide's "Component versions" contract ("The required `--build` is a positive integer ...") | Wording |
+| Validation | `bundle.build` lines 331, 345–353 → `deployment/catalog.py` lines 97, 118–127 | After clearing the delivery and checking for `bundles.yaml`, `catalog.build_number` accepts text matching `catalog.BUILD` `[1-9][0-9]*` or a positive integer excluding booleans. It rejects `None` and `''` before the `rpmbuild` check |
+| Tools | `bundle.main` lines 471–474, 488–491 | `--tools` selects `build_tools`. Components, versions and nonempty build or Git hash arguments conflict with it. The truth test lets `--tools --build ''` through today |
+| Repeats | `bundle.py` lines 463–467, `deployment/arguments.py` lines 62–65 | Both `--build n` and `--build=n` count towards the single occurrence allowed |
+| Text | `bundle.py` lines 7, 334, 401, 419–424 | Usage shows a mandatory option in help and usage errors. Help suggests CI or the next unused number. The Python docstring calls the number required |
+| Identity | `bundle.py` lines 246–247, 364, `catalog.release_name`, `rpms.release_rpm` | The descriptor, release name and RPM carry the build. The version file contains only `<version>.<git hash>` and the local build time |
+| Publication | `rpms.bundle_content`, `built_or_reused`, `same_content` | The record covers the first line of the version file, shipped files, descriptor including dependency ranges and image identity. A matching published RPM is reused. A matching claim can be completed after interruption. Different content is refused |
+| Tests requiring the option | `tests/platform_tests/test_bundle.py` line 475 and `test_cli_output.py` lines 136, 148–150 | The first rejects `[]`. The second expects mandatory usage and rejects `["app1"]`. Keep its separate mixed-spelling repeat case |
+| Current instructions | `README.md` lines 476–530, 575–579 and 1234, `docs/COMPONENTS.md` line 147 and “Deliveries”, `ARCHITECTURE.md` line 301, `docs/REVIEW_GUIDE.md` line 16 (“Component versions”) | Distinguish the optional CLI argument from the mandatory release field. Existing examples with explicit numbers remain valid |
 
 ### Consequences to document
 
-- **MinVer between tags.** The offline copy runs MinVer with `-i` (item 95):
-  per MinVer's documentation, to be confirmed against the version in use,
-  every commit after tag `1.2.0` then gives `1.2.1-alpha.0`. Two builds
-  between tags therefore usually get the same identity
-  (`1.2.1-alpha.0`, build 1) with different content, because the content
-  includes the shipped `deployment/` files and the image IDs. On the same
-  build host the second build is refused; on a clean host it produces a
-  different RPM under the same name, which a target that has the first one
-  installed refuses. The default therefore suits tagged releases; between
-  tags, give `--build` (or tag) whenever content changes. Item 88's need,
-  several deliveries of one version, is met by explicit build numbers.
-- **Mixing explicit and default numbers.** After `1.2.1-alpha.0` build 42, a
-  build without `--build` produces build 1: another identity, so the build
-  host does not refuse it, and the target refuses it as older. Rule: once a
-  version has an explicit build number, keep giving one for that version.
-- **When an explicit build number is needed:** for changed content of a
-  version already delivered, and for every further build of a version that
-  already has one.
+- **MinVer between tags.** Item 95 records a component tag prefix and
+  `-i` (`--ignore-height`). With [MinVer's documented defaults](https://github.com/adamralph/minver#can-i-ignore-the-height-of-the-latest-tag-or-root-commit),
+  two untagged commits that resolve to the same latest stable component tag
+  `1.2.0` can both yield `1.2.1-alpha.0`. Confirm this with the actual
+  offline script, version, options and tags before relying on it. The
+  default would assign both builds number 1. A different recorded Git hash
+  alone changes the content record, even with identical images. Changes to
+  shipped files (including `README.md`), image IDs or dependency ranges can
+  also change it.
+- **Independent jobs.** A retained or restored `dist/rpm/` detects a
+  conflict even on another host. Without the record, even the same host
+  can build a different RPM under the same name. A fresh target receiving
+  only one copy cannot detect a publication elsewhere. The administrator
+  command compares duplicate deliveries and installed packages using file
+  digests and metadata (`admin.content`, `admin.select`).
+  The target can reject an independently rebuilt RPM even with an equal
+  build record because the version file's timestamp changes its digest.
+  For redelivery, distribute the original RPM. Keep or restore
+  `dist/rpm/` for build-side protection (item 88 decisions 4 and 5).
+- **Mixing numbers.** Omission always means 1, including after build 42.
+  The builder checks any existing claim for 1, without looking for the
+  highest number. If 42 is installed and 1 is offered alone, the target
+  refuses 1 as older unless 1 is itself still installed with matching
+  content. In that case it is already installed and never activated as an
+  upgrade (item 88 decision 6). For changed content use a newer component
+  version or an unused higher build number for the same version. Once
+  numbering explicitly, keep doing so for that version. Retry the same
+  build with its original number. Explicit `--build 1` and omission are
+  interchangeable.
 
 ### Proposed implementation
 
-- `bundle.build`: `build=None` means build 1, decided before
-  `catalog.build_number` (for example
-  `catalog.build_number(1 if build is None else build, "--build")`), so the
-  Python entry and the command line share the one default and an explicit
-  value is always validated. Not an argparse default (it would trip the
-  `--tools` check) and not `build or 1` (it would accept `--build ''`).
-- `bundle.main`: remove the usage error for a missing `--build`; keep the
-  `--tools` restrictions and the repeat check.
-- Texts: `USAGE` shows `[--build <number>]`; the help says the default and
-  when to give a number; the `build` docstring.
-- Documentation listed above, with the two consequences and an offline
-  integration note (the wrapper passes `--build` only when `BUILD_NUMBER`
-  is set); item 88's decision 2 gets a pointer to this item.
-- No change to `rpms.py`, `catalog.py`, descriptors, RPM naming or layout,
-  installed or pending formats, administrator or runtime code.
+- In `bundle.build`, use
+  `catalog.build_number(1 if build is None else build, "--build")` at the
+  existing validation point. This covers both Python callers and the CLI.
+  An argparse default of 1 would also reach the `--tools` conflict check.
+  `build or 1` would hide an empty argument or an invalid Python value
+  such as 0 or `False`. Keep `catalog.build_number(None, ...)` invalid.
+- In `bundle.main`, remove only the missing-option error. Preserve the
+  repeat check, tools dispatch, delivery cleanup and error handling.
+- Show `[--build <number>]` in `USAGE`. Explain the default and when to
+  supply a number in help. Align the module and function docstrings.
+- At implementation, update the current instructions listed above, put
+  the consequences and the offline wrapper example in the README and
+  cross-reference this revision from item 88 decision 2. Preserve the
+  historical code maps. The offline wrapper itself is outside this repo.
+- Keep `rpms.py`, `catalog.py`, descriptor formats, RPM naming and layout,
+  installed and pending formats, administrator and runtime code unchanged.
 
 ### Acceptance criteria
 
 | # | Case | Expected | Level |
 | --- | --- | --- | --- |
-| 1 | `./build-bundle.sh <component>` | Succeeds with build 1 in the descriptor, release name, RPM `Release` and `<component>_version.txt`'s identity | Product test |
-| 2 | Default against `--build 1`, otherwise identical inputs | Same RPM name and content record; the second run reuses the first RPM | Product test |
-| 3 | Several components, and a full build, without `--build` | Every built component gets build 1 | Product test |
-| 4 | Explicit valid number | Unchanged | Existing and product tests |
-| 5 | Explicit invalid: `0`, `-1`, `''`, `01`, `1.0`, `abc` | Refused before any pull or output, `dist/delivery/` removed, no fallback to 1 | Product test |
-| 6 | `--build` without a value, given twice | Usage errors as today | Existing tests |
-| 7 | Same content rebuilt without `--build` | Existing RPM reused | Product test |
-| 8 | Different content under an existing identity, same `dist/rpm/` | Refused as today | Product test |
-| 9 | Two clean build directories, same inputs, no `--build` | Each builds without shared state; same RPM name | Product test |
-| 10 | Target: different content under an installed identity | Refused as today | Existing tests |
-| 11 | Upgrade, older-build refusal, retry, recovery | Unchanged | Existing tests |
-| 12 | `--tools`, alone and with components, `--build`, `--version`, `--git-hash` | Unchanged | Existing tests |
-| 13 | No new state, dependency or configuration file | Review | Review |
-| 14 | Documentation | Says the default, when an explicit number is needed, the MinVer and mixing consequences, and the independent-server limitation; no text calls `--build` required | Review |
+| 1 | One component without `--build`, via CLI and Python | Build 1 in the descriptor, release name and RPM `Release`. Version file still has `<version>.<git hash>` and time only | Product test |
+| 2 | Omitted, `--build 1` and `--build=1` with otherwise identical inputs | Same RPM name and content record. Subsequent runs reuse the original RPM even at a later time | Product test |
+| 3 | Several selected components and a full build (no arguments) | Every selected release gets build 1. Selection and dependency ranges are unchanged | Product test |
+| 4 | Explicit higher number, e.g. `--build 42` | Descriptor, release name and RPM use 42. A later omission still selects 1 | Product test |
+| 5 | Component build with `0`, `-1`, `''`, `01`, `1.0`, `abc` or `--build=` | Exit 1 with “invalid build number”. Earlier delivery removed, no pull, new claim or RPM | Product test |
+| 6 | Bare `--build` at end or repeated option including mixed spellings | Exit 2 with usage, earlier delivery removed, no build. `--help` exits 0 and preserves delivery | Product test |
+| 7 | `--version worker=1.2.3` overriding a different version without `--build` | Override takes effect with build 1. Naming the same component twice with `--version` still fails with exit 2 | Product test |
+| 8 | Change only the recorded Git hash and rebuild with the default in the same `dist/rpm/` | Exit 1, original RPM and claim intact, no `dist/delivery/` | Product test |
+| 9 | Two clean build directories with identical inputs and no `--build` | Each builds independently with the same RPM name and content record. No byte equality required across jobs | Product test |
+| 10 | Target receives different content under an installed identity | Administrator rejects the conflict before installation | Existing admin tests |
+| 11 | Upgrade, older build, interruption and retry | Version then build ordering, the still-installed exception and recovery remain as in items 88 and 95 | Existing tests |
+| 12 | `--tools` alone or combined with a component, `--build 1`, `--version worker=1.2.3` or `--git-hash abc1234` | Alone builds only tools. Each combination exits 2 and clears delivery | Existing tests |
+| 13 | Scope | One default in `bundle.build`. No new state, dependency or configuration | Review |
+| 14 | Help, usage and current documentation | Option shown as optional. Help states default 1. Build instructions cover explicit numbers, MinVer, independent jobs and mixing numbers | Test and review |
 
 ### Test and lab plan
 
-Rewrite `test_bundle.py`'s missing-`--build` case to a successful default
-build and `test_cli_output.py`'s usage text; add the cases above next to
-the existing build-number tests in `test_bundle.py` (and `test_rpms.py`
-where content records are compared), with fixture names other than the
-demo's. Run `python3 -B tests/run.py all`,
-`python3 -B tests/run.py platform --isolate`, the harness tests and lint as
-in `tests/README.md`, compared with `main`. No lab run (decision 7); if the
-implementation touches anything beyond `bundle.py`, its tests and
-documentation, review the lab scope again.
+Move the empty command line out of `test_bundle.py`'s usage errors and
+test it as a full build. In `test_cli_output.py`, update usage, remove
+the obsolete comment and move the component-only case out of the refused
+list. A mocked `build` should receive `None` for omission. Verify the
+effective number through the real `bundle.build` as well.
+
+Use existing fixtures and non-demo names. Fix the Git hash in comparisons,
+vary the time and check reuse by observing that no new RPM is built.
+Seed a previous delivery for refusal cases. Keep default coverage runnable
+without `rpmbuild`. Where available, query the real RPM header in
+`test_rpms.py` (its helper supplies 1 by default, so pass `None` explicitly
+or call `bundle.build` directly). Reuse existing admin and retry coverage.
+Run `python3 -B tests/run.py all`, `python3 -B tests/run.py platform --isolate`,
+the harness tests and lint per `tests/README.md`. Include `bundle.py` in
+the lint checks and compare findings with the implementation base.
+
+The RPM manual (`docs/PRODUCTION-INSTALL.md`) covers installation only.
+Its lab setup builds with `--build 1` (`acceptance/remote.sh`, line 3804).
+Other lab builders supply numbers on the CLI or via `bundle.build`
+(`remote.sh` line 2375 and `seed_upgrade.py` line 66). Those paths do
+not exercise omission.
+Decision 7 applies only while local tests prove the same release contract.
+If that evidence is missing or packaging, publication, install or recovery
+changes, reassess scope and run the affected lab flow with an omitted
+number before claiming verification. Repeating an explicit-only run
+cannot establish the default.
 
 ### Estimate and risk
 
-About 5–10 product lines changed in `bundle.py`, 60–120 test lines, 20–40
-documentation lines. Risk low in code; the operational risk is the MinVer
-consequence above, which documentation addresses and which an explicit
-`--build` avoids.
+Roughly 5–10 product lines in `bundle.py`, 60–120 test lines with fixture
+reuse and 20–40 documentation lines. The main risk is reusing an identity
+across jobs. The README ships in each release, so even the documentation
+update can require a higher build for an already published version.
 
 ### Out of scope
 
-Removing build numbers from descriptors; RPM naming or layout; version
-ordering; installed or pending state; administrator or runtime behaviour;
-letting other content replace an identity; automatic numbering; MinVer;
-the pre-existing `--tools --build ''` quirk; general refactoring.
+Automatic numbering, MinVer changes, allowing different content under
+one identity and general refactoring are outside this item. Leave the
+existing `--tools --build ''` behaviour alone. It bypasses the component
+build path and changing it would alter the tools interface.
 
 ## 102. Separate external component version discovery from environment-specific version calculation
 
