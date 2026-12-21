@@ -138,6 +138,7 @@ class ParserTests(DeployFixture):
                     "[--verbose]"
                 )
             )
+            self.assertIn("(default 1)", " ".join(self.stdout.getvalue().split()))
             # Bundles are environment-neutral: no --environment.
             build_1 = ["--build", "1"]
             for refused in (

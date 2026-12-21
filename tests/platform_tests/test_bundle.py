@@ -6,6 +6,7 @@ import io
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -457,25 +458,27 @@ data: {image: ignored}
         name = "myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm"
         record = bundle.DIST / "rpm" / (name + rpms.BUNDLE_SUFFIX)
         delivery = bundle.DIST / "delivery"
-        self.assertEqual(bundle.main(["--git-hash", "abc1234"]), 0)
+        with mock.patch.object(bundle, "time") as clock:
+            clock.strftime.return_value = "2026-12-21T10:00:00"
+            self.assertEqual(bundle.main(["app", "--git-hash", "abc1234"]), 0)
         rpm = bundle.DIST / "rpm" / name
         content, recorded = rpm.read_bytes(), record.read_bytes()
         with tarfile.open(str(rpm)) as archive:
             descriptor = yaml.safe_load(self.archive_bytes(archive, "bundle.yaml"))
             stamp = self.archive_bytes(archive, "app_version.txt").decode()
         self.assertEqual(descriptor["build"], 1)
-        self.assertEqual(stamp.splitlines()[0], "1.2.3.abc1234")
-        for given in (["--build", "1"], ["--build=1"], []):
-            with self.subTest(given=given):
-                self.assertEqual(bundle.main(given + ["--git-hash", "abc1234"]), 0)
-                # Reused, not rebuilt: one release RPM, the same bytes and record.
-                self.assertEqual(
-                    sorted(p.name for p in (bundle.DIST / "rpm").glob("*app*.rpm")),
-                    [name],
-                )
-                self.assertEqual(rpm.read_bytes(), content)
-                self.assertEqual(record.read_bytes(), recorded)
-                self.assertIn(name, [p.name for p in delivery.iterdir()])
+        self.assertEqual(stamp.splitlines(), ["1.2.3.abc1234", "2026-12-21T10:00:00"])
+        with mock.patch.object(bundle, "time") as clock, mock.patch.object(
+            rpms, "rpmbuild"
+        ) as build_rpm:
+            clock.strftime.return_value = "2026-12-21T11:00:00"
+            for given in (["--build", "1"], ["--build=1"], []):
+                with self.subTest(given=given):
+                    (delivery / name).unlink()
+                    self.assertEqual(bundle.main(given + ["--git-hash", "abc1234"]), 0)
+                    self.assertEqual((delivery / name).read_bytes(), content)
+                    self.assertEqual(record.read_bytes(), recorded)
+            build_rpm.assert_not_called()
         # The Python entry point has the same default.
         self.assertEqual(bundle.build(git_hash="abc1234"), [rpm])
         # An explicit number never changes what a later omission means.
@@ -488,36 +491,62 @@ data: {image: ignored}
         self.assertEqual(rpm.read_bytes(), content)
         self.assertEqual(record.read_bytes(), recorded)
         self.assertFalse(delivery.exists())
-        # A clean build directory gives the same name and content record.
-        shutil.rmtree(str(bundle.DIST))
-        self.assertEqual(bundle.main(["--git-hash", "abc1234"]), 0)
-        self.assertTrue(rpm.is_file())
-        self.assertEqual(record.read_bytes(), recorded)
+
+    def test_independent_builds_have_the_same_name_and_content_record(self):
+        # Copy the inputs before either job has a stage or a publication record.
+        with tempfile.TemporaryDirectory() as directory:
+            other = Path(directory) / "source"
+            shutil.copytree(str(self.root), str(other))
+            (first,) = bundle.build(["app"], git_hash="abc1234")
+            with mock.patch.multiple(
+                bundle, ROOT=other, DIST=other / "dist", STAGE=other / "build/bundle"
+            ):
+                (second,) = bundle.build(["app"], git_hash="abc1234")
+            self.assertEqual(second, other / "dist/rpm" / first.name)
+            self.assertTrue(second.is_file())
+            record = first.name + rpms.BUNDLE_SUFFIX
+            self.assertEqual(
+                (first.parent / record).read_bytes(),
+                (second.parent / record).read_bytes(),
+            )
 
     def test_every_component_of_a_build_gets_the_default_build_number(self):
         self.write_component_catalog()
-        version = ["--version", "platform=1.0.0", "--git-hash", "abc1234"]
-        for selected in (["app1", "help"], []):
-            with self.subTest(selected=selected):
-                self.assertEqual(bundle.main(selected + version), 0)
-                released = sorted(
-                    p.name
-                    for p in (bundle.DIST / "delivery").iterdir()
-                    if "-tools-" not in p.name
-                )
-                self.assertTrue(released)
-                self.assertEqual(len(released), len(selected) or 5)
-                for rpm in released:
-                    self.assertRegex(rpm, r"-1\.noarch\.rpm$")
-        # A --version still applies, with build 1.
-        self.assertEqual(bundle.main(["app1", "--version", "app1=2.0.0"] + version), 0)
-        self.assertIn(
-            "myproduct-app1-2.0.0-1-2.0.0-1.noarch.rpm",
-            [p.name for p in (bundle.DIST / "delivery").iterdir()],
+        delivery = bundle.DIST / "delivery"
+        with mock.patch.object(bundle, "checkout_hash", return_value="abc1234"):
+            self.assertEqual(bundle.main([]), 0)
+            selected = [
+                "myproduct-app1-1.2.3-1-1.2.3-1.noarch.rpm",
+                "myproduct-help-1.2.3-1-1.2.3-1.noarch.rpm",
+                "myproduct-tools-1.0.0-1.noarch.rpm",
+            ]
+            self.assertCountEqual(
+                [p.name for p in delivery.iterdir()],
+                selected
+                + [
+                    "myproduct-app2-1.2.3-1-1.2.3-1.noarch.rpm",
+                    "myproduct-identity-1.1.0-1-1.1.0-1.noarch.rpm",
+                    "myproduct-platform-1.0.0-1-1.0.0-1.noarch.rpm",
+                ],
+            )
+            self.assertEqual(bundle.main(["app1", "help"]), 0)
+            self.assertCountEqual([p.name for p in delivery.iterdir()], selected)
+            args = ["app1", "--version", "app1=2.0.0", "--version", "platform=1.4.0"]
+            self.assertEqual(bundle.main(args), 0)
+        release = "myproduct-app1-2.0.0-1"
+        with tarfile.open(str(delivery / (release + "-2.0.0-1.noarch.rpm"))) as archive:
+            descriptor = yaml.safe_load(member(archive, release + "/bundle.yaml"))
+        self.assertEqual(
+            descriptor["requires"], {"platform": {"min": "1.4.0", "before": "2.0.0"}}
         )
 
     def test_an_invalid_build_number_is_never_replaced_by_the_default(self):
         delivery = bundle.DIST / "delivery"
+        for value in (0, False, ""):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                bundle.BundleError, "invalid build number"
+            ):
+                bundle.build(build=value, git_hash="abc1234")
         for bad in ("0", "-1", "", "01", "1.0", "abc"):
             for given in (["--build", bad], ["--build=" + bad]):
                 with self.subTest(given=given):
@@ -553,6 +582,8 @@ data: {image: ignored}
         delivery = bundle.DIST / "delivery"
         for arguments, message in (
             (["--build"], "--build: expected one argument"),
+            (["--build", "1", "--build=2"], "--build given more than once"),
+            (["--version", "app=1.0.0", "--version", "app=2.0.0"], "more than once"),
             (["--build", "1", "--version", "app"], "--version"),
             (["--tools", "app"], "--tools takes no components"),
             (["--tools", "--build", "1"], "--tools takes no components"),
@@ -568,9 +599,11 @@ data: {image: ignored}
                 self.assertIn(message, self.errors.getvalue())
                 self.assertFalse(delivery.exists())
         delivery.mkdir()
+        previous = delivery / "earlier.rpm"
+        previous.write_text("earlier")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(bundle.main(["--help"]), 0)
-        self.assertTrue(delivery.is_dir())
+        self.assertEqual(previous.read_text(), "earlier")
         self.process.assert_not_called()
 
     def test_registry_pulls_are_sorted_and_localhost_names_are_preserved(self):

@@ -62,7 +62,7 @@ class ReleaseRpmTests(ProductFixture):
         return f"cedar-tools-{version}-1.noarch.rpm"
 
     def test_one_side_by_side_package_with_the_unchanged_release(self):
-        (rpm,) = self.build()
+        (rpm,) = bundle.build(git_hash="abc1234")
         self.assertEqual(rpm.name, "cedar-worker-1.2.3-1-1.2.3-1.noarch.rpm")
         self.assertEqual(rpm.parent, self.source / "dist/rpm")
         self.assertEqual(self.delivered(), sorted([rpm.name, self.tools_rpm_name()]))

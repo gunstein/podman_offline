@@ -478,15 +478,13 @@ ls dist/delivery/        # this run's release RPMs and the tools RPM
 ```
 
 A delivery is identified by component, version and build (backlog 88).
-Every release has a build number, the same for every bundle of one
-invocation; `--build <n>` gives it (a positive integer without leading
-zeros) and without `--build` it is 1 (backlog 103). An invalid number,
-also an empty `--build=`, is refused and never replaced by 1. Build 1 is
-the ordinary case: a new component version starts at build 1. Give a
-higher number only to deliver other content under a version already
-delivered, choosing one not yet used for that version (`ls dist/rpm/`
-lists the builds already published), and then keep giving the number for
-that version; see [build numbers](#build-numbers) for the limits. A component's version is the
+Omit `--build` to use build 1 for every component in this run (backlog 103).
+To change the content of a published version, use a higher unused number
+for that version, for example `--build 2`. The number must be a positive
+integer without leading zeros. An empty value (`--build=`) is invalid.
+See [build numbers](#build-numbers) before rebuilding a release.
+
+A component's version is the
 `version` in its `components/<id>/component.yaml` unless `--version
 <component>=<version>` gives it (repeatable). That `version` may name an
 exported variable, `version: '@@$APP1_VERSION@@'`, so the offline copy's
@@ -557,37 +555,42 @@ private files out of shipped directories and retain their declarations.
 
 ### Build numbers
 
-The build number is not computed: omitted, it is always 1, with no counter,
-no shared record and no look at Git or installed releases. Omitting
-`--build` and giving `--build 1` are the same build. What that means:
+Omitting `--build` always means `--build 1`. The command never looks up
+the next number. If you have already delivered build 42 of a version,
+use `--build 43` for changed content if 43 is still unused. Keep giving
+an explicit number for that version. For a new component version you can
+start at 1 again.
 
-- **Versions between tags.** A version that does not change with every
-  commit can give two builds the same identity. MinVer with `-i`
-  (`--ignore-height`) can, for example, give every commit after the tag
-  `1.2.0` the version `1.2.1-alpha.0`. Both builds are then build 1 of that
-  version; a different Git hash alone is other content, as are changed
-  shipped files (also `README.md`), images or dependency ranges. With the
-  same `dist/rpm/` the second build is refused ("give it a new build
-  number"); give it a new version or a higher build number.
-- **Independent build jobs.** Only the `dist/rpm/` a job has can detect a
-  conflict. Jobs on other hosts, or a job that starts without the record,
-  can build other content under the same name. Keep or restore `dist/rpm/`
-  for every build job (backlog 88). On the target, the administrator
-  command compares the files of a delivery with an installed package of
-  the same name and refuses a difference; an independently rebuilt RPM
-  differs already through the build time in `<component>_version.txt`. To
-  deliver a build again, deliver its original RPM.
-- **Mixing numbers.** Omitting `--build` means 1 also after build 42 of the
-  same version, and a target with build 42 installed refuses build 1 as
-  older. Once a version has an explicit higher build, keep giving numbers
-  for that version. Rebuild an interrupted build with its original number.
+- **Between tags.** With MinVer's `-i` (`--ignore-height`), two commits
+  after the same stable tag `1.2.0` can both give `1.2.1-alpha.0`. Check
+  the version returned by your own script. A different recorded Git hash
+  alone changes the content, as can a change to a shipped file such as
+  `README.md`, an image or a dependency range.
+- **Across build machines.** Keep or restore `dist/rpm/` for each job.
+  The builder refuses changed content for a build it has on record.
+  Without that record, a second job can publish different content under
+  the same name. A fresh target receiving just one copy cannot detect
+  this. Agree on unused numbers across jobs or use a new version.
+- **Retry or redelivery.** Retry an interrupted build with the same
+  number and inputs. The build record ignores the build time. To deliver
+  a finished build again, send its original RPM. The target compares
+  installed and delivered files. Even a different time written into
+  `<component>_version.txt` can cause it to reject a rebuilt RPM.
+- **Older builds.** If build 42 is installed, delivering build 1 alone
+  never downgrades the component. If the matching build 1 RPM is still
+  installed, the administrator command recognises it as installed.
+  Otherwise it refuses the older or conflicting package.
 
-A wrapper that takes its number from a variable passes `--build` only when
-the variable is set, so that an unset variable means build 1 and an empty
-one is refused:
+In an offline wrapper, check whether `BUILD_NUMBER` is set. Leave the
+default to the builder. Pass an empty value through so the builder can
+report the error.
 
 ```sh
-./build-bundle.sh platform ${BUILD_NUMBER+--build "$BUILD_NUMBER"}
+if [ "${BUILD_NUMBER+x}" = x ]; then
+    ./build-bundle.sh platform --build "$BUILD_NUMBER"
+else
+    ./build-bundle.sh platform
+fi
 ```
 
 ### Release RPMs (backlog 69, phase 1)
