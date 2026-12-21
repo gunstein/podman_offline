@@ -531,8 +531,9 @@ credential rotation, and changes to `runtime.py` beyond one message text.
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **implemented; the follow-up of the second review awaits review,
-then the lab run**. Found in the independent
+Status: **implemented and reviewed three times; one question open for the
+product owner (a missing `host.conf` in the runtime command, below), then
+the lab run**. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -613,7 +614,9 @@ it did not create when it writes a host file.
    command). Implemented by reading only from a root-owned
    `/etc/<product>` that no other account can write in (`0700` is read and
    later repaired by the administrator command), opening `host.conf` with
-   `O_NOFOLLOW` and checking the open file with `fstat`. The runtime
+   `O_NOFOLLOW` and checking the open file with `fstat` (a regular file
+   owned by root that no other account can write; invalid UTF-8 is
+   refused with the same remedy). The runtime
    command reads it before `init-layout`, also when no new gateway config
    needs the port, so a broken `host.conf` stops every run before its
    first change.
@@ -646,6 +649,25 @@ it did not create when it writes a host file.
   interrupted before writing). A repeat then stops at the invalid
   `host.conf` ("has no HTTPS_PORT line"): the administrator must inspect and
   correct it before retrying. No lock; the helper's docstring states this.
+
+### Open after the third review
+
+- **A missing `host.conf` in the runtime command** (existing behaviour).
+  `host.configured_port` returns `None` for a missing file, which the
+  administrator command needs for a first installation. The runtime
+  command refuses a missing file only in `gateway_answers`, so with an
+  unfinished install it runs `init-layout`, `init-config` and `install`
+  first. Proposed: refuse `None` right after the port is read in
+  `runtime.install`, before `init-layout`, which also simplifies
+  `gateway_answers`. This widens the runtime command's requirement (every
+  run needs `host.conf`, also one that installs no gateway config), so it
+  needs the product owner's decision.
+- **The port's range** (existing behaviour, outside this item).
+  `configured_port` accepts `HTTPS_PORT=99999`; the administrator command
+  then continues to preflight and package installation, and
+  `prepare-host.sh` refuses the port later. `tools/admin.py` already has a
+  port check (`port_number`) that the reader could share. Proposed as a
+  separate follow-up item.
 
 ### Acceptance criteria
 

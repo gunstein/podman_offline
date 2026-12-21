@@ -296,7 +296,8 @@ class RuntimeTests(unittest.TestCase):
         other = self.root / "other"
         other.write_text("HTTPS_PORT=9443\n")
         message = (
-            f"ERROR: {conf} must be a regular file; the administrator must inspect "
+            f"ERROR: {conf} must be a regular file owned by root that only root can write; "
+            "the administrator must inspect "
             "and correct it, then run sudo cedar-admin <delivery directory>"
         )
 
