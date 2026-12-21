@@ -22,11 +22,12 @@ Cases (step names carry the IDs):
   --setopt; recorded only.
 
 Recorded cases never fail on their result; they fail only when the probe
-itself cannot record (wrong umask, a failed audit lookup) or when they
-change the state the next case starts from. The supported path (P-3, P-5)
-must succeed without any FANOTIFY or AVC event. Each case's exit status,
-event count and tools version before and after go into the report's
-metadata (install_probe_cases).
+itself cannot record (wrong umask, a failed rpm or audit lookup) or when
+they do not start from, or change, the state the next case starts from.
+The supported path (P-3, P-5) must succeed without any FANOTIFY or AVC
+event. Each case's exit status, event count, tools version and rpm -V
+result before and after go into the report's metadata
+(install_probe_cases).
 """
 
 import re
@@ -43,7 +44,8 @@ rpm -q {product}-tools || true
 """
 RESULT = re.compile(
     r"(?m)^PROBE case=(?P<case>\S+) exit=(?P<exit>\d+) denials=(?P<denials>\d+) "
-    r"before=(?P<before>\S+) after=(?P<after>\S+) verify=(?P<verify>\S+)$"
+    r"before=(?P<before>\S+) after=(?P<after>\S+) "
+    r"verify_before=(?P<verify_before>\S+) verify_after=(?P<verify_after>\S+)$"
 )
 
 
@@ -81,9 +83,12 @@ def case_script(case, command, product):
     The command's output and the audit events are indented, so the
     harness's own Error:/FAIL: detection never matches them. The harness
     runs scripts with bash -e; errexit is turned off so a failing command
-    is recorded instead of ending the script.
+    is recorded instead of ending the script. A lookup that cannot be read
+    (rpm, ausearch) stops the case: a guessed "none" or "0" would be
+    recorded as evidence.
     """
     tools = shlex.quote(product + "-tools")
+    absent = shlex.quote(f"package {product}-tools is not installed")
     return f"""set +e -u
 case_id={shlex.quote(case)}
 login=$(umask)
@@ -91,9 +96,25 @@ elevated=$(sudo -n sh -c umask)
 echo "umask: login $login sudo $elevated"
 [[ $login == 0077 && $elevated == 0077 ]] || {{ echo "FAIL: umask is not 0077"; exit 4; }}
 installed() {{
-    if rpm -q --quiet {tools}; then rpm -q --queryformat '%{{VERSION}}' {tools}; else echo none; fi
+    local out code
+    out=$(LC_ALL=C rpm -q --queryformat '%{{VERSION}}\\n' {tools} 2>&1)
+    code=$?
+    if [[ $code == 0 && $out =~ ^[0-9][0-9A-Za-z.+~_]*$ ]]; then
+        echo "$out"
+    elif [[ $code == 1 && $out == {absent} ]]; then
+        echo none
+    else
+        printf '%s\\n' "$out" | sed 's/^/> /' >&2
+        return 1
+    fi
 }}
-before=$(installed)
+verified() {{
+    if [[ $1 == none ]]; then echo none
+    elif rpm -V {tools} >/dev/null 2>&1; then echo ok
+    else echo changed; fi
+}}
+before=$(installed) || {{ echo "FAIL: rpm -q {tools} failed before the command"; exit 4; }}
+verify_before=$(verified "$before")
 sleep 1
 start=$(date +%s)
 output=$(cd / && {{ {command}; }} 2>&1)
@@ -108,18 +129,21 @@ if [[ $lookup == 1 && $events == '<no matches>' ]]; then
     denials=0
 elif [[ $lookup == 0 ]]; then
     printf '%s\\n' "$events" | sed 's/^/> /'
-    denials=$(grep -c -E '^type=(FANOTIFY|AVC|USER_AVC) ' <<< "$events")
+    # One record per event; a node= prefix appears when auditd names nodes.
+    denials=$(grep -c -E '^(node=[^ ]+ )?type=(FANOTIFY|AVC|USER_AVC) ' <<< "$events")
+    if [[ $denials == 0 ]]; then
+        echo "FAIL: ausearch found events but none in a known record format"
+        exit 4
+    fi
 else
     printf '%s\\n' "$events" | sed 's/^/> /'
     echo "FAIL: ausearch exited $lookup"
     exit 4
 fi
-after=$(installed)
-verify=none
-if [[ $after != none ]]; then
-    if rpm -V {tools} >/dev/null 2>&1; then verify=ok; else verify=changed; fi
-fi
-echo "PROBE case=$case_id exit=$status denials=$denials before=$before after=$after verify=$verify"
+after=$(installed) || {{ echo "FAIL: rpm -q {tools} failed after the command"; exit 4; }}
+verify_after=$(verified "$after")
+echo "PROBE case=$case_id exit=$status denials=$denials before=$before after=$after" \\
+    "verify_before=$verify_before verify_after=$verify_after"
 """
 
 
@@ -139,18 +163,18 @@ def parse(output, case):
 
 def check(result, status=None, before=None, after=None, denials=None):
     """Fail the step when a stated expectation is not met."""
-    for key, expected in (
-        ("exit", status),
-        ("before", before),
-        ("after", after),
-        ("denials", denials),
-    ):
+    case = result["case"]
+    if before is not None and result["before"] != before:
+        raise RuntimeError(
+            f"{case}: started with tools {result['before']}, expected {before}; "
+            "an earlier step left another state"
+        )
+    for key, expected in (("exit", status), ("after", after), ("denials", denials)):
         if expected is not None and result[key] != expected:
-            raise RuntimeError(
-                f"{result['case']}: {key} is {result[key]}, expected {expected}"
-            )
-    if result["after"] != "none" and result["verify"] != "ok":
-        raise RuntimeError(f"{result['case']}: rpm -V reports changed tools files")
+            raise RuntimeError(f"{case}: {key} is {result[key]}, expected {expected}")
+    for when in ("before", "after"):
+        if result[when] != "none" and result["verify_" + when] != "ok":
+            raise RuntimeError(f"{case}: rpm -V reports changed tools files {when}")
 
 
 def dev_fixtures_script(base, product, older, newer):
@@ -207,7 +231,7 @@ def prod_mount_script(base, names):
 sudo -n mkdir -p {MEDIUM}
 if ! mountpoint -q {MEDIUM}; then
     sudo -n mount -o loop,ro,noexec,nosuid,nodev -t iso9660 \\
-        {shlex.quote(base)}/probe/delivery.iso {MEDIUM}
+        "$PWD"/{shlex.quote(base)}/probe/delivery.iso {MEDIUM}
 fi
 read -r fstype options < <(findmnt -n -o FSTYPE,OPTIONS {MEDIUM})
 echo "mount: $fstype $options"
@@ -220,6 +244,13 @@ found=$(cd {MEDIUM} && ls | LC_ALL=C sort | tr '\\n' ' ')
     || {{ echo "FAIL: {MEDIUM} holds $found"; exit 1; }}
 [[ $(stat -c %a {MEDIUM}/install.sh) == 755 ]] \\
     || {{ echo "FAIL: install.sh lost its mode 0755 in the image"; exit 1; }}
+# Every account reads the medium, as from a delivered disc.
+[[ $(stat -c %a {MEDIUM}) == 755 ]] \\
+    || {{ echo "FAIL: {MEDIUM} has mode $(stat -c %a {MEDIUM}), not 755"; exit 1; }}
+for rpm in {MEDIUM}/*.rpm; do
+    [[ $(stat -c %a "$rpm") == 644 ]] \\
+        || {{ echo "FAIL: $rpm has mode $(stat -c %a "$rpm"), not 644"; exit 1; }}
+done
 ls -lZ {MEDIUM}
 ls -dZ {MEDIUM}
 """
@@ -232,7 +263,7 @@ sudo -n systemctl is-active fapolicyd
 sudo -n grep -E '^[[:space:]]*(trust|integrity|permissive|watch_fs)[[:space:]]*=' \\
     /etc/fapolicyd/fapolicyd.conf
 sudo -n fapolicyd-cli --list </dev/null
-echo "rpm _pkgverify_level: $(rpm --eval '%{_pkgverify_level}')"
+echo "rpm _pkgverify_level: $(sudo -n rpm --eval '%{_pkgverify_level}')"
 sudo -n python3 -I -c 'import dnf
 base = dnf.Base()
 base.conf.read()
@@ -248,6 +279,13 @@ else
     sudo -n sed -i '/^\\[main\\]/a localpkg_gpgcheck=1' /etc/dnf/dnf.conf
 fi
 sudo -n grep -n '^localpkg_gpgcheck=1$' /etc/dnf/dnf.conf
+# The setting dnf applies, not only the line in the file.
+sudo -n python3 -I -c 'import dnf, sys
+base = dnf.Base()
+base.conf.read()
+print("dnf localpkg_gpgcheck:", base.conf.localpkg_gpgcheck)
+sys.exit(0 if base.conf.localpkg_gpgcheck is True else 1)' \\
+    || { echo "FAIL: dnf does not apply localpkg_gpgcheck=1"; exit 1; }
 """
 
 
@@ -257,8 +295,8 @@ def execute(run, scp, strict=False):
     scp is the harness's scp command with its options.
     """
     product = run.product
+    # Relative to the login directory, where SSH sessions and scp start.
     base = "podman-offline-acceptance/" + run.id
-    home_base = "$HOME/" + base
     current = (manual_run.ROOT / "tools/VERSION").read_text().strip()
     older, newer = tools_versions(current)
     account = product[:27] + "-ops"  # as remote.sh
@@ -285,7 +323,7 @@ def execute(run, scp, strict=False):
 
     def transfer():
         """DEV to PROD through the controller; the controller keeps a copy."""
-        run.ssh("PROD", f"mkdir -p {home_base}/probe/fixtures")
+        run.ssh("PROD", f"mkdir -p {shlex.quote(base)}/probe/fixtures")
         for name in transferred:
             local = run.folder / name.replace("/", "-")
             if not local.exists():
@@ -293,7 +331,7 @@ def execute(run, scp, strict=False):
             run.command(scp + [local, f"{run.host('PROD')}:{base}/probe/{name}"])
 
     def iso():
-        output = run.ssh("DEV", dev_iso_script(home_base, product))
+        output = run.ssh("DEV", dev_iso_script(base, product))
         names = sorted(n for n in output.split() if n.endswith(".noarch.rpm"))
         tools = [n for n in names if n.startswith(product + "-tools-")]
         if tools != [f"{product}-tools-{current}-1.noarch.rpm"] or len(names) < 2:
@@ -313,57 +351,63 @@ def execute(run, scp, strict=False):
                 policy))  # fmt: skip
         run.step(prefix + "-transfer", transfer)
         run.step(prefix + "-mount", lambda: run.ssh(
-            "PROD", prod_mount_script(home_base, files + ["install.sh"])))  # fmt: skip
+            "PROD", prod_mount_script(base, files + ["install.sh"])))  # fmt: skip
         run.step(prefix + "-facts", lambda: run.ssh("PROD", FACTS))
 
     admin = f"sudo -n {product}-admin {MEDIUM}"
     setup = "sudo -n dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 -y"
-    fixture = f"{home_base}/probe/fixtures/{product}-tools-"
+    # Absolute: each case runs its command from /.
+    fixture = f'"$HOME"/{shlex.quote(base)}/probe/fixtures/{product}-tools-'
 
-    for action in ("build-images", "pull-images"):
-        run.step("03-" + action, lambda a=action: run.guest("DEV", a))
-    run.step("04-bundle", lambda: run.guest("DEV", "bundle"))
-    run.step("04-rpms", lambda: run.guest("DEV", "rpms"))
-    run.step("04-tools-fixtures", lambda: run.ssh(
-        "DEV", dev_fixtures_script(home_base, product, older, newer)))  # fmt: skip
-    run.step("04-iso", iso)
-    prepare_prod("05")
-    # No tools installed: the operator's first attempt and the rejected script.
-    case("06-p4-admin-without-tools", admin, before="none", after="none")
-    case("06-p1-direct-script", f"sudo -n {MEDIUM}/install.sh", after="none")
-    case("06-p2-sh-script", f"sudo -n sh {MEDIUM}/install.sh", after="none")
-    # The supported path: the manual's tools line in every installed state.
-    line = tools_line(product)
-    case("07-p3-none", line, status=0, before="none", after=current, denials=0)
-    case("07-p3-same", line, status=0, before=current, after=current, denials=0)
-    case("07-p3-setup-newer", f"{setup} install {fixture}{newer}-1.noarch.rpm",
-         status=0, after=newer)  # fmt: skip
-    case("07-p3-newer-installed", line, before=newer, denials=0)
-    case("07-p3-setup-older", f"{setup} downgrade {fixture}{older}-1.noarch.rpm",
-         status=0, after=older)  # fmt: skip
-    case(
-        "07-p3-older-installed", line, status=0, before=older, after=current, denials=0
-    )
-    run.step("08-account", lambda: run.guest("PROD", "admin-baseline"))
-    case(
-        "08-p5-admin",
-        f"{admin} --user {account} --port {run.cfg['HTTPS_PORT']}",
-        status=0, after=current, denials=0,
-    )  # fmt: skip
-    run.step("08-p5-passed", lambda: require_line(
-        cases["08-p5-admin"], f"PASS: {product}-admin completed"))  # fmt: skip
-    # P-6 needs a host without tools again.
-    run.step("09-reset-prod", lambda: run.reset("PROD"))
-    run.step("09-isolate-prod", lambda: run.guest("PROD", "isolate"))
-    prepare_prod("09")
-    run.step("10-gpgcheck-on", lambda: run.ssh("PROD", GPGCHECK_ON))
-    run.step("10-facts", lambda: run.ssh("PROD", FACTS))
-    case("10-p6-without-setopt", tools_line(product, gpgcheck_option=False),
-         before="none")  # fmt: skip
-    case("10-p6-with-setopt", line)
-    for name in transferred:
-        (run.folder / name.replace("/", "-")).unlink(missing_ok=True)
-    run.finished = True
+    try:
+        for action in ("build-images", "pull-images"):
+            run.step("03-" + action, lambda a=action: run.guest("DEV", a))
+        run.step("04-bundle", lambda: run.guest("DEV", "bundle"))
+        run.step("04-rpms", lambda: run.guest("DEV", "rpms"))
+        run.step("04-tools-fixtures", lambda: run.ssh(
+            "DEV", dev_fixtures_script(base, product, older, newer)))  # fmt: skip
+        run.step("04-iso", iso)
+        prepare_prod("05")
+        # No tools installed: the operator's first attempt and the rejected script.
+        case("06-p4-admin-without-tools", admin, before="none", after="none")
+        case("06-p1-direct-script", f"sudo -n {MEDIUM}/install.sh", after="none")
+        case("06-p2-sh-script", f"sudo -n sh {MEDIUM}/install.sh", after="none")
+        # The supported path: the manual's tools line in every installed state.
+        line = tools_line(product)
+        case("07-p3-none", line, status=0, before="none", after=current, denials=0)
+        case("07-p3-same", line, status=0, before=current, after=current, denials=0)
+        case("07-p3-setup-newer", f"{setup} install {fixture}{newer}-1.noarch.rpm",
+             status=0, before=current, after=newer)  # fmt: skip
+        # A newer version stays installed; the exit status is recorded.
+        case("07-p3-newer-installed", line, before=newer, after=newer, denials=0)
+        case("07-p3-setup-older", f"{setup} downgrade {fixture}{older}-1.noarch.rpm",
+             status=0, before=newer, after=older)  # fmt: skip
+        case("07-p3-older-installed", line,
+             status=0, before=older, after=current, denials=0)  # fmt: skip
+        run.step("08-account", lambda: run.guest("PROD", "admin-baseline"))
+        case(
+            "08-p5-admin",
+            f"{admin} --user {account} --port {run.cfg['HTTPS_PORT']}",
+            status=0, before=current, after=current, denials=0,
+        )  # fmt: skip
+        run.step("08-p5-passed", lambda: require_line(
+            cases["08-p5-admin"], f"PASS: {product}-admin completed"))  # fmt: skip
+        # P-6 needs a host without tools again.
+        run.step("09-reset-prod", lambda: run.reset("PROD"))
+        run.step("09-isolate-prod", lambda: run.guest("PROD", "isolate"))
+        prepare_prod("09")
+        run.step("10-gpgcheck-on", lambda: run.ssh("PROD", GPGCHECK_ON))
+        run.step("10-facts", lambda: run.ssh("PROD", FACTS))
+        # Both start without tools: if the first installs them, the second
+        # cannot show what the --setopt changes, and the run stops there.
+        without = tools_line(product, gpgcheck_option=False)
+        case("10-p6-without-setopt", without, before="none")
+        case("10-p6-with-setopt", line, before="none")
+        run.finished = True
+    finally:
+        # The run folder must not keep delivery copies, also after a failure.
+        for name in transferred:
+            (run.folder / name.replace("/", "-")).unlink(missing_ok=True)
 
 
 def require_line(result, text):

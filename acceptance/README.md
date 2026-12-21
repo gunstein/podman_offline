@@ -287,33 +287,40 @@ who ran it and `rpm -q` of the tools). VM-1 needs `xorriso` or
 PROD gets the strict umask of `--rpm-manual`, then P2 when asked, and
 loop-mounts the image at `/mnt/probe` with `ro,noexec,nosuid,nodev`;
 `05-mount` requires that file system, those options, exactly the
-delivered names and the script's mode, and `05-facts` logs SELinux, the
-effective fapolicyd rules and settings (`trust`, `integrity`,
-`permissive`, `watch_fs`), `%_pkgverify_level` and dnf's
-`localpkg_gpgcheck` and `gpgcheck`.
+delivered names, mode `0755` for the mount point and the script and
+`0644` for the RPMs, and `05-facts` logs SELinux, the effective fapolicyd
+rules and settings (`trust`, `integrity`, `permissive`, `watch_fs`),
+`%_pkgverify_level` under `sudo` and dnf's `localpkg_gpgcheck` and
+`gpgcheck`.
 
 Each case runs as the administrator over SSH: it checks umask `0077` in the
-session and under `sudo`, records the tools version before and after,
-runs the command, and counts FANOTIFY, AVC and USER_AVC events since the
-case started; the output and events are logged indented. Its result
-(exit status, events, versions, `rpm -V`, the first and last lines) is in
-the report's metadata under `install_probe_cases`.
+session and under `sudo`, records the tools version and `rpm -V` before
+and after, runs the command from `/`, and counts FANOTIFY, AVC and
+USER_AVC records since the case started; the output and events are logged
+indented. A case stops instead of recording when `rpm -q` fails other than
+with "package ... is not installed", or when `ausearch` fails or finds
+records in no known format (`type=...`, optionally after `node=...`). Its
+result (exit status, events, versions, `rpm -V` before and after, the
+first and last lines) is in the report's metadata under
+`install_probe_cases`. Every case that names a starting version fails
+when it starts from another one.
 
 | Step | Command | Required |
 | --- | --- | --- |
 | `06-p4-admin-without-tools` | `sudo -n <product>-admin /mnt/probe` | no tools before or after; the message is recorded |
 | `06-p1-direct-script`, `06-p2-sh-script` | `sudo -n /mnt/probe/install.sh`, `sudo -n sh /mnt/probe/install.sh` | no tools after; result and events recorded |
-| `07-p3-none`, `-same`, `-newer-installed`, `-older-installed` | the manual's tools line for `/mnt/probe` with `sudo -n` and `-y` (`tools_line`) | none and same: exit 0, the delivered version; older: upgraded to it; newer: kept as recorded; no events in any |
-| `07-p3-setup-newer`, `-setup-older` | the fixture installed, then `dnf downgrade` to the older one | the fixture's version |
-| `08-p5-admin` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` after `admin-baseline` | exit 0, `PASS:`, no events |
-| `10-p6-without-setopt`, `10-p6-with-setopt` | after `09-reset-prod` and the same preparation, with `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf`: the tools line without and with its `--setopt` | recorded only |
+| `07-p3-none`, `-same`, `-newer-installed`, `-older-installed` | the manual's tools line for `/mnt/probe` with `sudo -n` and `-y` (`tools_line`) | none and same: exit 0, the delivered version; older: exit 0, upgraded to it; newer: the newer version stays, exit status recorded; no events in any |
+| `07-p3-setup-newer`, `-setup-older` | the newer fixture installed over the delivered version, then `dnf downgrade` to the older one | exit 0, from the previous case's version to the fixture's |
+| `08-p5-admin` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` after `admin-baseline` | starts from the delivered version; exit 0, `PASS:`, no events |
+| `10-gpgcheck-on` | `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf` | dnf's own configuration API reports it in effect |
+| `10-p6-without-setopt`, `10-p6-with-setopt` | after `09-reset-prod` and the same preparation: the tools line without and with its `--setopt` | both start without tools, otherwise recorded only; if the first installs the tools, the run stops at the second |
 
 Recorded cases fail only when the probe cannot record or the state the next
 case starts from changed. Because P-1 and P-2 may be denied on purpose, the
 final audit step collects the events without the check (`audit`, not
 `audit-check`). The controller keeps a copy of the image and the fixtures in
-the run folder until the run finishes, for the second transfer after the
-reset. Local checks: `acceptance/test_install_probe.py`.
+the run folder for the second transfer after the reset, and removes them
+when the scenario ends, also after a failure. Local checks: `acceptance/test_install_probe.py`.
 
 Focused lab results, exact tested commits, the six conversion points and the
 public versus internal comparison are in [latest results](RESULTS.md).

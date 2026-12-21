@@ -432,7 +432,7 @@ step (the newer fixture installed, then a downgrade to the older one) whose
 installed version is checked; P-5 follows; P-6 runs after a second rollback
 and the same preparation. The delivery is a read-only
 loop-mounted ISO image (`-o ro,noexec,nosuid,nodev`) holding the current
-tools RPM, one release RPM and a harmless probe `install.sh` with mode
+tools RPM, the release RPMs (platform and help) and a harmless probe `install.sh` with mode
 `0755` that writes one line and runs `rpm -q <product>-tools`. Tools
 packages of an older and a newer version are built for the probe from the
 current tools with another `tools/VERSION` in a probe checkout
@@ -447,12 +447,12 @@ script and the RPMs; the effective umask under `sudo`; the effective
 fapolicyd rules (`fapolicyd-cli --list`), `trust`, `integrity` and the
 watched file systems; the effective dnf and RPM verification settings; the
 installed tools version and `rpm -V` before and after; `ausearch -m
-FANOTIFY,AVC` since the case started. Denials expected in P-1 and P-2 are
+FANOTIFY,AVC,USER_AVC` since the case started. Denials expected in P-1 and P-2 are
 reported apart from any denial in the supported path.
 
 | Case | Baseline | Question |
 | --- | --- | --- |
-| P-1 `sudo /mnt/install.sh` | no tools | refused by `noexec` (the script is executable, so the cause is the mount)? |
+| P-1 `sudo /mnt/install.sh` | no tools | is direct execution refused on the `noexec` mount, and what do `sudo` and the audit records report? |
 | P-2 `sudo sh /mnt/install.sh` | no tools | allowed on P1, denied on P2? |
 | P-4 `sudo myproduct-admin /mnt` | no tools (run before any tools installation) | the exact message the operator sees, for the note and the stops table |
 | P-3 the tools line | no tools; the same version; an older one; a newer one installed | installs, upgrades, or reports nothing to do; exit status and message for each |
@@ -468,10 +468,11 @@ confirm the decided flow. The probe is not verification of 106.1 or 106.2
 P2); the steps, what each requires and the lab prerequisite (`xorriso` or
 `genisoimage` on DEV) are in [acceptance/README.md](acceptance/README.md).
 The tools line is the manual's, with `sudo -n` and `-y` for the answer the
-operator types. Recorded cases (P-1, P-2, P-4, P-6, and P-3 with a newer
-version installed) fail only when the probe cannot record or the next
-case's starting state changed; the supported path (P-3, P-5) fails on any
-FANOTIFY or AVC event. The final audit step collects without the check,
+operator types. Recorded cases (P-1, P-2, P-4, P-6) fail only when the
+probe cannot record or a case does not start from its declared state; P-3
+with a newer version installed records the exit status but requires that
+the newer version stays and no event occurs; the supported path (P-3, P-5)
+fails on any FANOTIFY, AVC or USER_AVC event. The final audit step collects without the check,
 because P-1 and P-2 may be denied on purpose. Local checks:
 `acceptance/test_install_probe.py`.
 

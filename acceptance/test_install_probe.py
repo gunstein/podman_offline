@@ -36,27 +36,38 @@ class StandIns:
         self.state = Path(directory) / "installed"
         write(self.bin / "sudo", '#!/bin/bash\n[[ $1 == -n ]] && shift\nexec "$@"\n')
         write(self.bin / "sleep", "#!/bin/sh\nexit 0\n")
-        # rpm -q --quiet / --queryformat / -V for one package, from a state file.
+        # rpm -q --queryformat and -V for one package, from a state file; as
+        # rpm, a missing package exits 1 with its own message.
         write(
             self.bin / "rpm",
             f"""#!/bin/bash
 state={self.state}
+if [[ -e $state.broken ]]; then echo 'error: cannot open Packages index'; exit 1; fi
 case "$1 $2" in
-    "-q --quiet") [[ -s $state ]];;
-    "-q --queryformat") cat "$state";;
+    "-q --queryformat")
+        if [[ -s $state ]]; then printf '%s\\n' "$(cat "$state")"
+        else echo "package ${{@: -1}} is not installed"; exit 1; fi;;
     "-V "*) [[ ! -e $state.changed ]];;
     *) exit 9;;
 esac
 """,
         )
-        # AUSEARCH: none (no events), events (two denials) or broken.
+        # AUSEARCH: none (no events), events (two denials), node (the same
+        # with node= prefixes), empty or unknown (exit 0 without a known
+        # record) or broken.
         write(
             self.bin / "ausearch",
             """#!/bin/bash
+events() {
+    printf '%s\\n' '----' "${1}type=FANOTIFY msg=audit(1): resp=2" \\
+        "${1}type=SYSCALL msg=audit(1): comm=sh" "${1}type=AVC msg=audit(2): denied"
+}
 case ${AUSEARCH:-none} in
     none) echo '<no matches>' >&2; exit 1;;
-    events) printf '%s\\n' '----' 'type=FANOTIFY msg=audit(1): resp=2' \\
-        'type=SYSCALL msg=audit(1): comm=sh' 'type=AVC msg=audit(2): denied'; exit 0;;
+    events) events ''; exit 0;;
+    node) events 'node=prod '; exit 0;;
+    empty) exit 0;;
+    unknown) echo 'denied by policy at 12:00'; exit 0;;
     *) echo 'Error opening log' >&2; exit 10;;
 esac
 """,
@@ -129,20 +140,45 @@ class CaseScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotRegex(result.stdout, r"(?m)^(Error|FAIL):")
         probe = install_probe.parse(result.stdout, "06-test")
+        keys = ("exit", "denials", "before", "after", "verify_before", "verify_after")
         self.assertEqual(
-            {k: probe[k] for k in ("exit", "denials", "before", "after", "verify")},
-            {"exit": 3, "denials": 0, "before": "none", "after": "none", "verify": "none"},
+            {k: probe[k] for k in keys},
+            {"exit": 3, "denials": 0, "before": "none", "after": "none",
+             "verify_before": "none", "verify_after": "none"},
         )  # fmt: skip
         self.assertEqual(probe["message"], ["Error: boom", "second"])
 
     def test_installed_tools_are_reported_with_their_verification(self):
         self.hosts.state.write_text("0.3.13")
         probe = install_probe.parse(self.run_case("true").stdout, "06-test")
-        self.assertEqual((probe["before"], probe["after"], probe["verify"]),
-                         ("0.3.13", "0.3.13", "ok"))  # fmt: skip
-        Path(str(self.hosts.state) + ".changed").touch()
+        self.assertEqual(
+            [probe[k] for k in ("before", "after", "verify_before", "verify_after")],
+            ["0.3.13", "0.3.13", "ok", "ok"],
+        )
+        changed = Path(str(self.hosts.state) + ".changed")
+        probe = install_probe.parse(self.run_case(f"touch {changed}").stdout, "06-test")
+        self.assertEqual((probe["verify_before"], probe["verify_after"]),
+                         ("ok", "changed"))  # fmt: skip
         probe = install_probe.parse(self.run_case("true").stdout, "06-test")
-        self.assertEqual(probe["verify"], "changed")
+        self.assertEqual(probe["verify_before"], "changed")
+
+    def test_a_failed_rpm_lookup_is_not_recorded_as_no_tools(self):
+        broken = Path(str(self.hosts.state) + ".broken")
+        broken.touch()
+        result = self.run_case("true")
+        self.assertEqual(result.returncode, 4)
+        self.assertIn(
+            "FAIL: rpm -q cedar-tools failed before the command", result.stdout
+        )
+        self.assertIsNone(install_probe.RESULT.search(result.stdout))
+        broken.unlink()
+        result = self.run_case(f"touch {broken}")
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("failed after the command", result.stdout)
+        # Two installed versions are not one version.
+        broken.unlink()
+        self.hosts.state.write_text("0.3.13\n0.3.14")
+        self.assertEqual(self.run_case("true").returncode, 4)
 
     def test_the_command_changes_the_installed_version(self):
         command = f"printf 0.3.14 > {self.hosts.state}"
@@ -150,11 +186,21 @@ class CaseScriptTests(unittest.TestCase):
         self.assertEqual((probe["before"], probe["after"]), ("none", "0.3.14"))
 
     def test_events_are_counted_and_shown_indented(self):
-        result = self.run_case("true", AUSEARCH="events")
-        probe = install_probe.parse(result.stdout, "06-test")
-        self.assertEqual(probe["denials"], 2)
-        self.assertIn("> type=AVC msg=audit(2): denied", result.stdout)
-        self.assertNotRegex(result.stdout, r"(?m)^type=")
+        for mode in ("events", "node"):
+            with self.subTest(mode=mode):
+                result = self.run_case("true", AUSEARCH=mode)
+                probe = install_probe.parse(result.stdout, "06-test")
+                self.assertEqual(probe["denials"], 2)
+                self.assertIn("type=AVC msg=audit(2): denied", result.stdout)
+                self.assertNotRegex(result.stdout, r"(?m)^(node=\S+ )?type=")
+
+    def test_events_in_an_unknown_format_fail_the_case(self):
+        for mode in ("empty", "unknown"):
+            with self.subTest(mode=mode):
+                result = self.run_case("true", AUSEARCH=mode)
+                self.assertEqual(result.returncode, 4)
+                self.assertIn("none in a known record format", result.stdout)
+                self.assertIsNone(install_probe.RESULT.search(result.stdout))
 
     def test_a_failed_audit_lookup_fails_the_case(self):
         result = self.run_case("true", AUSEARCH="broken")
@@ -171,7 +217,10 @@ class CaseScriptTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
-    LINE = "PROBE case=07-x exit=0 denials=0 before=none after=0.3.13 verify=ok\n"
+    LINE = (
+        "PROBE case=07-x exit=0 denials=0 before=none after=0.3.13 "
+        "verify_before=none verify_after=ok\n"
+    )
 
     def test_exactly_one_line_of_this_case(self):
         output = "| first\n| second\n| third\n| fourth\n| fifth\n| sixth\n| last\n"
@@ -191,8 +240,13 @@ class ResultTests(unittest.TestCase):
             with self.subTest(expected=expected), self.assertRaises(RuntimeError):
                 install_probe.check(result, **expected)
         changed = install_probe.parse(self.LINE.replace("=ok", "=changed"), "07-x")
-        with self.assertRaisesRegex(RuntimeError, "rpm -V"):
+        with self.assertRaisesRegex(RuntimeError, "rpm -V.*after"):
             install_probe.check(changed)
+        changed = dict(result, before="0.3.13", verify_before="changed")
+        with self.assertRaisesRegex(RuntimeError, "rpm -V.*before"):
+            install_probe.check(changed)
+        with self.assertRaisesRegex(RuntimeError, "started with tools none"):
+            install_probe.check(result, before="0.3.13")
         install_probe.check(dict(result, exit=126, denials=3))  # recorded only
 
 
@@ -205,6 +259,7 @@ class MediumTests(unittest.TestCase):
         self.hosts = StandIns(directory.name)
         self.medium = Path(directory.name) / "medium"
         self.medium.mkdir()
+        self.medium.chmod(0o755)
         write(self.medium / "install.sh", "#!/bin/sh\n")
         write(self.medium / "cedar-tools-0.3.13-1.noarch.rpm", "", 0o644)
         for name in ("mountpoint", "ls"):
@@ -242,12 +297,20 @@ class MediumTests(unittest.TestCase):
         result = self.check()
         self.assertIn("install.sh lost its mode 0755", result.stdout)
 
+    def test_a_medium_other_accounts_cannot_read_fails(self):
+        rpm = self.medium / "cedar-tools-0.3.13-1.noarch.rpm"
+        rpm.chmod(0o600)
+        self.assertIn("has mode 600, not 644", self.check().stdout)
+        rpm.chmod(0o644)
+        self.medium.chmod(0o700)
+        self.assertIn("has mode 700, not 755", self.check().stdout)
+
 
 class DevScriptTests(unittest.TestCase):
     def test_the_dev_scripts_are_valid_bash(self):
         for script in (
-            install_probe.dev_fixtures_script("$HOME/b", "cedar", "0.3.12", "0.3.14"),
-            install_probe.dev_iso_script("$HOME/b", "cedar"),
+            install_probe.dev_fixtures_script("a/b", "cedar", "0.3.12", "0.3.14"),
+            install_probe.dev_iso_script("a/b", "cedar"),
             install_probe.FACTS,
             install_probe.GPGCHECK_ON,
         ):
@@ -280,8 +343,53 @@ class DevScriptTests(unittest.TestCase):
             self.assertEqual(tree.stat().st_mode & 0o777, 0o755)
 
 
+class GpgcheckTests(unittest.TestCase):
+    """GPGCHECK_ON against a copy of dnf.conf and a stand-in dnf module."""
+
+    def run_script(self, text, applied):
+        with tempfile.TemporaryDirectory() as directory:
+            hosts = StandIns(directory)
+            conf = Path(directory) / "dnf.conf"
+            conf.write_text(text)
+            (Path(directory) / "dnf.py").write_text(
+                "import os\n"
+                "class Base:\n"
+                "    class conf:\n"
+                "        localpkg_gpgcheck = os.environ['APPLIED'] == '1'\n"
+                "        def read(): pass\n"
+            )
+            # python3 -I -c CODE, with the stand-in dnf module importable.
+            write(hosts.bin / "python3", f"#!/bin/bash\nexec {sys.executable} -c "
+                  f"'import sys; sys.path.insert(0, \"{directory}\"); exec(sys.argv[1])' \"$3\"\n")  # fmt: skip
+            script = install_probe.GPGCHECK_ON.replace("/etc/dnf/dnf.conf", str(conf))
+            result = subprocess.run(
+                ["bash", "-se"], input=script, capture_output=True, text=True,
+                env=hosts.environment(APPLIED=applied), check=False,
+            )  # fmt: skip
+            return result, conf.read_text()
+
+    def test_the_setting_is_written_and_applied(self):
+        for text in ("[main]\ngpgcheck=1\n", "[main]\nlocalpkg_gpgcheck=0\n"):
+            with self.subTest(text=text):
+                result, written = self.run_script(text, applied="1")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("localpkg_gpgcheck=1\n", written)
+                self.assertNotIn("localpkg_gpgcheck=0", written)
+
+    def test_a_line_dnf_does_not_apply_fails(self):
+        result, _ = self.run_script("[main]\n", applied="0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL: dnf does not apply localpkg_gpgcheck=1", result.stdout)
+
+
 class FakeRun:
-    """A harness stand-in: steps run in order and stop at the first failure."""
+    """A harness stand-in: steps run in order and stop at the first failure.
+
+    PROD's installed tools version is state: each case starts from the
+    version the previous case or the reset left, so a case whose declared
+    starting state does not follow from the one before fails here too.
+    Every script sent over SSH is kept with its step for running locally.
+    """
 
     def __init__(self, folder, product="cedar", results=None):
         self.folder = Path(folder)
@@ -291,9 +399,11 @@ class FakeRun:
         self.meta = {}
         self.steps = []
         self.commands = []
+        self.scripts = []
         self.finished = False
         self.results = results or {}
         self.tools = (ROOT / "tools/VERSION").read_text().strip()
+        self.installed = "none"
 
     def step(self, name, action):
         self.steps.append(name)
@@ -310,6 +420,7 @@ class FakeRun:
 
     def reset(self, role):
         self.commands.append((role, "reset"))
+        self.installed = "none"
 
     def command(self, args, script=None):
         self.commands.append(tuple(map(str, args)))
@@ -318,35 +429,42 @@ class FakeRun:
         return ""
 
     def ssh(self, role, script):
-        if "delivery.iso" in script and role == "DEV" and "maker" in script:
+        self.scripts.append((self.steps[-1], role, script))
+        if self.steps[-1] == "04-iso":
             return (f"-rw-r--r--. 1 lab lab 1 cedar-platform-1.0.0-1-1.0.0-1.noarch.rpm\n"
                     f"-rw-r--r--. 1 lab lab 1 cedar-tools-{self.tools}-1.noarch.rpm\n")  # fmt: skip
         found = re.search(r"^case_id='?([\w-]+)'?$", script, re.MULTILINE)
         if not found:
             return ""
         case = found[1]
-        exit_status, denials, before, after, message = self.results.get(
-            case, self.expected(case)
-        )
+        if case in self.results:
+            exit_status, denials, before, after, message = self.results[case]
+        else:
+            exit_status, denials, after, message = self.expected(case)
+            before = self.installed
+        self.installed = after
+        verify = {v: "none" if v == "none" else "ok" for v in (before, after)}
         return (f"| {message}\nPROBE case={case} exit={exit_status} denials={denials} "
-                f"before={before} after={after} verify={'none' if after == 'none' else 'ok'}\n")  # fmt: skip
+                f"before={before} after={after} "
+                f"verify_before={verify[before]} verify_after={verify[after]}\n")  # fmt: skip
 
     def expected(self, case):
+        """Exit status, events, version after and message of a passing lab run."""
         older, newer = install_probe.tools_versions(self.tools)
         current = self.tools
         return {
-            "06-p4-admin-without-tools": (1, 0, "none", "none", "sudo: cedar-admin: command not found"),
-            "06-p1-direct-script": (1, 0, "none", "none", "Permission denied"),
-            "06-p2-sh-script": (126, 2, "none", "none", "Operation not permitted"),
-            "07-p3-none": (0, 0, "none", current, "Complete!"),
-            "07-p3-same": (0, 0, current, current, "Nothing to do."),
-            "07-p3-setup-newer": (0, 0, current, newer, "Complete!"),
-            "07-p3-newer-installed": (0, 0, newer, newer, "Nothing to do."),
-            "07-p3-setup-older": (0, 0, newer, older, "Complete!"),
-            "07-p3-older-installed": (0, 0, older, current, "Complete!"),
-            "08-p5-admin": (0, 0, current, current, "PASS: cedar-admin completed"),
-            "10-p6-without-setopt": (1, 0, "none", "none", "is not signed"),
-            "10-p6-with-setopt": (0, 0, "none", current, "Complete!"),
+            "06-p4-admin-without-tools": (1, 0, "none", "sudo: cedar-admin: command not found"),
+            "06-p1-direct-script": (1, 0, "none", "Permission denied"),
+            "06-p2-sh-script": (126, 2, "none", "Operation not permitted"),
+            "07-p3-none": (0, 0, current, "Complete!"),
+            "07-p3-same": (0, 0, current, "Nothing to do."),
+            "07-p3-setup-newer": (0, 0, newer, "Complete!"),
+            "07-p3-newer-installed": (0, 0, newer, "Nothing to do."),
+            "07-p3-setup-older": (0, 0, older, "Complete!"),
+            "07-p3-older-installed": (0, 0, current, "Complete!"),
+            "08-p5-admin": (0, 0, current, "PASS: cedar-admin completed"),
+            "10-p6-without-setopt": (1, 0, "none", "is not signed"),
+            "10-p6-with-setopt": (0, 0, current, "Complete!"),
         }[case]  # fmt: skip
 
 
@@ -388,24 +506,101 @@ class ScenarioTests(unittest.TestCase):
         install_probe.execute(run, ["scp"])
         self.assertFalse([s for s in run.steps if "fapolicyd-p2" in s])
 
-    def test_the_supported_path_fails_on_any_denial_or_wrong_result(self):
-        run = FakeRun(self.folder)
-        current = run.tools
-        for case, result in (
-            ("07-p3-none", (0, 1, "none", current, "Complete!")),
-            ("07-p3-none", (1, 0, "none", "none", "Error: nothing provides python3")),
-            ("07-p3-older-installed", (0, 0, "0.0.1", current, "Complete!")),
-            ("08-p5-admin", (0, 0, current, current, "[OK] preflight")),
-            ("06-p1-direct-script", (0, 0, "none", current, "installed")),
-        ):
+    def test_a_wrong_result_or_starting_state_stops_the_run(self):
+        current = FakeRun(self.folder).tools
+        older, newer = install_probe.tools_versions(current)
+        for case, result, reason in (
+            ("07-p3-none", (0, 1, "none", current, "Complete!"), "denials"),
+            ("07-p3-none", (1, 0, "none", "none", "Error: nothing provides python3"),
+             "exit"),
+            ("07-p3-setup-newer", (0, 0, current, current, "Nothing to do."), "after"),
+            ("07-p3-newer-installed", (3, 0, newer, current, "Complete!"), "after"),
+            ("07-p3-setup-older", (0, 0, newer, newer, "Error"), "after"),
+            ("08-p5-admin", (0, 0, current, current, "[OK] preflight"), "PASS"),
+            ("06-p1-direct-script", (0, 0, "none", current, "installed"), "after"),
+            # A step that does not start where the previous one left off.
+            ("07-p3-setup-newer", (0, 0, older, newer, "Complete!"), "started with"),
+            ("07-p3-setup-older", (0, 0, current, older, "Complete!"), "started with"),
+            ("08-p5-admin", (0, 0, older, current, "PASS: cedar-admin completed"),
+             "started with"),
+            # The next case then starts from the wrong state.
+            ("06-p4-admin-without-tools", (1, 0, "none", "0.0.1", "?"), "after"),
+            ("10-p6-without-setopt", (0, 0, "none", current, "Complete!"),
+             "10-p6-with-setopt: started with tools"),
+        ):  # fmt: skip
             with (
                 self.subTest(case=case, result=result),
                 tempfile.TemporaryDirectory() as folder,
             ):
                 run = FakeRun(folder, results={case: result})
-                with self.assertRaises(RuntimeError):
+                with self.assertRaisesRegex(RuntimeError, reason):
                     install_probe.execute(run, ["scp"])
                 self.assertFalse(run.finished)
+                # No delivery copy stays in the run folder after a failure.
+                self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_the_scripts_work_from_the_login_directory_as_sent(self):
+        """Run the scripts execute() sends, by bash -se from a home directory.
+
+        DEV and PROD share one home here; the stand-ins write the image as a
+        tree, mount it by copying and install a fixture by recording its
+        version, each after checking the path it was given exists.
+        """
+        directory = Path(self.folder)
+        home = directory / "home"
+        medium = directory / "medium"
+        hosts = StandIns(directory)
+        run = FakeRun(directory / "run")
+        run.folder.mkdir()
+        with mock.patch.object(install_probe, "MEDIUM", str(medium)):
+            install_probe.execute(run, ["scp"])
+        sent = {step: script for step, role, script in run.scripts}
+        older, newer = install_probe.tools_versions(run.tools)
+
+        src = home / "podman-offline-acceptance/probe-test/src"
+        (src / "tools").mkdir(parents=True)
+        (src / "tools/VERSION").write_text(run.tools + "\n")
+        (src / "dist/delivery").mkdir(parents=True)
+        for name in (f"cedar-tools-{run.tools}-1.noarch.rpm",
+                     "cedar-platform-1.0.0-1-1.0.0-1.noarch.rpm"):  # fmt: skip
+            (src / "dist/delivery" / name).write_text("")
+        write(src / "build-bundle.sh", "#!/bin/bash\nmkdir -p dist/delivery\n"
+              'touch "dist/delivery/cedar-tools-$(cat tools/VERSION)-1.noarch.rpm"\n')  # fmt: skip
+        stand_ins = {
+            "git": '[[ $1 == clone && -d $3 ]] || exit 1; cp -a "$3" "$4"',
+            "xorriso": 'while (($#)); do [[ $1 == -o ]] && { out=$2; shift; }; '
+                       'last=$1; shift; done; cp -a "$last" "$out.tree"; touch "$out"',
+            "mountpoint": "exit 1",
+            "mount": 'image=${@: -2:1}; [[ $image == /* && -f $image ]] || exit 1; '
+                     'cp -a "$image.tree/." "${@: -1}/"',
+            "findmnt": "echo iso9660 ro,nosuid,nodev,noexec,relatime",
+            "dnf": 'rpm=${@: -1}; [[ -f $rpm ]] || { echo "no file $rpm"; exit 1; }; '
+                   f'v=${{rpm##*-tools-}}; printf %s "${{v%-1.noarch.rpm}}" > {hosts.state}',
+        }  # fmt: skip
+        for name, body in stand_ins.items():
+            write(hosts.bin / name, f"#!/bin/bash\n{body}\n")
+
+        def remote(step, mask="022"):
+            # As the harness: the script on standard input of bash -se.
+            return subprocess.run(
+                ["bash", "-se"], input=f"umask {mask}\n" + sent[step],
+                capture_output=True, text=True, cwd=home, check=False,
+                env=hosts.environment(HOME=str(home)),
+            )  # fmt: skip
+
+        for step in ("04-tools-fixtures", "04-iso", "05-mount"):
+            result = remote(step)
+            self.assertEqual(result.returncode, 0, step + result.stdout + result.stderr)
+        fixtures = home / "podman-offline-acceptance/probe-test/probe/fixtures"
+        self.assertEqual(sorted(p.name for p in fixtures.iterdir()), [
+            f"cedar-tools-{older}-1.noarch.rpm", f"cedar-tools-{newer}-1.noarch.rpm"])  # fmt: skip
+        self.assertTrue((medium / "install.sh").exists())
+
+        hosts.state.write_text(run.tools)
+        result = remote("07-p3-setup-newer", mask="077")
+        probe = install_probe.parse(result.stdout, "07-p3-setup-newer")
+        self.assertEqual((probe["exit"], probe["before"], probe["after"]),
+                         (0, run.tools, newer), result.stdout)  # fmt: skip
 
 
 class HarnessTests(unittest.TestCase):
