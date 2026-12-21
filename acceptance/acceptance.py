@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import install_probe
 import manual_run
 from manual_run import COMPONENT_VERSION
 from pve import Proxmox, env_file
@@ -139,6 +140,7 @@ class Run:
         self.status_retry = False
         self.whoami = False
         self.rpm_manual = False
+        self.install_probe = False
         self.strict_fapolicyd = False
         self.config_file = config
         self.folder = RUNS / run_id
@@ -319,6 +321,7 @@ class Run:
             status_retry=self.status_retry,
             whoami=self.whoami,
             rpm_manual=self.rpm_manual,
+            install_probe=self.install_probe,
             strict_fapolicyd=self.strict_fapolicyd,
             dev=self.cfg["DEV_IP"],
             prod=self.cfg["PROD_IP"],
@@ -898,7 +901,10 @@ class Run:
         """Collect read-only prod audit and clean up secrets, also after the first failure."""
         if self.prod_ready:
             try:
-                action = "audit-check" if self.finished else "audit"
+                # The install probe provokes denials on purpose and counts
+                # them per case, so it collects the audit without the check.
+                checked = self.finished and not self.install_probe
+                action = "audit-check" if checked else "audit"
                 self.step("11-prod-audit", lambda: self.guest("PROD", action))
             except Exception as error:  # noqa: BLE001 - preserve original failure and still clean up
                 print(str(error), file=sys.stderr)
@@ -978,6 +984,9 @@ class Run:
             return
         if self.rpm_manual:
             manual_run.execute(self, strict=self.strict_fapolicyd)
+            return
+        if self.install_probe:
+            install_probe.execute(self, SCP, strict=self.strict_fapolicyd)
             return
         for action in self.dev_actions():
             self.step("03-" + action, lambda a=action: self.guest("DEV", a))
@@ -1542,17 +1551,26 @@ def main():
         help="Run the production manual's commands for the RPM delivery",
     )
     parser.add_argument(
+        "--install-probe",
+        action="store_true",
+        help="Probe the first administrator commands from a noexec ISO medium",
+    )
+    parser.add_argument(
         "--strict-fapolicyd",
         action="store_true",
-        help="With --rpm-manual: apply the strict fapolicyd profile P2 first",
+        help="With --rpm-manual or --install-probe: apply the strict fapolicyd profile P2 first",
     )
     args = parser.parse_args()
     if args.whoami and args.status_retry:
         parser.error("--whoami is a separate focused scenario")
     if args.rpm_manual and args.status_retry:
         parser.error("--rpm-manual is a separate focused scenario")
-    if args.strict_fapolicyd and not args.rpm_manual:
-        parser.error("--strict-fapolicyd applies only to --rpm-manual")
+    if args.install_probe and args.status_retry:
+        parser.error("--install-probe is a separate focused scenario")
+    if args.strict_fapolicyd and not (args.rpm_manual or args.install_probe):
+        parser.error(
+            "--strict-fapolicyd applies only to --rpm-manual or --install-probe"
+        )
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", args.run):
         parser.error("Invalid run ID")
     if (
@@ -1564,6 +1582,7 @@ def main():
                 args.renamed_product,
                 args.whoami,
                 args.rpm_manual,
+                args.install_probe,
             )
         )
         > 1
@@ -1580,6 +1599,7 @@ def main():
     run.status_retry = args.status_retry
     run.whoami = args.whoami
     run.rpm_manual = args.rpm_manual
+    run.install_probe = args.install_probe
     run.strict_fapolicyd = args.strict_fapolicyd
     try:
         run.execute()
