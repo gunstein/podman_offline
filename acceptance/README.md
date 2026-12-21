@@ -243,7 +243,8 @@ upgrade from tools 0.3.11 requires a separate check.
 DEV builds the bundles, the platform, help and tools RPMs and the demo
 supplier's web certificate in the delivery layout; the delivery directory on
 PROD holds the RPMs and `platform/credentials/` as one medium would. PROD
-then follows the manual: the tools with `dnf` (answering `y`); the admin
+then follows the manual: the admin command before the tools stops with
+`command not found`; the tools with `dnf` (answering `y`); the admin
 command stops in preflight while the runtime account is missing and changes
 nothing; once the account exists it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain

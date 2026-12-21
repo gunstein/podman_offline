@@ -448,7 +448,8 @@ class ScenarioTests(unittest.TestCase):
         manual = [name for name in names if "-manual-" in name]
         # Each ordinary manual step runs, including the stops and the repair.
         for expected in (
-            "06-manual-tools", "06-manual-admin-no-account", "06-manual-admin",
+            "06-manual-admin-no-tools", "06-manual-tools", "06-manual-admin-no-account",
+            "06-manual-admin",
             "07-manual-runtime-no-credentials", "07-manual-admin-credentials-only",
             "07-manual-admin-credentials-only-repeat", "07-manual-admin-credentials-other",
             "07-manual-runtime", "07-manual-runtime-repeat",
@@ -464,7 +465,12 @@ class ScenarioTests(unittest.TestCase):
         # The strict umask is in place before the first manual step, the repair
         # of an older host's /etc/<product> is checked after the repeat, and the
         # umasks are reported once the services run.
-        self.assertLess(names.index("05-strict-umask"), names.index("06-manual-tools"))
+        self.assertLess(
+            names.index("05-strict-umask"), names.index("06-manual-admin-no-tools")
+        )
+        self.assertLess(
+            names.index("06-manual-admin-no-tools"), names.index("06-manual-tools")
+        )
         self.assertLess(names.index("06-runtime-umask"), names.index("06-manual-admin"))
         self.assertEqual(
             names[names.index("06-etc-root-only") :][:3],

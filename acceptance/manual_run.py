@@ -599,6 +599,12 @@ def execute(run, strict=False):
         strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
         run.step("06-fapolicyd-p2", lambda: run.command(
             ["ssh"] + SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"], strict_policy))  # fmt: skip
+    # A new server: the admin command of step 3 is not there yet, the stop
+    # that sends the operator to step 2.
+    admin("06-manual-admin-no-tools",
+          lambda out: require(f"sudo: {values['product']}-admin: command not found" in out,
+                              "not the documented stop of a server without tools"),
+          expect=1)  # fmt: skip
     # Step 2 of the manual; dnf asks before it installs.
     admin("06-manual-tools", lambda out: require("Complete!" in out, "dnf did not complete"),
           answers=[("Is this ok", "y")], step="tools")  # fmt: skip

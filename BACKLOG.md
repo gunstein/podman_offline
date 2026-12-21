@@ -62,7 +62,7 @@ questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
 confirmed decision 6 with that evidence and the manual text against
 running the tools line over installed tools (2026-12-21); 106.1
-implemented (tools `0.3.14`), not yet lab-verified (106.3); 106.2 open**. Requested by the
+and 106.2 implemented (tools `0.3.14`), not yet lab-verified (106.3)**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -403,6 +403,21 @@ change the decided design (`WRITE_INCOMING` unchanged), so it is not built.
   `dist/delivery/`, and the tools line its glob (decision 4). A
   supplier-assembled delivery holds exactly one tools RPM, the newest
   (decision 5).
+
+*Implemented (manual text and tests; the lab run is 106.3).* Step 2 is
+"Install the tools (new server only)", says to go on with step 3 when
+unsure, and says plainly never to run the line where the tools are
+installed (P-3). Step 3 has the `command not found` note; the stops table
+has its row, sending a repeated stop or earlier installed tools to "Repair
+the tools", which keeps its four cases and says why step 2 does not repair
+tools of the same version. "Before you begin" names exactly one tools RPM,
+the newest (decision 5), and that on a host requiring signed local packages
+steps 2 and 3 install the unsigned packages anyway and need the security
+administrator's acceptance (decision 6). `test_manual` checks the note, the
+row, the warning and the prerequisite; `--rpm-manual` runs the admin
+command before the tools (`06-manual-admin-no-tools`) and requires the
+documented stop. Step IDs are unchanged. The walkthrough counts in
+`acceptance/OPERATOR-REVIEW.md` are recounted.
 
 **Runtime user** (*decided*: no automation). One command, `myproduct`, in
 the account's own login. Automating it from the admin command would need

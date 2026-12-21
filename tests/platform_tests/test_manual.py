@@ -101,6 +101,32 @@ class ManualTests(unittest.TestCase):
         self.assertIn("`[OK] incoming/...`", manual)
         self.assertIn("is already there", manual)
 
+    def test_a_new_server_is_sent_to_the_tools_line_and_nowhere_else(self):
+        manual = MANUAL.read_text()
+        step3 = manual[manual.index("## 3. ") : manual.index("## 4. ")]
+        stops = manual[manual.index("## If a command stops") :]
+        stop = "`sudo: myproduct-admin: command not found`"
+        # The note beside the admin command and the stops table row.
+        self.assertIn(stop, step3)
+        self.assertIn(stop + " (step 3)", stops)
+        self.assertIn(
+            '"Repair the tools"', stops[: stops.index("### Repair the tools")]
+        )
+        # The tools line downgrades newer tools: the manual forbids it where
+        # the tools are installed and sends newer installed tools to the supplier.
+        step2 = manual[manual.index("## 2. ") : manual.index("## 3. ")]
+        self.assertIn("new server only", step2)
+        self.assertIn("Never run this line where the tools are installed", step2)
+        self.assertIn(
+            "a newer version than the file in `/mnt` | stop; ask the supplier", stops
+        )
+
+    def test_the_unsigned_packages_need_acceptance_where_signing_is_required(self):
+        before = MANUAL.read_text().split("## 1. ")[0]
+        self.assertIn("`localpkg_gpgcheck=1`", before)
+        self.assertIn("security administrator's acceptance", before)
+        self.assertIn("exactly one `myproduct-tools-", before)
+
     def test_the_next_line_of_the_admin_command_is_the_manual_line(self):
         # test_admin checks that the command prints this line for its account.
         self.assertIn(

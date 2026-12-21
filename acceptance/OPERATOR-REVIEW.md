@@ -73,8 +73,10 @@ every suggestion):
 
 | Task | Commands | Typed characters | Account switches | Medium |
 | --- | ---: | ---: | ---: | --- |
-| First installation on a new server, two roles | 10 | 282 | 1 | mount, umount |
+| First installation on a new server, two roles | 9 | 242 | 1 | mount, umount |
+| The same, starting with step 3 (stops with `command not found`) | 10 | 268 | 1 | mount, umount |
 | Upgrade with a new delivery, no new credentials | 8 | 137 | 1 | mount, umount |
+| New credentials for the installed platform | 8 | 146 | 1 | mount, umount |
 | Remove old releases right after an upgrade | 5 | 89 | 0 | mount, umount |
 | Status check, also after a reboot | 1 | 10 | 0 | none |
 | Fix the fapolicyd cache stop, then repeat step 3 | 3 + a `vi` edit | 97 + the edit | 0 | none |
@@ -90,6 +92,18 @@ complete `scp`-based task is counted here, and its account switch is the
 laptop login, not the one in the table. For comparison, the `release.py` manual's operator
 blocks were 8 811 characters in 186 lines, mostly pasted, for platform and
 identity; the RPM manual's counts do not grow with the number of components.
+
+**Backlog 106 (2026-12-21), static recount:** the credentials are handed
+over by the step 3 command, so a first installation with credentials has
+one command fewer (it was 10 commands and 282 characters with `sudo
+myproduct-admin --credentials /mnt`), and new credentials for an installed
+component need one admin command instead of two (9 and 186 before; the
+runtime command is `myproduct platform`). Step 2 is marked for a new server
+only, step 3 carries a note for `command not found`, and the stops table has
+its row, so an operator who starts with step 3 on a new server is led back
+to step 2 at the cost of one stopped command. The order of steps is given
+by the manual and that stop; the operator never decides it. Not walked by a
+person (backlog 68) and not yet run in the lab (backlog 106.3).
 
 **Findings fixed in this change:**
 

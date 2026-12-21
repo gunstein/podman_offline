@@ -66,7 +66,8 @@ missing and who fixes it, so you can also start and let it tell you.
 - **Someone with `sudo`** for every delivery. The runtime user never installs
   packages.
 - **The delivery** from the supplier, on a medium or copied to the server:
-  - `myproduct-tools-<version>-1.noarch.rpm` (the commands),
+  - exactly one `myproduct-tools-<version>-1.noarch.rpm` (the commands), the
+    newest the supplier has,
   - one `myproduct-<component>-<version>-<build>-<version>-<build>.noarch.rpm`
     per component that this server needs (not necessarily every component of
     the product); `<build>` is the supplier's build number of that version, and
@@ -83,7 +84,11 @@ missing and who fixes it, so you can also start and let it tell you.
 
 **Security in phase 1:** the RPMs are not signed yet. Whoever can change a
 delivery can run code on the server as administrator. Accept deliveries only
-on media from the supplier that stayed in trusted hands.
+on media from the supplier that stayed in trusted hands. If your organisation
+requires signed packages on this server (`localpkg_gpgcheck=1` in
+`/etc/dnf/dnf.conf`), the commands in steps 2 and 3 install these unsigned
+packages anyway: install only with the security administrator's acceptance
+of that exception.
 
 ## 1. Mount the delivery
 
@@ -109,9 +114,14 @@ the delivery.
 the delivery was copied to the server instead (for example with `scp`), use
 that directory wherever this manual says `/mnt`.
 
-## 2. Install the tools (once per server)
+## 2. Install the tools (new server only)
 
-**Server, administrator.**
+**Server, administrator**, only on a server where the tools are not installed
+yet. **Never run this line where the tools are installed:** it can replace
+newer tools with older ones without asking. Later deliveries update the tools
+by themselves in step 3; to repair them, see "Repair the tools". If you are
+not sure, go on with step 3: on a new server its command stops with
+`command not found`, and you come back here.
 
 <!-- operator: tools -->
 ```sh
@@ -121,7 +131,6 @@ sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install /mnt/myproduct-t
 Answer `y` when dnf asks. **Expected:** `Complete!`. If dnf names a missing
 package, install that package from the OS media and repeat this command.
 `--setopt=localpkg_gpgcheck=0` is needed because phase 1 RPMs are unsigned.
-Later deliveries update the tools by themselves in step 3.
 
 ## 3. Install the delivery (every delivery)
 
@@ -131,6 +140,9 @@ Later deliveries update the tools by themselves in step 3.
 ```sh
 sudo myproduct-admin /mnt
 ```
+
+On a new server, sudo may print `sudo: myproduct-admin: command not found`.
+Then install the tools once (step 2) and repeat this command.
 
 The first time it asks two questions; later it asks nothing, because it
 reads them from the host (the port from `/etc/myproduct/host.conf`):
@@ -337,6 +349,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | Message (beginning) | Who | What to do, then repeat the same command |
 | --- | --- | --- |
 | `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. |
+| `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
 | dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
@@ -382,8 +395,11 @@ rpm -q myproduct-tools
 | --- | --- |
 | `package myproduct-tools is not installed` | step 2 |
 | the same version as the file in `/mnt` | the command below |
-| an older version than the file in `/mnt` | step 2 |
+| an older version than the file in `/mnt` | step 2 (it upgrades them) |
 | two lines, or a newer version than the file in `/mnt` | stop; ask the supplier |
+
+Step 2 does not repair tools of the same version (dnf reports `Nothing to
+do`); the command below does:
 
 <!-- operator: tools-reinstall -->
 ```sh
