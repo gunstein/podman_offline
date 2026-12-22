@@ -98,6 +98,31 @@ the digest check or turn a delivery into an implicit uninstall. A target
 without the removed RPM cannot attest to its previous contents. Explain
 that suppliers still publish changed releases under a new version or build.
 
+### Review of the plan (2026-12-22)
+
+The plan was reviewed against `af19288`; the sections below include the
+findings. The volume finding (107.2) and F3 were reproduced with the product
+test fixtures, which simulate Podman and systemd. Nothing was run on a real host.
+
+**Proposed delivery order.** Deliver and verify each part separately. The
+first two resolve the RPM collision.
+
+1. Uninstall through `myproduct`, with F3 and the volume finding (107.1, 107.2).
+2. `--remove` (107.3, 107.4).
+3. Downgrade after a reset (F1) and API removal from an environment (F4).
+   Until this part is delivered, the runtime command refuses every downgrade
+   below the uninstall record, so part 2 cannot open that gap.
+
+Each part includes its share of 107.5.
+
+**Open for the product owner:**
+
+- Should `--delete-data` through the new command also delete component volumes
+  that the installed release no longer declares? Recommended: yes, listing them.
+- Must `--remove` support a delivery that was never activated? The recorded
+  request covers removing an installed component. Recommended: leave it out
+  until needed, and refuse with an explanation.
+
 ### Operator contract
 
 Keep [106](#106-one-installation-command-per-role)'s one command per role.
@@ -123,6 +148,16 @@ The two runtime rows are alternatives. An admin package erase cannot change
 a completed keep-data uninstall into a data purge. To install an older
 version or build, choose `--delete-data` at uninstall and complete the
 reset described in F1. Never delete data automatically on downgrade.
+
+The manual must also explain:
+
+- After a keep-data uninstall, a later wish to downgrade requires installing
+  the same or a newer delivery again, then uninstalling with `--delete-data`.
+- Replacing Platform's RPM in a product with several components requires
+  removing every dependent first, leaf by leaf, and installing them again.
+- `--delete-data` also deletes the keys and certificates in `state/<id>`,
+  including any that [45b](#45b-provision-credentials-on-the-target) creates
+  on the target. Name them in the backup step.
 
 ### 107.1 Trace existing hosts and make the new command reachable
 
@@ -176,6 +211,20 @@ conflicting release. Add parser and old-release regression tests.
   to handle a conflict. Never silently import stale secrets into a reset.
   Preserve the shared network, other components, shared CA, user storage,
   environment files, host preparation and tools. No host-wide teardown.
+- **Volumes an earlier release left behind.** `uninstall_plan` takes the
+  volumes from the installed YAML only. A volume that a newer release stopped
+  declaring survives `--delete-data`, although the uninstall is recorded as
+  complete. An older release would then start against that old data. After the
+  delegated uninstall, list the remaining `<id>-*` volumes in the product's
+  storage (component IDs are never prefixes of each other). Delete and name
+  them, or refuse a later downgrade and name them, as the product owner
+  decides. Cover an interruption between the uninstall and this step.
+- **Podman environment.** Podman's storage is `/var/lib/<product>/storage`,
+  but only `deploy.sh` and the user manager set `XDG_DATA_HOME` and
+  `XDG_CONFIG_HOME`. A direct `podman` call from `tools/runtime.py` or
+  `tools/admin.py` must set both, or it reads another storage and reports
+  that nothing exists. Test that a query against the wrong storage cannot
+  pass as absence.
 - Preserve `state/uninstalled/<id>` across package removal and redelivery.
   Ordinary startup must not resurrect an intentionally removed component.
   Explain the explicit reinstall command, including for the only component.
@@ -191,7 +240,9 @@ On retry, check the actual unit and pod before deleting files or data.
 Stop a restarted service and verify it is down. Distinguish an already
 removed unit from a failed query. Keep the pending plan on uncertainty.
 Cover the old release too, where upgrading tools cannot change `uninstall`.
-Put any necessary check in the runtime command before delegating to it.
+Have the runtime command always stop the unit and verify unit and pod before
+delegating, also when the pending plan says `stopped`. That one place covers
+every release. Without it a retry reports success with the service running.
 Keep retries after the YAML and unit are gone working.
 
 **F4. Remove an API from a target environment.** Before uninstall, check
@@ -246,19 +297,29 @@ The same or a newer delivery remains allowed with either data choice.
 External databases are outside `--delete-data`. The manual must tell the
 operator to arrange their backup and reset separately before downgrading.
 
-- Preserve evidence of completed deletion across processes, RPM removal
-  and redelivery. The existing two-line uninstall record identifies the
-  delivery only. Explain how new tools establish completion even when an
-  old release performs the uninstall. A request, a pending plan, a missing
-  directory or an absent RPM cannot establish a reset. Without evidence
-  of completion, keep the downgrade refusal. Reject corrupt records.
-- Scope the exception to this component and this reset. A completed
-  reinstall clears it. Keep normal RPM selection and collision checks.
+- **Proposed evidence: check the actual state, store no reset record.** When
+  an older delivery is activated, the runtime command requires all of: a valid
+  uninstall record, no pending operation, no `state/<id>`, and a successful
+  volume query in the product's storage that finds no `<id>-*` volume. This
+  works when an old release performed the uninstall and after RPM removal and
+  redelivery. A later keep-data uninstall leaves `state/<id>`, so an earlier
+  reset cannot authorize it. No single one of these, a request or an absent
+  RPM establishes a reset. If a check fails or cannot run, keep the refusal.
+- Once the downgrade is accepted, and before `init-config` creates
+  `state/<id>`, rewrite the uninstall record to its existing one-line form,
+  which names no delivery (`catalog.uninstalled_delivery`). An interrupted
+  activation can then be repeated, and the component still stays out of
+  ordinary runs until a completed install clears the record. Reject any other
+  content as corrupt.
+- Scope the exception to this component. Keep normal RPM selection and
+  collision checks.
 - Repeat the build 3 tests above after a verified reset. Permit both
   older deliveries, including in a fresh login. Interrupt deletion, retry
   with the original flag and verify that no downgrade is allowed while
   work remains. After reinstall, uninstall with data retained and prove
   that the previous reset cannot authorize a further downgrade.
+- Interrupt an accepted older activation right after `init-config` and repeat
+  it in a fresh login. It must continue, not be refused as a downgrade.
 
 ### 107.3 Decide whether package removal is safe
 
@@ -267,14 +328,22 @@ operator to arrange their backup and reset separately before downgrading.
   using `host.installed`, `host.package` and the verified release paths.
   Never use a prefix match, shell glob, arbitrary package name or runtime
   output as the erase list. Exclude the tools RPM, even for ambiguous names.
-- `tools/admin.py:runtime_report` currently discards the uninstall list
-  and pending owners. `deployment/status.py:collect` can report an empty
-  component list with exit 1 after the last uninstall. Distinguish a valid
-  empty report from failed execution, an unknown schema and missing state.
-  Run required checks with bounded output and timeout as the prepared
-  account. Never run user-controlled code as root or have root follow
-  user-owned paths. Treat runtime reports as untrusted safety checks.
+- Run required checks with bounded output and timeout as the prepared
+  account. Distinguish a valid empty result from failed execution and missing
+  state. Never run user-controlled code as root or have root follow
+  user-owned paths. Treat the results as untrusted safety checks.
   They can veto removal but cannot grant authority or expand its scope.
+- **Probe the admin-side checks in the lab before building on them.**
+  `run_release` clears the environment and sets no `XDG_RUNTIME_DIR`, so
+  `systemctl --user` may be unavailable. `as_account` uses `--no-new-privs`,
+  which may stop rootless Podman when the account has no Podman process
+  running, as after the last uninstall. Test both with zero components, after
+  a reboot and under both fapolicyd profiles. Record what works, and never
+  read a failed query as absence.
+- **One source for the decision.** The checks in F2 are needed for old releases
+  anyway, so `--remove` uses only them and not the release's status report.
+  `runtime_report` discards the uninstall list and pending owners, and needs
+  an installed release. Automatic retirement keeps using it.
 - **F2. Check old releases independently.** On `d0367cf`, status lists
   uninstall record names without validating their contents. It queries
   units only for components with installed descriptors. A corrupt record
@@ -283,10 +352,11 @@ operator to arrange their backup and reset separately before downgrading.
   including when the only release is old. Require the following evidence
   before the first erase and recheck at the mutation boundary.
   - For a completed uninstall, validate the removed version and build.
-    Refuse an empty, malformed, linked or unreadable record.
-  - For a staged first delivery, define and test positive evidence of
-    staging on a prepared host. If prior use cannot be ruled out, stop
-    and give a supported recovery procedure.
+    Accept the one-line form that names no delivery (see F1). Refuse a
+    zero-byte, malformed, linked or unreadable record.
+  - For a staged first delivery, if the product owner includes it, define
+    and test positive evidence of staging on a prepared host. If prior use
+    cannot be ruled out, stop and give a supported recovery procedure.
   - In both cases check for pending work, installed markers, descriptors,
     environment records, registrations, Quadlet and rendered YAML, and
     query the actual unit and pods even when status lists no components.
@@ -298,8 +368,8 @@ operator to arrange their backup and reset separately before downgrading.
   mismatched product/account and unsafe or inconsistent release trees.
   A stopped unit alone proves nothing. Distinguish a completed uninstall
   from a package staged but never activated. Missing markers alone cannot
-  establish the latter. Specify how to remove an unused first delivery
-  without requiring activation or a fictitious uninstall. On uncertainty stop
+  establish the latter. If staged deliveries are included, specify how to
+  remove one without activation or a fictitious uninstall. On uncertainty stop
   before erasing and give the recovery action. Never fabricate a marker.
 - Check both dependency views. `catalog.dependents` sees completed installs.
   `tools/runtime.py:install_order` considers remaining package descriptors
@@ -307,11 +377,12 @@ operator to arrange their backup and reset separately before downgrading.
   RPM remains can break later commands even if that app is stopped or
   uninstalled. Prefer refusing with the exact dependents and leaf-first
   procedure. Ensure unrelated products and valid remaining selections work.
-- Address the gap between runtime check and erase. Recheck before mutation,
-  account for a concurrent reinstall or delivery, and document serialization.
-  Reuse existing state where possible. The pending record is no lock.
-  Demonstrate a safe interruption and overlap policy before enabling the
-  newest-release exception. Explain any new durable state or coordination.
+- **Overlap policy: no lock.** Releases already installed run their own
+  `deploy.sh`, which would not honour one. Recheck immediately before each
+  erase, and document one command at a time, as the manual already requires.
+  State the remaining gap: a runtime user who starts an install during the
+  erase can disrupt their own component, and a repeat must diagnose it.
+  Demonstrate a safe interruption before enabling the newest-release exception.
 
 **Acceptance.** Prove every refusal leaves package ownership unchanged.
 Test a lying or incomplete account report, links, timeouts, pending owners,
@@ -327,9 +398,10 @@ RPM remains. Verify that a runtime account cannot trigger package removal.
   remains refused, including for the newest release and the tools package.
 - Preflight the whole removal set and prevent collateral DNF removals,
   including dependency cleanup. A post-transaction check alone is too late.
-  Use offline transactions, oldest first and newest last so the report
-  provider remains available. Verify RPM inventory and package-owned trees
-  after each erase. Never recursively delete an unowned or leftover tree.
+  Use offline transactions, oldest first and newest last, so an interruption
+  leaves the release that can uninstall. Verify RPM inventory and
+  package-owned trees after each erase. Never recursively delete an unowned
+  or leftover tree.
 - On interruption, name completed work and the exact retry command. Re-read
   inventory and runtime state in a fresh process. Handle a stale authorization,
   failure between packages and a stop after the last erase when no release
@@ -372,6 +444,7 @@ automatic retirement still never erases the newest release.
    and another component stays healthy. Exercise F1 and F2 on the old release.
    Use a database component to prove an older delivery is refused with
    retained data and runs with a fresh database after the explicit reset.
+   Include a volume that only the older release declares.
    For F3 interrupt after saving the stop and before removing the YAML,
    reboot, check for a restarted unit, then retry in a new login. Verify
    the unit and pod are gone before RPM removal. For F4 cover an override
