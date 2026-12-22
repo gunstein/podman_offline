@@ -9537,72 +9537,183 @@ Keep the current stdin delivery; no deploy, bundle or lab-scenario changes.
 
 ### 45b. Provision credentials on the target
 
-**Planned, high priority** (product owner, 2026-12-22). Extends the original
-delivery task. Today the offline operator runs two local development scripts
-and stages credentials by hand. A new installation should be able to create
-its own credentials on the target. A repeat installation on that target
-must keep the same keys.
+**Planned, high priority** (product owner, 2026-12-22). A new offline
+installation should be able to create its own certificates and audit keys on
+the target. An operator who retries an interrupted install or upgrades a
+component must keep the installation's identity. Preserve item 106's one
+command per role and the option to bring existing credentials.
 
-#### Operator workflow
+**Reference case.** The supplier has already delivered
+`platform/credentials/web/web.crt` and `web.key` for the public host.
+The target needs an Identity signing PFX and the product's audit credentials.
+Keep the supplied pair, check the hostname and provision the remaining inputs
+locally. Also support a fresh installation with local issuance explicitly
+selected. Neither case requires the operator to run development scripts,
+transfer the issuer's private key or know the order of the helpers.
 
-- Give dev one command to prepare the selected product's credentials. Keep
-  `build/dev` as its default. Pass the chosen root once to all helpers.
-- On a prepared server, run provisioning as the runtime account without sudo.
-  Use `/var/lib/<product>/state` and the installation's public DNS name.
-  Keep dev and each independent installation separate. Never copy dev secrets,
-  use demo passwords or run supplier scripts from the delivery directory.
-- Preserve item 106's one command per role. Prefer an explicit provisioning
-  step within the runtime command after it knows the target settings and
-  supplied credentials, before the first consumer needs them. Keep validation
-  read-only. A separate `prepare-credentials` subcommand remains a design
-  option. Evaluate it against [the manual](docs/PRODUCTION-INSTALL.md) and
-  document a single normal path.
-- Accept supplied credentials before issuing anything. A supplied Platform
-  TLS pair must work alongside locally generated Identity and audit credentials.
-  Check the hostname. Reuse the installation CA for local issuance and protect
-  its private key. Provide the Identity signing PFX using the application's
-  password as in [PFX provisioning](docs/PFX-CREDENTIALS.md). Deliver only
-  declared files to containers. Keep passwords and key material out of logs.
-- Generate missing credentials on first use. On retry or upgrade, preserve
-  existing valid inputs and refuse partial or conflicting material with
-  recovery instructions. Keep backup and restore guidance. Renewal and
-  rotation remain separate (45c).
+**How to start.** Read [the review guide](docs/REVIEW_GUIDE.md), items 44,
+45a, 69 and 106, [PFX provisioning](docs/PFX-CREDENTIALS.md) and the
+[production manual](docs/PRODUCTION-INSTALL.md). The code map below describes
+`9237e3b`. Treat the syntax, module names and defaults below as proposals.
+Record decisions alongside each subtask. Start with 45b.1.
+Proceed with the independent certificate, packaging and
+installation work even if the offline audit contract is still unavailable.
+Keep renewal, expiry reporting and deliberate rotation in 45c.
 
-#### Implementation and delivery
+#### 45b.1 Record the inputs and choose the smallest configuration change
 
-- Prefer the versioned tools RPM for offline delivery. Include the required
-  scripts and Python imports, check host dependencies and follow the RPM
-  signing plan in item 69. No checkout, network, extra package installation
-  during provisioning or fapolicyd exceptions. Document what replaces or
-  retains standalone/stdin use.
-- Extract the certificate helper's embedded Python into a module. Share
-  issuance between the shipped demo and production. Keep demo names and
-  recipes out of the production path. Support renamed products and components.
-- For the offline integration, consolidate `prepare-dev-credentials.sh` and
-  `generate-audit-keys.sh` behind one entry point. Proposed layout:
-  `prepare-credentials.sh` invokes the certificate helper and a standalone
-  `generate-audit-keys.py`. Keep the audit secret and its corresponding
-  SHA-256 digest consistent across components and retries. Reuse
-  `generate_secrets` or its shared implementation. The tools RPM currently
-  omits `deployment.render` and its dependencies.
-- Both local scripts live outside this repository. Confirm their file paths,
-  digest input and encoding with the offline owner. Exercise that contract
-  with a non-demo fixture here and verify the real integration separately.
-  Avoid hardcoding the offline product's component names into shared tools.
+The offline copy has two local scripts outside this repository.
+`dev/prepare-dev-credentials.sh` takes a host name and uses `build/dev`.
+`dev/generate-audit-keys.sh` embeds Python, calls
+`deployment.render.generate_secrets` and uses `hashlib.sha256`. Their full
+behavior is unverified. Aim to replace both with shared code and component
+declarations. Keep the existing offline workflow until parity is verified.
+Avoid a general script runner or product-specific hooks in the tools RPM.
 
-#### Acceptance
+Record the following with examples using invented values. A list of paths
+and a test vector suffice. No real passwords, keys or private scripts are
+needed in this repository.
 
-1. Test with real OpenSSL and isolated dev and target roots. Cover fresh and
-   supplied credentials, a missing or wrong PFX password, a partial pair,
-   conflicting inputs, interruption and retry. Verify that a second run and an
-   upgrade preserve keys, certificates, PFX bytes and the matching audit digest.
-2. Update the operator manual and run its steps in the offline OL9 lab with
-   SELinux Enforcing and both fapolicyd profiles. Use the installed tool
-   instead of copying a script. Verify HTTPS, PFX access and the audit
-   contract with the fixture. Remove the renamed-product workaround in
-   `demo_credentials` once the lab exercises arbitrary component names.
-3. Record repository, lab and offline-product results separately. Confirm
-   that operators can complete installation without knowing helper order.
+| Input | Confirm for the offline product | Work that can proceed now |
+| --- | --- | --- |
+| TLS and trust | Which clients need which public chain files, any client certificates and additional files prepared by the local script | Exercise a supplied pair and a locally issued pair with a renamed gateway and client |
+| Identity | Actual component ID, PFX path, mount and how the application obtains its expected password | Use item 44's private password file and a fixture consuming only the PFX |
+| Audit | Key owner and consumers, relative paths, exact input bytes including newline handling, digest encoding and output terminator, and whether either component can run alone | Test a renamed producer and consumer with synthetic data under 45b.4 |
+
+Prefer extending existing `SECRET_FILES` entries in `config.defaults.yaml`.
+For example, evaluate `certificate: tls` on a web directory,
+`certificate: signing-pfx` on the single PFX path, and
+`certificate: ca-chain` on a public trust directory. A plain `path` remains
+an external input. Never infer permission to issue from a missing file.
+Keep ordinary `generate: [password]` behavior. Check combinations with
+`generate`, `component_file`, path ownership, duplicate destinations and
+existing operator overrides. Reject ambiguity before writes.
+
+**Done when** one non-demo example shows the owner, source, destination
+and first consumer of each file in dev and on a target. Record the chosen
+syntax and why, including how existing installations retain their settings.
+Test invalid declarations and confirm validation has no side effects.
+
+#### 45b.2 Share certificate code and deliver it offline
+
+Extract the embedded Python in `dev/generate-certificates.sh` into a
+testable module. Route demo and production issuance through the same
+implementation. Keep demo identities, host names and passwords in the demo.
+Preserve 45a's subject and lifetime checks. Document how standalone and
+stdin delivery are retained or replaced.
+
+Evaluate a shared `deployment/certificates.py` in the component RPMs with
+`tools/runtime.py` coordinating the operation. Component releases already
+carry `deployment/`. The tools RPM's `rpms.py:TOOLS_FILES` omits
+`deployment.render` and its imports. If using the tools RPM for provisioning,
+package and test the whole required import set and bump `tools/VERSION`
+when its contents change. Choose one implementation and explain how mixed
+release versions share the installation CA. Follow item 69's signing plan.
+
+**Done when** the installed RPMs provide all required code, host dependencies
+including OpenSSL are checked before use, and a renamed product works offline
+without a checkout, extra package installs during provisioning, fapolicyd
+exceptions or executing scripts from the delivery directory.
+
+#### 45b.3 Provision TLS, signing PFX and public trust
+
+- Separate dev (`build/dev`) from each target (`/var/lib/<product>/state`).
+  Never fall back to dev paths or demo credentials on a target. For local
+  issuance use the selected environment's `PKI/private/`, reuse a
+  complete CA and refuse a partial one. Document how local issuance is
+  selected and how the operator backs up and restores private material.
+- Check the effective `PUBLIC_ORIGIN` host, certificate validity and key
+  match. Preserve valid external credentials. For external TLS, use its
+  actual public chain for clients, even if another CA issues signing keys.
+  Never assume the local CA issued an imported certificate.
+- Follow item 44's precedence for signing. Verify a supplied PFX, otherwise
+  export a complete supplied PEM pair or issue locally when authorized.
+  Use item 44's private `credentials/signing/pfx-password` file. Explain how
+  to supply the application's expected password without an embedded default,
+  a command-line secret or a new application setting.
+  Expose only the declared PFX to the signing consumer. Keep the CA private
+  key, PEM signing key and provisioning password out of its mount.
+- Use private directories (0700) and files (0600), reject unsafe paths and
+  never overwrite an existing key. Reject incomplete required pairs, mismatches,
+  expired certificates and conflicts with a safe recovery message.
+
+**Done when** real OpenSSL tests cover all three signing paths, wrong or
+missing passwords, wrong host, an external chain, isolated roots and repeated
+runs with byte-identical retained credentials. Test interruption during
+issuance and safe retry or recovery from an incomplete pair.
+
+#### 45b.4 Support the audit key and its SHA-256 digest
+
+The working example assumes Identity owns the original key and Audit needs
+only its digest. Confirm that direction in 45b.1 before mapping real files.
+The existing [API secret registration](docs/COMPONENTS.md#api-secrets)
+delivers identical bytes to both parties and the demo hashes in Identity.
+Leave that contract unchanged. Do not give a digest-only consumer the key.
+
+- Evaluate a narrow reference such as `sha256_of: issuer-key/value` to an
+  explicitly shared, declared source. Never accept arbitrary filesystem
+  reads or relax general cross-component secret restrictions. Reject unknown
+  or unauthorized references, cycles and incompatible selections before writes.
+- Reuse the owner's secret generation. Prefer deriving the digest during
+  rendering if the consumer needs no persistent file. If it needs a file,
+  publish it atomically and handle disagreement with retained state explicitly.
+  Distinguish a missing derived value from a lost original key.
+- Define ordering and behavior for dev, fresh install, consumer-only install,
+  upgrades of either side, an omitted owner, interruption and uninstall.
+  Preserve the owner key when removing a consumer. Check existing dependency
+  and environment rules before introducing another dependency mechanism.
+
+**Done when** tests compare exact bytes against an independent known input
+and expected result, including whitespace and encoding, verify the raw key
+never reaches the digest-only consumer, and exercise retry and a missing
+owner. Keep any fixture encoding local to the test until the offline format
+is confirmed. Report actual application compatibility separately.
+
+#### 45b.5 Integrate with the existing commands
+
+- Target the ordinary `dev/dev.sh up` path via `deployment/deploy.py:prepare`.
+  Preserve dev overrides, database preflight, and the previous working dev
+  state on failed checks. Keep `validate` read-only. It may check declared
+  inputs and planned outputs without generating secrets.
+- On a target the administrator installs RPMs and stages supplied files as
+  today. Run provisioning as the runtime account without sudo, within
+  `<product>` or `<product> --environment <name>`. Prefer no new operator
+  command. Scope work to selected components and their required inputs.
+- Trace `tools/runtime.py:install_component` from `init-config` through
+  `move_credentials` and release installation. Use effective settings and
+  check supplied files before generating anything for that component.
+  Preserve incoming-file conflict checks. Keep provisioning a distinct step
+  from validation. Let `render.check_file_sources` and selected-key checks
+  recognize planned outputs without masking missing external inputs. Preserve
+  the database preflight before generation. A dependent component may need
+  the owner's output before its own first render. Do not assume all components
+  have a config yet.
+- Distinguish a genuinely new credential from a missing key on an established
+  installation. Use existing installation and pending state where possible.
+  If a key may have been lost, stop and explain how to restore it. A retry
+  must reuse completed work and never log secrets.
+
+**Done when** dev and production use the same rules, ordinary installs need
+no helper sequence, and tests cover first use, a selected component, target
+overrides, a blocked database preflight, missing retained keys, a conflict
+with incoming files, restart after interruption and upgrade without rotation.
+
+#### 45b.6 Verify the operator workflow and record evidence
+
+Update the component guide, PFX instructions, production manual and review
+contracts together. Show first use, supplied credentials, backup, recovery
+and retry. Exercise the manual's actual commands in the offline OL9 lab
+with SELinux Enforcing and both fapolicyd profiles. Replace script copying
+in the lab with the installed implementation and remove the renamed-product
+workaround in `demo_credentials` once covered.
+
+**Done when** fresh and mixed-source installations pass, HTTPS is verified
+from a consuming client, the signing consumer can open its PFX, the audit
+fixture accepts the matching key and rejects a different one, and a retry,
+reboot and upgrade preserve the intended credentials. Check that secrets
+stay out of RPMs, logs and unrelated mounts. Report product tests, harness
+tests, real lab runs, operator review and offline product verification
+separately. Identify any unverified local behavior explicitly before closure.
 
 ### 45c. Renewal and expiry (medium; after item 39)
 
