@@ -56,15 +56,17 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 106. One installation command per role
 
-Status: **alternative D decided (product owner, 2026-12-21; see
-"Decisions"); independent review of the item incorporated the same day;
+Status: **implemented and closed by the product owner (2026-12-22); the lab
+run of the final code is pending** (tools `0.3.16`: `--rpm-manual` on P1 and
+P2, then the fixed matrix; a failure there reopens the item). History:
+**alternative D decided (product owner, 2026-12-21; see "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
 confirmed decision 6 with that evidence and the manual text against
 running the tools line over installed tools (2026-12-21); 106.1
 and 106.2 implemented (tools `0.3.14`); 106.3 `--rpm-manual` CLEAN PASS on
-P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)"); the fixed matrix
-and the open question under 106.1 are outstanding**. Requested by the
+P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)"); the review fixes after it
+have local tests only**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -323,6 +325,8 @@ item's recommendations:
 10. **New credentials for an installed component:** today's behaviour stays;
     the runtime user runs the named `myproduct <component>` command to take
     them. Automatic reinstallation would be its own item.
+11. **Repeated hand-over of credentials already in `state/`** (2026-12-22):
+    today's behaviour stays; see 106.1.
 
 Questions 1–3 of the first version of this item are closed by decisions 1
 and 2.
@@ -383,15 +387,17 @@ one test of both; the lab keeps the `scp` form for it. Criterion 9 is
 partly covered: a product test starts from the state an interrupted
 hand-over leaves; no lab step interrupts the admin command's hand-over.
 
-Open question for the product owner (not decided): an admin run on a
-delivery that still holds credentials the runtime user has already moved
-to `state/` copies them into `incoming/` again. Plain `myproduct` then
-warns that the component does not use them yet, and the named
-`myproduct <component>` reinstalls the component with identical files.
-Nothing is lost or changed, but the warning is noise. The manual's step 4
-removes the medium, and the lab keeps later admin runs on an RPM-only
-delivery. Skipping files identical to `state/` in the hand-over would
-change the decided design (`WRITE_INCOMING` unchanged), so it is not built.
+*Decided (product owner, 2026-12-22, decision 11):* the repeated hand-over
+keeps its behaviour. An admin run on a delivery that still holds credentials
+the runtime user has already moved to `state/` copies them into `incoming/`
+again. Plain `myproduct` then warns that the component does not use them
+yet, and the named `myproduct <component>` finds them identical, removes the
+copies and reinstalls the component. Files that differ from `state/` stop
+that command before anything is copied, so a credential in use is never
+overwritten. The cost is an unnecessary warning and restart. If it proves a
+nuisance in practice, the runtime command, not the admin command, should
+remove identical copies, so root need not read the account's files; that
+would be its own item.
 
 **106.2 The tools line in the manual** (*decided*: D; text *proposed*)
 
@@ -448,7 +454,7 @@ attempt on `b641cf4` stopped on both profiles at
 `09-manual-admin-retire-repeat` on a harness expectation (platform reported
 from the upgrade medium, which holds only help); `02a35c8` fixed the
 expectation with a scenario test. Still outstanding: the fixed matrix (latest
-on `3af785a`, before this item), and the open product owner question under 106.1.
+on `3af785a`, before this item).
 
 *Independent review (2026-12-22) and its fixes (tools `0.3.15`, local tests
 only; the lab run above predates them).* The review of `b641cf4` found:
@@ -495,7 +501,7 @@ installation (R5). Credentials only, and what its medium shows, is
 described also for a component whose first installation stopped on missing
 credentials (R6). Stale lab statements are corrected (R7).
 
-Verification still outstanding before this item closes: `--rpm-manual` on
+Verification still outstanding when the item was closed: `--rpm-manual` on
 P1 and P2 with this code; the fixed matrix (latest on `3af785a`); the
 upgrade from tools that really predate 106.1 (criterion 15, a separate
 check: both lab tools versions hold the same code); a comparison of the
@@ -696,10 +702,9 @@ deciding from the delivery's content which existing steps run.
 
 ### Open questions for the product owner
 
-Questions 1–10 are closed by decisions 1–10 above. A lab result that
-contradicts a decision goes back to the product owner (decision 3). Open:
-the repeated hand-over of credentials the runtime already took (under
-106.1, "Open question for the product owner").
+None. Questions 1–10 are closed by decisions 1–10 above, and the repeated
+hand-over by decision 11. A lab result that contradicts a decision goes back
+to the product owner (decision 3).
 
 ### Out of scope
 
