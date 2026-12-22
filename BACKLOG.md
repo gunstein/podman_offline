@@ -9,6 +9,10 @@ and verification. Item numbers are stable references, not execution priority.
 The recommended implementation sequence through item 1 is complete. Remaining
 items retain their individual scopes below; agree the next priority separately.
 
+**High priority (2026-12-22)** — [107. Remove a component and all its release RPMs](#107-remove-a-component-and-all-its-release-rpms).
+Support explicit removal of the last release and a safe reinstall while
+keeping automatic retirement and unrelated components unchanged.
+
 **High priority (2026-12-22)** — [45b. Provision credentials on the target](#45b-provision-credentials-on-the-target).
 Give operators one workflow for the first offline installation, including
 HTTPS, Identity signing and the product's audit keys. Preserve credentials
@@ -58,6 +62,224 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 107. Remove a component and all its release RPMs
+
+**Planned, high priority. Requested by the product owner on 2026-12-22.**
+An administrator needs to remove the last release of one component from an
+offline server, including when it is the only component of the product.
+Keep the tools installed and the host prepared for the next delivery.
+This is an explicit operator action. Never infer it from an omitted RPM,
+a smaller environment file, an inactive service or a failed upgrade.
+
+### Why this matters now
+
+The test server has tools and Platform. A delivery contains a Platform RPM
+with the same product, component, version and build but different files.
+The administrator sees `is installed with other content` and wants to
+remove Platform completely before trying the replacement. Today even a
+successful runtime uninstall leaves that RPM in the RPM database. Repeating
+the delivery therefore hits the same refusal. Neither a forced erase nor
+an artificial build just to dislodge the old RPM is an acceptable procedure.
+
+**Success case.** Start on that existing server. Remove Platform from
+runtime and remove every Platform release RPM and its package-owned tree.
+Prove the tools still work with zero releases. Accept the replacement as
+a fresh package installation and explicitly activate Platform again. Test
+both retaining existing data and deliberately resetting component-owned
+data. Also support removing one leaf while the rest of a product stays up.
+
+This extends [69](#69-paper-first-installation-for-closed-networks)
+decision 3 only for an explicit removal. Keep automatic retirement
+conservative, including its newest-release rule. Keep decisions 4 and 7,
+items 88 and 95 and the existing delivery checks. A live collision must
+still fail. Never overwrite a published build, edit `dist/rpm/`, relax
+the digest check or turn a delivery into an implicit uninstall. A target
+without the removed RPM cannot attest to its previous contents. Explain
+that suppliers still publish changed releases under a new version or build.
+
+### Operator contract
+
+Keep [106](#106-one-installation-command-per-role)'s one command per role.
+The following spellings are proposed for the manual and are not available
+on the baseline. Once the new tools are installed, removal needs no
+version, build number, release path or delivery medium.
+
+| Step on the server | Example | Expected effect |
+| --- | --- | --- |
+| Runtime account, ordinary uninstall | `myproduct uninstall platform` | Stop and unregister Platform. Retain its data, config and credentials for reinstall. |
+| Runtime account, destructive alternative to the first step | `myproduct uninstall platform --delete-data` | After backup and an explicit choice, use the existing scoped data deletion during uninstall. |
+| Administrator, after runtime uninstall | `sudo myproduct-admin remove platform` | Show the exact packages and scope, then remove only this product's Platform releases, including the newest. |
+| Administrator, when reinstalling | `sudo myproduct-admin /mnt` | Install the new delivery normally. Keep tools, runtime account and original HTTPS port. |
+| Runtime account, when reinstalling | `myproduct platform` | Explicitly restore the component using retained or newly supplied inputs. Only a completed install clears the uninstall record. |
+
+With a target environment, document removal from `components` and
+`overrides`, the last-component case, and adding the entry back before
+`myproduct --environment prod1 platform`. Never silently edit the file.
+Explain that uninstall interrupts service and what a gateway outage means.
+Tell operators to choose the data policy **before** uninstall, back up
+private state and databases first, and use an isolated test host for reset.
+The two runtime rows are alternatives. An admin package erase cannot change
+a completed keep-data uninstall into a data purge.
+
+### 107.1 Trace existing hosts and make the new command reachable
+
+Use `d0367cf` (tools `0.3.16`) as the reference. Read the
+[manual](docs/PRODUCTION-INSTALL.md#9-remove-a-component), the
+[uninstall contract](README.md#upgrade-and-uninstall), items 13, 69, 85,
+95, 104–106 and the [review guide](docs/REVIEW_GUIDE.md).
+
+- **Bootstrap trap.** `tools/admin.py:install_packages` calls `select`
+  before updating tools. A conflicting Platform RPM in the same directory
+  blocks the tools upgrade too. Bump `tools/VERSION` and prove a supported
+  offline upgrade using a separate directory with just the newer tools RPM
+  via the existing admin command. Keep the replacement delivery separate.
+  Verify preflight, re-execution and normal retirement. Omit obsolete tools
+  from the subsequent delivery to avoid a downgrade refusal. Do not repeat
+  the new-host bootstrap over installed tools.
+- The old component RPM must remain usable for uninstall. Check its
+  `deploy.sh uninstall`, status schema and installed `%preun` guard. A new
+  release cannot be a prerequisite for removing the old one. Record which
+  combinations have been verified and how unsupported ones fail safely.
+- Use the existing argparse and error conventions. Preserve existing
+  `<product> <component>` and `<product>-admin <directory>` meanings,
+  including a component called `uninstall` or directory called `remove`.
+  Resolve ambiguity before implementation, using explicit options if
+  simpler. Missing operands, malformed IDs, extra arguments and mixed
+  install/remove options must never trigger an unintended operation.
+
+**Acceptance.** Reproduce the original refusal with real RPMs, upgrade the
+tools independently and reach the removal flow without touching the
+conflicting release. Add parser and old-release regression tests.
+
+### 107.2 Remove runtime resources as the runtime account
+
+- In `tools/runtime.py`, dispatch uninstall separately from installation.
+  Resolve the selected component's own newest installed release through
+  `tools/host.py`. Delegate to its existing `deploy.sh uninstall` with the
+  exact data choice. Never install another queued release, import credentials
+  or require the source catalog to remove a retired component.
+- Reuse `deployment/deploy.py:uninstall_plan` and `uninstall`. Preserve
+  installed-dependency checks, the durable pending plan, service stop,
+  Quadlet cleanup, route/client/API removal, registration owner updates
+  and acknowledgement order. Refuse dependents by name before stopping
+  anything. Never cascade. Complete a pending first install before removal.
+  An interrupted uninstall resumes with the original data choice, even
+  after its YAML or marker is gone. No unrelated service restart.
+- Default retention includes config, credentials and volumes. The existing
+  `--delete-data` option covers the validated component state and volume
+  plan. Account separately for staged `incoming/<id>` files and any other
+  retained material that could be reapplied. Report what remains and how
+  to handle a conflict. Never silently import stale secrets into a reset.
+  Preserve the shared network, other components, shared CA, user storage,
+  environment files, host preparation and tools. No host-wide teardown.
+- Preserve `state/uninstalled/<id>` across package removal and redelivery.
+  Ordinary startup must not resurrect an intentionally removed component.
+  Explain the explicit reinstall command, including for the only component.
+  If other components await Platform, show how to activate Platform before
+  running the general install command. A repeat of a completed uninstall
+  must not delete retained data.
+
+**Acceptance.** Exercise a renamed gateway, a leaf, Identity with clients,
+active and stopped units, both data choices and interruption during owner
+refresh. Verify exact retained resources, absence of removed registrations
+and refusal of conflicting retries. Test with and without an environment.
+
+### 107.3 Decide whether package removal is safe
+
+- Authorize only the exact product and component explicitly requested by
+  the administrator. Enumerate releases from the trusted RPM inventory
+  using `host.installed`, `host.package` and the verified release paths.
+  Never use a prefix match, shell glob, arbitrary package name or runtime
+  output as the erase list. Exclude the tools RPM, even for ambiguous names.
+- `tools/admin.py:runtime_report` currently discards the uninstall list
+  and pending owners. `deployment/status.py:collect` can report an empty
+  component list with exit 1 after the last uninstall. Distinguish a valid
+  empty report from failed execution, an unknown schema and missing state.
+  Run required checks with bounded output and timeout as the prepared
+  account. Never run user-controlled code as root or have root follow
+  user-owned paths. Treat runtime reports as untrusted safety checks.
+  They can veto removal but cannot grant authority or expand its scope.
+- Refuse active or still-installed runtime state, unfinished operations,
+  residual installed metadata, unresolved dependencies, malformed reports,
+  mismatched product/account and unsafe or inconsistent release trees.
+  A stopped unit alone proves nothing. Distinguish a completed uninstall
+  from a package staged but never activated. Missing markers alone cannot
+  establish the latter. Specify how to remove an unused first delivery
+  without requiring activation or a fictitious uninstall. On uncertainty stop
+  before erasing and give the recovery action. Never fabricate a marker.
+- Check both dependency views. `catalog.dependents` sees completed installs.
+  `tools/runtime.py:install_order` considers remaining package descriptors
+  before skipping uninstalled components. Removing Platform while a dependent
+  RPM remains can break later commands even if that app is stopped or
+  uninstalled. Prefer refusing with the exact dependents and leaf-first
+  procedure. Ensure unrelated products and valid remaining selections work.
+- Address the gap between runtime check and erase. Recheck before mutation,
+  account for a concurrent reinstall or delivery, and document serialization.
+  Reuse existing state where possible. The pending record is no lock.
+  Demonstrate a safe interruption and overlap policy before enabling the
+  newest-release exception. Explain any new durable state or coordination.
+
+**Acceptance.** Prove every refusal leaves package ownership unchanged.
+Test a lying or incomplete account report, links, timeouts, pending owners,
+similar package names, multiple versions and an uninstalled dependent whose
+RPM remains. Verify that a runtime account cannot trigger package removal.
+
+### 107.4 Erase exactly the selected releases and recover on retry
+
+- Keep `tools/admin.py:retire` and `keep_reason` conservative. Use a separate
+  explicit selection path and reuse `remove`, `root_directory`, `publish`
+  and `rpms.py:GUARD`. Preserve single-use authorization for precisely one
+  package and live admin process. Clean up on failure. Plain RPM/DNF erase
+  remains refused, including for the newest release and the tools package.
+- Preflight the whole removal set and prevent collateral DNF removals,
+  including dependency cleanup. A post-transaction check alone is too late.
+  Use offline transactions, oldest first and newest last so the report
+  provider remains available. Verify RPM inventory and package-owned trees
+  after each erase. Never recursively delete an unowned or leftover tree.
+- On interruption, name completed work and the exact retry command. Re-read
+  inventory and runtime state in a fresh process. Handle a stale authorization,
+  failure between packages and a stop after the last erase when no release
+  remains to provide status. A repeat with no target packages and no residual
+  tree must be a safe no-op. Distinguish unknown or already absent names
+  from a verified removal. Never report success on an inconsistent result.
+- Preserve journal start, result and interruption reporting. Name the
+  component, affected deliveries, data policy where known, remaining state
+  and next role. Keep credentials, configuration values and raw untrusted
+  output out of messages.
+
+**Acceptance.** Exercise real guarded RPM erases, failure before and after
+each transaction, stale and mismatched authorizations, orphan detection,
+strict umask, surviving siblings and the zero-release case. Confirm that
+automatic retirement still never erases the newest release.
+
+### 107.5 Prove the operator journey end to end
+
+1. Extend the platform admin, runtime, RPM, status and uninstall tests.
+   Start with `tests/platform_tests/test_admin.py`, `test_runtime.py` and
+   `test_rpms.py`. Cover the cases above. Add negative harness tests
+   that fail independently when a package, registration, credential, volume
+   or service is incorrectly retained, changed or removed.
+2. Update the [paper manual](docs/PRODUCTION-INSTALL.md), README, help and
+   review contracts in the implementation change. Show one example per role,
+   the tools-only upgrade, retention versus reset, staged credential conflicts,
+   failure recovery and explicit reinstall. Distinguish automatic retirement
+   from requested removal. No release directory guessing or manual RPM surgery.
+3. Run the manual literally on disposable offline OL9 hosts with SELinux
+   Enforcing and both fapolicyd profiles (`--rpm-manual` on P1 and P2).
+   Start with the old tools and only Platform. Use two isolated test builds
+   with the same RPM identity and different file contents, outside the
+   supplier publication history.
+   Prove refusal before removal, actual absence of the package and tree
+   after removal, then installation of the replacement. Verify the new
+   content independently, explicit activation, HTTPS and status after reboot.
+4. Repeat with a renamed multi-component product, pending work, dependency
+   refusals, a leaf-only removal and same-version redelivery. Check that
+   retained data survives reinstall, reset removes only its intended data,
+   and another component stays healthy. Run the fixed matrix and record
+   product, harness, real lab, AI walkthrough and human trial evidence
+   separately. Keep only the latest real results in `acceptance/RESULTS.md`.
+   Record gaps honestly. No prior lab run verifies this feature.
 
 ## 106. One installation command per role
 
