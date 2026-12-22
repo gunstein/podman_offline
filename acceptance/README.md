@@ -208,8 +208,8 @@ Every operator block of `docs/PRODUCTION-INSTALL.md` has a step ID
 runs it: as the administrator over SSH, as the runtime user through a real SSH
 login (a lab-only key; the account is the declared prerequisite), from the
 controller as the runtime user's laptop (`scp`), or as a declared substitute
-(the lab copies the delivery to a directory instead of mounting a medium,
-which the manual allows). A block runs literally; only the manual's example
+(the lab loop-mounts an ISO image itself instead of the manual's device
+and mount lines). A block runs literally; only the manual's example
 values are replaced, and a changed step ID or example table stops the run.
 The RPMs come from `./build-bundle.sh platform help --build 1` (built once
 before, so both are reused with the same content): its `dist/delivery/` must

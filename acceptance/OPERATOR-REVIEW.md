@@ -61,7 +61,7 @@ refer to that earlier manual.
 | AI literal walkthrough | Findings; seven fixed in this change, five open (below) | First installation, credentials, upgrade, retirement, status/reboot, setting change, interruption and the stops table, tools repair |
 | Human trial without oral assistance | **Not performed; outstanding verification** (backlog 68) | Printed manual only, fresh OL9 VM, one person holding both accounts, console and SSH variants |
 | Product/unit tests | `test_manual` (commands parse with the real parsers, prompts are the tools' questions, cited sections exist, the admin "next" line) and the existing admin/runtime tests | Drift between manual and tools; not the procedure |
-| Real lab evidence | `rpm-manual-3bff57b` (P1) and `rpm-manual-p2-3bff57b` (P2) ran every executed manual block literally, with typed answers and a real SSH login, including the stops, an interruption, upgrade, retirement and the tools repair | Not mounting a medium or `umount` (the lab copies the delivery to a directory) |
+| Real lab evidence | `rpm-manual-02a35c8` (P1) and `rpm-manual-p2-02a35c8` (P2) ran every executed manual block literally, with typed answers and a real SSH login, including the stops, credentials-only media, an interruption, a tools upgrade through the admin command, retirement, the tools repair and `umount` | Not a physical device (the lab loop-mounts an ISO image instead of the manual's device and mount lines) |
 
 Method: static reading of the manual from its stated prerequisites, in
 order, without filling gaps from source code or earlier chat; the expected

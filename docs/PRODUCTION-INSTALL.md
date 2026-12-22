@@ -9,8 +9,9 @@ enough to type from a printed copy. Design explanations are in the
 OL9 lab scenario `--rpm-manual` runs this manual's command blocks literally,
 with typed answers, a real SSH login, its stops, an interruption, an upgrade
 and the tools repair; it passed on the default and the strict fapolicyd
-profile. Mounting a medium is not part of it (the lab copies the delivery to
-a directory). The AI
+profile. Each delivery is a read-only ISO image mounted `noexec` at `/mnt`
+and removed with this manual's `umount` line; the lab mounts the image
+itself instead of the device and mount lines. The AI
 walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
 following this manual alone is still outstanding (backlog 68).
 

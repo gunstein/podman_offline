@@ -40,8 +40,9 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--platform-help-only` | `platform-help-3af785a` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-3af785a` | 56 | CLEAN PASS |
 
-All ten runs of the matrix (these seven, `--status-retry` and both
-`--rpm-manual` runs below) are on `3af785a` (branch
+All ten runs of the matrix batch (these seven, `--status-retry` and two
+`--rpm-manual` runs, since replaced by the `02a35c8` runs below and kept in
+the git history) are on `3af785a` (branch
 `claude/awesome-darwin-9t8qpe`: `main` at `67f4f7f`, which has backlog 99,
 and backlog 100 with its review fixes; not merged to `main`), reported
 2026-12-18, clean detached checkout, run one after the other, each after the
@@ -90,36 +91,53 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-3af785a` | 119 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-3af785a` | 63 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-3af785a` | 64 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-02a35c8` | 80 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-02a35c8` | 82 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-p1-ff657e3-20261221-2027` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
-All on `3af785a`, same OS and Podman as above. The `--host-setup` scenario
-was removed in backlog 69 WP6. `--rpm-manual` ran the commands of
-`docs/PRODUCTION-INSTALL.md` (P1 with fapolicyd as the lab VM has it, P2
-with `strict_fapolicyd: true`; P2 has one extra step, `06-fapolicyd-p2`).
-The tools and the manual are unchanged since `b296b84`; the observations in
-the rest of this paragraph come from the step logs of `rpm-manual-b296b84`
-and `rpm-manual-p2-b296b84` (git history), whose steps all passed again on
-`3af785a`; the logs of both `3af785a` runs name `myproduct-tools-0.3.9-1`.
-In `b296b84` both published and installed `myproduct-tools-0.3.9-1` (`rpm -q` after the
-reinstall step `10-manual-tools-version`); both passed "no FANOTIFY/AVC
-events since run start" in the audit step, the release-protection probe, the
-erase guard, upgrade with an interruption and a resume in a new login, the
-retirement of the older help, the environment, uninstall and reinstall of
-help, and the damaged-tools symptom and repair. The journal line after an
-uninstall carried the build (`uninstall help (bundle 0.4.14 build 1):
-completed; removed installed 0.4.14 build 1`) and every `[OK]` line of the
-admin command names `<version> build <n>`. Operator messages read in
-`rpm-manual`: the missing-account preflight lists the cause and the remedy
-per line; the missing web credentials, the different credentials file and
-the interrupted `myproduct` each state what happened and what to run next. One
-message is not operator-friendly: with the tools module removed,
-`myproduct-admin` ends with Python's "can't open file
-'/usr/libexec/myproduct-tools/admin.py'" (the manual describes this
-symptom and its `dnf reinstall` remedy). Not covered: mounting a medium
-(see the install probe below), the restart after newer tools.
+`--status-retry` is on `3af785a`, same OS and Podman as above. The
+`--host-setup` scenario was removed in backlog 69 WP6.
+
+Both `--rpm-manual` runs (backlog 106.3) are on `02a35c8` (branch
+`claude/exciting-keller-ufbo9d`: `main` at `ba15e78` with backlog 106.1,
+106.2 and the 106.3 harness; not merged to `main`), reported 2026-12-22,
+clean checkout, one after the other, each after the harness's reset;
+Oracle Linux Server 9.8, Podman 5.8.2, systemd 252, PyYAML 5.4.1, SELinux
+Enforcing, umask 0077 at login and under `sudo`, tools `0.3.13` on the
+first medium and `0.3.14` on the upgrade medium. They ran the commands of
+`docs/PRODUCTION-INSTALL.md` literally (P1 with fapolicyd as the lab VM
+has it, P2 with `strict_fapolicyd: true`; P2 has two more steps,
+`06-fapolicyd-p2` and `07-manual-runtime-no-credentials`). Each
+`REPORT.md` and the failed step's log of the earlier attempt were
+collected, not the other step logs; what the steps below show is what
+each asserts (it fails otherwise). Every delivery was an ISO image written
+on DEV and loop-mounted at `/mnt` with `ro,noexec,nosuid,nodev`
+(`*-insert-*`, `check_medium`: the options, the content, root ownership,
+RPMs `0644`, credentials private); the manual's `umount` ran before each
+next medium and at the end (`10-medium-removed`). On both profiles:
+`sudo myproduct-admin /mnt` before the tools stopped with `sudo:
+myproduct-admin: command not found` (`06-manual-admin-no-tools`); the
+tools line installed the older tools; a credentials-only medium installed,
+removed and retired nothing and ended with `PASS` and the `credentials are
+in` line, also on its repeat; a different credentials file on another
+directory was refused without `PASS`; on P1 the first admin command handed
+the medium's credentials over, on P2 the runtime stopped on the missing
+web credentials until the credentials-only medium delivered them; the
+admin command on the upgrade medium installed and started tools `0.3.14`
+and continued to `PASS` (`09-manual-admin-upgrade`); the interruption and
+resume, retirement, environment, uninstall and reinstall of help, the
+damaged-tools repair and the journal check passed, and the audit step
+found no FANOTIFY/AVC events since run start. An earlier attempt on
+`b641cf4` stopped on both profiles at `09-manual-admin-retire-repeat`: the
+harness expected the admin command to report platform from the upgrade
+medium, which holds only help and the tools; `02a35c8` corrects the
+expectation and replays that output in a scenario test. Not covered: a
+physical device (the lab loop-mounts an image instead of the manual's
+device and mount lines), and the upgrade from tools that predate 106.1
+(both tools versions hold the same code; review and manual check only).
+The fixed matrix above is on `3af785a`, before backlog 106, and has not
+been rerun on `02a35c8`.
 
 The install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run
@@ -146,7 +164,9 @@ stay; the probe now records that case.
 ## fapolicyd subject cache in these runs (backlog 96)
 
 `11-prod-audit` prints `fapolicyd-cli --check-status` lines on PROD at the
-end of each run. Subject cache size was 16381 in all ten runs and no run had
+end of each run. These are the eight `3af785a` runs still listed above; the
+`02a35c8` `--rpm-manual` runs were not collected for this table. Subject
+cache size was 16381 in all ten runs of that batch and no run had
 a FANOTIFY or AVC event (each `09-launch-audit-*` and `11-prod-audit`
 passed):
 
@@ -159,8 +179,6 @@ passed):
 | `renamed-3af785a` | 813 | 0 | 14 |
 | `whoami-3af785a` | 664 | 0 | 12 |
 | `help-3af785a` | 658 | 0 | 14 |
-| `rpm-manual-3af785a` | 460 | 0 | 12 |
-| `rpm-manual-p2-3af785a` | 460 | 0 | 16 |
 | `platform-help-3af785a` | 265 | 0 | 14 |
 
 Five early evictions in three runs, none of which led to a denial. Two of

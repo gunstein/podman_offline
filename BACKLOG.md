@@ -62,8 +62,9 @@ questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
 confirmed decision 6 with that evidence and the manual text against
 running the tools line over installed tools (2026-12-21); 106.1
-and 106.2 implemented (tools `0.3.14`) and the 106.3 harness built; the
-lab run is outstanding**. Requested by the
+and 106.2 implemented (tools `0.3.14`); 106.3 `--rpm-manual` CLEAN PASS on
+P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)"); the fixed matrix
+and the open question under 106.1 are outstanding**. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -363,7 +364,7 @@ details *proposed* where marked)
   under the new manual, and the manual's expected output names the
   credentials line, so its absence is visible.
 
-*Implemented (tools `0.3.14`, local tests only; the lab run is 106.3).*
+*Implemented (tools `0.3.14`; lab-verified in 106.3).*
 `install` scans the directory once (`scan`: product RPMs and
 `credential_folders`), refuses a directory with neither, hands over
 credentials-only directories without `answers`, preflight or retirement
@@ -405,7 +406,7 @@ change the decided design (`WRITE_INCOMING` unchanged), so it is not built.
   supplier-assembled delivery holds exactly one tools RPM, the newest
   (decision 5).
 
-*Implemented (manual text and tests; the lab run is 106.3).* Step 2 is
+*Implemented (manual text and tests; lab-verified in 106.3).* Step 2 is
 "Install the tools (new server only)", says to go on with step 3 when
 unsure, and says plainly never to run the line where the tools are
 installed (P-3). Step 3 has the `command not found` note; the stops table
@@ -420,7 +421,7 @@ command before the tools (`06-manual-admin-no-tools`) and requires the
 documented stop. Step IDs are unchanged. The walkthrough counts in
 `acceptance/OPERATOR-REVIEW.md` are recounted.
 
-*106.3 harness (built, local tests only).* `--rpm-manual` delivers every
+*106.3 harness.* `--rpm-manual` delivers every
 delivery as an ISO image written on DEV and mounted at `/mnt` with
 `ro,noexec,nosuid,nodev`; the manual's `umount` line runs before each next
 medium (`check_medium` requires the options, the content and the modes:
@@ -434,6 +435,17 @@ tools packages hold the same code: the transition from tools that predate
 106.1 (criterion 15) stays a review and manual check. The fixed matrix is
 unchanged. The tools fixture script and the version arithmetic moved from
 the probe to `manual_run.py`, which both scenarios use.
+
+*Lab run (106.3).* `rpm-manual-02a35c8` (P1, 80 steps) and
+`rpm-manual-p2-02a35c8` (P2, 82 steps), 2026-12-22: CLEAN PASS, SELinux
+Enforcing, umask 0077, every delivery on a loop-mounted
+`ro,noexec,nosuid,nodev` ISO image, tools `0.3.13` upgraded to `0.3.14`
+by the admin command. Details are in `acceptance/RESULTS.md`. The first
+attempt on `b641cf4` stopped on both profiles at
+`09-manual-admin-retire-repeat` on a harness expectation (platform reported
+from the upgrade medium, which holds only help); `02a35c8` fixed the
+expectation with a scenario test. Still outstanding: the fixed matrix on
+this code, and the open product owner question under 106.1.
 
 **Runtime user** (*decided*: no automation). One command, `myproduct`, in
 the account's own login. Automating it from the admin command would need
