@@ -115,15 +115,13 @@ first two resolve the RPM collision.
 
 Each part includes its share of 107.5.
 
-**Decision (product owner, 2026-12-22).** `--delete-data` through the new
-command also deletes the component's volumes that the installed release no
-longer declares, and names each one it deleted (107.2).
+**Decisions (product owner, 2026-12-22):**
 
-**Open for the product owner:**
-
-- Must `--remove` support a delivery that was never activated? The recorded
-  request covers removing an installed component. Recommended: leave it out
-  until needed, and refuse with an explanation.
+- `--delete-data` through the new command also deletes the component's volumes
+  that the installed release no longer declares, and names each one it deleted
+  (107.2).
+- `--remove` does not support a delivery that was never activated. It refuses
+  with an explanation (107.3).
 
 ### Operator contract
 
@@ -361,10 +359,12 @@ operator to arrange their backup and reset separately before downgrading.
   - For a completed uninstall, validate the removed version and build.
     Accept the one-line form that names no delivery (see F1). Refuse a
     zero-byte, malformed, linked or unreadable record.
-  - For a staged first delivery, if the product owner includes it, define
-    and test positive evidence of staging on a prepared host. If prior use
-    cannot be ruled out, stop and give a supported recovery procedure.
-  - In both cases check for pending work, installed markers, descriptors,
+  - Without an uninstall record, refuse before the first erase. The component
+    is still installed or was never activated. Name the next step: run
+    `myproduct --uninstall <component>`, and if it was never activated, first
+    activate it with `myproduct <component>`. Do not try to prove that a
+    delivery was never used.
+  - Also check for pending work, installed markers, descriptors,
     environment records, registrations, Quadlet and rendered YAML, and
     query the actual unit and pods even when status lists no components.
     Distinguish retained data from active resources. Refuse contradictory
@@ -373,11 +373,9 @@ operator to arrange their backup and reset separately before downgrading.
 - Refuse active or still-installed runtime state, unfinished operations,
   residual installed metadata, unresolved dependencies, malformed reports,
   mismatched product/account and unsafe or inconsistent release trees.
-  A stopped unit alone proves nothing. Distinguish a completed uninstall
-  from a package staged but never activated. Missing markers alone cannot
-  establish the latter. If staged deliveries are included, specify how to
-  remove one without activation or a fictitious uninstall. On uncertainty stop
-  before erasing and give the recovery action. Never fabricate a marker.
+  A stopped unit or a missing marker alone proves nothing. On uncertainty stop
+  before erasing and give the recovery action. Never fabricate a marker or an
+  uninstall record.
 - Check both dependency views. `catalog.dependents` sees completed installs.
   `tools/runtime.py:install_order` considers remaining package descriptors
   before skipping uninstalled components. Removing Platform while a dependent
@@ -394,7 +392,8 @@ operator to arrange their backup and reset separately before downgrading.
 **Acceptance.** Prove every refusal leaves package ownership unchanged.
 Test a lying or incomplete account report, links, timeouts, pending owners,
 similar package names, multiple versions and an uninstalled dependent whose
-RPM remains. Verify that a runtime account cannot trigger package removal.
+RPM remains. Test a delivery that was never activated: refusal, then removal
+after activation and uninstall. Verify that a runtime account cannot trigger package removal.
 
 ### 107.4 Erase exactly the selected releases and recover on retry
 
