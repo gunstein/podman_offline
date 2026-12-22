@@ -1514,6 +1514,102 @@ class AdminCredentialTests(AdminFixture):
         )
         self.assertFalse(self.incoming.joinpath("worker").exists())
 
+    def test_an_empty_user_is_refused_for_credentials_only(self):
+        self.assertEqual(self.admin(self.media, "--user", ""), 1)
+        self.assertIn("run it without --user and --port", self.stderr.getvalue())
+        self.assertFalse(self.incoming.joinpath("worker").exists())
+
+    def retirement_ready(self):
+        """worker 1.2.3 and 1.3.0 installed, 1.3.0 completed: 1.2.3 can go."""
+        write_version(self.source / "components/worker", "1.3.0")
+        newer_rpm, _ = self.build_rpms()
+        shutil.copyfile(str(newer_rpm), str(self.delivery / newer_rpm.name))
+        self.host.status = report("1.2.3")
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.host.status = report("1.3.0")
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+
+    def foreign_rpm(self, name):
+        """A real noarch RPM of another product whose name starts with cedar-."""
+        top = self.root / "rpmbuild"
+        spec = self.root / f"{name}.spec"
+        spec.write_text(
+            f"Name: {name}\nVersion: 0.3.14\nRelease: 1\nSummary: other\n"
+            "License: none\nBuildArch: noarch\n%description\nother\n%files\n"
+        )
+        result = real(["rpmbuild", "-bb", "--define", f"_topdir {top}", str(spec)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return top / f"RPMS/noarch/{name}-0.3.14-1.noarch.rpm"
+
+    def test_another_products_rpm_with_this_prefix_installs_and_retires_nothing(self):
+        self.retirement_ready()
+        other = self.root / "other"
+        other.mkdir()
+        rpm = self.foreign_rpm("cedar-extra-tools")
+        shutil.copyfile(str(rpm), str(other / rpm.name))
+        before = self.host_changes()
+        self.assertEqual(self.admin(other), 1)
+        self.assertIn(
+            f"ERROR: {other} holds no cedar RPM file and no "
+            "<component>/credentials/ directory",
+            self.stderr.getvalue(),
+        )
+        self.assertIn("is not a cedar package; ignored", self.stderr.getvalue())
+        self.assertEqual(self.host_changes(), before)
+        # With credentials it is a credentials-only delivery: no retirement.
+        shutil.copytree(str(self.media / "worker"), str(other / "worker"))
+        self.assertEqual(self.admin(other), 0, self.stderr.getvalue())
+        self.assertEqual(self.host_changes(), before)
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+        self.assertNotIn("[OK] removed", self.stdout.getvalue())
+        self.assertIn("[OK] credentials are in", self.stdout.getvalue())
+
+    def test_a_linked_component_folder_is_refused_before_any_change(self):
+        self.retirement_ready()
+        elsewhere = self.root / "elsewhere"
+        shutil.copytree(str(self.media / "worker"), str(elsewhere / "worker"))
+        for delivery in (self.delivery, self.media):
+            with self.subTest(delivery=delivery.name):
+                shutil.rmtree(str(delivery / "worker"), ignore_errors=True)
+                (delivery / "worker").symlink_to(elsewhere / "worker")
+                before = self.host_changes()
+                self.assertEqual(self.admin(delivery), 1)
+                self.assertEqual(
+                    self.stderr.getvalue().splitlines(),
+                    [
+                        (
+                            f"ERROR: {delivery}/worker is a link; deliver the files "
+                            "and folders themselves"
+                        )
+                    ],
+                )
+                self.assertEqual(self.host_changes(), before)
+                self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+                self.assertFalse(self.incoming.joinpath("worker").exists())
+                self.assertNotIn("PASS", self.stdout.getvalue())
+
+    def test_a_delivery_path_changed_during_the_run_is_not_read_again(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        swapped = self.root / "swapped"
+        shutil.copytree(str(self.delivery), str(swapped))
+        (swapped / "worker/credentials/database/password").write_text("other\n")
+        link = self.root / "delivery"
+        link.symlink_to(self.delivery)
+        original = admin.check_trust
+
+        def check_trust(*args):
+            # Another delivery takes the path after the RPMs were read.
+            link.unlink()
+            link.symlink_to(swapped)
+            return original(*args)
+
+        self.stack.enter_context(mock.patch.object(admin, "check_trust", check_trust))
+        self.assertEqual(self.admin(link), 0, self.stderr.getvalue())
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "delivered-secret-value\n",
+        )
+
     def test_a_directory_without_rpms_or_credentials_is_refused(self):
         shutil.rmtree(str(self.media / "worker"))
         # Another product's RPM is not a delivery for this one.

@@ -154,8 +154,10 @@ where stated.
    person. The typed prompts, the tools repair and a real SSH login running `myproduct`
    passed in `--rpm-manual` (WP6).
 
-Interruption/retry trace: every numbered step is safe to repeat. `dnf install`
-of installed tools does nothing, the admin command installs only what is
+Interruption/retry trace: every numbered step is safe to repeat except step
+2: `dnf install` of the tools where they are installed can downgrade newer
+tools (lab probe, backlog 106.0), so the manual allows it only on a new
+server or after "Repair the tools" found an older version. The admin command installs only what is
 missing and repeats host preparation idempotently, the credentials it hands over keep
 identical files and refuses different ones before copying, and `<product>`
 resumes the pending component first. A failure names who acts and the

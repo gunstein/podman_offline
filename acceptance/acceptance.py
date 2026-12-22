@@ -611,7 +611,9 @@ class Run:
         """Build and install a new version, and check persistent state and e2e."""
         version = self.meta["version"]
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            raise RuntimeError("Upgrade test requires a three-part numeric app1 version")
+            raise RuntimeError(
+                "Upgrade test requires a three-part numeric app1 version"
+            )
         parts = version.split(".")
         parts[-1] = str(int(parts[-1]) + 1)
         new_version = ".".join(parts)
@@ -1210,10 +1212,13 @@ class Run:
         base = "podman-offline-acceptance/" + self.id
         path = base + "/media/" + name + ".iso"
         local = self.folder / (name + ".iso")
-        self.ssh("PROD", "mkdir -p " + shlex.quote(base + "/media"))
+        # The image holds the private key: private on every host it passes.
+        self.ssh("PROD", "install -d -m 0700 " + shlex.quote(base + "/media"))
         try:
             self.command(SCP + [self.host("DEV") + ":" + path, local])
+            local.chmod(0o600)
             self.command(SCP + [local, self.host("PROD") + ":" + path])
+            self.ssh("PROD", "chmod 0600 " + shlex.quote(path))
         finally:
             local.unlink(missing_ok=True)
         self.write("image=" + name + "\n")

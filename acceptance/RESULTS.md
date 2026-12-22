@@ -137,7 +137,9 @@ physical device (the lab loop-mounts an image instead of the manual's
 device and mount lines), and the upgrade from tools that predate 106.1
 (both tools versions hold the same code; review and manual check only).
 The fixed matrix above is on `3af785a`, before backlog 106, and has not
-been rerun on `02a35c8`.
+been rerun on `02a35c8`. The review fixes after `02a35c8` (tools `0.3.15`:
+one open of the delivery, link refusal, the package metadata deciding the
+path; harness checks) are not lab-verified by these runs.
 
 The install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run

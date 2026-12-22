@@ -213,8 +213,8 @@ and mount lines). A block runs literally; only the manual's example
 values are replaced, and a changed step ID or example table stops the run.
 The RPMs come from `./build-bundle.sh platform help --build 1` (built once
 before, so both are reused with the same content): its `dist/delivery/` must
-hold exactly those two release RPMs and the tools RPM, and `05-transfer-rpms`
-delivers that directory (backlog 85). After the upgrade and retirement, the
+hold exactly those two release RPMs and the tools RPM, which the media below
+carry (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
 of the manual: the environment file sent with `scp`, `myproduct --environment
 prod1` (every listed release checks the file), the uninstall of help from its
@@ -244,21 +244,24 @@ DEV builds the bundles, the platform, help and tools RPMs, the demo
 supplier's web certificate in the delivery layout and a tools RPM one patch
 version older than `tools/VERSION` (a clone of the checkout with only that
 file changed). Each delivery reaches PROD as an ISO image written on DEV
-(`xorriso`, root-owned, RPMs `0644`, credential folders and files private)
-and mounted by the lab at `/mnt` with `ro,noexec,nosuid,nodev`, so nothing
+(`xorriso`, root-owned, RPMs `0644`, credential folders and files private;
+the image file itself `0600` in a `0700` folder on DEV, the controller and
+PROD, as it holds the private key) and mounted by the lab at `/mnt` with `ro,noexec,nosuid,nodev`, so nothing
 on a medium can run; the manual's own device and mount lines are
 substituted, its `umount` line runs before the next medium is inserted.
 The first medium holds the releases and the older tools, and on P1 also
 `platform/credentials/`; a second medium holds only the credentials; the
 upgrade medium holds the newer help release and this checkout's tools.
-PROD then follows the manual: the admin command before the tools stops with
+Each image must hold exactly the entries, with their types, that the
+scenario declares for it. PROD then follows the manual: the admin command before the tools stops with
 `command not found`; the tools with `dnf` (answering `y`); the admin
 command stops in preflight while the runtime account is missing and changes
 nothing; once the account exists it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain
 `dnf remove`/`rpm -e` are refused. The first installation differs by
-profile. On P1 the admin command also hands the delivered credentials over
-(its repeat says `is already there`); after `umount` the credentials-only
+profile. On P1 the admin command also hands the delivered credentials over,
+checked in `incoming/` right after it (`06-credentials-handed-over`; its
+repeat says `is already there`); after `umount` the credentials-only
 medium hands them over again and installs nothing. On P2 the first medium
 has no credentials: the runtime user's first `myproduct` (public
 address and IP address typed) stops on the missing web credentials, and the
@@ -270,7 +273,9 @@ nothing and `myproduct help` restarts only help. The platform credentials,
 sent again with `scp` from the controller as the runtime user's laptop, make
 plain `myproduct` warn that platform does not use them yet, and `myproduct
 platform` takes them. A newer help release follows on its own medium: one
-admin command installs the newer tools, starts them and continues to `PASS`,
+admin command installs the newer tools before any release, starts them, and
+the started tools install the help release after their preflight and
+continue to `PASS`,
 keeping the older help;
 `myproduct` is interrupted (the terminal closes once podman has loaded the
 new help image; help is checked to be still completed at the old version)

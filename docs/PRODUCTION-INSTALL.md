@@ -66,7 +66,8 @@ missing and who fixes it, so you can also start and let it tell you.
   user knows how to log in (password or SSH key).
 - **Someone with `sudo`** for every delivery. The runtime user never installs
   packages.
-- **The delivery** from the supplier, on a medium or copied to the server:
+- **The delivery** from the supplier, on a medium or copied to the server.
+  A delivery with RPM files holds:
   - exactly one `myproduct-tools-<version>-1.noarch.rpm` (the commands), the
     newest the supplier has,
   - one `myproduct-<component>-<version>-<build>-<version>-<build>.noarch.rpm`
@@ -82,6 +83,10 @@ missing and who fixes it, so you can also start and let it tell you.
     `platform/credentials/web/web.crt` and `platform/credentials/web/web.key`.
     The supplier tells you which files each component needs; you do not
     rename or move them.
+
+  A delivery of **credentials only** holds only those credential folders. It
+  is for components already installed on a server where step 3 has run
+  once; it installs and repairs nothing.
 
 **Security in phase 1:** the RPMs are not signed yet. Whoever can change a
 delivery can run code on the server as administrator. Accept deliveries only
@@ -120,7 +125,9 @@ that directory wherever this manual says `/mnt`.
 **Server, administrator**, only on a server where the tools are not installed
 yet. **Never run this line where the tools are installed:** it can replace
 newer tools with older ones without asking. Later deliveries update the tools
-by themselves in step 3; to repair them, see "Repair the tools". If you are
+by themselves in step 3. The one exception is "Repair the tools", which sends
+you here only after `rpm -q` showed an older version than the file in `/mnt`.
+If you are
 not sure, go on with step 3: on a new server its command stops with
 `command not found`, and you come back here.
 
@@ -360,13 +367,14 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
 | `/etc/myproduct/host.conf must be a regular file ...`, `... has no HTTPS_PORT line`, `... must have an HTTPS_PORT from 1024 to 65535`, `... is not valid UTF-8` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. Check `/etc/myproduct` and `host.conf`: the file normally holds the HTTPS port step 3 wrote, for example `HTTPS_PORT=8443`. Ask for help (see below) before changing anything. Once it is corrected, repeat step 3, then the runtime user repeats the command that stopped. |
-| `/etc/myproduct/host.conf is missing. The administrator must run sudo myproduct-admin ... with the original HTTPS port` (step 7) | administrator, then runtime user | Nothing was changed. The administrator makes the delivery available again (step 1 if needed) and repeats step 3. Enter the original HTTPS port used during host preparation; accept 8443 only if that was the original port. If the port is unknown, ask for help before continuing. The runtime user then repeats the command that stopped. |
-| `... already exist with other content; nothing was copied` (step 3) | credential provider | Confirm which file is right. If the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`. Nothing was retired; the repeat continues. |
+| `/etc/myproduct/host.conf is missing. The administrator must run sudo myproduct-admin ... with the original HTTPS port` (step 7) | administrator, then runtime user | Nothing was changed. The administrator makes a delivery with RPM files available again (step 1 if needed; a credentials-only delivery does not recreate the file) and repeats step 3. Enter the original HTTPS port used during host preparation; accept 8443 only if that was the original port. If the port is unknown, ask for help before continuing. The runtime user then repeats the command that stopped. |
+| `... already exist with other content; nothing was copied` (step 3) | credential provider | Nothing was copied or retired. Confirm which file is right. The file in `incoming/` has not been used yet: if the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`, and the repeat continues. |
 | `/mnt holds no myproduct RPM file and no <component>/credentials/ directory` or `/mnt is not a directory` (step 3) | administrator, supplier | Check that the medium is mounted (step 1). If it is, the delivery is not in the layout under "Before you begin"; ask the supplier. |
+| `/mnt/... is a link; deliver the files and folders themselves` (step 3) | supplier | Nothing was changed. A delivery holds its files and folders themselves; ask the supplier for a delivery without links. |
 | `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
-| `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied. Confirm which is right; the runtime user removes the wrong copy in `/var/lib/myproduct/incoming/...`. |
+| `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is meant to replace it, stop and ask the supplier: replacing a credential in use is not part of this manual. |
 | `status reports an incomplete or inactive component` (step 7) | runtime user | Run the same command again a minute later (with `--environment prod1` if you used it); a service may still be starting. If it stays, ask for help (see below). |
 | `deploy.sh ... stopped; fix what it names` (step 7) | runtime user | The `ERROR:` line above it names the cause. Repeat the same command (with `--environment prod1` if you used it); it resumes the unfinished component first. |
 | `Missing /var/lib/myproduct/state/prod1.yaml` (step 7) | runtime user | Step 6. |
@@ -396,7 +404,7 @@ rpm -q myproduct-tools
 | --- | --- |
 | `package myproduct-tools is not installed` | step 2 |
 | the same version as the file in `/mnt` | the command below |
-| an older version than the file in `/mnt` | step 2 (it upgrades them) |
+| an older version than the file in `/mnt` | step 2: this checked case is the exception to its warning (it upgrades them) |
 | two lines, or a newer version than the file in `/mnt` | stop; ask the supplier |
 
 Step 2 does not repair tools of the same version (dnf reports `Nothing to

@@ -625,10 +625,11 @@ job that starts from a clean checkout keeps or restores it first.
 Every run also builds (or reuses) the tools RPM
 `dist/rpm/<product>-tools-<version>-1.noarch.rpm` (`--tools` alone builds only
 it; version in `tools/VERSION`; raise it whenever a file it carries changes,
-see `TOOLS_FILES` in `rpms.py`, or the run is refused). It installs the administrator command (WP2):
+see `TOOLS_FILES` in `rpms.py`, or the run is refused). It installs the administrator command (WP2); the operator's commands and
+their warnings are in `docs/PRODUCTION-INSTALL.md`:
 
 ```sh
-sudo dnf --disablerepo='*' install /mnt/myproduct-tools-*.rpm   # once per server
+sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install /mnt/myproduct-tools-*.rpm   # new server only
 sudo myproduct-admin /mnt                  # every delivery, credentials included; asks account and port once
 ```
 

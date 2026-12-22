@@ -377,8 +377,11 @@ alternative. `--rpm-manual` runs both first-installation scenarios of the
 test plan, one per profile: on P1 the credentials come with the RPMs; on
 P2 they come in a credentials-only directory after the runtime stop. On
 both, a credentials-only repeat and a different file on another medium
-(refused, no `PASS`) follow; criterion 10 through the admin command has a
-product test, and the lab keeps the `scp` form for it.
+(refused, no `PASS`) follow. Criterion 10 has separate product tests of the
+admin hand-over and of the runtime command's warning and installation, not
+one test of both; the lab keeps the `scp` form for it. Criterion 9 is
+partly covered: a product test starts from the state an interrupted
+hand-over leaves; no lab step interrupts the admin command's hand-over.
 
 Open question for the product owner (not decided): an admin run on a
 delivery that still holds credentials the runtime user has already moved
@@ -446,6 +449,33 @@ attempt on `b641cf4` stopped on both profiles at
 from the upgrade medium, which holds only help); `02a35c8` fixed the
 expectation with a scenario test. Still outstanding: the fixed matrix on
 this code, and the open product owner question under 106.1.
+
+*Independent review (2026-12-22) and its fixes (tools `0.3.15`, local tests
+only; the lab run above predates them).* The review of `b641cf4` found:
+another product's RPM whose file name starts with `<product>-` made the
+command take the RPM path, prepare the host and retire releases (F1); a
+linked component folder was passed over, so the run ended with `PASS`
+without its credentials (F2); the delivery path was opened three times, so
+a path changed during the run could mix two deliveries (F4); an empty
+`--user` was accepted for credentials only (F9); the harness's admin
+repeats expected platform from the upgrade medium (F3, fixed in `02a35c8`
+before the lab run). The command now opens the delivery once and reads
+everything through that descriptor; the package metadata of the private
+copies, not the file names, decides between the RPM path, credentials only
+and the refusal; any link at the top of the delivery is refused before any
+change; `--user`/`--port` count when given at all. `test_admin` has a test
+for each, failing on the previous code. The harness keeps each image file
+`0600` in a `0700` folder on every host (F5), requires each medium to hold
+exactly the scenario's declared entries and types, checks the order of a
+tools upgrade (no release before the tools; the release installed by the
+started tools after their preflight) and that a credentials-only run shows
+no preflight or host preparation, and checks `incoming/` on P1 right after
+the first admin command (F6). The manual separates a credentials-only
+delivery under "Before you begin", makes "Repair the tools" the named
+exception to step 2's warning, requires a delivery with RPM files to
+recreate a lost `host.conf`, and stops at the supplier when a delivered
+credential is meant to replace one in use (F7, F8). Needs a new
+`--rpm-manual` run on P1 and P2.
 
 **Runtime user** (*decided*: no automation). One command, `myproduct`, in
 the account's own login. Automating it from the admin command would need
@@ -641,8 +671,10 @@ deciding from the delivery's content which existing steps run.
 
 ### Open questions for the product owner
 
-None. Questions 1–10 are closed by decisions 1–10 above. A lab result that
-contradicts a decision goes back to the product owner (decision 3).
+Questions 1–10 are closed by decisions 1–10 above. A lab result that
+contradicts a decision goes back to the product owner (decision 3). Open:
+the repeated hand-over of credentials the runtime already took (under
+106.1, "Open question for the product owner").
 
 ### Out of scope
 

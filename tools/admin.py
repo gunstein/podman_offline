@@ -7,17 +7,20 @@ command is /usr/sbin/<product>-admin.
 
     sudo <product>-admin <directory> [--user <account>] [--port <port>]
 
-The directory's content decides what the command does. With this product's
-RPM files it installs them, in this order, each step only after the
-previous one succeeded:
+The directory is opened once and everything in it is read through that
+descriptor, so a renamed or replaced path cannot mix two deliveries. A link
+inside it is refused. The command copies the RPM files whose names start with
+<product>- into a private root-only directory and reads from those copies
+which are this product's packages. That content decides what the command
+does. With this product's packages it installs them, in this order, each
+step only after the previous one succeeded:
 
 1. Ask for the runtime account and HTTPS port the first time; later they come
    from the host (the owner of /var/lib/<product>/state, /etc/<product>/host.conf).
 2. Preflight: stop before any change and say who must act.
-3. Copy this product's RPM files from the directory into a private root-only
-   directory and decide from those copies: the newest version per component;
-   refuse one older than installed, or one installed under the same name and
-   version with other content; reinstall an identical one that fails rpm -V.
+3. Decide from the private copies: the newest version per component; refuse
+   one older than installed, or one installed under the same name and version
+   with other content; reinstall an identical one that fails rpm -V.
 4. Newer tools first, then start the new command again with the same answers.
 5. One offline dnf transaction for the releases.
 6. Host preparation: persistent journal, prepare-host.sh, host.conf.
@@ -36,8 +39,8 @@ previous one succeeded:
 Credentials: copy <directory>/<component>/credentials/... into
 /var/lib/<product>/incoming/ with the same layout. Root reads the delivery; a
 child process running as the runtime account writes, so root never writes
-into the account's directories. A directory with credentials and no RPM
-only hands them over, on a prepared host for installed components: nothing
+into the account's directories. A directory with credentials and no package
+of this product only hands them over, on a prepared host for installed components: nothing
 is installed, removed or prepared again. A directory with neither is
 refused.
 """
@@ -124,7 +127,7 @@ REQUIRED = {
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 # The delivery directory itself is the administrator's argument and may be a
-# link, as for the RPM files; links inside it are refused.
+# link; links inside it are refused.
 DELIVERY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
@@ -412,10 +415,10 @@ def preflight(account):
 # Packages ----------------------------------------------------------------
 
 
-def copy_regular(source, target):
-    """Copy a regular file without following a link or opening a device."""
+def copy_regular(top, entry, source, target):
+    """Copy top/entry (shown as source) without following a link or opening a device."""
     try:
-        descriptor = os.open(str(source), FILE_FLAGS)
+        descriptor = os.open(entry, FILE_FLAGS, dir_fd=top)
     except OSError as error:
         raise ToolError(
             f"Cannot read {source} ({error.strerror}); deliver regular files"
@@ -427,12 +430,12 @@ def copy_regular(source, target):
             shutil.copyfileobj(stream, copy)
 
 
-def delivered(product, directory, private, entries):
-    """Copy the RPM files entries into private; describe them from the copies."""
+def delivered(product, top, directory, private, entries):
+    """Copy the RPM files entries into private; this product's packages in them."""
     packages = []
     for entry in entries:
         copy = private / entry
-        copy_regular(directory / entry, copy)
+        copy_regular(top, entry, directory / entry, copy)
         line = run(["rpm", "-qp", "--queryformat", QUERY, str(copy)]).stdout
         package = host.package(product, line.strip(), copy)
         if package is None:
@@ -529,28 +532,22 @@ def restart(product, args, account, port):
     os.execv(command, argv)
 
 
-def install_packages(product, args, account, port, rpms):
+def install_packages(product, args, account, port, packages, private):
     """Steps 3 to 5; returns only when the newest tools are running."""
-    directory = Path(args.directory)
-    private = Path(tempfile.mkdtemp(prefix=product + "-admin-"))  # 0700, root
-    try:
-        install, reinstall = select(
-            product, delivered(product, directory, private, rpms), installed(product)
-        )
-        tools = [package for package in install if not package.component]
-        if tools:
-            run(DNF + ["install", str(tools[0].file)])
-            log.info(f"[OK] installed {tools[0].name} {tools[0].version}; starting it")
-            shutil.rmtree(str(private))
-            restart(product, args, account, port)
-        if reinstall:
-            run(DNF + ["reinstall"] + [str(package.file) for package in reinstall])
-        if install:
-            run(DNF + ["install"] + [str(package.file) for package in install])
-        for package in reinstall + install:
-            log.info(f"[OK] installed {package.name}")
-    finally:
-        shutil.rmtree(str(private), ignore_errors=True)
+    install, reinstall = select(product, packages, installed(product))
+    tools = [package for package in install if not package.component]
+    if tools:
+        run(DNF + ["install", str(tools[0].file)])
+        log.info(f"[OK] installed {tools[0].name} {tools[0].version}; starting it")
+        # execv replaces this process, so nothing after it removes the copies.
+        shutil.rmtree(str(private))
+        restart(product, args, account, port)
+    if reinstall:
+        run(DNF + ["reinstall"] + [str(package.file) for package in reinstall])
+    if install:
+        run(DNF + ["install"] + [str(package.file) for package in install])
+    for package in reinstall + install:
+        log.info(f"[OK] installed {package.name}")
 
 
 # Host --------------------------------------------------------------------
@@ -828,7 +825,7 @@ def remove(product, package):
 
 
 def retire(product, account):
-    """Step 8: remove the releases the runtime account no longer needs."""
+    """Step 9: remove the releases the runtime account no longer needs."""
     packages = installed(product)
     # A tree without its package (files left by a removal, or a removal
     # interrupted before its check) stops every run until someone inspects it.
@@ -870,51 +867,80 @@ def retire(product, account):
             )
 
 
-def scan(product, directory):
-    """(this product's RPM file names, components with credentials/) in directory."""
-    if not directory.is_dir():
+def open_delivery(directory):
+    """The delivery directory, opened once; every later read goes through it."""
+    try:
+        return os.open(str(directory), DELIVERY_FLAGS)
+    except (FileNotFoundError, NotADirectoryError):
         raise ToolError(
             f"{directory} is not a directory; mount the medium or give the delivery "
             "directory"
-        )
-    rpms = [
-        entry
-        for entry in sorted(os.listdir(str(directory)))
-        if entry.startswith(product + "-") and entry.endswith(".rpm")
-    ]
-    return rpms, credential_folders(directory)
+        ) from None
+
+
+def scan(product, top, directory):
+    """(RPM file names starting with <product>-, components with credentials/).
+
+    A link at the top of the delivery is refused: a linked component folder
+    would otherwise be passed over without its credentials.
+    """
+    rpms, folders = [], []
+    for entry in sorted(os.listdir(top)):
+        info = os.stat(entry, dir_fd=top, follow_symlinks=False)
+        if stat.S_ISLNK(info.st_mode):
+            raise ToolError(
+                f"{directory / entry} is a link; deliver the files and folders "
+                "themselves"
+            )
+        if stat.S_ISDIR(info.st_mode):
+            inner = os.open(entry, DIRECTORY_FLAGS, dir_fd=top)
+            try:
+                if "credentials" in os.listdir(inner):
+                    folders.append(entry)
+            finally:
+                os.close(inner)
+        elif entry.startswith(product + "-") and entry.endswith(".rpm"):
+            rpms.append(entry)
+    return rpms, folders
 
 
 def install(product, args):
     directory = Path(args.directory)
-    rpms, credentials = scan(product, directory)
-    if not rpms and not credentials:
-        raise ToolError(
-            f"{directory} holds no {product} RPM file and no "
-            '<component>/credentials/ directory; see "Before you begin" in the '
-            "manual for the layout of a delivery"
-        )
-    if not rpms:
-        if args.user or args.port:
+    top = open_delivery(directory)
+    private = Path(tempfile.mkdtemp(prefix=product + "-admin-"))  # 0700, root
+    try:
+        rpms, credentials = scan(product, top, directory)
+        packages = delivered(product, top, directory, private, rpms)
+        if not packages and not credentials:
             raise ToolError(
-                f"{directory} holds only credentials, which go to the account "
-                f"already prepared; run it without --user and --port"
+                f"{directory} holds no {product} RPM file and no "
+                '<component>/credentials/ directory; see "Before you begin" in the '
+                "manual for the layout of a delivery"
             )
-        hand_over_credentials(product, directory, credentials)
-        return
-    account_name, port = answers(product, args)
-    preflight(account_name)
-    account = pwd.getpwnam(account_name)
-    install_packages(product, args, account_name, port, rpms)
-    prepare_host(product, account, port)
-    check_trust(product, account, installed(product))
-    if credentials:
-        hand_over_credentials(product, directory, credentials)
-    retire(product, account)
-    log.info(
-        f"[OK] next: log in as {account_name} (at the console, or ssh "
-        f"{account_name}@<server>) and run {product}"
-    )
+        if not packages:
+            if args.user is not None or args.port is not None:
+                raise ToolError(
+                    f"{directory} holds only credentials, which go to the account "
+                    f"already prepared; run it without --user and --port"
+                )
+            hand_over_credentials(product, top, directory, credentials)
+            return
+        account_name, port = answers(product, args)
+        preflight(account_name)
+        account = pwd.getpwnam(account_name)
+        install_packages(product, args, account_name, port, packages, private)
+        prepare_host(product, account, port)
+        check_trust(product, account, installed(product))
+        if credentials:
+            hand_over_credentials(product, top, directory, credentials)
+        retire(product, account)
+        log.info(
+            f"[OK] next: log in as {account_name} (at the console, or ssh "
+            f"{account_name}@<server>) and run {product}"
+        )
+    finally:
+        shutil.rmtree(str(private), ignore_errors=True)
+        os.close(top)
 
 
 # Credentials -------------------------------------------------------------
@@ -958,50 +984,26 @@ def read_tree(parent, name, path, relative, files):
         os.close(descriptor)
 
 
-def credential_folders(directory):
-    """The names of directory's subdirectories that hold credentials/; no links."""
-    names = []
-    top = os.open(str(directory), DELIVERY_FLAGS)
-    try:
-        for entry in sorted(os.listdir(top)):
-            info = os.stat(entry, dir_fd=top, follow_symlinks=False)
-            if not stat.S_ISDIR(info.st_mode):
-                continue
-            inner = os.open(entry, DIRECTORY_FLAGS, dir_fd=top)
-            try:
-                if "credentials" in os.listdir(inner):
-                    names.append(entry)
-            finally:
-                os.close(inner)
-    finally:
-        os.close(top)
-    return names
-
-
-def read_credentials(product, directory, names, components):
-    """{<component>/credentials/...: bytes} from each names/credentials/."""
+def read_credentials(product, top, directory, names, components):
+    """{<component>/credentials/...: bytes} from each names/credentials/ under top."""
     files = {}
-    top = os.open(str(directory), DELIVERY_FLAGS)
-    try:
-        for entry in names:
-            if entry not in components:
-                raise ToolError(
-                    f"{directory / entry}/credentials: no {product} release of "
-                    f"{entry} is installed; check the directory name"
-                )
-            inner = os.open(entry, DIRECTORY_FLAGS, dir_fd=top)
-            try:
-                read_tree(
-                    inner,
-                    "credentials",
-                    f"{directory / entry}/credentials",
-                    f"{entry}/credentials",
-                    files,
-                )
-            finally:
-                os.close(inner)
-    finally:
-        os.close(top)
+    for entry in names:
+        if entry not in components:
+            raise ToolError(
+                f"{directory / entry}/credentials: no {product} release of "
+                f"{entry} is installed; check the directory name"
+            )
+        inner = os.open(entry, DIRECTORY_FLAGS, dir_fd=top)
+        try:
+            read_tree(
+                inner,
+                "credentials",
+                f"{directory / entry}/credentials",
+                f"{entry}/credentials",
+                files,
+            )
+        finally:
+            os.close(inner)
     return files
 
 
@@ -1091,8 +1093,8 @@ for path, data in sorted(files.items()):
 """
 
 
-def hand_over_credentials(product, directory, names):
-    """Copy names/credentials/ into incoming/ as the runtime account."""
+def hand_over_credentials(product, top, directory, names):
+    """Copy names/credentials/ under top into incoming/ as the runtime account."""
     incoming = host.LIB / product / "incoming"
     account = prepared_account(product)
     if account is None or account.pw_uid == 0 or not incoming.is_dir():
@@ -1100,7 +1102,7 @@ def hand_over_credentials(product, directory, names):
             f"{incoming} is not prepared; first run sudo {product}-admin <delivery directory>"
         )
     components = {package.component for package in installed(product)}
-    files = read_credentials(product, directory, names, components - {""})
+    files = read_credentials(product, top, directory, names, components - {""})
     if not files:
         raise ToolError(
             f"The <component>/credentials/ directories in {directory} hold no "

@@ -390,12 +390,14 @@ def check_credentials(output, values, files, repeat=False):
 
 
 def check_credentials_only(output, values, files, repeat):
-    """A delivery of credentials only: they are handed over, nothing is installed."""
+    """A delivery of credentials only: they are handed over, nothing is installed,
+    checked or prepared."""
     check_credentials(output, values, files, repeat)
     printed = lines(output)
-    require(not any(line.startswith(("[OK] installed", "[OK] removed", "[OK] next:"))
+    require(not any(line.startswith(("[OK] installed", "[OK] removed", "[OK] next:",
+                                     "[OK] preflight", "HOST-PHASE:"))
                     for line in printed),
-            "a credentials-only delivery installed, removed or prepared")  # fmt: skip
+            "a credentials-only delivery installed, removed, checked or prepared")  # fmt: skip
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
@@ -444,14 +446,26 @@ def check_admin_upgrade(output, values, new, old):
     )
 
 
-def check_tools_upgrade(output, values, version):
-    """The newer tools installed and started first; the same command then completes."""
+def check_tools_upgrade(output, values, version, releases):
+    """The newer tools installed and started first; the same command then
+    installs releases (package names) after its new preflight and completes."""
     printed = lines(output)
     started = f"[OK] installed {values['product']}-tools {version}; starting it"
     require(started in printed, f"the tools were not upgraded to {version}")
+    before, after = (
+        printed[: printed.index(started)],
+        printed[printed.index(started) + 1 :],
+    )
+    require(not any(line.startswith("[OK] installed ") for line in before),
+            "a release was installed before the tools")  # fmt: skip
     # The started tools run the installation again from its preflight.
-    require("[OK] preflight" in printed[printed.index(started) + 1 :],
-            "the started tools did not continue the installation")  # fmt: skip
+    require(
+        "[OK] preflight" in after, "the started tools did not continue the installation"
+    )
+    after = after[after.index("[OK] preflight") + 1 :]
+    for name in releases:
+        require(f"[OK] installed {name}" in after,
+                f"{name} was not installed by the started tools")  # fmt: skip
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
@@ -586,7 +600,9 @@ def image_script(base, name, sources):
     """The ISO image base/media/<name>.iso of sources (paths below base).
 
     Root-owned on the medium; the RPMs readable by every account, the
-    credential folders and files private. Prints one CONTENT line per entry.
+    credential folders and files private. The image file itself holds the
+    private key, so it is private to the lab account (IMAGE line). Prints one
+    CONTENT line per entry: its path and type (find %y).
     """
     # Unquoted: a source may end in a glob; the harness builds them from
     # product names and versions, which hold no spaces.
@@ -594,6 +610,7 @@ def image_script(base, name, sources):
     return f"""set -euo pipefail
 base={shlex.quote(base)}
 root="$base/media/{name}"
+install -d -m 0700 "$base/media"
 rm -rf "$root" "$root.iso"
 mkdir -p "$root"
 {copies}chmod 0755 "$root"
@@ -608,15 +625,18 @@ sudo -n dnf -y -q install xorriso || {{
 }}
 # -R: Rock Ridge keeps names, case and modes; owned by root as on a written medium.
 xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -V {name.upper().replace("-", "_")} -o "$root.iso" "$root"
-(cd "$root" && find . -mindepth 1 -printf 'CONTENT %P\\n' | LC_ALL=C sort)
+chmod 0600 "$root.iso"
+echo "IMAGE $(stat -c %a "$root.iso")"
+(cd "$root" && find . -mindepth 1 -printf 'CONTENT %P %y\\n' | LC_ALL=C sort)
 """
 
 
 def image_content(output):
-    """The entries an image_script run printed."""
-    return [
-        line[len("CONTENT ") :] for line in lines(output) if line.startswith("CONTENT ")
-    ]
+    """{path: find %y type} of the entries an image_script run printed."""
+    require("IMAGE 600" in lines(output), "the image file is not private (600)")
+    return dict(
+        line.split()[1:] for line in lines(output) if line.startswith("CONTENT ")
+    )
 
 
 def insert_script(base, name):
@@ -626,15 +646,18 @@ if mountpoint -q {MOUNT}; then
     echo "FAIL: {MOUNT} is still mounted; the manual's umount did not remove the last medium"
     exit 1
 fi
-sudo -n mount -o loop,ro,noexec,nosuid,nodev -t iso9660 \\
-    "$HOME"/{shlex.quote(base)}/media/{name}.iso {MOUNT}
+image="$HOME"/{shlex.quote(base)}/media/{name}.iso
+echo "IMAGE $(stat -c %a "$image")"
+sudo -n mount -o loop,ro,noexec,nosuid,nodev -t iso9660 "$image" {MOUNT}
 echo "MOUNT $(findmnt -n -o FSTYPE,OPTIONS {MOUNT})"
 sudo -n find {MOUNT} -printf 'ENTRY %P %u %m %y\\n' | LC_ALL=C sort
 """
 
 
 def check_medium(output, content):
-    """The image is mounted restricted, holds content, with the modes image_script set."""
+    """The image is private and mounted restricted; it holds content (path: type),
+    with the modes image_script set."""
+    require("IMAGE 600" in lines(output), "the image file on PROD is not private (600)")
     mounts = [line.split()[1:] for line in lines(output) if line.startswith("MOUNT ")]
     require(len(mounts) == 1 and len(mounts[0]) == 2, "no mount line")
     fstype, options = mounts[0]
@@ -652,8 +675,9 @@ def check_medium(output, content):
             entries[path] = (user, mode, kind)
     require(entries.pop("", None) == ("root", "755", "d"), f"{MOUNT} is not root 755")
     require(
-        sorted(entries) == sorted(content),
-        "the medium holds " + ", ".join(sorted(entries)),
+        {path: kind for path, (_, _, kind) in entries.items()} == content,
+        "the medium holds "
+        + ", ".join(f"{p} ({k})" for p, (_, _, k) in sorted(entries.items())),
     )
     for path, (user, mode, kind) in entries.items():
         public = "/" not in path and path.endswith(".rpm")
@@ -746,27 +770,32 @@ def execute(run, strict=False):
         "credentials": ["medium/platform"],
         "help-upgrade": [f"src/dist/release-help-{new}-{BUILD}/*.rpm"],
     }
+    # What each medium must hold, from the declared delivery: the RPM files
+    # (exactly one tools RPM where there are RPMs) and the credential tree.
+    medium_credentials = {"platform": "d", "platform/credentials": "d",
+                          "platform/credentials/web": "d"} | dict.fromkeys(credentials, "f")  # fmt: skip
+
+    def rpms(*names):
+        return dict.fromkeys(names, "f")
+
+    declared = {
+        "first": rpms(*(rpm_file(c, v) for c, v in first.items()),
+                      f"{product}-tools-{older_tools}-1.noarch.rpm")
+        | ({} if apart else medium_credentials),
+        "credentials": medium_credentials,
+        "help-upgrade": rpms(rpm_file("help", new), f"{product}-tools-{tools}-1.noarch.rpm"),
+    }  # fmt: skip
     content = {}
 
-    def image(step, name, tools_version=None):
-        """Write the image on DEV; a delivery holds exactly one tools RPM."""
+    def image(step, name):
+        """Write the image on DEV; it must hold exactly the declared delivery."""
 
         def action():
             content[name] = image_content(
                 run.ssh("DEV", image_script(base, name, media[name]))
             )
-            found = [
-                entry
-                for entry in content[name]
-                if entry.startswith(product + "-tools-")
-            ]
-            expected = (
-                [f"{product}-tools-{tools_version}-1.noarch.rpm"]
-                if tools_version
-                else []
-            )
-            require(content[name] and found == expected,
-                    f"the {name} image holds {content[name]}")  # fmt: skip
+            require(content[name] == declared[name],
+                    f"the {name} image holds {sorted(content[name])}")  # fmt: skip
 
         run.step(step, action)
 
@@ -774,7 +803,7 @@ def execute(run, strict=False):
         run.step(step, lambda: check_medium(run.ssh("PROD", insert_script(base, name)),
                                             content[name]))  # fmt: skip
 
-    image("04-image-first", "first", older_tools)
+    image("04-image-first", "first")
     image("04-image-credentials", "credentials")
     run.step("05-transfer-first", lambda: run.transfer_image("first"))
     run.step("05-transfer-credentials", lambda: run.transfer_image("credentials"))
@@ -816,6 +845,10 @@ def execute(run, strict=False):
     admin("06-manual-admin",
           lambda out: (check_admin_first(out, values, first), handed_over(out)),
           answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)])  # fmt: skip
+    if not apart:
+        # Criterion: the first admin command alone handed the credentials over.
+        run.step("06-credentials-handed-over",
+                 lambda: run.guest("PROD", "rpm-credentials-check"))  # fmt: skip
     run.step("06-host-prepared", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-release-protection",
              lambda: run.guest("PROD", "rpm-release-protection", bundle="platform"))  # fmt: skip
@@ -904,7 +937,7 @@ def execute(run, strict=False):
         lambda: run.guest("DEV", "help-upgrade-bundle", new, bundle="help"),
     )
     run.step("08-help-rpm", lambda: run.guest("DEV", "release-rpm", new, bundle="help"))
-    image("08-image-help-upgrade", "help-upgrade", tools)
+    image("08-image-help-upgrade", "help-upgrade")
     on_upgrade = {"help": new}  # the release on that medium; platform stays installed
     run.step("08-transfer-upgrade", lambda: run.transfer_image("help-upgrade"))
     insert("09-insert-upgrade", "help-upgrade")
@@ -912,7 +945,7 @@ def execute(run, strict=False):
     admin(
         "09-manual-admin-upgrade",
         lambda out: (
-            check_tools_upgrade(out, values, tools),
+            check_tools_upgrade(out, values, tools, [release(values, "help", new)]),
             check_admin_upgrade(out, values, new, old),
         ),
     )
