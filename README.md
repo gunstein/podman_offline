@@ -876,6 +876,7 @@ There is no migration, fallback or automatic rewrite of persistent config.
     ├── clients/<component>/               public OIDC metadata/certificate
     ├── metadata/<component>.json          installed descriptor (dependencies, roles), 0600
     ├── installed/<component>              installed version, written last, 0600
+    ├── pending-deletion.txt               component whose --delete-data is unfinished
     └── pending-operation.json             retry record while an operation is unfinished
 ```
 
@@ -1475,9 +1476,17 @@ release, which may be older than the tools, and adds two things around it.
 Before it resumes an interrupted uninstall it stops the service and checks that
 unit and pods are down, since a reboot can have started it again. After
 `--delete-data` it deletes and names the volumes that only an earlier release
-declared. If that last step is interrupted, the same command finishes it. A
-completed uninstall that kept the data is never turned into a deletion: while
-`state/<component>` exists, `--delete-data` is refused.
+declared. `state/pending-deletion.txt` names the component from before the first
+change until its last volume is gone; meanwhile only the same command is
+accepted, and `--remove` keeps the packages. A completed uninstall that kept
+the data is never turned into a deletion: without that record, `--delete-data`
+is refused while the state directory or a volume of the component is there.
+
+Every volume name starts with its component's ID, so an ID that is another ID
+plus `-` is refused, also when that other component is uninstalled and its
+packages are gone. The runtime command drops `CONTAINER_*`, `CONTAINERS_*`,
+`PODMAN_*` and `STORAGE_*` from its environment, so a login that points Podman
+elsewhere cannot make it query or delete from another storage.
 
 The release's own `deploy.sh uninstall [<component>] [--delete-data]` accepts only the bundle's own
 component. The bundle of a component removed from the source catalog still

@@ -11,7 +11,9 @@ with typed answers, a real SSH login, its stops, an interruption, an upgrade
 and the tools repair; it passed on the default and the strict fapolicyd
 profile. Each delivery is a read-only ISO image mounted `noexec` at `/mnt`
 and removed with this manual's `umount` line; the lab mounts the image
-itself instead of the device and mount lines. The AI
+itself instead of the device and mount lines. Step 9 (`--uninstall` and
+`--remove`) is newer than that run and has not been tried on a real server
+yet. The AI
 walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
 following this manual alone is still outstanding (backlog 68).
 
@@ -344,10 +346,16 @@ those first. Removing the component that receives the browser traffic
   certificates. Then add `--delete-data` at the end of the command below. This
   cannot be undone. A database on another server is not deleted.
 
-**Server, runtime user.** With an environment file, first delete the
-component's line under `components:` in
-`/var/lib/myproduct/state/prod1.yaml` (and its part under `overrides:`).
-Then, replacing `<component>`:
+These commands need tools `0.3.19` or newer. **Administrator:** check with
+`rpm -q myproduct-tools`. If they are older, ask the supplier for the newer
+`myproduct-tools-....rpm` alone in a directory of its own, and run step 3 with
+that directory instead of `/mnt`; the running components are not changed. A
+later delivery must not contain older tools than those.
+
+The administrator and the runtime user must not run commands for this product
+at the same time.
+
+**Server, runtime user**, replacing `<component>`:
 
 <!-- operator: uninstall -->
 ```sh
@@ -360,6 +368,11 @@ Later runs of `myproduct` leave the component out (`[OK] <component> was
 uninstalled`). After an interruption, run the same command again, with
 `--delete-data` if you gave it.
 
+With an environment file, delete the component's line under `components:` in
+`/var/lib/myproduct/state/prod1.yaml` afterwards (and its part under
+`overrides:`). If it was the last line, leave the file as it is and do not use
+`--environment` until you install a component again.
+
 To install it again, run `myproduct <component>`; with an environment file,
 first add its line under `components:` again, then run `myproduct
 --environment prod1 <component>`. If you kept the data and now want it
@@ -368,12 +381,6 @@ deleted, install the component again first, then remove it with
 
 If `myproduct` stops with `uninstall <component> first`, remove that component
 this way first, then run the same `myproduct` command again.
-
-If the command answers `unrecognized arguments: --uninstall`, the tools on the
-server are too old. Ask the supplier for the newer
-`myproduct-tools-....rpm` alone in a directory of its own. The administrator
-runs step 3 with that directory instead of `/mnt`; the running components are
-not changed.
 
 ### Remove the packages as well
 
@@ -449,6 +456,10 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is required by ..., whose packages are still installed` (step 9) | runtime user, then administrator | Nothing was removed. Uninstall and remove the named components first. |
 | `... is older than ..., which was uninstalled here` (step 7) | supplier | Nothing was changed. Deliver the named version and build, or a newer one. |
 | `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
+| `Deleting the data of ... is unfinished` | runtime user | Run the command it names; nothing else can be done before it is finished. |
+| `The uninstall of ... was started with ...` or `... without --delete-data` (step 9) | runtime user | Nothing was changed. Repeat the uninstall as it was started. |
+| `The data of ... and ... cannot be told apart` | supplier | Nothing was changed. The new component needs another name. |
+| `No ... release package of ... is installed, but ...` (step 9) | administrator | The runtime user changed the component at the same time. If it is in use, install its package again with step 3. |
 | `... these volumes remain: ...` (step 9) | runtime user | The component is removed, but not all its data. Run the same command again; if it stays, ask for help (see below). |
 | `WARNING: ... holds delivered files that the next install of ... uses` (step 9) | runtime user | Leave them if they belong to the next installation; otherwise remove them, for example `rm -r /var/lib/myproduct/incoming/<component>`. |
 | `WARNING: older releases kept ...` | administrator | Normal before the runtime user's first `myproduct`; a later step 3 removes them. If it repeats afterwards, ask for help with the reason it names; the releases are kept. |

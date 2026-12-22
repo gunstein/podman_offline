@@ -663,7 +663,7 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-credentials-check", "rpm-runtime-check", "rpm-no-restart",
                      "rpm-reinstall-check", "rpm-before-upgrade", "rpm-interrupted-check",
                      "rpm-upgrade-check",
-                     "rpm-retire-check", "rpm-remove-check",
+                     "rpm-retire-check", "rpm-remove-before", "rpm-remove-check",
                      "rpm-tools-damage", "rpm-tools-intact", "rpm-release-protection", "admin-baseline",
                      "rpm-strict-umask", "rpm-umask-check", "rpm-etc-root-only",
                      "admin-erase-guard", "admin-medium", "rpms", "release-rpm",
@@ -938,21 +938,36 @@ class HostCheckTests(unittest.TestCase):
         ], after)  # fmt: skip
 
     def test_remove_check(self):
-        after = ["myproduct-platform-0.4.14-1", "myproduct-tools"]
-        kept = 'mkdir -p "$install_root/state/help"; touch "$install_root/state/help/config.yaml"; '
-        result = self.run_action("rpm-remove-check", after, kept)
+        gone = "myproduct-help-0.4.14-1"
+        before = [gone, "myproduct-platform-0.4.14-1", "myproduct-tools"]
+        record = REMOTE[REMOTE.index("\nrpm-remove-before)\n") + 20 :]
+        record = record[: record.index("\n    ;;\n")]
+        # Recorded with help installed, then --remove took it.
+        setup = (
+            'user_service() { [[ ! -e "$root/stopped" ]]; }\n'
+            'mkdir -p "$install_root/state/help" "$release_root"\n'
+            'echo "KEPT: 1" > "$install_root/state/help/config.yaml"\n'
+            + record
+            + f'\ngrep -Fxv {gone} "$root/db" > "$root/left"; mv "$root/left" "$root/db"\n'
+        )
+        result = self.run_action("rpm-remove-check", before, setup)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.expect("rpm-remove-check", [
-            (kept + setup, cause) for setup, cause in (
-                ('echo myproduct-help-0.4.14-1 >> "$root/db"', "is still installed"),
-                ('mkdir -p "$release_root/myproduct-help-0.4.14-1"', "is left"),
-                ('touch "$erase_authorization"', "the erase authorization is left"),
-                ('echo myproduct-tools > "$root/db"', "platform was removed too"),
+            (setup + fault, cause) for fault, cause in (
+                (f'echo {gone} >> "$root/db"', "other packages than expected"),
+                ('echo myproduct-help-0.4.13-1 >> "$root/db"', "other packages than expected"),
+                ('echo myproduct-tools > "$root/db"', "other packages than expected"),
+                (f'mkdir "$release_root/{gone}"', "is left"),
+                (f'ln -s nowhere "$release_root/{gone}"', "is left"),
+                ('touch "$erase_authorization"', "erase-authorization is left"),
+                ('ln -s nowhere "$erase_authorization"', "erase-authorization is left"),
                 ('echo myproduct-tools > "$root/damaged"', "a remaining package is damaged"),
-                (': > "$root/invocations-now"', "platform does not run"),
-                ('rm "$install_root/state/help/config.yaml"', "kept configuration is gone"),
+                ('echo "myproduct-platform.service p2" > "$root/invocations-now"', "a service changed"),
+                ('touch "$root/stopped"', "platform does not run"),
+                ('echo "KEPT: 2" > "$install_root/state/help/config.yaml"', "kept data changed"),
+                ('rm "$install_root/state/help/config.yaml"', "kept data changed"),
             )
-        ], after)  # fmt: skip
+        ], before)  # fmt: skip
 
     def test_restart_checks_read_every_line(self):
         # A check that stops reading early makes its producer fail with SIGPIPE:

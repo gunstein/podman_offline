@@ -106,13 +106,21 @@ DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
 REPORT_LIMIT = 64 * 1024  # bytes read from a command run as the runtime account
 STATUS_WAIT = 120  # seconds for deploy.sh status --json as the runtime account
-CHECK_WAIT = 120  # seconds for removal_check.py as the runtime account
+CHECK_WAIT = 90  # seconds for removal_check.py in the account's user manager
 CREDENTIAL_LIMIT = 1024 * 1024  # bytes per credential file
 PRIVILEGED_GROUPS = {"root", "wheel", "adm", "systemd-journal"}
 
 # The RPMs are unsigned, so this is the one place that turns dnf's
-# signature check off. No repository is contacted.
-DNF = ["dnf", "--disablerepo=*", "--setopt=localpkg_gpgcheck=0", "-y", "-q"]
+# signature check off. No repository is contacted, and an erase never takes
+# packages dnf considers unneeded with it.
+DNF = [
+    "dnf",
+    "--disablerepo=*",
+    "--setopt=localpkg_gpgcheck=0",
+    "--setopt=clean_requirements_on_remove=False",
+    "-y",
+    "-q",
+]
 
 # Executables the product uses on the host, with the OL9 package providing each.
 REQUIRED = {
@@ -183,6 +191,7 @@ def run_bounded(command, seconds, limit=REPORT_LIMIT):
     log.debug("+ " + " ".join(command))
     process = subprocess.Popen(
         command,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=dict(os.environ, LC_ALL="C"),
@@ -898,14 +907,30 @@ def retire(product, account):
 # Requested removal -------------------------------------------------------
 
 
-def check_uninstalled(product, account, component):
-    """Stop unless the account's own checks say component is uninstalled.
+# removal_check.py's answers and what the operator does about each.
+ANSWERS = {
+    "uninstalled": "",
+    "never": "the runtime user never installed it. The runtime user first runs "
+    "{product} {component}, then {product} --uninstall {component}",
+    "installed": "it is still installed. The runtime user first runs {product} "
+    "--uninstall {component}",
+    "unfinished": "an operation of the runtime user is unfinished. The runtime user "
+    "runs {product} and finishes what it names",
+    "leftover": "it is recorded as uninstalled, but a part of it still exists. Ask "
+    "for help",
+}
 
-    removal_check.py runs as the account in its systemd user manager, as its
+
+def runtime_state(account, component):
+    """What removal_check.py answers as the account: a key of ANSWERS, or None.
+
+    It runs in the account's own systemd user manager, as the product's
     services do: that gives Podman the product's storage, and the user
     namespace it needs even when none of the account's containers run.
-    as_account's --no-new-privs could deny it that. The answer is the
-    account's word: it can stop the removal, never choose what is removed.
+    as_account's --no-new-privs could deny it that. The manager's own time
+    limit ends first, so no check is left running. The answer is the account's
+    word: it can stop the removal, never choose what is removed, and nothing
+    else the account wrote is shown.
     """
     command = as_account(account) + [
         "env",
@@ -927,21 +952,77 @@ def check_uninstalled(product, account, component):
         str(host.TOOLS / "removal_check.py"),
         component,
     ]
-    result = run_bounded(command, CHECK_WAIT)
-    if result.returncode == 0 and result.stdout == "uninstalled\n":
-        return
-    # One bounded line without control characters, since the account wrote it.
-    detail = "".join(c for c in last_line(result) if c.isprintable())[:1000]
-    if not detail:
-        detail = (
-            f"the state of {component} could not be checked as {account.pw_name}; check "
-            f"that its user manager runs (systemctl status user@{account.pw_uid}), then "
-            "run the same command again"
+    result = run_bounded(command, CHECK_WAIT + 30)
+    answer = result.stdout[:-1]
+    if result.returncode == 0 and result.stdout == answer + "\n" and answer in ANSWERS:
+        return answer
+    return None
+
+
+def check_uninstalled(product, account, component):
+    """Refuse to erase a package unless the account's checks all passed."""
+    answer = runtime_state(account, component)
+    if answer != "uninstalled":
+        raise ToolError(
+            f"The remaining {component} packages are kept: "
+            + state_problem(product, account, component, answer)
         )
-    raise ToolError(
-        f"The remaining {component} packages are kept: "
-        + detail.replace("ERROR: ", "", 1)
-    )
+
+
+def state_problem(product, account, component, answer):
+    if answer is None:
+        return (
+            f"the state of {component} could not be checked as {account.pw_name}. Check "
+            f"that its user manager runs (systemctl status user@{account.pw_uid}), then "
+            f"run sudo {product}-admin --remove {component} again; if it stays, ask for "
+            "help"
+        )
+    return ANSWERS[answer].format(product=product, component=component)
+
+
+def check_removed(product, account, component):
+    """After the last erase: the runtime user has not installed it meanwhile.
+
+    There is no lock against the runtime account's own commands. A component
+    that runs without its release package cannot be maintained.
+    """
+    answer = runtime_state(account, component)
+    if answer not in ("uninstalled", "never"):
+        raise ToolError(
+            f"No {product} release package of {component} is installed, but "
+            + state_problem(product, account, component, answer)
+            + f". If {component} is in use, install its package again: sudo "
+            f"{product}-admin <delivery directory>"
+        )
+
+
+def required(product, package):
+    """The components a release requires, from its bundle.yaml, read as root.
+
+    Only a root-owned tree and file that no one else can write are trusted;
+    a link could lead to a file of the runtime account.
+    """
+    tree = host.release_path(product, package)
+    path = tree / "bundle.yaml"
+    try:
+        for item, kind in ((tree, stat.S_ISDIR), (path, stat.S_ISREG)):
+            info = os.lstat(str(item))
+            if (
+                not kind(info.st_mode)
+                or info.st_uid != host.ROOT_UID
+                or info.st_mode & 0o022
+            ):
+                raise ValueError("unsafe")
+        requires = yaml.safe_load(path.read_text(encoding="utf-8"))["requires"]
+        if not isinstance(requires, dict):
+            raise TypeError("requires")
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+        raise ToolError(
+            f"{path} is missing, unsafe or invalid. Nothing was removed. Repeat sudo "
+            f"{product}-admin with the delivery that holds {package.name}, or ask for "
+            "help"
+        ) from None
+    return requires
 
 
 def check_not_required(product, component, packages):
@@ -952,11 +1033,7 @@ def check_not_required(product, component, packages):
     """
     needing = []
     for name, package in sorted(newest_releases(packages).items()):
-        path = host.release_path(product, package) / "bundle.yaml"
-        if (
-            name != component
-            and component in yaml.safe_load(path.read_text())["requires"]
-        ):
+        if name != component and component in required(product, package):
             needing.append(name)
     if needing:
         raise ToolError(
@@ -981,19 +1058,20 @@ def remove_component(product, component):
     packages = installed(product)
     check_trees(product, packages)
     targets = sorted((p for p in packages if p.component == component), key=package_key)
-    if not targets:
-        others = sorted(newest_releases(packages))
-        log.info(
-            f"[OK] no {product} release package of {component} is installed; nothing "
-            f"was removed. Installed: {', '.join(others) or 'none'}"
-        )
-        return
     account = prepared_account(product)
     if account is None or account.pw_uid == 0:
         raise ToolError(
             f"This host is not prepared for {product}; run sudo {product}-admin "
             "<delivery directory> first. Nothing was removed"
         )
+    if not targets:
+        check_removed(product, account, component)
+        others = sorted(newest_releases(packages))
+        log.info(
+            f"[OK] no {product} release package of {component} is installed; nothing "
+            f"was removed. Installed: {', '.join(others) or 'none'}"
+        )
+        return
     check_not_required(product, component, packages)
     names = [package.name for package in targets]
     # All at once: a package outside the product that needs one of them would
@@ -1009,6 +1087,7 @@ def remove_component(product, component):
         check_uninstalled(product, account, component)
         remove(product, package, again)
         log.info(f"[OK] removed {package.name}")
+    check_removed(product, account, component)
     log.info(
         f"[OK] {component} has no release package left; the tools, the prepared host "
         f"and data kept by {account.pw_name} are unchanged. To install it again: sudo "

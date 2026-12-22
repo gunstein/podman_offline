@@ -75,6 +75,18 @@ def run(command, check=True, capture=True, stdin=None, env=None):
     return result
 
 
+def local_podman():
+    """Drop what the login exports to point Podman at another service or storage.
+
+    For example CONTAINER_HOST or CONTAINERS_STORAGE_CONF: this command and
+    every deploy.sh it starts must ask, and delete from, the product's own
+    storage only.
+    """
+    for name in list(os.environ):
+        if name.startswith(("CONTAINER_", "CONTAINERS_", "PODMAN_", "STORAGE_")):
+            del os.environ[name]
+
+
 def product_name():
     """The product the tools RPM was built for (bundle.yaml beside this file)."""
     return yaml.safe_load((TOOLS / "bundle.yaml").read_text())["product"]

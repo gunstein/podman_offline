@@ -4,13 +4,14 @@
 
 The administrator command runs this as the runtime account, inside that
 account's own systemd user manager, before it erases a release package: root
-never opens the account's files. It changes nothing. Exit 0 with the line
-"uninstalled" means every check passed; anything else, also a query that
-failed, means the packages must stay. It does not ask the release itself: its
-status report may come from an older release that checks less.
+never opens the account's files. It changes nothing and prints one word, which
+the administrator command explains; a check that failed prints none. It does
+not ask the release itself: its status report may come from an older release
+that checks less.
 """
 
 import os
+import stat
 import sys
 
 import host
@@ -18,58 +19,68 @@ import runtime
 from host import ToolError
 
 
+def present(root, relative):
+    """Whether root/relative is there; a link on the way could hide it."""
+    path = root / relative
+    for parent in reversed(path.relative_to(root).parents):
+        try:
+            mode = os.lstat(str(root / parent)).st_mode
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISDIR(mode):
+            raise ToolError(f"{root / parent} is not a directory")
+    return runtime.exists(path)
+
+
 def check(product, component):
-    """Refuse unless an uninstall of component is recorded and nothing is left."""
+    """One word for what is left of component:
+
+    unfinished   an operation of the runtime user is not finished
+    installed    it is installed, or its first install stopped
+    never        nothing of it is here and no uninstall is recorded
+    leftover     recorded as uninstalled, but a file, unit or pod remains
+    uninstalled  recorded as uninstalled and nothing remains; data may
+    """
     root = host.LIB / product
     state = root / "state"
-    if component not in runtime.uninstalled(state):
-        raise ToolError(
-            f"{component} is still installed or was never installed by the runtime "
-            f"user. The runtime user first runs {product} --uninstall {component}; if "
-            f"it was never installed, {product} {component} before that"
-        )
-    runtime.uninstalled_delivery(state, component)  # refuses an invalid record
+    recorded = component in runtime.uninstalled(state)
+    if recorded:
+        runtime.uninstalled_delivery(state, component)  # refuses an invalid record
+    if present(root, "state/pending-operation.json") or present(
+        root, "state/" + runtime.DELETION
+    ):
+        return "unfinished"
+    if present(root, "state/installed/" + component) or present(
+        root, f"state/metadata/{component}.json"
+    ):
+        return "installed"
     unit = f"{product}-{component}"
-    quadlets = root / "config/containers/systemd"
-    # What an install writes and a completed uninstall removes; data, config
-    # and credentials (state/<component>, volumes) may stay.
     left = [
-        str(path)
-        for path in (
-            state / "pending-operation.json",
-            state / "installed" / component,
-            state / "metadata" / (component + ".json"),
-            state / "environment" / (component + ".json"),
-            state / "routes" / (component + ".conf"),
-            state / "clients" / component,
-            state / "apis" / component,
-            quadlets / (unit + ".yaml"),
-            quadlets / (unit + ".kube"),
+        relative
+        for relative in (
+            f"state/environment/{component}.json",
+            f"state/routes/{component}.conf",
+            f"state/clients/{component}",
+            f"state/apis/{component}",
+            f"config/containers/systemd/{unit}.yaml",
+            f"config/containers/systemd/{unit}.kube",
         )
-        if os.path.lexists(str(path))
+        if present(root, relative)
     ]
-    if left:
-        raise ToolError(
-            f"an operation is unfinished or {component} is not completely uninstalled "
-            f"({', '.join(left)}). The runtime user runs {product} and finishes what it "
-            "names; if that does not help, ask for help"
-        )
     loaded, active = runtime.unit_properties(product, unit + ".service")
     pods = runtime.component_pods(product, component)
-    if loaded != "not-found" or active not in runtime.DOWN or pods:
-        raise ToolError(
-            f"{component} is recorded as uninstalled but its service still exists "
-            f"({', '.join([unit + '.service is ' + active] + pods)}); ask for help"
-        )
+    if left or loaded != "not-found" or active not in runtime.DOWN or pods:
+        return "leftover"
+    return "uninstalled" if recorded else "never"
 
 
 def main():
+    host.local_podman()
     try:
-        check(host.product_name(), sys.argv[1])
+        print(check(host.product_name(), sys.argv[1]))
     except (ToolError, OSError, UnicodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    print("uninstalled")
     return 0
 
 

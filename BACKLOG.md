@@ -77,6 +77,22 @@ verify in the lab is that `removal_check.py` can query systemd and Podman
 through `systemd-run --user`, also with no container left and after a reboot.
 Until part 3, a component that was reset with `--delete-data` is also refused
 in an older version.
+
+An independent review of parts 1 and 2 (2026-12-22) reproduced several faults,
+fixed in tools `0.3.19`: a completed uninstall that kept data could become a
+deletion when its state directory had been moved; `--remove` accepted a
+component whose data deletion was unfinished; volumes could belong to an
+earlier component with an overlapping ID; the login's Podman settings chose
+the storage; an unreadable path counted as absent; root followed a link in a
+damaged release tree; a wrong `--delete-data` choice stopped the service before
+it was refused. The new record `state/pending-deletion.txt` is needed because
+`deploy.sh` clears its own record before the last volumes are deleted. The lab
+must also show that the check's transient unit ends after Ctrl+C and a
+timeout, that dnf erases only the named package, and the original collision on
+a host with only Platform. No lock was added: older releases would ignore it.
+The direct `deploy.sh` commands of a release check neither overlapping IDs of
+uninstalled components nor the unfinished deletion.
+
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.
 Keep the tools installed and the host prepared for the next delivery.
@@ -119,8 +135,8 @@ test fixtures, which simulate Podman and systemd. Nothing was run on a real host
 first two resolve the RPM collision.
 
 1. Uninstall through `myproduct`, with F3 and the volume finding (107.1, 107.2).
-   Implemented, not lab-verified.
-2. `--remove` (107.3, 107.4). Implemented, not lab-verified.
+   Implemented and reviewed, not lab-verified.
+2. `--remove` (107.3, 107.4). Implemented and reviewed, not lab-verified.
 3. Downgrade after a reset (F1) and API removal from an environment (F4).
    Until this part is delivered, the runtime command refuses every downgrade
    below the uninstall record, so part 2 cannot open that gap.

@@ -4030,22 +4030,38 @@ rpm-retire-check)
     rpm -q "$new" || { echo "FAIL: $new is gone"; exit 1; }
     echo "PASS: $old removed with its tree, $new and the others intact, a plain erase still refused"
     ;;
+rpm-remove-before)
+    # Help is uninstalled, its package not removed yet: what --remove must keep.
+    # The uninstall itself restarted what it had to, so record it only now.
+    invocations > "$base/remove-invocations"
+    rpm -qa "$product_name-*" | sort > "$base/remove-packages"
+    sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort > "$base/remove-state"
+    grep -Fq "/config.yaml" "$base/remove-state" || { echo "FAIL: help's data was not kept"; exit 1; }
+    echo "PASS: packages, services and help's kept data recorded"
+    ;;
 rpm-remove-check)
     # --remove took help's package and tree, and nothing else.
     gone="$product_name-help-$requested_version-$build"
-    if rpm -q "$gone" >/dev/null 2>&1; then echo "FAIL: $gone is still installed"; exit 1; fi
-    sudo -n test ! -e "$release_root/$gone" || { echo "FAIL: $release_root/$gone is left"; exit 1; }
-    sudo -n test ! -e "$erase_authorization" || { echo "FAIL: the erase authorization is left"; exit 1; }
+    for path in "$release_root/$gone" "$erase_authorization"; do
+        if sudo -n test -e "$path" || sudo -n test -L "$path"; then
+            echo "FAIL: $path is left"; exit 1
+        fi
+    done
+    expected=$(grep -v "^$gone\(\.noarch\)\?$\|^$gone-" "$base/remove-packages" || true)
+    now=$(rpm -qa "$product_name-*" | sort)
+    diff - <(echo "$now") <<< "$expected" \
+        || { echo "FAIL: other packages than expected are installed"; exit 1; }
     platform=$(rpm -qa "$product_name-platform-*" --queryformat '%{NAME}\n')
     [[ -n $platform ]] || { echo "FAIL: platform was removed too"; exit 1; }
     rpm -V "$platform" "$product_name-tools" \
         || { echo "FAIL: a remaining package is damaged"; exit 1; }
     now=$(invocations)
-    grep -q "^$product_name-platform.service ." <<< "$now" \
+    diff "$base/remove-invocations" - <<< "$now" || { echo "FAIL: a service changed"; exit 1; }
+    user_service is-active --quiet "$product_name-platform.service" \
         || { echo "FAIL: platform does not run"; exit 1; }
-    sudo -n test -f "$install_root/state/help/config.yaml" \
-        || { echo "FAIL: help's kept configuration is gone"; exit 1; }
-    echo "PASS: $gone removed with its tree; platform, the tools and help's data intact"
+    now=$(sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort)
+    diff "$base/remove-state" - <<< "$now" || { echo "FAIL: help's kept data changed"; exit 1; }
+    echo "PASS: $gone removed with its tree; other packages, platform and help's data intact"
     ;;
 rpm-release-protection)
     # The runtime account can change neither an RPM release tree

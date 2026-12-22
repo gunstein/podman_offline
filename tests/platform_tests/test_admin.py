@@ -834,8 +834,13 @@ class AdminInstallTests(AdminFixture):
     def test_newer_tools_alone_are_installed_beside_a_conflicting_release(self):
         """The refused release must not block the tools that can remove it."""
         self.test_same_version_with_other_content_is_refused()
-        self.host.installed.pop("cedar-tools")
-        # The delivery directory holds only the tools.
+        # Older tools are installed; the delivery directory holds only the newer.
+        version = self.source / "tools/VERSION"
+        newer = version.read_text()
+        version.write_text("0.0.1\n")
+        (older,) = bundle.build_tools()
+        version.write_text(newer)
+        self.host.install(older)
         (self.delivery / self.release_rpm.name).unlink()
         with self.assertRaises(Restarted):
             self.admin(self.delivery, "--user", "operator-a", "--port", "8443")
@@ -1353,7 +1358,8 @@ class AdminRemovalTests(AdminFixture):
         self.assertTrue((self.state / "worker/config.yaml").is_file())
         self.assertEqual((self.root / "etc/cedar/host.conf").read_text(), conf)
         # As the unprivileged account, in its own user manager, before each erase.
-        self.assertEqual(len(self.host.check_runs), 2)
+        # A last one confirms the end.
+        self.assertEqual(len(self.host.check_runs), 3)
         command = self.host.check_runs[0]
         self.assertEqual(command[:3], ["setpriv", "--reuid=1000", "--regid=1000"])
         self.assertIn("XDG_RUNTIME_DIR=/run/user/1000", command)
@@ -1382,16 +1388,77 @@ class AdminRemovalTests(AdminFixture):
 
     def test_a_component_that_is_not_uninstalled_keeps_its_packages(self):
         self.uninstalled.unlink()
+        self.assert_kept("never installed it")
+        marker = self.write_state("installed/worker", "1.3.0\n1\n")
         self.assert_kept("The runtime user first runs cedar --uninstall worker")
+        marker.unlink()
+        for name in ("pending-operation.json", runtime.DELETION):
+            left = self.write_state(name, "worker\n")
+            self.assert_kept("an operation of the runtime user is unfinished")
+            left.unlink()
+
+    def test_what_cannot_be_examined_is_not_taken_as_absent(self):
+        self.write_state("metadata/worker.json", "{}\n")
+        lstat = os.lstat
+
+        def denied(path, *arguments, **options):
+            if str(path).endswith("metadata/worker.json"):
+                raise PermissionError(13, "Permission denied")
+            return lstat(path, *arguments, **options)
+
+        with mock.patch.object(os, "lstat", denied):
+            self.assert_kept("could not be checked as operator-a")
+        # A link on the way hides what it does not lead to.
+        shutil.rmtree(str(self.state / "metadata"))
+        (self.root / "empty").mkdir()
+        (self.state / "metadata").symlink_to(self.root / "empty")
+        self.assert_kept("could not be checked as operator-a")
+
+    def test_a_component_installed_during_the_removal_is_reported(self):
+        def service(product, *command):
+            if not any("worker" in name for name in self.host.installed):
+                self.write_state("installed/worker", "1.3.0\n1\n")
+            return self.service(product, *command)
+
+        with mock.patch.object(runtime, "service_run", side_effect=service):
+            self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        for _ in range(2):  # Also when nothing is left to remove.
+            self.assertEqual(self.remove(), 1)
+            self.assertIn(
+                "No cedar release package of worker is installed, but it is still",
+                self.stderr.getvalue(),
+            )
+            self.assertNotIn("PASS", self.stdout.getvalue())
+
+    def test_root_reads_only_a_safe_release_descriptor(self):
+        name = "cedar-api-1.0.0-1"
+        tree = self.host.lib / "cedar/releases" / name
+        tree.mkdir(parents=True)
+        descriptor = tree / "bundle.yaml"
+        self.host.extra_installed.append(
+            f"{name} 1.0.0 1 /var/lib/cedar/releases/{name}\n"
+        )
+        account_file = self.write_state("api/file.yaml", "requires: {}\n")
+        self.assert_kept("is missing, unsafe or invalid")
+        descriptor.symlink_to(account_file)
+        self.assert_kept("is missing, unsafe or invalid")
+        descriptor.unlink()
+        for text in ("{}\n", "[]\n", "requires: worker\n", "a: [\n"):
+            descriptor.write_text(text)
+            self.assert_kept("is missing, unsafe or invalid")
+        descriptor.write_text("requires: {}\n")
+        descriptor.chmod(0o666)
+        self.assert_kept("is missing, unsafe or invalid")
+        self.assertEqual(self.host.check_runs, [])
 
     def test_an_invalid_uninstall_record_keeps_the_packages(self):
         for text in ("", "1.3.0\n", "1.3.0\n0\n", "x\n1\n", "1.3.0\n1\n\n"):
             with self.subTest(text=text):
                 self.uninstalled.write_text(text)
-                self.assert_kept("Invalid uninstall record")
+                self.assert_kept("could not be checked")
         self.uninstalled.unlink()
         self.uninstalled.symlink_to(self.state / "worker/config.yaml")
-        self.assert_kept("Invalid uninstall record")
+        self.assert_kept("could not be checked")
 
     def test_anything_left_of_the_installation_keeps_the_packages(self):
         for relative in (
@@ -1407,10 +1474,10 @@ class AdminRemovalTests(AdminFixture):
         ):
             with self.subTest(relative=relative):
                 path = self.write_state("../" + relative, "left\n")
-                self.assert_kept(relative.split("/")[-1])
+                self.assert_kept("packages are kept: ")
                 path.unlink()
                 path.symlink_to("nowhere")
-                self.assert_kept(relative.split("/")[-1])
+                self.assert_kept("packages are kept: ")
                 path.unlink()
 
     def test_a_service_that_exists_or_cannot_be_queried_keeps_the_packages(self):
@@ -1442,6 +1509,7 @@ class AdminRemovalTests(AdminFixture):
                 self.host.check_answer = answer
                 self.assert_kept("The remaining worker packages are kept: ")
                 self.assertNotIn("\x1b", self.stderr.getvalue())
+                self.assertNotIn("stop", self.stderr.getvalue())
 
     def test_a_reinstall_between_two_erases_keeps_the_newest_release(self):
         real_remove = admin.remove
@@ -2114,7 +2182,7 @@ class ToolsRpmTests(ProductFixture):
         script = str(libexec / "removal_check.py")
         result = real([sys.executable, "-E", "-s", "-B", script, "no-such"])
         self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("ERROR: no-such is still installed or was", result.stderr)
+        self.assertIn("ERROR: systemctl --user failed", result.stderr)
 
 
 if __name__ == "__main__":

@@ -152,13 +152,21 @@ must remain usable without the original source catalog or sibling release.
   before resuming a pending uninstall, and after `--delete-data` deletes the
   `<id>-*` volumes that uninstall left. Its `systemctl` and `podman` calls get
   the product's XDG paths (`service_run`), or an empty default storage reads as
-  absence; a failed query stops. A completed keep-data uninstall is never
-  purged by a repeat (`state/<id>` exists).
+  absence; a failed query stops, and `host.local_podman` drops the login's
+  Podman settings for every child. `state/pending-deletion.txt` is the only
+  proof that a deletion has begun: it blocks other work and `--remove` until
+  the last volume is gone, and without it a repeat never deletes kept data.
+  The stored data choice is compared before a resumed uninstall stops anything.
+- Component IDs that are another ID plus `-` are refused on a host, also
+  against uninstalled components (`runtime.check_names`); volume ownership is
+  decided by that prefix alone.
 - `<product>-admin --remove <component>` is the only way the newest release is
   erased. Targets come from the argument and the RPM database, never from the
   account. `tools/removal_check.py`, run as the account before each erase, can
-  only veto; its exact answer is required, and a timeout, failed query or
-  invalid record keeps the packages. Remaining dependents' packages and
+  only veto; its answer is one of `admin.ANSWERS`, nothing else it wrote is
+  shown, and a timeout, failed query, unreadable path or invalid record keeps
+  the packages. It runs once more after the last erase. Root reads a remaining
+  release's `requires` only from a root-owned regular file. Remaining dependents' packages and
   packages outside the product are checked before the first erase. Automatic
   retirement is unchanged.
 - An uninstalled component returns through the runtime command only in the
