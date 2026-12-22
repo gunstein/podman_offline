@@ -101,15 +101,15 @@ that suppliers still publish changed releases under a new version or build.
 ### Operator contract
 
 Keep [106](#106-one-installation-command-per-role)'s one command per role.
-The following spellings are proposed for the manual and are not available
-on the baseline. Once the new tools are installed, removal needs no
+Use the following proposed options in the manual and tests. They are
+unavailable on the baseline. Once the new tools are installed, removal needs no
 version, build number, release path or delivery medium.
 
 | Step on the server | Example | Expected effect |
 | --- | --- | --- |
-| Runtime account, ordinary uninstall | `myproduct uninstall platform` | Stop and unregister Platform. Retain its data, config and credentials for reinstall. |
-| Runtime account, destructive alternative to the first step | `myproduct uninstall platform --delete-data` | After backup and an explicit choice, use the existing scoped data deletion during uninstall. |
-| Administrator, after runtime uninstall | `sudo myproduct-admin remove platform` | Show the exact packages and scope, then remove only this product's Platform releases, including the newest. |
+| Runtime account, ordinary uninstall | `myproduct --uninstall platform` | Stop and unregister Platform. Retain its data, config and credentials for reinstall. |
+| Runtime account, destructive alternative to the first step | `myproduct --uninstall platform --delete-data` | After backup and an explicit choice, use the existing scoped data deletion during uninstall. |
+| Administrator, after runtime uninstall | `sudo myproduct-admin --remove platform` | Show the exact packages and scope, then remove only this product's Platform releases, including the newest. |
 | Administrator, when reinstalling | `sudo myproduct-admin /mnt` | Install the new delivery normally. Keep tools, runtime account and original HTTPS port. |
 | Runtime account, when reinstalling | `myproduct platform` | Explicitly restore the component using retained or newly supplied inputs. Only a completed install clears the uninstall record. |
 
@@ -144,9 +144,10 @@ Use `d0367cf` (tools `0.3.16`) as the reference. Read the
 - Use the existing argparse and error conventions. Preserve existing
   `<product> <component>` and `<product>-admin <directory>` meanings,
   including a component called `uninstall` or directory called `remove`.
-  Resolve ambiguity before implementation, using explicit options if
-  simpler. Missing operands, malformed IDs, extra arguments and mixed
-  install/remove options must never trigger an unintended operation.
+  Give `--uninstall` and `--remove` one required component argument each.
+  Accept `--delete-data` only with `--uninstall`. Refuse missing operands,
+  malformed IDs, repeated options, extra arguments and mixed install/remove
+  options before any change. Test both original positional names as well.
 
 **Acceptance.** Reproduce the original refusal with real RPMs, upgrade the
 tools independently and reach the removal flow without touching the
@@ -180,10 +181,65 @@ conflicting release. Add parser and old-release regression tests.
   running the general install command. A repeat of a completed uninstall
   must not delete retained data.
 
+**F3. Resume after a reboot.** In `deployment/deploy.py:uninstall`, a stop
+can be recorded as `stopped=True` while both the YAML and the Quadlet still
+exist. The unit is wanted by `default.target` and may run again after a
+reboot. A fresh process on the baseline skips the stop in this state.
+On retry, check the actual unit and pod before deleting files or data.
+Stop a restarted service and verify it is down. Distinguish an already
+removed unit from a failed query. Keep the pending plan on uncertainty.
+Cover the old release too, where upgrading tools cannot change `uninstall`.
+Put any necessary check in the runtime command before delegating to it.
+Keep retries after the YAML and unit are gone working.
+
+**F4. Remove an API from a target environment.** Before uninstall, check
+where Identity's `ApiResources__<n>__ApiSecrets__0__Value` for the API
+comes from. Removing only the API's own entries can leave Identity pointing
+at an unlisted component. Then `catalog.environment_descriptor` rejects
+the next environment run. Have the supplier provide the revised settings
+and, if the reference comes from release defaults, a compatible Identity
+release without that reference. Check the effective mapping after merging
+overrides. Removing an override can expose a default again.
+
+1. Uninstall the API while the installed Identity still registers it.
+2. Remove the API from `components` and its own overrides, and remove the
+   reference under Identity's overrides if present. Have the administrator
+   deliver the revised Identity RPM if needed before the next environment run.
+3. Apply the reduced environment and verify the remaining components. For
+   reinstall, restore the list, settings and required RPMs. Prove that
+   explicit activation restores the API registration. Account for
+   `runtime.environment_releases` refusing a separate Identity install
+   while the file lists an intentionally uninstalled API. Never require
+   the operator to delete the uninstall record to get past that check.
+
 **Acceptance.** Exercise a renamed gateway, a leaf, Identity with clients,
 active and stopped units, both data choices and interruption during owner
 refresh. Verify exact retained resources, absence of removed registrations
 and refusal of conflicting retries. Test with and without an environment.
+
+#### Reinstall with retained data (F1)
+
+After the last RPM and installed marker are gone, `admin.select` and
+`deploy.check_not_downgrade` no longer see a version to compare against.
+An older release could start against a newer database schema.
+
+- Use the existing `state/uninstalled/<id>` delivery via
+  `catalog.uninstalled_delivery` or the equivalent check in tools for an
+  older release. Compare version first, then build, using the existing
+  ordering. Enforce the check as the runtime account before config changes,
+  credential import, image loading or service start. Cover explicit install
+  with and without an environment and document coverage of direct
+  `deploy.sh install` on existing releases.
+- With retained data, refuse a downgrade and name the required delivery.
+  Keep the record and data intact. For a removed `2.0.0` build 3, test
+  refusal of `1.0.0` and `2.0.0` build 2, and acceptance of the same build
+  or newer. Keep the live RPM collision and supplier publication checks.
+- **Open product owner decision.** May an older delivery run after a
+  verified full reset (component data deleted with `--delete-data`
+  and all its release RPMs removed)? The conservative proposal is to
+  retain the same lower bound until decided. The existing record contains
+  no data policy. Never infer reset from an absent directory, an unreadable
+  record or a missing RPM.
 
 ### 107.3 Decide whether package removal is safe
 
@@ -200,6 +256,24 @@ and refusal of conflicting retries. Test with and without an environment.
   account. Never run user-controlled code as root or have root follow
   user-owned paths. Treat runtime reports as untrusted safety checks.
   They can veto removal but cannot grant authority or expand its scope.
+- **F2. Check old releases independently.** On `d0367cf`, status lists
+  uninstall record names without validating their contents. It queries
+  units only for components with installed descriptors. A corrupt record
+  and leftover environment metadata can give the same report as a clean
+  uninstall. Have the new tools perform bounded checks as the account,
+  including when the only release is old. Require the following evidence
+  before the first erase and recheck at the mutation boundary.
+  - For a completed uninstall, validate the removed version and build.
+    Refuse an empty, malformed, linked or unreadable record.
+  - For a staged first delivery, define and test positive evidence of
+    staging on a prepared host. If prior use cannot be ruled out, stop
+    and give a supported recovery procedure.
+  - In both cases check for pending work, installed markers, descriptors,
+    environment records, registrations, Quadlet and rendered YAML, and
+    query the actual unit and pods even when status lists no components.
+    Distinguish retained data from active resources. Refuse contradictory
+    evidence, a timeout or an unavailable manager. Test each refusal
+    against unchanged RPM ownership.
 - Refuse active or still-installed runtime state, unfinished operations,
   residual installed metadata, unresolved dependencies, malformed reports,
   mismatched product/account and unsafe or inconsistent release trees.
@@ -276,8 +350,14 @@ automatic retirement still never erases the newest release.
 4. Repeat with a renamed multi-component product, pending work, dependency
    refusals, a leaf-only removal and same-version redelivery. Check that
    retained data survives reinstall, reset removes only its intended data,
-   and another component stays healthy. Run the fixed matrix and record
-   product, harness, real lab, AI walkthrough and human trial evidence
+   and another component stays healthy. Exercise F1 and F2 on the old release.
+   For F3 interrupt after saving the stop and before removing the YAML,
+   reboot, check for a restarted unit, then retry in a new login. Verify
+   the unit and pod are gone before RPM removal. For F4 cover an override
+   and a release default separately. Run the reduced environment twice,
+   verify the API registration is gone and check a sibling still works.
+5. Run the fixed matrix and record product, harness, real lab, AI
+   walkthrough and human trial evidence
    separately. Keep only the latest real results in `acceptance/RESULTS.md`.
    Record gaps honestly. No prior lab run verifies this feature.
 
