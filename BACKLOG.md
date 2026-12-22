@@ -120,7 +120,9 @@ Explain that uninstall interrupts service and what a gateway outage means.
 Tell operators to choose the data policy **before** uninstall, back up
 private state and databases first, and use an isolated test host for reset.
 The two runtime rows are alternatives. An admin package erase cannot change
-a completed keep-data uninstall into a data purge.
+a completed keep-data uninstall into a data purge. To install an older
+version or build, choose `--delete-data` at uninstall and complete the
+reset described in F1. Never delete data automatically on downgrade.
 
 ### 107.1 Trace existing hosts and make the new command reachable
 
@@ -217,7 +219,7 @@ active and stopped units, both data choices and interruption during owner
 refresh. Verify exact retained resources, absence of removed registrations
 and refusal of conflicting retries. Test with and without an environment.
 
-#### Reinstall with retained data (F1)
+#### Reinstall after retention or reset (F1)
 
 After the last RPM and installed marker are gone, `admin.select` and
 `deploy.check_not_downgrade` no longer see a version to compare against.
@@ -234,12 +236,29 @@ An older release could start against a newer database schema.
   Keep the record and data intact. For a removed `2.0.0` build 3, test
   refusal of `1.0.0` and `2.0.0` build 2, and acceptance of the same build
   or newer. Keep the live RPM collision and supplier publication checks.
-- **Open product owner decision.** May an older delivery run after a
-  verified full reset (component data deleted with `--delete-data`
-  and all its release RPMs removed)? The conservative proposal is to
-  retain the same lower bound until decided. The existing record contains
-  no data policy. Never infer reset from an absent directory, an unreadable
-  record or a missing RPM.
+
+**Decision (product owner, 2026-12-22).** Allow an older version or build
+after an explicit, completed `--delete-data` uninstall has removed all
+relevant component-managed data, including database volumes, and the
+administrator has removed all of that component's release RPMs. The
+operator can then deliver the older release and explicitly activate it.
+The same or a newer delivery remains allowed with either data choice.
+External databases are outside `--delete-data`. The manual must tell the
+operator to arrange their backup and reset separately before downgrading.
+
+- Preserve evidence of completed deletion across processes, RPM removal
+  and redelivery. The existing two-line uninstall record identifies the
+  delivery only. Explain how new tools establish completion even when an
+  old release performs the uninstall. A request, a pending plan, a missing
+  directory or an absent RPM cannot establish a reset. Without evidence
+  of completion, keep the downgrade refusal. Reject corrupt records.
+- Scope the exception to this component and this reset. A completed
+  reinstall clears it. Keep normal RPM selection and collision checks.
+- Repeat the build 3 tests above after a verified reset. Permit both
+  older deliveries, including in a fresh login. Interrupt deletion, retry
+  with the original flag and verify that no downgrade is allowed while
+  work remains. After reinstall, uninstall with data retained and prove
+  that the previous reset cannot authorize a further downgrade.
 
 ### 107.3 Decide whether package removal is safe
 
@@ -351,6 +370,8 @@ automatic retirement still never erases the newest release.
    refusals, a leaf-only removal and same-version redelivery. Check that
    retained data survives reinstall, reset removes only its intended data,
    and another component stays healthy. Exercise F1 and F2 on the old release.
+   Use a database component to prove an older delivery is refused with
+   retained data and runs with a fresh database after the explicit reset.
    For F3 interrupt after saving the stop and before removing the YAML,
    reboot, check for a restarted unit, then retry in a new login. Verify
    the unit and pod are gone before RPM removal. For F4 cover an override
