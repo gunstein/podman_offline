@@ -342,7 +342,11 @@ def check_admin_first(output, values, versions):
 
 
 def check_admin_repeat(output, values, versions):
-    """An unchanged admin repeat installs and removes nothing and asks nothing."""
+    """An unchanged admin repeat installs and removes nothing and asks nothing.
+
+    versions: {component: version} of the release RPMs on the medium; the
+    command reports only those, not every installed release.
+    """
     printed = lines(output)
     require(not any(line.startswith(("[OK] installed", "[OK] removed")) for line in printed),
             "a repeat installed or removed a package")  # fmt: skip
@@ -901,6 +905,7 @@ def execute(run, strict=False):
     )
     run.step("08-help-rpm", lambda: run.guest("DEV", "release-rpm", new, bundle="help"))
     image("08-image-help-upgrade", "help-upgrade", tools)
+    on_upgrade = {"help": new}  # the release on that medium; platform stays installed
     run.step("08-transfer-upgrade", lambda: run.transfer_image("help-upgrade"))
     insert("09-insert-upgrade", "help-upgrade")
     # One command: the tools upgrade first, the new tools continue to PASS.
@@ -928,7 +933,7 @@ def execute(run, strict=False):
         lambda: run.guest("PROD", "rpm-retire-check", new, old_version=old),
     )
     admin("09-manual-admin-retire-repeat",
-          lambda out: check_admin_repeat(out, values, upgraded))  # fmt: skip
+          lambda out: check_admin_repeat(out, values, on_upgrade))  # fmt: skip
 
     # The environment file (step 6), the environment form of step
     # 7, an uninstall (step 9), the documented stop and the reinstall.
@@ -975,7 +980,7 @@ def execute(run, strict=False):
     admin("10-manual-tools-reinstall", lambda out: require("Complete!" in out, "no reinstall"),
           answers=[("Is this ok", "y")], step="tools-reinstall")  # fmt: skip
     admin("10-manual-admin-repaired",
-          lambda out: check_admin_repeat(out, values, upgraded))  # fmt: skip
+          lambda out: check_admin_repeat(out, values, on_upgrade))  # fmt: skip
     run.step("10-tools-intact", lambda: run.guest("PROD", "rpm-tools-intact"))
     admin(
         "10-manual-help-journal",

@@ -672,6 +672,25 @@ class ScenarioTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, cause):
                 actions["04-image-first"]()
 
+    def test_repeats_from_the_upgrade_medium_expect_only_its_release(self):
+        # The lab output of rpm-manual-b641cf4: the medium holds help and the
+        # tools; platform stays installed and is not reported.
+        old = manual_run.demo_version("help").split(".")
+        new = ".".join(old[:2] + [str(int(old[2]) + 1)])
+        repeat = (
+            "[OK] preflight\n[OK] myproduct-tools 0.3.14 is installed\n"
+            f"[OK] myproduct-help-{new}-1 {new} build 1 is installed\n"
+            f"[OK] myproduct-ops can run myproduct-help-{new}-1\n"
+            "PASS: myproduct-admin completed\n"
+        )
+        _, actions, _ = self.scenario(strict=False)
+        for step in ("09-manual-admin-retire-repeat", "10-manual-admin-repaired"):
+            with (
+                self.subTest(step=step),
+                mock.patch.object(manual_run, "run_step", return_value=repeat),
+            ):
+                actions[step]()
+
     def test_p1_delivers_the_credentials_with_the_rpms(self):
         names, _, _ = self.scenario(strict=False)
         self.assertNotIn("07-manual-runtime-no-credentials", names)
