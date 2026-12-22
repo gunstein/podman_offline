@@ -2,10 +2,11 @@
 
 The RPMs are unsigned. The <product>-tools RPM (rpms.py) installs this file as
 /usr/libexec/<product>-tools/admin.py beside bundle.yaml (the product name),
-scripts/prepare-host.sh and the two deployment modules it imports; the
+scripts/prepare-host.sh, removal_check.py and the two deployment modules it imports; the
 command is /usr/sbin/<product>-admin.
 
     sudo <product>-admin <directory> [--user <account>] [--port <port>]
+    sudo <product>-admin --remove <component>
 
 The directory is opened once and everything in it is read through that
 descriptor, so a renamed or replaced path cannot mix two deliveries within
@@ -46,6 +47,12 @@ into the account's directories. A directory with credentials and no package
 of this product only hands them over, on a prepared host for installed components: nothing
 is installed, removed or prepared again. A directory with neither is
 refused.
+
+--remove <component>: erase every release package of one component, the newest
+included, after the runtime account has uninstalled it. It needs no delivery
+and keeps the tools, the prepared host and the component's kept data. Only the
+administrator's argument and the RPM database decide what is erased; the
+account's checks (removal_check.py) can only stop it.
 """
 
 import base64
@@ -99,6 +106,7 @@ DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
 REPORT_LIMIT = 64 * 1024  # bytes read from a command run as the runtime account
 STATUS_WAIT = 120  # seconds for deploy.sh status --json as the runtime account
+CHECK_WAIT = 120  # seconds for removal_check.py as the runtime account
 CREDENTIAL_LIMIT = 1024 * 1024  # bytes per credential file
 PRIVILEGED_GROUPS = {"root", "wheel", "adm", "systemd-journal"}
 
@@ -784,7 +792,7 @@ def keep_reason(package, versions, pending):
     return None
 
 
-def remove(product, package):
+def remove(product, package, again):
     """Remove one release package: authorize exactly it, dnf, then check the result.
 
     The authorization is the package's name-version-release with this
@@ -795,7 +803,7 @@ def remove(product, package):
     plain erase could use. After an interruption the package is either gone
     or still installed; a repeat checks it again and removes it, also with
     files already missing, and a tree left without its package stops every
-    later run (retire).
+    later run (check_trees). again is the command to repeat in messages.
     """
     others = {p.name for p in installed(product)} - {package.name}
     identity = run(
@@ -818,13 +826,12 @@ def remove(product, package):
         raise ToolError(
             f"dnf remove {package.name} failed (exit {result.returncode})"
             + (f": {detail}" if detail else "")
-            + f"; run sudo {product}-admin again"
+            + f"; run {again} again"
         )
     left = {p.name for p in installed(product)}
     if package.name in left:
         raise ToolError(
-            f"{package.name} is still installed after dnf remove; run sudo "
-            f"{product}-admin again"
+            f"{package.name} is still installed after dnf remove; run {again} again"
         )
     if left != others:
         raise ToolError(
@@ -839,11 +846,11 @@ def remove(product, package):
         )
 
 
-def retire(product, account):
-    """Step 9: remove the releases the runtime account no longer needs."""
-    packages = installed(product)
-    # A tree without its package (files left by a removal, or a removal
-    # interrupted before its check) stops every run until someone inspects it.
+def check_trees(product, packages):
+    """Stop at a release tree without its package until someone inspects it.
+
+    Files left by a removal, or by one interrupted before its check.
+    """
     owned = {package.name for package in packages if package.component}
     releases = host.LIB / product / "releases"
     for tree in sorted(releases.iterdir()) if releases.is_dir() else ():
@@ -852,6 +859,12 @@ def retire(product, account):
                 f"{tree} has no installed release package: no package owns its files. "
                 "Ask the supplier before deleting anything"
             )
+
+
+def retire(product, account):
+    """Step 9: remove the releases the runtime account no longer needs."""
+    packages = installed(product)
+    check_trees(product, packages)
     newest = newest_releases(packages)
     older = sorted(
         (p for p in packages if p.component and p != newest[p.component]),
@@ -876,10 +889,132 @@ def retire(product, account):
         if reason:
             log.info(f"[OK] {package.name} kept: {reason}")
         else:
-            remove(product, package)
+            remove(product, package, f"sudo {product}-admin")
             log.info(
                 f"[OK] removed {package.name}, which {account.pw_name} no longer uses"
             )
+
+
+# Requested removal -------------------------------------------------------
+
+
+def check_uninstalled(product, account, component):
+    """Stop unless the account's own checks say component is uninstalled.
+
+    removal_check.py runs as the account in its systemd user manager, as its
+    services do: that gives Podman the product's storage, and the user
+    namespace it needs even when none of the account's containers run.
+    as_account's --no-new-privs could deny it that. The answer is the
+    account's word: it can stop the removal, never choose what is removed.
+    """
+    command = as_account(account) + [
+        "env",
+        "-i",
+        "PATH=/usr/bin:/bin",
+        "LANG=C.UTF-8",
+        f"XDG_RUNTIME_DIR=/run/user/{account.pw_uid}",
+        "systemd-run",
+        "--user",
+        "--quiet",
+        "--pipe",
+        "--wait",
+        "--collect",
+        f"--property=RuntimeMaxSec={CHECK_WAIT}",
+        "/usr/bin/python3",
+        "-E",
+        "-s",
+        "-B",
+        str(host.TOOLS / "removal_check.py"),
+        component,
+    ]
+    result = run_bounded(command, CHECK_WAIT)
+    if result.returncode == 0 and result.stdout == "uninstalled\n":
+        return
+    # One bounded line without control characters, since the account wrote it.
+    detail = "".join(c for c in last_line(result) if c.isprintable())[:1000]
+    if not detail:
+        detail = (
+            f"the state of {component} could not be checked as {account.pw_name}; check "
+            f"that its user manager runs (systemctl status user@{account.pw_uid}), then "
+            "run the same command again"
+        )
+    raise ToolError(
+        f"The remaining {component} packages are kept: "
+        + detail.replace("ERROR: ", "", 1)
+    )
+
+
+def check_not_required(product, component, packages):
+    """No remaining release package may need component.
+
+    The runtime command orders all installed releases, also of uninstalled
+    components, and stops when a dependency's package is missing.
+    """
+    needing = []
+    for name, package in sorted(newest_releases(packages).items()):
+        path = host.release_path(product, package) / "bundle.yaml"
+        if (
+            name != component
+            and component in yaml.safe_load(path.read_text())["requires"]
+        ):
+            needing.append(name)
+    if needing:
+        raise ToolError(
+            f"{component} is required by {', '.join(needing)}, whose packages are still "
+            "installed. Nothing was removed. Uninstall and remove those components "
+            f"first, then run sudo {product}-admin --remove {component} again"
+        )
+
+
+def remove_component(product, component):
+    """--remove: erase every release package of an uninstalled component.
+
+    Everything is checked before the first erase; the account's state is
+    checked again right before each one, since there is no lock against the
+    runtime account's own commands. Oldest first, so an interruption leaves
+    the newest release, which can uninstall the component. A repeat reads
+    the RPM database again and continues.
+    """
+    again = f"sudo {product}-admin --remove {component}"
+    if not host.ID.fullmatch(component):
+        raise ToolError(f"--remove {component!r} is not a component name")
+    packages = installed(product)
+    check_trees(product, packages)
+    targets = sorted((p for p in packages if p.component == component), key=package_key)
+    if not targets:
+        others = sorted(newest_releases(packages))
+        log.info(
+            f"[OK] no {product} release package of {component} is installed; nothing "
+            f"was removed. Installed: {', '.join(others) or 'none'}"
+        )
+        return
+    account = prepared_account(product)
+    if account is None or account.pw_uid == 0:
+        raise ToolError(
+            f"This host is not prepared for {product}; run sudo {product}-admin "
+            "<delivery directory> first. Nothing was removed"
+        )
+    check_not_required(product, component, packages)
+    names = [package.name for package in targets]
+    # All at once: a package outside the product that needs one of them would
+    # be removed with it by dnf.
+    test = run(["rpm", "-e", "--test"] + names, check=False)
+    if test.returncode != 0:
+        raise ToolError(
+            f"Nothing was removed: rpm refuses to erase {', '.join(names)} "
+            f"({last_line(test)})"
+        )
+    log.info(f"[OK] to remove, all of {component} and nothing else: {', '.join(names)}")
+    for package in targets:
+        check_uninstalled(product, account, component)
+        remove(product, package, again)
+        log.info(f"[OK] removed {package.name}")
+    log.info(
+        f"[OK] {component} has no release package left; the tools, the prepared host "
+        f"and data kept by {account.pw_name} are unchanged. To install it again: sudo "
+        f"{product}-admin <delivery directory>, then {product} {component} as "
+        f"{account.pw_name}"
+    )
 
 
 def open_delivery(directory):
@@ -1154,16 +1289,26 @@ def parser(product):
     command = f"sudo {product}-admin"
     result = arguments.Parser(
         prog=command,
-        usage=f"{command} <directory> [--user <account>] [--port <port>] [--verbose]",
+        usage=f"{command} <directory> [--user <account>] [--port <port>] [--verbose]\n"
+        f"       {command} --remove <component> [--verbose]",
         description=(
             f"Install the {product} RPMs in a delivery directory, prepare this "
             "host and copy delivered credentials for the runtime account. "
-            "Repeat the same command after a stop."
+            "With --remove, erase every release package of one component the "
+            "runtime user has uninstalled. Repeat the same command after a stop."
         ),
         allow_abbrev=False,
     )
     result.add_argument(
-        "directory", metavar="<directory>", help="a mounted medium or a copied delivery"
+        "directory",
+        nargs="?",
+        metavar="<directory>",
+        help="a mounted medium or a copied delivery",
+    )
+    result.add_argument(
+        "--remove",
+        metavar="<component>",
+        help="erase all release packages of this uninstalled component",
     )
     result.add_argument(
         "--user",
@@ -1182,23 +1327,36 @@ def parser(product):
     return result
 
 
+def parse(product, command_line):
+    command = parser(product)
+    args = arguments.parse(command, command_line, flags=("--remove",))
+    if args.remove is None:
+        if args.directory is None:
+            command.error("the following arguments are required: <directory>")
+    elif any(value is not None for value in (args.directory, args.user, args.port)):
+        command.error("--remove takes one component and no delivery options")
+    return args
+
+
 def main(command_line=None):
     product = product_name()
-    command = parser(product)
     try:
-        args = arguments.parse(
-            command, sys.argv[1:] if command_line is None else command_line
-        )
+        args = parse(product, sys.argv[1:] if command_line is None else command_line)
     except arguments.UsageError as error:
         return error.code
     output.configure(verbose=args.verbose, product=product)
     if os.geteuid() != 0:
         log.error(f"ERROR: Run it as administrator: sudo {product}-admin")
         return 1
-    action = f"{product}-admin {args.directory}"
+    action = f"{product}-admin " + (
+        args.directory if args.remove is None else f"--remove {args.remove}"
+    )
     output.audit(action + ": started")
     try:
-        install(product, args)
+        if args.remove is None:
+            install(product, args)
+        else:
+            remove_component(product, args.remove)
     except (ToolError, OSError, yaml.YAMLError) as error:
         log.error(f"ERROR: {error}")
         output.audit(action + ": failed")

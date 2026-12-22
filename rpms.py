@@ -151,6 +151,7 @@ TOOLS_FILES = {
     "admin.py": "tools/admin.py",
     "host.py": "tools/host.py",
     "runtime.py": "tools/runtime.py",
+    "removal_check.py": "tools/removal_check.py",
     "scripts/prepare-host.sh": "scripts/prepare-host.sh",
     "deployment/__init__.py": "deployment/__init__.py",
     "deployment/arguments.py": "deployment/arguments.py",

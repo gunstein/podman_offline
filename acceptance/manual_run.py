@@ -61,6 +61,7 @@ STEPS = {
     "runtime": "runtime",
     "runtime-environment": "runtime",
     "uninstall": "runtime",
+    "remove": "admin",
     "tools-version": "admin",
     "tools-reinstall": "admin",
     "help-journal": "admin",
@@ -477,6 +478,15 @@ def check_admin_retire(output, values, old):
     )
 
 
+def check_admin_remove(output, values, version):
+    """--remove help: exactly its one release, then the end of the command."""
+    printed = lines(output)
+    removed = [line for line in printed if line.startswith("[OK] removed ")]
+    require(removed == [f"[OK] removed {release(values, 'help', version)}"],
+            "not exactly help was removed: " + "; ".join(removed))  # fmt: skip
+    require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
+
+
 def check_tools_version(output, values, version):
     """rpm -q names exactly one tools package, the delivered version (the repair row)."""
     require(
@@ -719,9 +729,9 @@ def execute(run, strict=False):
     port_answer = "" if values["port"] == "8443" else values["port"]
     origin = f"https://{values['host']}:{values['port']}"
 
-    def admin(name, check=None, answers=(), expect=0, step="admin"):
+    def admin(name, check=None, answers=(), expect=0, step="admin", fill=None):
         def action():
-            output = run_step(run, step, values, answers, expect=expect)
+            output = run_step(run, step, values, answers, expect=expect, fill=fill)
             if check:
                 check(output)
 
@@ -969,7 +979,8 @@ def execute(run, strict=False):
           lambda out: check_admin_repeat(out, values, on_upgrade))  # fmt: skip
 
     # The environment file (step 6), the environment form of step
-    # 7, an uninstall (step 9), the documented stop and the reinstall.
+    # 7, an uninstall (step 9), the documented stop, the removal of the
+    # package, its delivery again and the reinstall.
     def environment_scp():
         """The supplier's file in the laptop folder, then the manual's scp line."""
         environment = run.private / "environment"
@@ -997,6 +1008,10 @@ def execute(run, strict=False):
     runtime("09-manual-runtime-environment-uninstalled",
             lambda out: require(stopped in out, "the uninstalled help was not refused"),
             expect=1, step="runtime-environment")  # fmt: skip
+    admin("09-manual-remove", lambda out: check_admin_remove(out, values, new),
+          step="remove", fill={"<component>": "help"})  # fmt: skip
+    run.step("09-removed", lambda: run.guest("PROD", "rpm-remove-check", new))
+    admin("09-manual-admin-redeliver", lambda out: check_admin_first(out, values, on_upgrade))
     runtime("09-manual-runtime-environment-help",
             lambda out: check_runtime(out, values, {"help": new}, upgraded),
             step="runtime-environment", component="help")  # fmt: skip

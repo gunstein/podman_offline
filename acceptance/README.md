@@ -218,7 +218,8 @@ carry (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
 of the manual: the environment file sent with `scp`, `myproduct --environment
 prod1` (every listed release checks the file), the uninstall of help with
-`myproduct --uninstall help`, the documented stop for the uninstalled but listed help, and its
+`myproduct --uninstall help`, the documented stop for the uninstalled but listed help, the
+removal of its package (`09-manual-remove`, `09-removed`), its delivery again and its
 reinstall with `myproduct --environment prod1 help`.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.

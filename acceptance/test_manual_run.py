@@ -375,6 +375,18 @@ class OutputCheckTests(unittest.TestCase):
             "was not removed",
             self.fails(manual_run.check_admin_retire, "", VALUES, "0.4.13"),
         )
+        removed = "[OK] removed myproduct-help-0.4.14-1\n"
+        done = "PASS: myproduct-admin completed\n"
+        manual_run.check_admin_remove(removed + done, VALUES, "0.4.14")
+        for output, cause in (
+            (done, "not exactly help was removed"),
+            ("[OK] removed myproduct-platform-0.4.14-1\n" + removed + done,
+             "not exactly help was removed"),
+            (removed, "no PASS line"),
+        ):  # fmt: skip
+            with self.subTest(output=output):
+                self.assertIn(cause, self.fails(
+                    manual_run.check_admin_remove, output, VALUES, "0.4.14"))  # fmt: skip
         manual_run.check_tools_version(
             "myproduct-tools-0.3.1-1.noarch\n", VALUES, "0.3.1"
         )
@@ -610,6 +622,7 @@ class ScenarioTests(unittest.TestCase):
             "08-manual-runtime-platform", "09-manual-admin-upgrade",
             "09-manual-runtime-interrupted",
             "09-manual-runtime-resumed", "09-manual-admin-retire",
+            "09-manual-uninstall", "09-manual-remove", "09-manual-admin-redeliver",
             "10-manual-tools-version", "10-manual-tools-reinstall", "10-manual-help-journal",
             "10-manual-umount",
         ):  # fmt: skip
@@ -650,7 +663,7 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-credentials-check", "rpm-runtime-check", "rpm-no-restart",
                      "rpm-reinstall-check", "rpm-before-upgrade", "rpm-interrupted-check",
                      "rpm-upgrade-check",
-                     "rpm-retire-check",
+                     "rpm-retire-check", "rpm-remove-check",
                      "rpm-tools-damage", "rpm-tools-intact", "rpm-release-protection", "admin-baseline",
                      "rpm-strict-umask", "rpm-umask-check", "rpm-etc-root-only",
                      "admin-erase-guard", "admin-medium", "rpms", "release-rpm",
@@ -922,6 +935,23 @@ class HostCheckTests(unittest.TestCase):
             ('touch "$erase_authorization"', "the erase authorization is left"),
             ('touch "$root/guard-open"', "sudo -n rpm -e myproduct-help-0.4.14-1 succeeded"),
             ('echo myproduct-platform-0.4.14-1 > "$root/damaged"', "a remaining package is damaged"),
+        ], after)  # fmt: skip
+
+    def test_remove_check(self):
+        after = ["myproduct-platform-0.4.14-1", "myproduct-tools"]
+        kept = 'mkdir -p "$install_root/state/help"; touch "$install_root/state/help/config.yaml"; '
+        result = self.run_action("rpm-remove-check", after, kept)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect("rpm-remove-check", [
+            (kept + setup, cause) for setup, cause in (
+                ('echo myproduct-help-0.4.14-1 >> "$root/db"', "is still installed"),
+                ('mkdir -p "$release_root/myproduct-help-0.4.14-1"', "is left"),
+                ('touch "$erase_authorization"', "the erase authorization is left"),
+                ('echo myproduct-tools > "$root/db"', "platform was removed too"),
+                ('echo myproduct-tools > "$root/damaged"', "a remaining package is damaged"),
+                (': > "$root/invocations-now"', "platform does not run"),
+                ('rm "$install_root/state/help/config.yaml"', "kept configuration is gone"),
+            )
         ], after)  # fmt: skip
 
     def test_restart_checks_read_every_line(self):

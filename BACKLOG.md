@@ -65,12 +65,18 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 107. Remove a component and all its release RPMs
 
-**Part 1 of 3 implemented; parts 2 and 3 planned, high priority. Requested by
+**Parts 1 and 2 of 3 implemented; part 3 planned, high priority. Requested by
 the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
 --uninstall <component> [--delete-data]`, F3, the leftover volumes and the
 tools-only upgrade beside a conflicting release. It has product tests only; the
 lab run (`--rpm-manual` on P1 and P2, a reboot during an uninstall, and an
-uninstall with an older release) is pending.
+uninstall with an older release) is pending. Part 2 (tools `0.3.18`):
+`myproduct-admin --remove <component>` and the refusal of an older release than
+the uninstalled one. Also product and harness tests only. The first thing to
+verify in the lab is that `removal_check.py` can query systemd and Podman
+through `systemd-run --user`, also with no container left and after a reboot.
+Until part 3, a component that was reset with `--delete-data` is also refused
+in an older version.
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.
 Keep the tools installed and the host prepared for the next delivery.
@@ -114,7 +120,7 @@ first two resolve the RPM collision.
 
 1. Uninstall through `myproduct`, with F3 and the volume finding (107.1, 107.2).
    Implemented, not lab-verified.
-2. `--remove` (107.3, 107.4).
+2. `--remove` (107.3, 107.4). Implemented, not lab-verified.
 3. Downgrade after a reset (F1) and API removal from an environment (F4).
    Until this part is delivered, the runtime command refuses every downgrade
    below the uninstall record, so part 2 cannot open that gap.
@@ -132,8 +138,7 @@ Each part includes its share of 107.5.
 ### Operator contract
 
 Keep [106](#106-one-installation-command-per-role)'s one command per role.
-Use the following options in the manual and tests. `--remove` is not
-implemented yet. Once the new tools are installed, removal needs no
+Use the following options in the manual and tests. Once the new tools are installed, removal needs no
 version, build number, release path or delivery medium.
 
 | Step on the server | Example | Expected effect |
@@ -351,7 +356,9 @@ operator to arrange their backup and reset separately before downgrading.
   which may stop rootless Podman when the account has no Podman process
   running, as after the last uninstall. Test both with zero components, after
   a reboot and under both fapolicyd profiles. Record what works, and never
-  read a failed query as absence.
+  read a failed query as absence. The implementation therefore starts the check
+  with `systemd-run --user`, so it runs in the account's user manager and not
+  as a child of `--no-new-privs`.
 - **One source for the decision.** The checks in F2 are needed for old releases
   anyway, so `--remove` uses only them and not the release's status report.
   `runtime_report` discards the uninstall list and pending owners, and needs

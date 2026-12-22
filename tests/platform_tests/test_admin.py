@@ -13,6 +13,7 @@ import contextlib
 import copy
 import errno
 import grp
+import io
 import json
 import os
 import pwd
@@ -35,6 +36,8 @@ from helpers.product_fixture import WORKER, ProductFixture
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import admin  # pyright: ignore[reportMissingImports] - tools/ is added above
 import host  # pyright: ignore[reportMissingImports] - tools/ is added above
+import removal_check  # pyright: ignore[reportMissingImports] - tools/ is added above
+import runtime  # pyright: ignore[reportMissingImports] - tools/ is added above
 
 from helpers.version_fixture import write_version
 
@@ -88,6 +91,10 @@ class FakeHost:
         self.status_runs = []
         # stderr of one failing dnf remove
         self.remove_failure = None  # type: str | None
+        # removal_check.py's answer instead of its real checks: (exit, stdout, stderr)
+        self.check_answer = None  # type: tuple | None
+        self.check_runs = []
+        self.needed = ""  # what rpm -e --test says about packages needing these
 
     def install(self, path):
         name = real(["rpm", "-qp", "--queryformat", "%{NAME}", str(path)]).stdout
@@ -119,6 +126,8 @@ class FakeHost:
             return real(["rpm", "-qp", *args[2:4], str(self.installed[args[4]])])
         if args[:2] == ["rpm", "-V"]:
             return done(status=1 if args[2] in self.damaged else 0)
+        if args[:3] == ["rpm", "-e", "--test"]:
+            return done(status=1 if self.needed else 0, stderr=self.needed)
         if args == ["rpm", "-q", "rpm-plugin-fapolicyd"]:
             return done("rpm-plugin-fapolicyd-1.3.3-1.el9.x86_64\n")
         if args[: len(admin.DNF)] == admin.DNF:
@@ -147,6 +156,17 @@ class FakeHost:
             return done(status=self.prepare_status)
         if args[0] == "setpriv":
             rest = args[args.index("--") + 1 :]
+            if "systemd-run" in rest:
+                self.check_runs.append(args)
+                if self.check_answer:
+                    status, out, err = self.check_answer
+                    return done(out, status, err)
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(
+                    err
+                ), mock.patch.object(sys, "argv", rest[-2:]):
+                    status = removal_check.main()
+                return done(out.getvalue(), status, err.getvalue())
             if rest[-2:] == ["status", "--json"]:
                 self.status_runs.append(args)
                 if self.status is None:
@@ -1155,7 +1175,7 @@ class AdminRetirementTests(AdminFixture):
         (package,) = [p for p in admin.installed("cedar") if p.version == "1.2.3"]
         with mock.patch.object(host, "ROOT_UID", host.ROOT_UID + 1):
             with self.assertRaises(admin.ToolError) as error:
-                admin.remove("cedar", package)
+                admin.remove("cedar", package, "sudo cedar-admin")
         self.assertEqual(
             str(error.exception),
             f"{directory} must be a directory owned by root; inspect it, "
@@ -1266,6 +1286,235 @@ class AdminRetirementTests(AdminFixture):
         self.assertEqual(refused.returncode, 1)
         self.assertIn("removing cedar-worker-1.2.3-1 is refused", refused.stderr)
         self.assertIn("cedar-worker-1.2.3-1", self.installed())
+
+
+class AdminRemovalTests(AdminFixture):
+    """--remove worker: 1.2.3 and 1.3.0 are installed; the account's checks are real."""
+
+    def setUp(self):
+        super().setUp()
+        self.first_install()
+        write_version(self.source / "components/worker", "1.3.0")
+        newer, _ = self.build_rpms()
+        self.host.install(newer)
+        self.host.transactions.clear()
+        self.state = self.host.lib / "cedar/state"
+        self.uninstalled = self.write_state("uninstalled/worker", "1.3.0\n1\n")
+        self.write_state("worker/config.yaml", "KEPT: 1\n")
+        self.unit = "LoadState=not-found\nActiveState=inactive\n"
+        self.pods = ""
+        self.stack.enter_context(
+            mock.patch.object(runtime, "service_run", side_effect=self.service)
+        )
+
+    def service(self, product, *command):
+        answer = self.unit if command[0] == "systemctl" else self.pods
+        if answer is None:
+            raise host.ToolError(command[0] + " failed (exit 125)")
+        return subprocess.CompletedProcess(command, 0, answer, "")
+
+    def write_state(self, relative, text):
+        path = self.state / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def remove(self, component="worker"):
+        return self.admin("--remove", component)
+
+    def assert_kept(self, message, code=1):
+        before = dict(self.host.installed)
+        self.host.transactions.clear()
+        self.assertEqual(self.remove(), code)
+        self.assertIn(message, self.stderr.getvalue())
+        self.assertEqual(self.host.installed, before)
+        self.assertEqual(self.host.transactions, [])
+        self.assertNotIn("PASS", self.stdout.getvalue())
+
+    def test_every_release_is_erased_oldest_first_and_a_repeat_is_harmless(self):
+        conf = (self.root / "etc/cedar/host.conf").read_text()
+        with mock.patch.object(admin.output, "audit") as audit:
+            self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        self.assertEqual(
+            self.host.transactions,
+            [
+                ("remove", ["cedar-worker-1.2.3-1"]),
+                ("remove", ["cedar-worker-1.3.0-1"]),
+            ],
+        )
+        self.assertEqual(list(self.host.installed), ["cedar-tools"])
+        self.assertEqual(
+            audit.call_args_list[-1],
+            mock.call("cedar-admin --remove worker: completed"),
+        )
+        self.assertFalse((self.host.run / "cedar/erase-authorization").exists())
+        # The account's state, the kept data and the prepared host are untouched.
+        self.assertTrue(self.uninstalled.is_file())
+        self.assertTrue((self.state / "worker/config.yaml").is_file())
+        self.assertEqual((self.root / "etc/cedar/host.conf").read_text(), conf)
+        # As the unprivileged account, in its own user manager, before each erase.
+        self.assertEqual(len(self.host.check_runs), 2)
+        command = self.host.check_runs[0]
+        self.assertEqual(command[:3], ["setpriv", "--reuid=1000", "--regid=1000"])
+        self.assertIn("XDG_RUNTIME_DIR=/run/user/1000", command)
+        self.assertEqual(command[-2:], [str(host.TOOLS / "removal_check.py"), "worker"])
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        self.assertIn(
+            "no cedar release package of worker is installed; nothing was removed. "
+            "Installed: none",
+            self.stdout.getvalue(),
+        )
+
+    def test_the_same_build_with_other_content_is_installed_after_removal(self):
+        notes = self.source / "components/worker/files/notes.txt"
+        notes.write_text("changed\n")
+        shutil.rmtree(str(self.source / "dist"))
+        other, _ = self.build_rpms()
+        (self.delivery / self.release_rpm.name).unlink()
+        shutil.copyfile(str(other), str(self.delivery / other.name))
+        self.assertEqual(self.admin(self.delivery), 1)
+        self.assertIn("is installed with other content", self.stderr.getvalue())
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.assertEqual(
+            self.host.installed["cedar-worker-1.3.0-1"].read_bytes(), other.read_bytes()
+        )
+
+    def test_a_component_that_is_not_uninstalled_keeps_its_packages(self):
+        self.uninstalled.unlink()
+        self.assert_kept("The runtime user first runs cedar --uninstall worker")
+
+    def test_an_invalid_uninstall_record_keeps_the_packages(self):
+        for text in ("", "1.3.0\n", "1.3.0\n0\n", "x\n1\n", "1.3.0\n1\n\n"):
+            with self.subTest(text=text):
+                self.uninstalled.write_text(text)
+                self.assert_kept("Invalid uninstall record")
+        self.uninstalled.unlink()
+        self.uninstalled.symlink_to(self.state / "worker/config.yaml")
+        self.assert_kept("Invalid uninstall record")
+
+    def test_anything_left_of_the_installation_keeps_the_packages(self):
+        for relative in (
+            "state/pending-operation.json",
+            "state/installed/worker",
+            "state/metadata/worker.json",
+            "state/environment/worker.json",
+            "state/routes/worker.conf",
+            "state/clients/worker",
+            "state/apis/worker",
+            "config/containers/systemd/cedar-worker.yaml",
+            "config/containers/systemd/cedar-worker.kube",
+        ):
+            with self.subTest(relative=relative):
+                path = self.write_state("../" + relative, "left\n")
+                self.assert_kept(relative.split("/")[-1])
+                path.unlink()
+                path.symlink_to("nowhere")
+                self.assert_kept(relative.split("/")[-1])
+                path.unlink()
+
+    def test_a_service_that_exists_or_cannot_be_queried_keeps_the_packages(self):
+        gone = self.unit
+        for unit, pods in (
+            ("LoadState=not-found\nActiveState=active\n", ""),
+            ("LoadState=loaded\nActiveState=inactive\n", ""),
+            ("", ""),
+            (None, ""),
+            (gone, "worker-pod\n"),
+            (gone, None),
+        ):
+            with self.subTest(unit=unit, pods=pods):
+                self.unit, self.pods = unit, pods
+                self.assert_kept("The remaining worker packages are kept: ")
+        # Another component's pod is no reason.
+        self.unit, self.pods = gone, "workers-pod\nweb-pod\n"
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+
+    def test_an_account_answer_can_only_stop_the_removal(self):
+        for answer in (
+            (None, "uninstalled\n", ""),  # the time limit or too much output
+            (0, "", ""),
+            (0, "uninstalled\ncedar-tools\n", ""),
+            (0, "yes\n", ""),
+            (1, "uninstalled\n", "ERROR: stop\x1b[2Jnow\n"),
+        ):
+            with self.subTest(answer=answer):
+                self.host.check_answer = answer
+                self.assert_kept("The remaining worker packages are kept: ")
+                self.assertNotIn("\x1b", self.stderr.getvalue())
+
+    def test_a_reinstall_between_two_erases_keeps_the_newest_release(self):
+        real_remove = admin.remove
+
+        def remove(*arguments):
+            real_remove(*arguments)
+            self.uninstalled.unlink()
+
+        with mock.patch.object(admin, "remove", remove):
+            self.assertEqual(self.remove(), 1)
+        self.assertEqual(
+            sorted(self.host.installed), ["cedar-tools", "cedar-worker-1.3.0-1"]
+        )
+        self.assertIn("[OK] removed cedar-worker-1.2.3-1", self.stdout.getvalue())
+
+    def test_an_interrupted_removal_is_finished_by_the_same_command(self):
+        self.host.remove_failure = "error: transaction interrupted\n"
+        self.assertEqual(self.remove(), 1)
+        self.assertIn(
+            "transaction interrupted; run sudo cedar-admin --remove worker again",
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        self.assertEqual(list(self.host.installed), ["cedar-tools"])
+
+    def test_a_package_that_needs_the_component_keeps_it(self):
+        """Also when that component is uninstalled: its package is still ordered."""
+        name = "cedar-api-1.0.0-1"
+        tree = self.host.lib / "cedar/releases" / name
+        tree.mkdir(parents=True)
+        (tree / "bundle.yaml").write_text("requires: {worker: {}}\n")
+        self.host.extra_installed.append(
+            f"{name} 1.0.0 1 /var/lib/cedar/releases/{name}\n"
+        )
+        self.assert_kept(
+            "worker is required by api, whose packages are still installed"
+        )
+        self.assertEqual(self.host.check_runs, [])
+        (tree / "bundle.yaml").write_text("requires: {}\n")
+        self.host.needed = "\tcedar-worker is needed by (installed) other-1\n"
+        self.assert_kept("rpm refuses to erase cedar-worker-1.2.3-1, ")
+        self.host.needed = ""
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+
+    def test_only_the_exact_component_is_selected(self):
+        for name in ("work", "tools"):
+            with self.subTest(name=name):
+                self.assertEqual(self.remove(name), 0, self.stderr.getvalue())
+                self.assertIn(
+                    "nothing was removed. Installed: worker", self.stdout.getvalue()
+                )
+        for name in ("*", "../worker", "worker-1.2.3", ""):
+            with self.subTest(name=name):
+                self.assertEqual(self.remove(name), 1)
+        self.assertEqual(self.host.transactions, [])
+
+    def test_a_tree_without_its_package_stops_before_the_first_erase(self):
+        (self.host.lib / "cedar/releases/cedar-worker-1.0.0-1").mkdir(parents=True)
+        self.assert_kept("has no installed release package")
+
+    def test_options_are_checked_before_anything_runs(self):
+        for arguments in (
+            [],
+            ["--remove"],
+            ["--remove", "worker", "/mnt"],
+            ["--remove", "worker", "--remove", "web"],
+            ["--remove", "worker", "--user", "operator-a"],
+            ["--remove", "worker", "--port", "8443"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(self.admin(*arguments), 2)
+        self.assertEqual(self.host.transactions, [])
+        self.assertEqual(admin.parse("cedar", ["remove"]).directory, "remove")
 
 
 class RunBoundedTests(unittest.TestCase):
@@ -1861,6 +2110,11 @@ class ToolsRpmTests(ProductFixture):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(result.stdout.startswith(usage), result.stdout)
+        # removal_check.py as --remove starts it; no such component exists here.
+        script = str(libexec / "removal_check.py")
+        result = real([sys.executable, "-E", "-s", "-B", script, "no-such"])
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("ERROR: no-such is still installed or was", result.stderr)
 
 
 if __name__ == "__main__":

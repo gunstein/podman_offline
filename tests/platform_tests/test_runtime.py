@@ -630,6 +630,42 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.releases.volumes, ["worker-data"])
         self.assertTrue((self.lib / "cedar/state/worker/config.yaml").is_file())
 
+    def test_an_uninstalled_component_never_comes_back_older(self):
+        """Its packages are gone, so only the uninstall record knows the version."""
+        self.first_run()
+        record = self.lib / "cedar/state/uninstalled/worker"
+        record.parent.mkdir()
+        lines = [line for line in self.releases.rpm_lines if "-worker-" not in line]
+        for version, build, accepted in (
+            ("1.9.0", 9, False),
+            ("2.0.0-rc.1", 9, False),
+            ("2.0.0", 2, False),
+            ("2.0.0", 3, True),
+            ("2.0.0", 4, True),
+            ("2.0.1", 1, True),
+        ):
+            with self.subTest(version=version, build=build):
+                self.releases.installed.pop("worker", None)
+                record.write_text("2.0.0\n3\n")
+                self.releases.rpm_lines = list(lines)
+                self.releases.add("worker", version, build=build)
+                code = self.run_command("worker")
+                if accepted:
+                    self.assertEqual(code, 0, self.stderr.getvalue())
+                    continue
+                self.assertEqual(code, 1)
+                self.assertIn(
+                    "The administrator delivers worker 2.0.0 build 3 or newer",
+                    self.stderr.getvalue(),
+                )
+                self.assertEqual(self.releases.calls, [])
+                self.assertEqual(record.read_text(), "2.0.0\n3\n")
+        # A record that cannot be read as a version is no permission.
+        self.releases.installed.pop("worker", None)
+        record.write_text("2.0.0\n")
+        self.assertEqual(self.run_command("worker"), 1)
+        self.assertIn("Invalid uninstall record", self.stderr.getvalue())
+
     def test_a_resumed_uninstall_stops_a_service_the_reboot_started(self):
         self.interrupted_uninstall()
         self.releases.running.add("worker")

@@ -208,6 +208,46 @@ def uninstalled(state):
     return names
 
 
+def uninstalled_delivery(state, name):
+    """(version, build) that name's uninstall removed, or None.
+
+    The two lines deploy.sh uninstall writes. Its other form, one empty line,
+    names no delivery. Anything else is refused.
+    """
+    record = state / "uninstalled" / name
+    text = read_bytes(str(record)).decode("utf-8", "replace")
+    if text == "\n":
+        return None
+    version, _, build = text.rstrip("\n").partition("\n")
+    if (
+        text != f"{version}\n{build}\n"
+        or not host.VERSION.fullmatch(version)
+        or not host.BUILD.fullmatch(build)
+    ):
+        raise ToolError(f"Invalid uninstall record {record}; ask for help")
+    return version, int(build)
+
+
+def check_not_older(state, package):
+    """An uninstalled component comes back only in the same or a newer delivery.
+
+    Its data can be kept while its release packages are gone; then neither the
+    administrator command nor deploy.sh knows the earlier version, and an
+    older release would start with a newer release's database.
+    """
+    removed = uninstalled_delivery(state, package.component)
+    if removed is None:
+        return
+    version, build = removed
+    if host.package_key(package) < (host.version_key(version), build):
+        needed = f"{version} build {build}"
+        raise ToolError(
+            f"{package.component} {host.delivery(package)} is older than {needed}, which "
+            f"was uninstalled here; nothing was changed. The administrator delivers "
+            f"{package.component} {needed} or newer"
+        )
+
+
 def environment_installs(state):
     """{component: environment} for each component its environment changed.
 
@@ -542,6 +582,8 @@ def install(product, args):
             deployed(found[component][1], "check-environment", args.environment)
     packages = {name: found[name][0] for name in order}
     removed = uninstalled(host.LIB / product / "state")
+    if args.component in removed:
+        check_not_older(host.LIB / product / "state", packages[args.component])
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
     pending = report["pending"]
@@ -665,6 +707,10 @@ def service_run(product, *command):
     )
 
 
+# The ActiveState values of a unit that does not run.
+DOWN = ("inactive", "failed")
+
+
 def unit_properties(product, unit):
     """(LoadState, ActiveState) of a user unit; a missing unit is not-found."""
     result = service_run(
@@ -674,8 +720,14 @@ def unit_properties(product, unit):
         line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
     )
     if not values.get("LoadState") or not values.get("ActiveState"):
-        raise ToolError(f"The state of {unit} could not be read; nothing was removed")
+        raise ToolError(f"The state of {unit} could not be read")
     return values["LoadState"], values["ActiveState"]
+
+
+def component_pods(product, component):
+    """The component's pods, running or not; every pod name starts with its ID."""
+    pods = service_run(product, "podman", "pod", "ps", "--format", "{{.Name}}")
+    return [name for name in pods.stdout.split() if name.startswith(component + "-")]
 
 
 def stop_resumed(product, component):
@@ -686,20 +738,13 @@ def stop_resumed(product, component):
     the stop then and would remove the files of a running service.
     """
     unit = f"{product}-{component}.service"
-    down = ("inactive", "failed")
     loaded, active = unit_properties(product, unit)
     # A running unit without its file is not-found too, and can be stopped.
-    if loaded != "not-found" or active not in down:
+    if loaded != "not-found" or active not in DOWN:
         service_run(product, "systemctl", "--user", "stop", unit)
         active = unit_properties(product, unit)[1]
-    pods = [
-        name
-        for name in service_run(
-            product, "podman", "pod", "ps", "--format", "{{.Name}}"
-        ).stdout.split()
-        if name.startswith(component + "-")
-    ]
-    if active not in down or pods:
+    pods = component_pods(product, component)
+    if active not in DOWN or pods:
         raise ToolError(
             f"{component} is still running ({', '.join([unit] + pods)}); nothing more "
             "was removed. Run the same command again; if it stays, ask for help"

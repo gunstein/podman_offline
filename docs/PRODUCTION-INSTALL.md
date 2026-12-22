@@ -375,6 +375,31 @@ server are too old. Ask the supplier for the newer
 runs step 3 with that directory instead of `/mnt`; the running components are
 not changed.
 
+### Remove the packages as well
+
+After the uninstall above the component's release packages stay on the server.
+That is normal, and nothing more is needed. Remove them only when the supplier
+asks for it, or when a delivery stops with `is installed with other content`
+and the supplier confirms that this server must take the new files. **Server,
+administrator**, after the runtime user's uninstall, replacing `<component>`:
+
+<!-- operator: remove -->
+```sh
+sudo myproduct-admin --remove <component>
+```
+
+**Expected:** a line `[OK] to remove, all of <component> and nothing else: ...`,
+one `[OK] removed myproduct-<component>-...` for each package, and `PASS:
+myproduct-admin completed`. The tools, the other components, the HTTPS port and
+data kept by the uninstall are not changed. After an interruption, run the same
+command again. If another component's package needs this one, the command names
+it and removes nothing: uninstall and remove that component first.
+
+To install the component again, run step 3 with the delivery, then the runtime
+user runs `myproduct <component>` (with an environment file: `myproduct
+--environment prod1 <component>`, with its line under `components:` again).
+It must be the same version and build as the one uninstalled, or a newer one.
+
 ## If a command stops
 
 After an interruption (power loss, a closed session, Ctrl+C) or after fixing
@@ -394,7 +419,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
-| `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. |
+| `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
 | `/etc/myproduct/host.conf must be a regular file ...`, `... has no HTTPS_PORT line`, `... must have an HTTPS_PORT from 1024 to 65535`, `... is not valid UTF-8` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. Check `/etc/myproduct` and `host.conf`: the file normally holds the HTTPS port step 3 wrote, for example `HTTPS_PORT=8443`. Ask for help (see below) before changing anything. Once it is corrected, repeat step 3, then the runtime user repeats the command that stopped. |
@@ -420,6 +445,9 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
 | `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again, then remove it with `--delete-data`. |
+| `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. Then the administrator repeats the command. |
+| `... is required by ..., whose packages are still installed` (step 9) | runtime user, then administrator | Nothing was removed. Uninstall and remove the named components first. |
+| `... is older than ..., which was uninstalled here` (step 7) | supplier | Nothing was changed. Deliver the named version and build, or a newer one. |
 | `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
 | `... these volumes remain: ...` (step 9) | runtime user | The component is removed, but not all its data. Run the same command again; if it stays, ask for help (see below). |
 | `WARNING: ... holds delivered files that the next install of ... uses` (step 9) | runtime user | Leave them if they belong to the next installation; otherwise remove them, for example `rm -r /var/lib/myproduct/incoming/<component>`. |

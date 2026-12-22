@@ -4030,6 +4030,23 @@ rpm-retire-check)
     rpm -q "$new" || { echo "FAIL: $new is gone"; exit 1; }
     echo "PASS: $old removed with its tree, $new and the others intact, a plain erase still refused"
     ;;
+rpm-remove-check)
+    # --remove took help's package and tree, and nothing else.
+    gone="$product_name-help-$requested_version-$build"
+    if rpm -q "$gone" >/dev/null 2>&1; then echo "FAIL: $gone is still installed"; exit 1; fi
+    sudo -n test ! -e "$release_root/$gone" || { echo "FAIL: $release_root/$gone is left"; exit 1; }
+    sudo -n test ! -e "$erase_authorization" || { echo "FAIL: the erase authorization is left"; exit 1; }
+    platform=$(rpm -qa "$product_name-platform-*" --queryformat '%{NAME}\n')
+    [[ -n $platform ]] || { echo "FAIL: platform was removed too"; exit 1; }
+    rpm -V "$platform" "$product_name-tools" \
+        || { echo "FAIL: a remaining package is damaged"; exit 1; }
+    now=$(invocations)
+    grep -q "^$product_name-platform.service ." <<< "$now" \
+        || { echo "FAIL: platform does not run"; exit 1; }
+    sudo -n test -f "$install_root/state/help/config.yaml" \
+        || { echo "FAIL: help's kept configuration is gone"; exit 1; }
+    echo "PASS: $gone removed with its tree; platform, the tools and help's data intact"
+    ;;
 rpm-release-protection)
     # The runtime account can change neither an RPM release tree
     # nor releases/ or the product root (the protection release-safety probed

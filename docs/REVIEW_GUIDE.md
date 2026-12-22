@@ -154,6 +154,15 @@ must remain usable without the original source catalog or sibling release.
   the product's XDG paths (`service_run`), or an empty default storage reads as
   absence; a failed query stops. A completed keep-data uninstall is never
   purged by a repeat (`state/<id>` exists).
+- `<product>-admin --remove <component>` is the only way the newest release is
+  erased. Targets come from the argument and the RPM database, never from the
+  account. `tools/removal_check.py`, run as the account before each erase, can
+  only veto; its exact answer is required, and a timeout, failed query or
+  invalid record keeps the packages. Remaining dependents' packages and
+  packages outside the product are checked before the first erase. Automatic
+  retirement is unchanged.
+- An uninstalled component returns through the runtime command only in the
+  recorded version and build or newer (`runtime.check_not_older`).
 - Refuse conflicting retry flags/operations clearly. Never acknowledge or remove
   another operation's pending work.
 - When a field, layout or placeholder leaves the product, search `acceptance/`

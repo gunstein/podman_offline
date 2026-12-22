@@ -669,6 +669,17 @@ the older release stays until the next `sudo myproduct-admin /mnt` (a repeat
 is safe and installs nothing new); an interrupted removal is completed by a
 repeat.
 
+`sudo myproduct-admin --remove <component>` is the explicit exception: it
+erases every release of one component, the newest included, after the runtime
+account has uninstalled it. The argument and the RPM database alone decide
+what is erased. It stops while another component's package requires this one,
+or when a package outside the product needs it (`rpm -e --test`). Before each
+erase `tools/removal_check.py` runs as the runtime account in that account's
+systemd user manager and checks the uninstall record, everything an install
+writes, the unit and the pods; a failed query keeps the packages. There is no
+lock against the runtime account's own commands, so run one command at a time.
+The tools, the prepared host and kept data stay.
+
 The runtime account then logs in (console or SSH) and runs one command, also
 after an interruption or a new delivery (WP3, `tools/runtime.py`):
 
@@ -1475,8 +1486,10 @@ uninstalls it; keep that earlier bundle until the component is removed.
 Choose one of those commands. Default uninstall retains data/config/credentials
 for reinstall. It removes only the own service, version marker, route and public
 client; only the changed registration owners reload their imports. Network and sibling data/units
-are retained. The release RPM stays installed; removing product packages is
-a later item (product uninstallation). Identity cannot be removed while either app remains; help
+are retained. The release RPM stays installed until
+`sudo <product>-admin --remove <component>`. Afterwards `<product> <component>`
+accepts only the uninstalled version and build or a newer one, from the
+uninstall record; a release's own `deploy.sh install` does not check that. Identity cannot be removed while either app remains; help
 does not block it. Platform cannot be removed while Identity, apps or help remain.
 After removing dependents, uninstall Identity and platform from their own bundles.
 
@@ -1484,8 +1497,8 @@ Podman Secret contents also remain in named volumes after down/stop; removed
 Secret keys can remain there. The private home/storage restricts host access.
 Explicit own-data deletion removes those volumes too. Never enable KubeDownForce:
 it can delete database volumes. At final host removal, an administrator uninstalls
-all components, removes the product's RPMs (not supported by the tools yet:
-their erase guard refuses it) and the `/var/lib/<product>` tree, the `user@<uid>.service.d/podman-offline-<product>.conf`
+all components, removes their release RPMs with `--remove`, then the tools RPM (not
+supported yet: its erase guard refuses it) and the `/var/lib/<product>` tree, the `user@<uid>.service.d/podman-offline-<product>.conf`
 drop-in and the account's `~/.<product>/` directory, disables linger with
 `loginctl disable-linger <user>` when nothing else needs it, and removes the
 storage fcontext equivalence with
