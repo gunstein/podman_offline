@@ -146,6 +146,14 @@ must remain usable without the original source catalog or sibling release.
   With --delete-data, remove only the selected component's relevant state/data.
 - Preserve a validated uninstall plan after rendered YAML is removed; already
   deleted volumes may be absent on retry, but inspection errors still fail.
+- `<product> --uninstall <component>` delegates to the newest installed
+  release's `deploy.sh uninstall`, which may be older than the tools. The
+  runtime command therefore stops the unit and checks unit and pods itself
+  before resuming a pending uninstall, and after `--delete-data` deletes the
+  `<id>-*` volumes that uninstall left. Its `systemctl` and `podman` calls get
+  the product's XDG paths (`service_run`), or an empty default storage reads as
+  absence; a failed query stops. A completed keep-data uninstall is never
+  purged by a repeat (`state/<id>` exists).
 - Refuse conflicting retry flags/operations clearly. Never acknowledge or remove
   another operation's pending work.
 - When a field, layout or placeholder leaves the product, search `acceptance/`

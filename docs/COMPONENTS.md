@@ -565,8 +565,8 @@ lines are in `config/whoami.yaml` (platform, identity and app3, the file the
 `config/dev.yaml.example`'s overrides. Without them app3 runs unregistered
 and Identity refuses its calls.
 
-Removing a component is an explicit uninstall with its own release's
-`./deploy.sh uninstall` ([manual](PRODUCTION-INSTALL.md#9-remove-a-component)),
+Removing a component is an explicit `<product> --uninstall <component>`
+([manual](PRODUCTION-INSTALL.md#9-remove-a-component)),
 after deleting it from `components:`; an API goes first. The uninstall
 writes `state/uninstalled/<id>` (the removed version, kept by a retry),
 which `status` shows and which the runtime command reads itself.
@@ -1447,8 +1447,8 @@ A worker without a gateway needs only the manifest and its ID in the list.
    `build/install.yaml`, the dev route/client imports and
    `dist/delivery/`. Its earlier RPMs stay in `dist/rpm/` for hosts that
    still run the service.
-4. On a target, keep the service's earlier bundle and run `./deploy.sh uninstall`
-   from it (`--delete-data` also deletes its volumes and private state). Other
+4. On a target, run `<product> --uninstall <id>`; its installed release does the
+   work (`--delete-data` also deletes its volumes and private state). Other
    components and their registrations stay.
 
 Dev data volumes of a removed service are not deleted; remove them with

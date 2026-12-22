@@ -322,36 +322,58 @@ trusts your organisation's certificates to check it from the user's side.
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
 | After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user. |
 | New delivery (upgrade or new credentials) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7; for new credentials of an installed component, `myproduct <component>`. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
-| Remove a component a delivery no longer contains | runtime user | Step 9. |
+| Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
 | Change a setting | runtime user | Edit `/var/lib/myproduct/state/<component>/config.yaml` (for example with `vi`), then `myproduct <component>`. After changing the gateway's public address, run `myproduct <component>` for every component, the gateway first. With an environment file, write `myproduct --environment prod1 <component>` each time. The HTTPS port cannot be changed after installation. |
 
 ## 9. Remove a component
 
-A delivery never removes a component: it keeps running. **Server, runtime
-user.** With an environment file, first delete the component's line under
-`components:` in `/var/lib/myproduct/state/prod1.yaml` (and its part under
-`overrides:`). Then, with the component's newest release (`ls
-/var/lib/myproduct/releases` lists them), replacing `<component>`,
-`<version>` and `<build>`:
+A delivery never removes a component: it keeps running until you remove it.
+Its address in the browser and its sign-in registration then stop working. If
+other components need it, the command names them and stops nothing; remove
+those first. Removing the component that receives the browser traffic
+(`platform`) makes the whole product unreachable.
+
+**Choose before you start** what happens to its data:
+
+- **Keep the data** (normal): settings, credentials and databases stay for a
+  later installation. Use the command below.
+- **Delete the data:** first back up the component's databases and
+  `/var/lib/myproduct/state/<component>`, which also holds its keys and
+  certificates. Then add `--delete-data` at the end of the command below. This
+  cannot be undone. A database on another server is not deleted.
+
+**Server, runtime user.** With an environment file, first delete the
+component's line under `components:` in
+`/var/lib/myproduct/state/prod1.yaml` (and its part under `overrides:`).
+Then, replacing `<component>`:
 
 <!-- operator: uninstall -->
 ```sh
-cd /var/lib/myproduct/releases/myproduct-<component>-<version>-<build>
-./deploy.sh uninstall
+myproduct --uninstall <component>
 ```
 
 **Expected:** `[OK] Uninstalled <component>; shared network retained; data
-preserved`. Its settings, credentials and data are kept; its address in the
-browser and its sign-in registration stop working. Later runs of `myproduct`
-leave it out (`[OK] <component> was uninstalled`). To install it again,
-run `myproduct <component>`; with an environment file, first add its line
-under `components:` again, then run `myproduct --environment prod1
-<component>`. If
-`myproduct` stops with `uninstall <component> first`, remove that component
-this way first, then run the same `myproduct` command again. After an
-interruption, run the same two lines again.
+preserved` (or `data deleted`), and `PASS: myproduct completed` at the end.
+Later runs of `myproduct` leave the component out (`[OK] <component> was
+uninstalled`). After an interruption, run the same command again, with
+`--delete-data` if you gave it.
+
+To install it again, run `myproduct <component>`; with an environment file,
+first add its line under `components:` again, then run `myproduct
+--environment prod1 <component>`. If you kept the data and now want it
+deleted, install the component again first, then remove it with
+`--delete-data`.
+
+If `myproduct` stops with `uninstall <component> first`, remove that component
+this way first, then run the same `myproduct` command again.
+
+If the command answers `unrecognized arguments: --uninstall`, the tools on the
+server are too old. Ask the supplier for the newer
+`myproduct-tools-....rpm` alone in a directory of its own. The administrator
+runs step 3 with that directory instead of `/mnt`; the running components are
+not changed.
 
 ## If a command stops
 
@@ -394,7 +416,13 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... requires ...; add ... to components:` (step 7) | supplier, runtime user | The environment file lacks a component another one needs; add the named line under `components:`. |
 | `... is not in components:` or `... cannot be overridden` or `... must have exactly one container named ...` (step 7) | supplier | The environment file does not fit the delivered releases; nothing was changed. Ask the supplier for a corrected file. |
 | `... was uninstalled but is in components:` (step 7) | runtime user | Delete that line from the environment file (step 9), or install the component again with the command the message names. |
-| `The uninstall of ... is unfinished` | runtime user | Run the same two lines of step 9 again. |
+| `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
+| `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
+| `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
+| `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again, then remove it with `--delete-data`. |
+| `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
+| `... these volumes remain: ...` (step 9) | runtime user | The component is removed, but not all its data. Run the same command again; if it stays, ask for help (see below). |
+| `WARNING: ... holds delivered files that the next install of ... uses` (step 9) | runtime user | Leave them if they belong to the next installation; otherwise remove them, for example `rm -r /var/lib/myproduct/incoming/<component>`. |
 | `WARNING: older releases kept ...` | administrator | Normal before the runtime user's first `myproduct`; a later step 3 removes them. If it repeats afterwards, ask for help with the reason it names; the releases are kept. |
 | `WARNING: ... holds delivered files that <component> does not use yet` | runtime user | Run the command it names, `myproduct <component>` (with an environment file, `myproduct --environment prod1 <component>`). |
 | `... is left after removing ...` or `... has no installed release package` | administrator, supplier | Files that no package owns remain in a release folder; every later step 3 stops here until it is resolved. Ask the supplier before deleting anything. |

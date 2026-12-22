@@ -675,6 +675,7 @@ after an interruption or a new delivery (WP3, `tools/runtime.py`):
 ```sh
 myproduct                    # asks the public address and IP address once
 myproduct help               # installs one component again with its config
+myproduct --uninstall help   # removes one component, see "Upgrade and uninstall"
 ```
 
 It uses the newest installed release of each component, in dependency order,
@@ -1423,7 +1424,7 @@ help or an app can be upgraded alone: only its RPM is delivered, and an
 unchanged route or client leaves platform and Identity running.
 
 Failed lifecycle commands can be repeated from the same component's installed
-release. Run `<product>` again (it resumes the pending component first), or repeat `./deploy.sh uninstall` with
+release. Run `<product>` again (it resumes the pending component first), or repeat `<product> --uninstall <component>` with
 exactly the original `--delete-data` choice. The private
 `<state>/pending-operation.json` records the install attempt and unfinished
 registration owners, or the scoped uninstall plan, before relevant changes.
@@ -1450,15 +1451,24 @@ A changed help route restarts platform explicitly, without changing platform
 version or restarting app services. Back up databases and private persistent
 state; none of it belongs to a release tree.
 
-The runtime account uninstalls a component with its installed release's own `deploy.sh`:
+The runtime account uninstalls a component by name:
 
 ```sh
-bash /var/lib/myproduct/releases/myproduct-<component>-<version>-<build>/deploy.sh uninstall
+myproduct --uninstall <component>
 # Destructive option: also delete this component's data/secret volumes and state.
-bash /var/lib/myproduct/releases/myproduct-<component>-<version>-<build>/deploy.sh uninstall --delete-data
+myproduct --uninstall <component> --delete-data
 ```
 
-`uninstall [<component>] [--delete-data]` accepts only the bundle's own
+The command runs `deploy.sh uninstall` of that component's newest installed
+release, which may be older than the tools, and adds two things around it.
+Before it resumes an interrupted uninstall it stops the service and checks that
+unit and pods are down, since a reboot can have started it again. After
+`--delete-data` it deletes and names the volumes that only an earlier release
+declared. If that last step is interrupted, the same command finishes it. A
+completed uninstall that kept the data is never turned into a deletion: while
+`state/<component>` exists, `--delete-data` is refused.
+
+The release's own `deploy.sh uninstall [<component>] [--delete-data]` accepts only the bundle's own
 component. The bundle of a component removed from the source catalog still
 uninstalls it; keep that earlier bundle until the component is removed.
 

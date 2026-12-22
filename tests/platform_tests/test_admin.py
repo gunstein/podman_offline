@@ -811,6 +811,23 @@ class AdminInstallTests(AdminFixture):
         )
         self.assertEqual(self.host.transactions, [])
 
+    def test_newer_tools_alone_are_installed_beside_a_conflicting_release(self):
+        """The refused release must not block the tools that can remove it."""
+        self.test_same_version_with_other_content_is_refused()
+        self.host.installed.pop("cedar-tools")
+        # The delivery directory holds only the tools.
+        (self.delivery / self.release_rpm.name).unlink()
+        with self.assertRaises(Restarted):
+            self.admin(self.delivery, "--user", "operator-a", "--port", "8443")
+        self.assertEqual(self.host.transactions, [("install", [self.tools_rpm.name])])
+        # The started tools finish the ordinary steps with the release in place.
+        self.assertEqual(
+            self.admin(self.delivery, "--user", "operator-a", "--port", "8443"),
+            0,
+            self.stderr.getvalue(),
+        )
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+
     def test_a_damaged_identical_package_is_reinstalled(self):
         self.host.install(self.release_rpm)
         self.host.damaged.add("cedar-worker-1.2.3-1")

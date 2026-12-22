@@ -65,7 +65,12 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 107. Remove a component and all its release RPMs
 
-**Planned, high priority. Requested by the product owner on 2026-12-22.**
+**Part 1 of 3 implemented; parts 2 and 3 planned, high priority. Requested by
+the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
+--uninstall <component> [--delete-data]`, F3, the leftover volumes and the
+tools-only upgrade beside a conflicting release. It has product tests only; the
+lab run (`--rpm-manual` on P1 and P2, a reboot during an uninstall, and an
+uninstall with an older release) is pending.
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.
 Keep the tools installed and the host prepared for the next delivery.
@@ -108,6 +113,7 @@ test fixtures, which simulate Podman and systemd. Nothing was run on a real host
 first two resolve the RPM collision.
 
 1. Uninstall through `myproduct`, with F3 and the volume finding (107.1, 107.2).
+   Implemented, not lab-verified.
 2. `--remove` (107.3, 107.4).
 3. Downgrade after a reset (F1) and API removal from an environment (F4).
    Until this part is delivered, the runtime command refuses every downgrade
@@ -126,8 +132,8 @@ Each part includes its share of 107.5.
 ### Operator contract
 
 Keep [106](#106-one-installation-command-per-role)'s one command per role.
-Use the following proposed options in the manual and tests. They are
-unavailable on the baseline. Once the new tools are installed, removal needs no
+Use the following options in the manual and tests. `--remove` is not
+implemented yet. Once the new tools are installed, removal needs no
 version, build number, release path or delivery medium.
 
 | Step on the server | Example | Expected effect |
@@ -245,9 +251,10 @@ On retry, check the actual unit and pod before deleting files or data.
 Stop a restarted service and verify it is down. Distinguish an already
 removed unit from a failed query. Keep the pending plan on uncertainty.
 Cover the old release too, where upgrading tools cannot change `uninstall`.
-Have the runtime command always stop the unit and verify unit and pod before
-delegating, also when the pending plan says `stopped`. That one place covers
-every release. Without it a retry reports success with the service running.
+The runtime command stops the unit and verifies unit and pod before it resumes
+a pending uninstall, whatever the plan says (`tools/runtime.py:stop_resumed`).
+That one place covers every release. A first attempt is left to `deploy.sh`,
+which refuses dependents before it stops anything.
 Keep retries after the YAML and unit are gone working.
 
 **F4. Remove an API from a target environment.** Before uninstall, check

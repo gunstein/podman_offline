@@ -53,8 +53,8 @@ class ToolError(Exception):
     """Error shown as a single ERROR line without a traceback."""
 
 
-def run(command, check=True, capture=True, stdin=None):
-    """Run a host command in the C locale; return the CompletedProcess."""
+def run(command, check=True, capture=True, stdin=None, env=None):
+    """Run a host command in the C locale, with env added; return the CompletedProcess."""
     log.debug("+ " + " ".join(command))
     pipe = subprocess.PIPE if capture else None
     result = subprocess.run(
@@ -63,7 +63,7 @@ def run(command, check=True, capture=True, stdin=None):
         stdout=pipe,
         stderr=pipe,
         universal_newlines=True,  # noqa: UP021 - text= needs Python 3.7
-        env=dict(os.environ, LC_ALL="C"),
+        env=dict(os.environ, LC_ALL="C", **(env or {})),
         check=False,
     )
     if check and result.returncode != 0:

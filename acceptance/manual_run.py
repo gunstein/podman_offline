@@ -228,7 +228,7 @@ def run_step(
     stop, 129 for a deliberate interruption). component runs the documented
     `myproduct <component>` form of a runtime step for that component. fill
     replaces the block's own placeholders the manual tells the operator to
-    replace (step 9: <component>, <version> and <build>); each must be in the block.
+    replace (step 9: <component>); each must be in the block.
     """
     line = command(step, values)
     if component is not None:
@@ -990,7 +990,7 @@ def execute(run, strict=False):
     runtime("09-manual-uninstall",
             lambda out: require("[OK] Uninstalled help; shared network retained; "
                                 "data preserved" in lines(out), "help was not uninstalled"),
-            step="uninstall", fill={"<component>": "help", "<version>": new, "<build>": BUILD})  # fmt: skip
+            step="uninstall", fill={"<component>": "help"})  # fmt: skip
     stopped = (f"help was uninstalled but is in components: of /var/lib/{product}/state/"
                f"prod1.yaml; remove it there, or run {product} --environment prod1 help "
                "to install it again")  # fmt: skip

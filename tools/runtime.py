@@ -6,6 +6,7 @@ The runtime account runs it in its own login (console or SSH), never root:
 
     <product> [--environment <environment>] [<component>]
               [--public-origin <url>] [--ip-address <address>]
+    <product> --uninstall <component> [--delete-data]
 
 It uses the releases <product>-admin installed, the newest of each component,
 in dependency order, each through its own deploy.sh (no code is shared
@@ -54,6 +55,12 @@ own component and the environment's name (state/environment/<id>.json).
 Without --environment, a component whose last install got overrides or an
 API secret line from an environment stops the command before any install,
 naming the environment (deploy.sh install refuses it too).
+
+With --uninstall <component> nothing is installed: that component's newest
+release removes it from the runtime with its own deploy.sh uninstall, which
+keeps config, credentials and volumes unless --delete-data is given. This
+command adds what an older release does not do itself (uninstall, below). The
+release package stays installed.
 """
 
 import json
@@ -175,7 +182,7 @@ def status_report(path):
 
 
 def uninstalled(state):
-    """Components the runtime user removed with deploy.sh uninstall.
+    """Components the runtime user removed on purpose.
 
     Read from state/uninstalled/ itself, the one record deploy.sh uninstall
     writes, not from a status report: the report comes from one release,
@@ -265,14 +272,14 @@ def complete(report, name, package):
     )
 
 
-def check_no_pending_uninstall(report):
+def check_no_pending_uninstall(product, report):
     """An unfinished uninstall is finished with its own command, never reinstalled."""
     pending = report["pending"]
     if pending and pending["operation"] == "uninstall":
         raise ToolError(
-            f"The uninstall of {pending['component']} is unfinished; run the same "
-            "./deploy.sh uninstall command in its release again (with --delete-data "
-            'if you gave it), see "Remove a component" in the manual'
+            f"The uninstall of {pending['component']} is unfinished; run {product} "
+            f"--uninstall {pending['component']} again (with --delete-data if you "
+            'gave it), see "Remove a component" in the manual'
         )
 
 
@@ -538,7 +545,7 @@ def install(product, args):
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
     pending = report["pending"]
-    check_no_pending_uninstall(report)
+    check_no_pending_uninstall(product, report)
     if args.environment and pending and pending["component"] not in order:
         raise ToolError(
             f"The {pending['operation']} of {pending['component']} is unfinished, and "
@@ -640,19 +647,167 @@ def install(product, args):
         )
 
 
+def service_run(product, *command):
+    """Run systemctl --user or podman against the product's own user services.
+
+    The login shell does not have the two XDG paths deploy.sh and the user
+    manager use. Without them Podman reads the account's default storage,
+    which is empty: every pod and volume would seem to be gone.
+    """
+    root = host.LIB / product
+    return run(
+        list(command),
+        env={
+            "XDG_CONFIG_HOME": str(root / "config"),
+            "XDG_DATA_HOME": str(root / "storage"),
+            "XDG_RUNTIME_DIR": f"/run/user/{os.geteuid()}",
+        },
+    )
+
+
+def unit_properties(product, unit):
+    """(LoadState, ActiveState) of a user unit; a missing unit is not-found."""
+    result = service_run(
+        product, "systemctl", "--user", "show", "--property=LoadState,ActiveState", unit
+    )
+    values = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    if not values.get("LoadState") or not values.get("ActiveState"):
+        raise ToolError(f"The state of {unit} could not be read; nothing was removed")
+    return values["LoadState"], values["ActiveState"]
+
+
+def stop_resumed(product, component):
+    """Before an uninstall is resumed: the component's unit and pods are down.
+
+    The pending record can say the service was stopped while its Quadlet file
+    still exists, so a reboot has started it again. deploy.sh uninstall skips
+    the stop then and would remove the files of a running service.
+    """
+    unit = f"{product}-{component}.service"
+    down = ("inactive", "failed")
+    loaded, active = unit_properties(product, unit)
+    # A running unit without its file is not-found too, and can be stopped.
+    if loaded != "not-found" or active not in down:
+        service_run(product, "systemctl", "--user", "stop", unit)
+        active = unit_properties(product, unit)[1]
+    pods = [
+        name
+        for name in service_run(
+            product, "podman", "pod", "ps", "--format", "{{.Name}}"
+        ).stdout.split()
+        if name.startswith(component + "-")
+    ]
+    if active not in down or pods:
+        raise ToolError(
+            f"{component} is still running ({', '.join([unit] + pods)}); nothing more "
+            "was removed. Run the same command again; if it stays, ask for help"
+        )
+
+
+def delete_volumes(product, component, known):
+    """Delete the component's volumes that its uninstall left, naming each one.
+
+    deploy.sh uninstall --delete-data deletes the volumes of the installed
+    manifests. One that only an earlier release declared is still there, and
+    that release would start with its old data. Every resource name starts
+    with its component's ID; the volumes of another known component whose ID
+    starts with this one are left alone.
+    """
+    others = tuple(name + "-" for name in known if name.startswith(component + "-"))
+    volumes = [
+        name
+        for name in service_run(
+            product, "podman", "volume", "ls", "--format", "{{.Name}}"
+        ).stdout.split()
+        if name.startswith(component + "-") and not name.startswith(others)
+    ]
+    for index, name in enumerate(volumes):
+        try:
+            service_run(product, "podman", "volume", "rm", name)
+        except ToolError as error:
+            raise ToolError(
+                f"{error}. {component} is uninstalled, but these volumes remain: "
+                f"{', '.join(volumes[index:])}. Run the same command again"
+            ) from None
+        log.info(f"[OK] deleted volume {name} of an earlier {component} release")
+
+
+def uninstall(product, component, delete_data):
+    """Remove one component from the runtime with its own release's deploy.sh.
+
+    deploy.sh decides and refuses (dependents, another --delete-data choice)
+    before it stops anything; it may be an older release, so a resumed
+    uninstall is stopped here and leftover volumes are deleted here.
+    """
+    check_account(product)
+    packages = host.newest_releases(host.installed(product))
+    if component not in packages:
+        raise ToolError(
+            f"No {product} release of {component} is installed; installed: "
+            + (", ".join(sorted(packages)) or "none")
+        )
+    path = host.release_path(product, packages[component])
+    state = host.LIB / product / "state"
+    removed = uninstalled(state)
+    report = status_report(path)
+    pending = report["pending"]
+    resumed = bool(
+        pending
+        and pending["operation"] == "uninstall"
+        and pending["component"] == component
+    )
+    if pending and not resumed:
+        check_no_pending_uninstall(product, report)
+        raise ToolError(
+            f"The install of {pending['component']} is unfinished; finish it first "
+            f"with the {product} command that started it. Nothing was changed"
+        )
+    installed = [item["name"] for item in report["components"]]
+    if component in removed and component not in installed and not resumed:
+        # deploy.sh has finished and forgotten its choice. Its data directory
+        # is kept exactly when the data was, so its absence is what allows a
+        # repeat to finish deleting volumes.
+        if delete_data and os.path.lexists(str(state / component)):
+            raise ToolError(
+                f"{component} was already uninstalled and its data kept; nothing was "
+                f"deleted. To delete it, install {component} again with {product} "
+                f"{component}, then run this command again"
+            )
+        log.info(f"[OK] {component} was already uninstalled")
+    else:
+        if resumed:
+            stop_resumed(product, component)
+        deployed(path, "uninstall", *(["--delete-data"] if delete_data else []))
+    if delete_data:
+        delete_volumes(product, component, set(packages) | set(removed))
+    incoming = host.LIB / product / "incoming" / component
+    if incoming.is_dir() and any(incoming.iterdir()):
+        log.warning(
+            f"WARNING: {incoming} holds delivered files that the next install of "
+            f"{component} uses; remove them if they are not meant for it"
+        )
+    log.info(
+        f"[OK] next: remove {component} from components: and overrides: in your "
+        f"environment file, if you use one. {product} {component} installs it again"
+    )
+
+
 def parser(product):
     result = arguments.Parser(
         prog=product,
         usage=(
             f"{product} [--environment <environment>] [<component>] "
-            "[--public-origin <url>] [--ip-address <address>] [--verbose]"
+            "[--public-origin <url>] [--ip-address <address>] [--verbose]\n"
+            f"       {product} --uninstall <component> [--delete-data] [--verbose]"
         ),
         description=(
             f"Install the installed {product} releases as the runtime account, in "
             "dependency order; with --environment, the components and overrides of "
             f"/var/lib/{product}/state/<environment>.yaml; with <component>, install "
-            "that one again with its current config. Repeat the same command after a "
-            "stop."
+            "that one again with its current config; with --uninstall, stop and "
+            "unregister one component. Repeat the same command after a stop."
         ),
         allow_abbrev=False,
     )
@@ -673,19 +828,47 @@ def parser(product):
         help="the address to listen on, asked if missing",
     )
     result.add_argument(
+        "--uninstall",
+        metavar="<component>",
+        help="stop and unregister this component; its data and credentials are kept",
+    )
+    result.add_argument(
+        "--delete-data",
+        action=arguments.Once,
+        default=False,
+        help="with --uninstall: also delete its volumes, config and credentials",
+    )
+    result.add_argument(
         "--verbose", action=arguments.Once, default=False, help="also show each command"
     )
     return result
 
 
+def parse(product, command_line):
+    command = parser(product)
+    args = arguments.parse(
+        command, command_line, flags=("--environment", "--uninstall")
+    )
+    if args.uninstall is None:
+        if args.delete_data:
+            command.error("--delete-data is used only with --uninstall")
+    elif any(
+        value is not None
+        for value in (
+            args.component,
+            args.environment,
+            args.public_origin,
+            args.ip_address,
+        )
+    ):
+        command.error("--uninstall takes one component and only --delete-data")
+    return args
+
+
 def main(command_line=None):
     product = host.product_name()
     try:
-        args = arguments.parse(
-            parser(product),
-            sys.argv[1:] if command_line is None else command_line,
-            flags=("--environment",),
-        )
+        args = parse(product, sys.argv[1:] if command_line is None else command_line)
     except arguments.UsageError as error:
         return error.code
     output.configure(verbose=args.verbose, product=product)
@@ -693,10 +876,15 @@ def main(command_line=None):
         [product]
         + (["--environment", args.environment] if args.environment else [])
         + ([args.component] if args.component else [])
+        + (["--uninstall", args.uninstall] if args.uninstall is not None else [])
+        + (["--delete-data"] if args.delete_data else [])
     )
     output.audit(action + ": started")
     try:
-        install(product, args)
+        if args.uninstall is None:
+            install(product, args)
+        else:
+            uninstall(product, args.uninstall, args.delete_data)
     except (ToolError, OSError, yaml.YAMLError) as error:
         log.error(f"ERROR: {error}")
         output.audit(action + ": failed")
