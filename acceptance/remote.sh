@@ -3936,16 +3936,18 @@ rpm-other-medium)
     (umask 077; printf 'other-medium-sentinel-5e1f\n' > "$other/web.key")
     ;;
 rpm-credentials-check)
-    # The delivered key in incoming/, as the runtime user, byte for byte.
-    key=platform/credentials/web/web.key
-    target="$install_root/incoming/$key"
-    [[ $(sudo -n stat -c '%U %a' "$target") == "$service_user 600" ]] \
-        || { echo "FAIL: $target is not $service_user 600"; exit 1; }
-    [[ $(sudo -n stat -c '%U %a' "${target%/*}") == "$service_user 700" ]] \
-        || { echo "FAIL: ${target%/*} is not $service_user 700"; exit 1; }
-    sudo -n cmp -s "$target" "$base/medium/$key" \
-        || { echo "FAIL: $target differs from the delivered key"; exit 1; }
-    echo "PASS: incoming/$key is the delivered key, $service_user 600"
+    # The delivered key and certificate in incoming/, byte for byte.
+    folder=platform/credentials/web
+    target="$install_root/incoming/$folder"
+    [[ $(sudo -n stat -c '%U %a' "$target") == "$service_user 700" ]] \
+        || { echo "FAIL: $target is not $service_user 700"; exit 1; }
+    for name in web.key web.crt; do
+        [[ $(sudo -n stat -c '%U %a' "$target/$name") == "$service_user 600" ]] \
+            || { echo "FAIL: $target/$name is not $service_user 600"; exit 1; }
+        sudo -n cmp -s "$target/$name" "$base/medium/$folder/$name" \
+            || { echo "FAIL: $target/$name differs from the delivered file"; exit 1; }
+    done
+    echo "PASS: incoming/$folder holds the delivered web.key and web.crt, $service_user 600"
     ;;
 rpm-runtime-check)
     # After the runtime user's first complete run: credentials moved, HTTPS answers.

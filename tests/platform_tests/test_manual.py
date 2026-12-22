@@ -116,7 +116,15 @@ class ManualTests(unittest.TestCase):
         # the tools are installed and sends newer installed tools to the supplier.
         step2 = manual[manual.index("## 2. ") : manual.index("## 3. ")]
         self.assertIn("new server only", step2)
-        self.assertIn("Never run this line where the tools are installed", step2)
+        warning = "Never run this line where the tools are installed"
+        self.assertIn(warning, step2)
+        self.assertLess(step2.index(warning), step2.index("```sh"))
+        self.assertIn('The one exception is "Repair the tools"', step2)
+        # The general advice to repeat a stopped command excepts the tools line.
+        self.assertNotIn("Every command in this manual can be repeated", manual)
+        advice = stops[: stops.index("| Message (beginning)")]
+        self.assertIn("The one exception is the tools line in step 2", advice)
+        self.assertIn('Follow "Repair the tools"', advice)
         self.assertIn(
             "a newer version than the file in `/mnt` | stop; ask the supplier", stops
         )

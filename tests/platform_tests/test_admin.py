@@ -11,6 +11,7 @@ writer runs for real as the test user, and dnf remove runs the package's real
 
 import contextlib
 import copy
+import errno
 import grp
 import json
 import os
@@ -1609,6 +1610,53 @@ class AdminCredentialTests(AdminFixture):
             (self.incoming / "worker/credentials/database/password").read_text(),
             "delivered-secret-value\n",
         )
+
+    def test_restarted_tools_read_the_path_again_from_one_directory(self):
+        # The path must stay in place over the restart; if it does not, the new
+        # process still takes its packages and credentials from one directory.
+        swapped = self.root / "swapped"
+        shutil.copytree(str(self.delivery), str(swapped))
+        write_version(self.source / "components/worker", "1.3.0")
+        newer_rpm, _ = self.build_rpms()
+        shutil.copyfile(str(newer_rpm), str(swapped / newer_rpm.name))
+        shutil.copytree(str(self.media / "worker"), str(swapped / "worker"))
+        (swapped / "worker/credentials/database/password").write_text("other\n")
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        link = self.root / "delivery"
+        link.symlink_to(self.delivery)
+        self.host.installed.clear()
+        with self.assertRaises(Restarted):
+            self.admin(link)
+        link.unlink()
+        link.symlink_to(swapped)
+        (_, argv), _ = admin.os.execv.call_args
+        self.assertEqual(self.admin(*argv[1:]), 0, self.stderr.getvalue())
+        self.assertIn("cedar-worker-1.3.0-1", self.host.installed)
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "other\n",
+        )
+
+    def test_the_delivery_is_closed_when_the_private_directory_cannot_be_made(self):
+        before = os.listdir("/proc/self/fd")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(admin.tempfile, "mkdtemp", side_effect=full):
+            self.assertEqual(self.admin(self.delivery), 1)
+        self.assertIn("No space left on device", self.stderr.getvalue())
+        self.assertEqual(os.listdir("/proc/self/fd"), before)
+
+    def test_a_damaged_rpm_is_named_as_delivered_before_any_question(self):
+        damaged = self.delivery / self.release_rpm.name
+        damaged.write_bytes(b"not an rpm")
+        before = self.host_changes()
+        with mock.patch.object(admin, "answers") as answers:
+            self.assertEqual(self.admin(self.delivery), 1)
+        answers.assert_not_called()
+        error = self.stderr.getvalue()
+        self.assertIn(f"ERROR: {damaged} is not a readable RPM package (", error)
+        self.assertIn("ask the supplier for a new copy of the delivery", error)
+        self.assertNotIn("cedar-admin-", error)  # the private directory
+        self.assertEqual(self.host_changes(), before)
 
     def test_a_directory_without_rpms_or_credentials_is_refused(self):
         shutil.rmtree(str(self.media / "worker"))

@@ -8,10 +8,13 @@ command is /usr/sbin/<product>-admin.
     sudo <product>-admin <directory> [--user <account>] [--port <port>]
 
 The directory is opened once and everything in it is read through that
-descriptor, so a renamed or replaced path cannot mix two deliveries. A link
-inside it is refused. The command copies the RPM files whose names start with
-<product>- into a private root-only directory and reads from those copies
-which are this product's packages. That content decides what the command
+descriptor, so a renamed or replaced path cannot mix two deliveries within
+one process. Newly installed tools (step 4) start as a new process and open
+the path again, so the delivery must stay in place, unchanged, until the
+command ends. A link inside it is refused. The command copies the RPM files
+whose names start with <product>- into a private root-only directory and
+reads from those copies which are this product's packages; an unreadable RPM
+file stops it before any question. That content decides what the command
 does. With this product's packages it installs them, in this order, each
 step only after the previous one succeeded:
 
@@ -436,8 +439,16 @@ def delivered(product, top, directory, private, entries):
     for entry in entries:
         copy = private / entry
         copy_regular(top, entry, directory / entry, copy)
-        line = run(["rpm", "-qp", "--queryformat", QUERY, str(copy)]).stdout
-        package = host.package(product, line.strip(), copy)
+        result = run(["rpm", "-qp", "--queryformat", QUERY, str(copy)], check=False)
+        if result.returncode != 0:
+            # rpm names the private copy; the operator knows the delivered file.
+            detail = last_line(result).replace(str(copy), entry)
+            raise ToolError(
+                f"{directory / entry} is not a readable RPM package"
+                + (f" ({detail})" if detail else "")
+                + "; ask the supplier for a new copy of the delivery"
+            )
+        package = host.package(product, result.stdout.strip(), copy)
         if package is None:
             log.warning(f"WARNING: {entry} is not a {product} package; ignored")
             continue
@@ -523,7 +534,11 @@ def select(product, delivered_packages, packages):
 
 
 def restart(product, args, account, port):
-    """Run the newly installed tools with the same delivery and answers."""
+    """Run the newly installed tools with the same delivery path and answers.
+
+    They open the path again and read the packages and credentials from what
+    they find there; nothing carries the first process's directory over.
+    """
     command = f"/usr/sbin/{product}-admin"
     argv = [command, str(args.directory), "--user", account, "--port", str(port)]
     if args.verbose:
@@ -907,40 +922,47 @@ def scan(product, top, directory):
 def install(product, args):
     directory = Path(args.directory)
     top = open_delivery(directory)
-    private = Path(tempfile.mkdtemp(prefix=product + "-admin-"))  # 0700, root
     try:
-        rpms, credentials = scan(product, top, directory)
-        packages = delivered(product, top, directory, private, rpms)
-        if not packages and not credentials:
-            raise ToolError(
-                f"{directory} holds no {product} RPM file and no "
-                '<component>/credentials/ directory; see "Before you begin" in the '
-                "manual for the layout of a delivery"
-            )
-        if not packages:
-            if args.user is not None or args.port is not None:
-                raise ToolError(
-                    f"{directory} holds only credentials, which go to the account "
-                    f"already prepared; run it without --user and --port"
-                )
-            hand_over_credentials(product, top, directory, credentials)
-            return
-        account_name, port = answers(product, args)
-        preflight(account_name)
-        account = pwd.getpwnam(account_name)
-        install_packages(product, args, account_name, port, packages, private)
-        prepare_host(product, account, port)
-        check_trust(product, account, installed(product))
-        if credentials:
-            hand_over_credentials(product, top, directory, credentials)
-        retire(product, account)
-        log.info(
-            f"[OK] next: log in as {account_name} (at the console, or ssh "
-            f"{account_name}@<server>) and run {product}"
-        )
+        private = Path(tempfile.mkdtemp(prefix=product + "-admin-"))  # 0700, root
+        try:
+            install_delivery(product, args, directory, top, private)
+        finally:
+            shutil.rmtree(str(private), ignore_errors=True)
     finally:
-        shutil.rmtree(str(private), ignore_errors=True)
         os.close(top)
+
+
+def install_delivery(product, args, directory, top, private):
+    """Carry out the delivery open as top; private holds the RPM copies."""
+    rpms, credentials = scan(product, top, directory)
+    packages = delivered(product, top, directory, private, rpms)
+    if not packages and not credentials:
+        raise ToolError(
+            f"{directory} holds no {product} RPM file and no "
+            '<component>/credentials/ directory; see "Before you begin" in the '
+            "manual for the layout of a delivery"
+        )
+    if not packages:
+        if args.user is not None or args.port is not None:
+            raise ToolError(
+                f"{directory} holds only credentials, which go to the account "
+                f"already prepared; run it without --user and --port"
+            )
+        hand_over_credentials(product, top, directory, credentials)
+        return
+    account_name, port = answers(product, args)
+    preflight(account_name)
+    account = pwd.getpwnam(account_name)
+    install_packages(product, args, account_name, port, packages, private)
+    prepare_host(product, account, port)
+    check_trust(product, account, installed(product))
+    if credentials:
+        hand_over_credentials(product, top, directory, credentials)
+    retire(product, account)
+    log.info(
+        f"[OK] next: log in as {account_name} (at the console, or ssh "
+        f"{account_name}@<server>) and run {product}"
+    )
 
 
 # Credentials -------------------------------------------------------------

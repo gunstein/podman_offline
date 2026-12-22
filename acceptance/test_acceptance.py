@@ -1037,6 +1037,56 @@ done
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("PASS: login home unchanged", result.stdout)
 
+    def test_credentials_check_compares_the_key_and_the_certificate(self):
+        remote = Path(__file__).with_name("remote.sh").read_text()
+        code = shell_code(remote, action="rpm-credentials-check")
+        prefix = (
+            "set -euo pipefail\nbase=$1\ninstall_root=$1/root\n"
+            "service_user=$(id -un)\n"
+            'sudo() { [[ $1 == -n ]] || return 1; shift; "$@"; }\n'
+        )
+        folder = "platform/credentials/web"
+
+        def certificate(change):
+            def apply(target):
+                change(target / "web.crt")
+
+            return apply
+
+        for label, change, message in (
+            ("delivered", lambda target: None, None),
+            ("missing", certificate(Path.unlink), "web.crt is not"),
+            ("mode", certificate(lambda p: p.chmod(0o644)), "web.crt is not"),
+            (
+                "content",
+                certificate(lambda p: p.write_text("other")),
+                "web.crt differs from the delivered file",
+            ),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as base:
+                target = Path(base) / "root/incoming" / folder
+                for directory in (target, Path(base) / "medium" / folder):
+                    directory.mkdir(parents=True)
+                    directory.chmod(0o700)
+                    for name in ("web.key", "web.crt"):
+                        (directory / name).write_text(name)
+                        (directory / name).chmod(0o600)
+                change(target)
+                result = subprocess.run(
+                    ["bash", "-s", "--", base],
+                    input=prefix + code,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if message is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("PASS:", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stdout)
+                    self.assertNotIn("PASS:", result.stdout)
+
     def test_registry_offline_probe_checks_exact_name_and_never_pulls(self):
         """Require offline load/name validation and a temporary run with pull=never."""
         remote = Path(__file__).with_name("remote.sh").read_text()

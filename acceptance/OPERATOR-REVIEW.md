@@ -79,8 +79,11 @@ every suggestion):
 | New credentials for the installed platform | 8 | 146 | 1 | mount, umount |
 | Remove old releases right after an upgrade | 5 | 89 | 0 | mount, umount |
 | Status check, also after a reboot | 1 | 10 | 0 | none |
-| Fix the fapolicyd cache stop, then repeat step 3 | 3 + a `vi` edit | 97 + the edit | 0 | none |
+| Fix the fapolicyd cache stop, then repeat step 3 | 3 + a `vi` edit | 107 + the edit | 0 | none |
 | Tools repair (same version), then repeat step 3 | 3 | 144 | 0 | mounted |
+
+The cache stop is counted on a first installation, where the repeated step 3
+asks for the account and port again.
 
 Manual edits: none for ordinary tasks; one `vi` edit to change a setting or
 for the cache stop. If the public-address suggestion is wrong, typing it adds
@@ -103,7 +106,8 @@ only, step 3 carries a note for `command not found`, and the stops table has
 its row, so an operator who starts with step 3 on a new server is led back
 to step 2 at the cost of one stopped command. The order of steps is given
 by the manual and that stop; the operator never decides it. Not walked by a
-person (backlog 68) and not yet run in the lab (backlog 106.3).
+person (backlog 68). The lab ran the commands literally on `02a35c8`
+(backlog 106.3; the table above).
 
 **Findings fixed in this change:**
 
@@ -149,15 +153,16 @@ where stated.
 4. "Install the named package from the OS media" assumes the system
    administrator can do that offline; the manual only declares it as that
    person's prerequisite.
-5. Mounting a medium and `umount` were run on a host only by the AI
+5. The device and mount lines were run on a host only by the AI
    verification of the trial procedure (2026-11-08, above), not by a
-   person. The typed prompts, the tools repair and a real SSH login running `myproduct`
+   person; `umount` also passed in `--rpm-manual` on `02a35c8`. The typed prompts, the tools repair and a real SSH login running `myproduct`
    passed in `--rpm-manual` (WP6).
 
 Interruption/retry trace: every numbered step is safe to repeat except step
 2: `dnf install` of the tools where they are installed can downgrade newer
 tools (lab probe, backlog 106.0), so the manual allows it only on a new
-server or after "Repair the tools" found an older version. The admin command installs only what is
+server or after "Repair the tools" found an older version, and "If a command
+stops" sends an interrupted step 2 to that check instead of a repeat. The admin command installs only what is
 missing and repeats host preparation idempotently, the credentials it hands over keep
 identical files and refuses different ones before copying, and `<product>`
 resumes the pending component first. A failure names who acts and the

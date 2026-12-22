@@ -260,7 +260,8 @@ nothing; once the account exists it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain
 `dnf remove`/`rpm -e` are refused. The first installation differs by
 profile. On P1 the admin command also hands the delivered credentials over,
-checked in `incoming/` right after it (`06-credentials-handed-over`; its
+checked in `incoming/` right after it (`06-credentials-handed-over`: key and
+certificate, owner, modes and content; its
 repeat says `is already there`); after `umount` the credentials-only
 medium hands them over again and installs nothing. On P2 the first medium
 has no credentials: the runtime user's first `myproduct` (public

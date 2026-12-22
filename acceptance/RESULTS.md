@@ -118,8 +118,9 @@ RPMs `0644`, credentials private); the manual's `umount` ran before each
 next medium and at the end (`10-medium-removed`). On both profiles:
 `sudo myproduct-admin /mnt` before the tools stopped with `sudo:
 myproduct-admin: command not found` (`06-manual-admin-no-tools`); the
-tools line installed the older tools; a credentials-only medium installed,
-removed and retired nothing and ended with `PASS` and the `credentials are
+tools line installed the older tools; a credentials-only medium reported no
+installation, removal, preflight or host preparation (from the command's
+output; the host state before and after was not compared) and ended with `PASS` and the `credentials are
 in` line, also on its repeat; a different credentials file on another
 directory was refused without `PASS`; on P1 the first admin command handed
 the medium's credentials over, on P2 the runtime stopped on the missing
@@ -139,7 +140,9 @@ device and mount lines), and the upgrade from tools that predate 106.1
 The fixed matrix above is on `3af785a`, before backlog 106, and has not
 been rerun on `02a35c8`. The review fixes after `02a35c8` (tools `0.3.15`:
 one open of the delivery, link refusal, the package metadata deciding the
-path; harness checks) are not lab-verified by these runs.
+path; harness checks) and the follow-up (tools `0.3.16`: the message for an
+unreadable RPM file; the harness compares the certificate as well as the key)
+are not lab-verified by these runs.
 
 The install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run

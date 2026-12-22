@@ -85,8 +85,9 @@ missing and who fixes it, so you can also start and let it tell you.
     rename or move them.
 
   A delivery of **credentials only** holds only those credential folders. It
-  is for components already installed on a server where step 3 has run
-  once; it installs and repairs nothing.
+  is for components whose RPM files step 3 has already installed on this
+  server, also when the runtime user's step 7 then stopped because
+  credentials are missing; it installs and repairs nothing.
 
 **Security in phase 1:** the RPMs are not signed yet. Whoever can change a
 delivery can run code on the server as administrator. Accept deliveries only
@@ -116,8 +117,9 @@ ls /mnt
 
 If `mount` says the medium is already mounted, continue when `ls /mnt` shows
 the delivery.
-**Expected:** the RPM files and any component folders with credentials. If
-the delivery was copied to the server instead (for example with `scp`), use
+**Expected:** the RPM files and any component folders with credentials; a
+delivery of credentials only shows just the component folders, for example
+`platform`. If the delivery was copied to the server instead (for example with `scp`), use
 that directory wherever this manual says `/mnt`.
 
 ## 2. Install the tools (new server only)
@@ -151,6 +153,11 @@ sudo myproduct-admin /mnt
 
 On a new server, sudo may print `sudo: myproduct-admin: command not found`.
 Then install the tools once (step 2) and repeat this command.
+
+Leave the medium mounted and the delivery unchanged until the command ends
+with `PASS` or `ERROR:`; it can read the delivery again while it runs. It
+checks the delivered files first, then asks its questions, then runs
+preflight, and only then installs or prepares anything.
 
 The first time it asks two questions; later it asks nothing, because it
 reads them from the host (the port from `/etc/myproduct/host.conf`):
@@ -348,9 +355,11 @@ interruption, run the same two lines again.
 
 ## If a command stops
 
-Every command in this manual can be repeated. After an interruption (power
-loss, a closed session, Ctrl+C) or after fixing the cause, run **the same
-command again**; finished work is kept and not done twice.
+After an interruption (power loss, a closed session, Ctrl+C) or after fixing
+the cause, run **the same command again**; finished work is kept and not done
+twice. **The one exception is the tools line in step 2:** if it was
+interrupted, or you are not sure whether it finished, do not repeat it.
+Follow "Repair the tools" below, which first checks what is installed.
 
 The message starts with `ERROR:` and says what to do. The common ones:
 
@@ -358,7 +367,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | --- | --- | --- |
 | `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. |
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
-| dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. |
+| dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. The tools were not installed, so step 2 can be repeated. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
@@ -370,6 +379,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `/etc/myproduct/host.conf is missing. The administrator must run sudo myproduct-admin ... with the original HTTPS port` (step 7) | administrator, then runtime user | Nothing was changed. The administrator makes a delivery with RPM files available again (step 1 if needed; a credentials-only delivery does not recreate the file) and repeats step 3. Enter the original HTTPS port used during host preparation; accept 8443 only if that was the original port. If the port is unknown, ask for help before continuing. The runtime user then repeats the command that stopped. |
 | `... already exist with other content; nothing was copied` (step 3) | credential provider | Nothing was copied or retired. Confirm which file is right. The file in `incoming/` has not been used yet: if the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`, and the repeat continues. |
 | `/mnt holds no myproduct RPM file and no <component>/credentials/ directory` or `/mnt is not a directory` (step 3) | administrator, supplier | Check that the medium is mounted (step 1). If it is, the delivery is not in the layout under "Before you begin"; ask the supplier. |
+| `/mnt/... is not a readable RPM package` (step 3) | supplier | Nothing was changed. The file is damaged; ask the supplier for a new copy of the delivery. |
 | `/mnt/... is a link; deliver the files and folders themselves` (step 3) | supplier | Nothing was changed. A delivery holds its files and folders themselves; ask the supplier for a delivery without links. |
 | `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
@@ -392,7 +402,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 ### Repair the tools
 
 Only when `sudo myproduct-admin` itself does not start (for example
-`command not found`, or a Python error instead of `ERROR:`). With the
+`command not found`, or a Python error instead of `ERROR:`), or when step 2
+was interrupted. With the
 delivery mounted (step 1):
 
 <!-- operator: tools-version -->

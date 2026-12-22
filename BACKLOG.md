@@ -447,8 +447,8 @@ by the admin command. Details are in `acceptance/RESULTS.md`. The first
 attempt on `b641cf4` stopped on both profiles at
 `09-manual-admin-retire-repeat` on a harness expectation (platform reported
 from the upgrade medium, which holds only help); `02a35c8` fixed the
-expectation with a scenario test. Still outstanding: the fixed matrix on
-this code, and the open product owner question under 106.1.
+expectation with a scenario test. Still outstanding: the fixed matrix (latest
+on `3af785a`, before this item), and the open product owner question under 106.1.
 
 *Independent review (2026-12-22) and its fixes (tools `0.3.15`, local tests
 only; the lab run above predates them).* The review of `b641cf4` found:
@@ -476,6 +476,31 @@ exception to step 2's warning, requires a delivery with RPM files to
 recreate a lost `host.conf`, and stops at the supplier when a delivered
 credential is meant to replace one in use (F7, F8). Needs a new
 `--rpm-manual` run on P1 and P2.
+
+*Follow-up review of `a60ff3e` (2026-12-22) and its fixes (tools `0.3.16`,
+local tests only).* The single open covers one process: newly installed
+tools open the path again, so a path changed exactly at that restart
+installs from the new directory, packages and credentials alike. The manual
+now requires the medium to stay mounted and unchanged until the command
+ends; carrying the directory over the restart is not built, because the
+supported delivery is a read-only medium or a copy that nobody changes, and
+the check would need a new argument between tools versions (R1). "If a
+command stops" no longer says that every command can be repeated: an
+interrupted step 2 goes to "Repair the tools" (R2). The lab's credentials
+check compares the certificate as well as the key (R3). The delivery's
+descriptor is closed also when the private directory cannot be created
+(R4). An unreadable RPM file is named as delivered, not as its private copy,
+and the manual gives the order: delivered files, questions, preflight,
+installation (R5). Credentials only, and what its medium shows, is
+described also for a component whose first installation stopped on missing
+credentials (R6). Stale lab statements are corrected (R7).
+
+Verification still outstanding before this item closes: `--rpm-manual` on
+P1 and P2 with this code; the fixed matrix (latest on `3af785a`); the
+upgrade from tools that really predate 106.1 (criterion 15, a separate
+check: both lab tools versions hold the same code); a comparison of the
+host state before and after a credentials-only delivery; and an
+interruption during the admin command's own hand-over (criterion 9).
 
 **Runtime user** (*decided*: no automation). One command, `myproduct`, in
 the account's own login. Automating it from the admin command would need
@@ -839,8 +864,9 @@ A general audit of every root write on the host, and changes to
 
 ## 104. Install and run correctly under a strict umask
 
-Status: **implemented and reviewed, awaiting the strict-umask lab run**
-(`--rpm-manual` on P1 and P2, and the fixed matrix). Requested by the product
+Status: **implemented and reviewed; lab-verified with umask `077` by
+`--rpm-manual` on P1 and P2 (`02a35c8`, 2026-12-22); the fixed matrix is
+outstanding**. Requested by the product
 owner on 2026-12-21 after the first installation on a physical offline
 server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
 items include
