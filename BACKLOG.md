@@ -115,10 +115,12 @@ first two resolve the RPM collision.
 
 Each part includes its share of 107.5.
 
+**Decision (product owner, 2026-12-22).** `--delete-data` through the new
+command also deletes the component's volumes that the installed release no
+longer declares, and names each one it deleted (107.2).
+
 **Open for the product owner:**
 
-- Should `--delete-data` through the new command also delete component volumes
-  that the installed release no longer declares? Recommended: yes, listing them.
 - Must `--remove` support a delivery that was never activated? The recorded
   request covers removing an installed component. Recommended: leave it out
   until needed, and refuse with an explanation.
@@ -216,9 +218,14 @@ conflicting release. Add parser and old-release regression tests.
   declaring survives `--delete-data`, although the uninstall is recorded as
   complete. An older release would then start against that old data. After the
   delegated uninstall, list the remaining `<id>-*` volumes in the product's
-  storage (component IDs are never prefixes of each other). Delete and name
-  them, or refuse a later downgrade and name them, as the product owner
-  decides. Cover an interruption between the uninstall and this step.
+  storage (component IDs are never prefixes of each other), delete them and
+  name each one. Only `--delete-data` does this; a keep-data uninstall leaves
+  them. If a volume cannot be listed or deleted, stop with an error and name
+  what remains. An interruption or failure after the delegated uninstall leaves
+  no pending record, and the old `deploy.sh` then answers `is not installed`.
+  Repeating the same command must still finish the deletion, but must never
+  turn a completed keep-data uninstall into a purge: when `state/<id>` still
+  exists, refuse and explain. Test both, and that a sibling's volumes stay.
 - **Podman environment.** Podman's storage is `/var/lib/<product>/storage`,
   but only `deploy.sh` and the user manager set `XDG_DATA_HOME` and
   `XDG_CONFIG_HOME`. A direct `podman` call from `tools/runtime.py` or
