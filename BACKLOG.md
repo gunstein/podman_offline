@@ -386,8 +386,7 @@ automatic retirement still never erases the newest release.
 
 Status: **implemented and closed by the product owner (2026-12-22); final
 code lab-verified by `--rpm-manual` on P1 and P2 (`a146b2d`, tools `0.3.16`,
-2026-12-22); the fixed matrix is outstanding** (a failure there reopens the
-item). History:
+2026-12-22) and by the fixed matrix (`f8e551f`, the same code)**. History:
 **alternative D decided (product owner, 2026-12-21; see "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
@@ -782,8 +781,7 @@ by the admin command. Details are in `acceptance/RESULTS.md`. The first
 attempt on `b641cf4` stopped on both profiles at
 `09-manual-admin-retire-repeat` on a harness expectation (platform reported
 from the upgrade medium, which holds only help); `02a35c8` fixed the
-expectation with a scenario test. Still outstanding: the fixed matrix (latest
-on `3af785a`, before this item).
+expectation with a scenario test.
 
 *Independent review (2026-12-22) and its fixes (tools `0.3.15`, local tests
 only; the lab run above predates them).* The review of `b641cf4` found:
@@ -833,9 +831,11 @@ credentials (R6). Stale lab statements are corrected (R7).
 *Lab run of the final code.* `rpm-manual-a146b2d` (P1, 81 steps) and
 `rpm-manual-p2-a146b2d` (P2, 82 steps), 2026-12-22: CLEAN PASS, tools
 `0.3.15` upgraded to `0.3.16`. `a146b2d` differs from the closing commit
-`9237e3b` only in this file. Details are in `acceptance/RESULTS.md`.
+`9237e3b` only in this file. The fixed matrix followed on `f8e551f` (the
+same code), eight runs, all CLEAN PASS. Details are in
+`acceptance/RESULTS.md`.
 
-Verification still outstanding: the fixed matrix (latest on `3af785a`); the
+Verification still outstanding: the
 upgrade from tools that really predate 106.1 (criterion 15, a separate
 check: both lab tools versions hold the same code); a comparison of the
 host state before and after a credentials-only delivery; and an
@@ -1047,8 +1047,9 @@ credential rotation, and changes to `runtime.py` beyond one message text.
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **implemented and reviewed five times; approved for the lab run**
-(the combined 104+105 run with tools `0.3.13`). Found in the independent
+Status: **implemented and reviewed five times; ordinary install, repeat and
+retirement (case 5) lab-verified with item 104 on 2026-12-22** (`a146b2d` and
+`f8e551f`, tools `0.3.16`); the other cases have product tests, as planned. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -1203,8 +1204,8 @@ A general audit of every root write on the host, and changes to
 ## 104. Install and run correctly under a strict umask
 
 Status: **implemented and reviewed; lab-verified with umask `077` by
-`--rpm-manual` on P1 and P2 (`a146b2d`, 2026-12-22); the fixed matrix is
-outstanding**. Requested by the product
+`--rpm-manual` on P1 and P2 (`a146b2d`) and with umask `022` by the fixed
+matrix (`f8e551f`), 2026-12-22**. Requested by the product
 owner on 2026-12-21 after the first installation on a physical offline
 server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
 items include
