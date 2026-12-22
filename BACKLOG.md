@@ -9,6 +9,11 @@ and verification. Item numbers are stable references, not execution priority.
 The recommended implementation sequence through item 1 is complete. Remaining
 items retain their individual scopes below; agree the next priority separately.
 
+**High priority (2026-12-22)** — [45b. Provision credentials on the target](#45b-provision-credentials-on-the-target).
+Give operators one workflow for the first offline installation, including
+HTTPS, Identity signing and the product's audit keys. Preserve credentials
+on retries and upgrades.
+
 ## Status
 
 Open items follow, newest first. Finished and superseded items were removed on
@@ -9530,23 +9535,74 @@ only (item 44), not the CA.
 
 Keep the current stdin delivery; no deploy, bundle or lab-scenario changes.
 
-### 45b. Delivery to targets (medium)
+### 45b. Provision credentials on the target
 
-1. Deliver the tool in a supported way, for example signed inside the platform
-   bundle (item 38) or as a signed tool archive, that works with fapolicyd and
-   offline execution; no network or package installs.
-2. Update the lab to use the delivered tool instead of copying the script, and
-   remove the renamed-product directory workaround in `demo_credentials` if the
-   tool supports arbitrary component names (item 44).
-3. Keep demo provisioning available for the shipped demo without making demo
-   names part of the production tool.
+**Planned, high priority** (product owner, 2026-12-22). Extends the original
+delivery task. Today the offline operator runs two local development scripts
+and stages credentials by hand. A new installation should be able to create
+its own credentials on the target. A repeat installation on that target
+must keep the same keys.
 
-4. Resolve the understandability finding from the 2026-10-19 review: when the
-   tool is delivered in a bundle, extract the embedded Python into a dedicated
-   module and route demo leaf issuance through the same issuance function.
-   Preserve supported offline execution and document how standalone/stdin
-   delivery is replaced or retained. Avoid three independent issuance paths;
-   do not expand the production tool with hardcoded demo names.
+#### Operator workflow
+
+- Give dev one command to prepare the selected product's credentials. Keep
+  `build/dev` as its default. Pass the chosen root once to all helpers.
+- On a prepared server, run provisioning as the runtime account without sudo.
+  Use `/var/lib/<product>/state` and the installation's public DNS name.
+  Keep dev and each independent installation separate. Never copy dev secrets,
+  use demo passwords or run supplier scripts from the delivery directory.
+- Preserve item 106's one command per role. Prefer an explicit provisioning
+  step within the runtime command after it knows the target settings and
+  supplied credentials, before the first consumer needs them. Keep validation
+  read-only. A separate `prepare-credentials` subcommand remains a design
+  option. Evaluate it against [the manual](docs/PRODUCTION-INSTALL.md) and
+  document a single normal path.
+- Accept supplied credentials before issuing anything. A supplied Platform
+  TLS pair must work alongside locally generated Identity and audit credentials.
+  Check the hostname. Reuse the installation CA for local issuance and protect
+  its private key. Provide the Identity signing PFX using the application's
+  password as in [PFX provisioning](docs/PFX-CREDENTIALS.md). Deliver only
+  declared files to containers. Keep passwords and key material out of logs.
+- Generate missing credentials on first use. On retry or upgrade, preserve
+  existing valid inputs and refuse partial or conflicting material with
+  recovery instructions. Keep backup and restore guidance. Renewal and
+  rotation remain separate (45c).
+
+#### Implementation and delivery
+
+- Prefer the versioned tools RPM for offline delivery. Include the required
+  scripts and Python imports, check host dependencies and follow the RPM
+  signing plan in item 69. No checkout, network, extra package installation
+  during provisioning or fapolicyd exceptions. Document what replaces or
+  retains standalone/stdin use.
+- Extract the certificate helper's embedded Python into a module. Share
+  issuance between the shipped demo and production. Keep demo names and
+  recipes out of the production path. Support renamed products and components.
+- For the offline integration, consolidate `prepare-dev-credentials.sh` and
+  `generate-audit-keys.sh` behind one entry point. Proposed layout:
+  `prepare-credentials.sh` invokes the certificate helper and a standalone
+  `generate-audit-keys.py`. Keep the audit secret and its corresponding
+  SHA-256 digest consistent across components and retries. Reuse
+  `generate_secrets` or its shared implementation. The tools RPM currently
+  omits `deployment.render` and its dependencies.
+- Both local scripts live outside this repository. Confirm their file paths,
+  digest input and encoding with the offline owner. Exercise that contract
+  with a non-demo fixture here and verify the real integration separately.
+  Avoid hardcoding the offline product's component names into shared tools.
+
+#### Acceptance
+
+1. Test with real OpenSSL and isolated dev and target roots. Cover fresh and
+   supplied credentials, a missing or wrong PFX password, a partial pair,
+   conflicting inputs, interruption and retry. Verify that a second run and an
+   upgrade preserve keys, certificates, PFX bytes and the matching audit digest.
+2. Update the operator manual and run its steps in the offline OL9 lab with
+   SELinux Enforcing and both fapolicyd profiles. Use the installed tool
+   instead of copying a script. Verify HTTPS, PFX access and the audit
+   contract with the fixture. Remove the renamed-product workaround in
+   `demo_credentials` once the lab exercises arbitrary component names.
+3. Record repository, lab and offline-product results separately. Confirm
+   that operators can complete installation without knowing helper order.
 
 ### 45c. Renewal and expiry (medium; after item 39)
 
