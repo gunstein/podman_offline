@@ -3943,7 +3943,7 @@ rpm-credentials-check)
         || { echo "FAIL: $target is not $service_user 600"; exit 1; }
     [[ $(sudo -n stat -c '%U %a' "${target%/*}") == "$service_user 700" ]] \
         || { echo "FAIL: ${target%/*} is not $service_user 700"; exit 1; }
-    sudo -n cmp -s "$target" "$base/delivery/$key" \
+    sudo -n cmp -s "$target" "$base/medium/$key" \
         || { echo "FAIL: $target differs from the delivered key"; exit 1; }
     echo "PASS: incoming/$key is the delivered key, $service_user 600"
     ;;
@@ -3953,7 +3953,7 @@ rpm-runtime-check)
     [[ -z $remaining ]] || { echo "FAIL: delivered credentials left in incoming/"; exit 1; }
     [[ $(sudo -n stat -c '%U %a' "$state/platform/credentials/web/web.key") == "$service_user 600" ]] \
         || { echo "FAIL: the web key in state/ is not $service_user 600"; exit 1; }
-    sudo -n cmp -s "$state/platform/credentials/web/web.key" "$base/delivery/platform/credentials/web/web.key" \
+    sudo -n cmp -s "$state/platform/credentials/web/web.key" "$base/medium/platform/credentials/web/web.key" \
         || { echo "FAIL: the web key in state/ is not the delivered one"; exit 1; }
     sudo -n grep -Fxq "PUBLIC_ORIGIN: https://$prod_host:$port" "$state/platform/config.yaml" \
         || { echo "FAIL: the typed public address is not in config.yaml"; exit 1; }

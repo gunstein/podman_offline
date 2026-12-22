@@ -27,6 +27,7 @@ REMOVED = {
         "releases are RPMs installed by <product>-admin"
     ),
     r"--host-setup|--admin-rpm": "--rpm-manual runs the manual",
+    r"--credentials": "sudo <product>-admin <directory> hands credentials over",
     r"version-container|build/versions|image_versions|application_files": (
         "no application image version; <component>_version.txt "
         "describes the component delivery"

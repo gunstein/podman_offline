@@ -49,12 +49,13 @@ MANUAL = ROOT / "docs/PRODUCTION-INSTALL.md"
 # How the lab runs each operator step of the manual. A new or removed step ID
 # fails blocks(): the mapping must be reviewed with the manual.
 STEPS = {
-    "find-medium": "substitute",  # the lab delivers a copied directory, not a medium
-    "mount": "substitute",  # ... which the manual allows: "use that directory"
+    # The lab mounts an ISO image at /mnt with noexec (insert_script), not a
+    # device: there is no device to find, and the manual's mount line has no noexec.
+    "find-medium": "substitute",
+    "mount": "substitute",
     "tools": "admin",
     "admin": "admin",
-    "credentials": "admin",
-    "umount": "substitute",  # nothing is mounted
+    "umount": "admin",
     "credentials-scp": "laptop",  # the controller is the runtime user's laptop
     "environment-scp": "laptop",  # the operator's environment file
     "runtime": "runtime",
@@ -341,7 +342,11 @@ def check_admin_first(output, values, versions):
 
 
 def check_admin_repeat(output, values, versions):
-    """An unchanged admin repeat installs and removes nothing and asks nothing."""
+    """An unchanged admin repeat installs and removes nothing and asks nothing.
+
+    versions: {component: version} of the release RPMs on the medium; the
+    command reports only those, not every installed release.
+    """
     printed = lines(output)
     require(not any(line.startswith(("[OK] installed", "[OK] removed")) for line in printed),
             "a repeat installed or removed a package")  # fmt: skip
@@ -368,15 +373,32 @@ def check_runtime_missing_credential(output, values):
     require(f"PASS: {values['product']} completed" not in output, "the run passed")
 
 
-def check_credentials(output, files, repeat=False):
+def check_credentials(output, values, files, repeat=False):
     """Every delivered file reported (copied, or kept on a repeat), contents never."""
     for path in files:
         expected = f"[OK] incoming/{path}" + (" is already there" if repeat else "")
         require(expected in lines(output), f"no line for {path}")
     require(
+        f"[OK] credentials are in /var/lib/{values['product']}/incoming for "
+        f"{values['account']}" in lines(output),
+        "no line naming where the credentials are",
+    )
+    require(
         "PRIVATE KEY" not in output and "BEGIN " not in output,
         "credential content printed",
     )
+
+
+def check_credentials_only(output, values, files, repeat):
+    """A delivery of credentials only: they are handed over, nothing is installed,
+    checked or prepared."""
+    check_credentials(output, values, files, repeat)
+    printed = lines(output)
+    require(not any(line.startswith(("[OK] installed", "[OK] removed", "[OK] next:",
+                                     "[OK] preflight", "HOST-PHASE:"))
+                    for line in printed),
+            "a credentials-only delivery installed, removed, checked or prepared")  # fmt: skip
+    require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
 def check_runtime(output, values, installed, status, asked=False):
@@ -422,6 +444,29 @@ def check_admin_upgrade(output, values, new, old):
         "installed version" in printed,
         f"help {old} was not kept as the installed version",
     )
+
+
+def check_tools_upgrade(output, values, version, releases):
+    """The newer tools installed and started first; the same command then
+    installs releases (package names) after its new preflight and completes."""
+    printed = lines(output)
+    started = f"[OK] installed {values['product']}-tools {version}; starting it"
+    require(started in printed, f"the tools were not upgraded to {version}")
+    before, after = (
+        printed[: printed.index(started)],
+        printed[printed.index(started) + 1 :],
+    )
+    require(not any(line.startswith("[OK] installed ") for line in before),
+            "a release was installed before the tools")  # fmt: skip
+    # The started tools run the installation again from its preflight.
+    require(
+        "[OK] preflight" in after, "the started tools did not continue the installation"
+    )
+    after = after[after.index("[OK] preflight") + 1 :]
+    for name in releases:
+        require(f"[OK] installed {name}" in after,
+                f"{name} was not installed by the started tools")  # fmt: skip
+    require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
 def check_admin_retire(output, values, old):
@@ -515,6 +560,132 @@ def laptop_step(run, step, values, directory):
     return run.command(["bash", "-c", script])
 
 
+# Delivery media. Each delivery reaches PROD as an ISO image that the lab
+# mounts at /mnt read-only with noexec, nosuid and nodev, so nothing on it can
+# be executed; the manual's own mount line (a device) is substituted, its
+# umount line runs.
+MOUNT = "/mnt"
+
+
+def tools_versions(current):
+    """(older, newer) tools versions around tools/VERSION, for test packages."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current)
+    if not match or int(match[3]) == 0:
+        raise ValueError(f"tools/VERSION {current!r} must be X.Y.Z with Z > 0")
+    major, minor, patch = match[1], match[2], int(match[3])
+    return f"{major}.{minor}.{patch - 1}", f"{major}.{minor}.{patch + 1}"
+
+
+def tools_fixtures_script(base, product, versions, target):
+    """Tools RPMs that differ from the delivered one only in tools/VERSION.
+
+    Built on DEV in clones of the run's checkout; the RPMs go to base/target.
+    """
+    return f"""set -euo pipefail
+base={shlex.quote(base)}
+mkdir -p "$base"/{shlex.quote(target)}
+for version in {" ".join(versions)}; do
+    tree="$base/tools-$version"
+    rm -rf "$tree"
+    git clone -q "$base/src" "$tree"
+    printf '%s\\n' "$version" > "$tree/tools/VERSION"
+    (cd "$tree" && ./build-bundle.sh --tools)
+    cp "$tree/dist/delivery/{product}-tools-$version-1.noarch.rpm" "$base"/{shlex.quote(target)}/
+done
+ls -l "$base"/{shlex.quote(target)}
+"""
+
+
+def image_script(base, name, sources):
+    """The ISO image base/media/<name>.iso of sources (paths below base).
+
+    Root-owned on the medium; the RPMs readable by every account, the
+    credential folders and files private. The image file itself holds the
+    private key, so it is private to the lab account (IMAGE line). Prints one
+    CONTENT line per entry: its path and type (find %y).
+    """
+    # Unquoted: a source may end in a glob; the harness builds them from
+    # product names and versions, which hold no spaces.
+    copies = "".join(f'cp -R -- "$base"/{source} "$root/"\n' for source in sources)
+    return f"""set -euo pipefail
+base={shlex.quote(base)}
+root="$base/media/{name}"
+install -d -m 0700 "$base/media"
+rm -rf "$root" "$root.iso"
+mkdir -p "$root"
+{copies}chmod 0755 "$root"
+find "$root" -mindepth 1 -type d -exec chmod 0700 {{}} +
+find "$root" -mindepth 1 -type f -exec chmod 0600 {{}} +
+find "$root" -maxdepth 1 -type f -name '*.rpm' -exec chmod 0644 {{}} +
+# DEV is rolled back before every run, so the image writer is installed
+# here instead of in its snapshot.
+sudo -n dnf -y -q install xorriso || {{
+    echo "FAIL: dnf could not install xorriso on DEV; DEV needs its OL9 package repositories"
+    exit 1
+}}
+# -R: Rock Ridge keeps names, case and modes; owned by root as on a written medium.
+xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -V {name.upper().replace("-", "_")} -o "$root.iso" "$root"
+chmod 0600 "$root.iso"
+echo "IMAGE $(stat -c %a "$root.iso")"
+(cd "$root" && find . -mindepth 1 -printf 'CONTENT %P %y\\n' | LC_ALL=C sort)
+"""
+
+
+def image_content(output):
+    """{path: find %y type} of the entries an image_script run printed."""
+    require("IMAGE 600" in lines(output), "the image file is not private (600)")
+    return dict(
+        line.split()[1:] for line in lines(output) if line.startswith("CONTENT ")
+    )
+
+
+def insert_script(base, name):
+    """Mount base/media/<name>.iso at MOUNT; print the mount and every entry."""
+    return f"""set -euo pipefail
+if mountpoint -q {MOUNT}; then
+    echo "FAIL: {MOUNT} is still mounted; the manual's umount did not remove the last medium"
+    exit 1
+fi
+image="$HOME"/{shlex.quote(base)}/media/{name}.iso
+echo "IMAGE $(stat -c %a "$image")"
+sudo -n mount -o loop,ro,noexec,nosuid,nodev -t iso9660 "$image" {MOUNT}
+echo "MOUNT $(findmnt -n -o FSTYPE,OPTIONS {MOUNT})"
+sudo -n find {MOUNT} -printf 'ENTRY %P %u %m %y\\n' | LC_ALL=C sort
+"""
+
+
+def check_medium(output, content):
+    """The image is private and mounted restricted; it holds content (path: type),
+    with the modes image_script set."""
+    require("IMAGE 600" in lines(output), "the image file on PROD is not private (600)")
+    mounts = [line.split()[1:] for line in lines(output) if line.startswith("MOUNT ")]
+    require(len(mounts) == 1 and len(mounts[0]) == 2, "no mount line")
+    fstype, options = mounts[0]
+    require(fstype == "iso9660", f"{MOUNT} is {fstype}, not iso9660")
+    for option in ("ro", "noexec", "nosuid", "nodev"):
+        require(option in options.split(","), f"{MOUNT} lacks {option}")
+    entries = {}
+    for line in lines(output):
+        if line.startswith("ENTRY "):
+            fields = line.split()
+            # The mount point itself has an empty relative path.
+            path, user, mode, kind = (
+                ([""] + fields[1:]) if len(fields) == 4 else fields[1:]
+            )
+            entries[path] = (user, mode, kind)
+    require(entries.pop("", None) == ("root", "755", "d"), f"{MOUNT} is not root 755")
+    require(
+        {path: kind for path, (_, _, kind) in entries.items()} == content,
+        "the medium holds "
+        + ", ".join(f"{p} ({k})" for p, (_, _, k) in sorted(entries.items())),
+    )
+    for path, (user, mode, kind) in entries.items():
+        public = "/" not in path and path.endswith(".rpm")
+        expected = "644" if public else "700" if kind == "d" else "600"
+        require(user == "root" and mode == expected,
+                f"{path} is {user} {mode}, expected root {expected}")  # fmt: skip
+
+
 def execute(run, strict=False):
     """The --rpm-manual scenario, on fapolicyd P1 or, strict, P2."""
     product = run.product
@@ -526,7 +697,7 @@ def execute(run, strict=False):
     upgraded = {"platform": platform, "help": new}
     base = "podman-offline-acceptance/" + run.id
     values = {
-        "delivery": "$HOME/" + base + "/delivery",
+        "delivery": MOUNT,
         "account": product[:27] + "-ops",  # as remote.sh: not named after the product
         "host": run.cfg["PROD_HOST"],
         "ip": run.cfg["PROD_IP"],
@@ -534,13 +705,16 @@ def execute(run, strict=False):
         "product": product,
     }
     tools = (ROOT / "tools/VERSION").read_text().strip()
+    # The first delivery carries older tools, so the upgrade delivery's
+    # tools (this checkout's) upgrade them through the admin command.
+    older_tools = tools_versions(tools)[0]
     credentials = [
         "platform/credentials/web/web.crt",
         "platform/credentials/web/web.key",
     ]
     run.meta.update(
         rpm_manual=True, strict_fapolicyd=strict, strict_umask="0077",
-        help_versions=[old, new],
+        help_versions=[old, new], tools_versions=[older_tools, tools],
     )  # fmt: skip
     port_answer = "" if values["port"] == "8443" else values["port"]
     origin = f"https://{values['host']}:{values['port']}"
@@ -575,7 +749,64 @@ def execute(run, strict=False):
     run.step("04-bundle", lambda: run.guest("DEV", "bundle"))
     run.step("04-rpms", lambda: run.guest("DEV", "rpms"))
     run.step("04-medium", lambda: run.guest("DEV", "admin-medium"))
-    run.step("05-transfer-rpms", run.transfer_rpms)
+    run.step("04-older-tools", lambda: run.ssh("DEV", tools_fixtures_script(
+        base, product, [older_tools], "tools-fixtures")))  # fmt: skip
+
+    def rpm_file(component, version):
+        rpm_version = version.replace("-", "~")
+        return (
+            f"{product}-{component}-{version}-{BUILD}-{rpm_version}-{BUILD}.noarch.rpm"
+        )
+
+    # Two first installations: on P1 the first delivery holds the RPMs and the
+    # platform credentials, so one command installs, prepares the host and
+    # hands them over. On P2 the credentials come later on a medium of their
+    # own, and the runtime command stops on them first.
+    apart = strict
+    media = {
+        "first": [f"src/dist/delivery/{rpm_file(c, v)}" for c, v in first.items()]
+        + [f"tools-fixtures/{product}-tools-{older_tools}-1.noarch.rpm"]
+        + ([] if apart else ["medium/platform"]),
+        "credentials": ["medium/platform"],
+        "help-upgrade": [f"src/dist/release-help-{new}-{BUILD}/*.rpm"],
+    }
+    # What each medium must hold, from the declared delivery: the RPM files
+    # (exactly one tools RPM where there are RPMs) and the credential tree.
+    medium_credentials = {"platform": "d", "platform/credentials": "d",
+                          "platform/credentials/web": "d"} | dict.fromkeys(credentials, "f")  # fmt: skip
+
+    def rpms(*names):
+        return dict.fromkeys(names, "f")
+
+    declared = {
+        "first": rpms(*(rpm_file(c, v) for c, v in first.items()),
+                      f"{product}-tools-{older_tools}-1.noarch.rpm")
+        | ({} if apart else medium_credentials),
+        "credentials": medium_credentials,
+        "help-upgrade": rpms(rpm_file("help", new), f"{product}-tools-{tools}-1.noarch.rpm"),
+    }  # fmt: skip
+    content = {}
+
+    def image(step, name):
+        """Write the image on DEV; it must hold exactly the declared delivery."""
+
+        def action():
+            content[name] = image_content(
+                run.ssh("DEV", image_script(base, name, media[name]))
+            )
+            require(content[name] == declared[name],
+                    f"the {name} image holds {sorted(content[name])}")  # fmt: skip
+
+        run.step(step, action)
+
+    def insert(step, name):
+        run.step(step, lambda: check_medium(run.ssh("PROD", insert_script(base, name)),
+                                            content[name]))  # fmt: skip
+
+    image("04-image-first", "first")
+    image("04-image-credentials", "credentials")
+    run.step("05-transfer-first", lambda: run.transfer_image("first"))
+    run.step("05-transfer-credentials", lambda: run.transfer_image("credentials"))
     run.step("05-transfer-medium", run.transfer_medium)
     # Lab infrastructure: strict umask for the SSH sessions and user manager.
     # The fixed matrix keeps the original VM settings.
@@ -585,6 +816,13 @@ def execute(run, strict=False):
         strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
         run.step("06-fapolicyd-p2", lambda: run.command(
             ["ssh"] + SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"], strict_policy))  # fmt: skip
+    insert("06-insert-first", "first")
+    # A new server: the admin command of step 3 is not there yet, the stop
+    # that sends the operator to step 2.
+    admin("06-manual-admin-no-tools",
+          lambda out: require(f"sudo: {values['product']}-admin: command not found" in out,
+                              "not the documented stop of a server without tools"),
+          expect=1)  # fmt: skip
     # Step 2 of the manual; dnf asks before it installs.
     admin("06-manual-tools", lambda out: require("Complete!" in out, "dnf did not complete"),
           answers=[("Is this ok", "y")], step="tools")  # fmt: skip
@@ -599,27 +837,41 @@ def execute(run, strict=False):
     run.step("06-runtime-umask", lambda: require(
         run.command(run.operator_ssh + ["umask"]).strip() == "0077",
         "the runtime account's SSH login has no umask 0077"))  # fmt: skip
-    admin("06-manual-admin", lambda out: check_admin_first(out, values, first),
+
+    def handed_over(out, repeat=False):
+        if not apart:
+            check_credentials(out, values, credentials, repeat)
+
+    admin("06-manual-admin",
+          lambda out: (check_admin_first(out, values, first), handed_over(out)),
           answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)])  # fmt: skip
+    if not apart:
+        # Criterion: the first admin command alone handed the credentials over.
+        run.step("06-credentials-handed-over",
+                 lambda: run.guest("PROD", "rpm-credentials-check"))  # fmt: skip
     run.step("06-host-prepared", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-release-protection",
              lambda: run.guest("PROD", "rpm-release-protection", bundle="platform"))  # fmt: skip
     # A host prepared by older tools: the repeat repairs /etc/<product>.
     run.step("06-etc-root-only", lambda: run.guest("PROD", "rpm-etc-root-only"))
-    admin(
-        "06-manual-admin-repeat",
-        lambda out: check_admin_repeat(out, values, first),
-    )
+    admin("06-manual-admin-repeat",
+          lambda out: (check_admin_repeat(out, values, first), handed_over(out, True)))  # fmt: skip
     run.step("06-host-repaired", lambda: run.guest("PROD", "rpm-host-check"))
     run.step("06-erase-guard", lambda: run.guest("PROD", "admin-erase-guard"))
-    # The runtime user before the credentials arrive: the documented stop.
-    runtime("07-manual-runtime-no-credentials",
-            lambda out: check_runtime_missing_credential(out, values),
-            answers=[("Public address", origin), ("IP address", values["ip"])], expect=1)  # fmt: skip
-    admin("07-manual-credentials", lambda out: check_credentials(out, credentials),
-          step="credentials")  # fmt: skip
-    admin("07-manual-credentials-repeat", lambda out: check_credentials(out, credentials, True),
-          step="credentials")  # fmt: skip
+    if apart:
+        # The runtime user before the credentials arrive: the documented stop.
+        runtime("07-manual-runtime-no-credentials",
+                lambda out: check_runtime_missing_credential(out, values),
+                answers=[("Public address", origin), ("IP address", values["ip"])], expect=1)  # fmt: skip
+    # Step 4: the first medium is removed; then a medium of credentials only.
+    admin("07-manual-umount-first", step="umount")
+    insert("07-insert-credentials", "credentials")
+    # Handed over (on P1 again, so they are already there), nothing
+    # installed, removed or prepared.
+    admin("07-manual-admin-credentials-only",
+          lambda out: check_credentials_only(out, values, credentials, repeat=not apart))  # fmt: skip
+    admin("07-manual-admin-credentials-only-repeat",
+          lambda out: check_credentials_only(out, values, credentials, repeat=True))  # fmt: skip
     # Another medium whose key differs: the documented stop, nothing copied.
     run.step("07-other-medium", lambda: run.guest("PROD", "rpm-other-medium"))
     other = dict(values, delivery="$HOME/" + base + "/other-medium")
@@ -630,14 +882,25 @@ def execute(run, strict=False):
             "a different credential was not refused",
         )
         require("other-medium-sentinel-5e1f" not in out, "credential content printed")  # fmt: skip
+        require(
+            f"PASS: {values['product']}-admin completed" not in out,
+            "the refusal passed",
+        )
 
-    run.step("07-manual-credentials-other",
-             lambda: refused(run_step(run, "credentials", other, expect=1)))  # fmt: skip
+    run.step("07-manual-admin-credentials-other",
+             lambda: refused(run_step(run, "admin", other, expect=1)))  # fmt: skip
     run.step(
         "07-credentials-delivered", lambda: run.guest("PROD", "rpm-credentials-check")
     )
+    admin("07-manual-umount-credentials", step="umount")
+    # On P1 this is the runtime user's first command, which asks the questions.
+    questions = (
+        [] if apart else [("Public address", origin), ("IP address", values["ip"])]
+    )
     runtime("07-manual-runtime",
-            lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first))  # fmt: skip
+            lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first,
+                                      asked=not apart),
+            answers=questions)  # fmt: skip
     run.step("07-runtime-installed", lambda: run.guest("PROD", "rpm-runtime-check"))
     run.step("07-umask", lambda: run.guest("PROD", "rpm-umask-check"))
     runtime(
@@ -667,17 +930,24 @@ def execute(run, strict=False):
 
     runtime("08-manual-runtime-platform", taken, component="platform")
     run.step("08-credentials-taken", lambda: run.guest("PROD", "rpm-before-upgrade"))
-    # A new delivery: the newer help release, credentials through scp.
+    # A new delivery on its own medium: the newer help release and this
+    # checkout's tools, newer than the installed ones.
     run.step(
         "08-help-build",
         lambda: run.guest("DEV", "help-upgrade-bundle", new, bundle="help"),
     )
     run.step("08-help-rpm", lambda: run.guest("DEV", "release-rpm", new, bundle="help"))
-    run.step("08-transfer-rpms",
-             lambda: run.transfer_rpms("dist/release-help-" + new + "-" + BUILD))  # fmt: skip
+    image("08-image-help-upgrade", "help-upgrade")
+    on_upgrade = {"help": new}  # the release on that medium; platform stays installed
+    run.step("08-transfer-upgrade", lambda: run.transfer_image("help-upgrade"))
+    insert("09-insert-upgrade", "help-upgrade")
+    # One command: the tools upgrade first, the new tools continue to PASS.
     admin(
         "09-manual-admin-upgrade",
-        lambda out: check_admin_upgrade(out, values, new, old),
+        lambda out: (
+            check_tools_upgrade(out, values, tools, [release(values, "help", new)]),
+            check_admin_upgrade(out, values, new, old),
+        ),
     )
     # The terminal closes once podman has loaded the new help image, before
     # the new version is completed; a fresh login then completes it.
@@ -696,7 +966,7 @@ def execute(run, strict=False):
         lambda: run.guest("PROD", "rpm-retire-check", new, old_version=old),
     )
     admin("09-manual-admin-retire-repeat",
-          lambda out: check_admin_repeat(out, values, upgraded))  # fmt: skip
+          lambda out: check_admin_repeat(out, values, on_upgrade))  # fmt: skip
 
     # The environment file (step 6), the environment form of step
     # 7, an uninstall (step 9), the documented stop and the reinstall.
@@ -743,11 +1013,13 @@ def execute(run, strict=False):
     admin("10-manual-tools-reinstall", lambda out: require("Complete!" in out, "no reinstall"),
           answers=[("Is this ok", "y")], step="tools-reinstall")  # fmt: skip
     admin("10-manual-admin-repaired",
-          lambda out: check_admin_repeat(out, values, upgraded))  # fmt: skip
+          lambda out: check_admin_repeat(out, values, on_upgrade))  # fmt: skip
     run.step("10-tools-intact", lambda: run.guest("PROD", "rpm-tools-intact"))
     admin(
         "10-manual-help-journal",
         lambda out: check_journal(out, values),
         step="help-journal",
     )
+    admin("10-manual-umount", step="umount")
+    run.step("10-medium-removed", lambda: run.ssh("PROD", f"! mountpoint -q {MOUNT}"))
     run.finished = True

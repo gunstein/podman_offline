@@ -61,7 +61,7 @@ refer to that earlier manual.
 | AI literal walkthrough | Findings; seven fixed in this change, five open (below) | First installation, credentials, upgrade, retirement, status/reboot, setting change, interruption and the stops table, tools repair |
 | Human trial without oral assistance | **Not performed; outstanding verification** (backlog 68) | Printed manual only, fresh OL9 VM, one person holding both accounts, console and SSH variants |
 | Product/unit tests | `test_manual` (commands parse with the real parsers, prompts are the tools' questions, cited sections exist, the admin "next" line) and the existing admin/runtime tests | Drift between manual and tools; not the procedure |
-| Real lab evidence | `rpm-manual-3bff57b` (P1) and `rpm-manual-p2-3bff57b` (P2) ran every executed manual block literally, with typed answers and a real SSH login, including the stops, an interruption, upgrade, retirement and the tools repair | Not mounting a medium or `umount` (the lab copies the delivery to a directory) |
+| Real lab evidence | `rpm-manual-02a35c8` (P1) and `rpm-manual-p2-02a35c8` (P2) ran every executed manual block literally, with typed answers and a real SSH login, including the stops, credentials-only media, an interruption, a tools upgrade through the admin command, retirement, the tools repair and `umount` | Not a physical device (the lab loop-mounts an ISO image instead of the manual's device and mount lines) |
 
 Method: static reading of the manual from its stated prerequisites, in
 order, without filling gaps from source code or earlier chat; the expected
@@ -73,8 +73,10 @@ every suggestion):
 
 | Task | Commands | Typed characters | Account switches | Medium |
 | --- | ---: | ---: | ---: | --- |
-| First installation on a new server, two roles | 10 | 282 | 1 | mount, umount |
+| First installation on a new server, two roles | 9 | 242 | 1 | mount, umount |
+| The same, starting with step 3 (stops with `command not found`) | 10 | 268 | 1 | mount, umount |
 | Upgrade with a new delivery, no new credentials | 8 | 137 | 1 | mount, umount |
+| New credentials for the installed platform | 8 | 146 | 1 | mount, umount |
 | Remove old releases right after an upgrade | 5 | 89 | 0 | mount, umount |
 | Status check, also after a reboot | 1 | 10 | 0 | none |
 | Fix the fapolicyd cache stop, then repeat step 3 | 3 + a `vi` edit | 97 + the edit | 0 | none |
@@ -90,6 +92,18 @@ complete `scp`-based task is counted here, and its account switch is the
 laptop login, not the one in the table. For comparison, the `release.py` manual's operator
 blocks were 8 811 characters in 186 lines, mostly pasted, for platform and
 identity; the RPM manual's counts do not grow with the number of components.
+
+**Backlog 106 (2026-12-21), static recount:** the credentials are handed
+over by the step 3 command, so a first installation with credentials has
+one command fewer (it was 10 commands and 282 characters with `sudo
+myproduct-admin --credentials /mnt`), and new credentials for an installed
+component need one admin command instead of two (9 and 186 before; the
+runtime command is `myproduct platform`). Step 2 is marked for a new server
+only, step 3 carries a note for `command not found`, and the stops table has
+its row, so an operator who starts with step 3 on a new server is led back
+to step 2 at the cost of one stopped command. The order of steps is given
+by the manual and that stop; the operator never decides it. Not walked by a
+person (backlog 68) and not yet run in the lab (backlog 106.3).
 
 **Findings fixed in this change:**
 
@@ -140,9 +154,11 @@ where stated.
    person. The typed prompts, the tools repair and a real SSH login running `myproduct`
    passed in `--rpm-manual` (WP6).
 
-Interruption/retry trace: every numbered step is safe to repeat. `dnf install`
-of installed tools does nothing, the admin command installs only what is
-missing and repeats host preparation idempotently, `--credentials` keeps
+Interruption/retry trace: every numbered step is safe to repeat except step
+2: `dnf install` of the tools where they are installed can downgrade newer
+tools (lab probe, backlog 106.0), so the manual allows it only on a new
+server or after "Repair the tools" found an older version. The admin command installs only what is
+missing and repeats host preparation idempotently, the credentials it hands over keep
 identical files and refuses different ones before copying, and `<product>`
 resumes the pending component first. A failure names who acts and the
 repeated command. Diagnostics to share are the printed `[OK]`/`WARNING:`/

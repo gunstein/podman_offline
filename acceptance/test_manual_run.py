@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import typing
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -317,18 +318,46 @@ class OutputCheckTests(unittest.TestCase):
 
     def test_credentials_never_print_contents(self):
         files = ["platform/credentials/web/web.key"]
-        manual_run.check_credentials(
-            "[OK] incoming/platform/credentials/web/web.key\n", files
+        where = (
+            "[OK] credentials are in /var/lib/myproduct/incoming for myproduct-ops\n"
         )
-        manual_run.check_credentials(
-            "[OK] incoming/platform/credentials/web/web.key is already there\n",
-            files,
-            True,
+        copied = "[OK] incoming/platform/credentials/web/web.key\n" + where
+        manual_run.check_credentials(copied, VALUES, files)
+        kept = (
+            "[OK] incoming/platform/credentials/web/web.key is already there\n" + where
         )
-        printed = "[OK] incoming/platform/credentials/web/web.key\n-----BEGIN PRIVATE KEY-----\n"
+        manual_run.check_credentials(kept, VALUES, files, True)
         self.assertIn(
-            "content printed", self.fails(manual_run.check_credentials, printed, files)
+            "no line for",
+            self.fails(manual_run.check_credentials, copied, VALUES, files, True),
         )
+        self.assertIn("naming where", self.fails(
+            manual_run.check_credentials, copied.replace(where, ""), VALUES, files))  # fmt: skip
+        printed = copied + "-----BEGIN PRIVATE KEY-----\n"
+        self.assertIn(
+            "content printed",
+            self.fails(manual_run.check_credentials, printed, VALUES, files),
+        )
+
+    def test_credentials_only_delivery_installs_nothing(self):
+        files = ["platform/credentials/web/web.key"]
+        output = (
+            "[OK] incoming/platform/credentials/web/web.key is already there\n"
+            "[OK] credentials are in /var/lib/myproduct/incoming for myproduct-ops\n"
+            "PASS: myproduct-admin completed\n"
+        )
+        manual_run.check_credentials_only(output, VALUES, files, True)
+        self.assertIn("no line for", self.fails(
+            manual_run.check_credentials_only, output, VALUES, files, False))  # fmt: skip
+        for extra in ("[OK] installed myproduct-help-0.4.14-1\n",
+                      "[OK] removed myproduct-help-0.4.13-1\n",
+                      "[OK] next: log in as myproduct-ops\n",
+                      "[OK] preflight\n", "HOST-PHASE: preflight\n"):  # fmt: skip
+            with self.subTest(extra=extra):
+                self.assertIn("installed, removed, checked or prepared", self.fails(
+                    manual_run.check_credentials_only, extra + output, VALUES, files, True))  # fmt: skip
+        self.assertIn("no PASS line", self.fails(
+            manual_run.check_credentials_only, output.replace("PASS", "FAIL"), VALUES, files, True))  # fmt: skip
 
     def test_upgrade_retire_tools_and_journal(self):
         upgrade = (
@@ -393,8 +422,152 @@ class OutputCheckTests(unittest.TestCase):
                 self.assertNotIn("hunter2", failed)
 
 
+class MediumTests(unittest.TestCase):
+    MOUNTED = (
+        "IMAGE 600\n"
+        "MOUNT iso9660 ro,nosuid,nodev,noexec,relatime\n"
+        "ENTRY  root 755 d\n"
+        "ENTRY myproduct-tools-0.3.13-1.noarch.rpm root 644 f\n"
+        "ENTRY platform root 700 d\n"
+        "ENTRY platform/credentials root 700 d\n"
+        "ENTRY platform/credentials/web.key root 600 f\n"
+    )
+    CONTENT: typing.ClassVar = {
+        "myproduct-tools-0.3.13-1.noarch.rpm": "f",
+        "platform": "d",
+        "platform/credentials": "d",
+        "platform/credentials/web.key": "f",
+    }
+
+    def fails(self, output, content=None):
+        with self.assertRaises(RuntimeError) as caught:
+            manual_run.check_medium(
+                output, dict(self.CONTENT) if content is None else content
+            )
+        return str(caught.exception)
+
+    def test_a_restricted_mount_of_the_image_passes(self):
+        manual_run.check_medium(self.MOUNTED, dict(self.CONTENT))
+
+    def test_each_missing_mount_option_or_another_file_system_fails(self):
+        for option in ("ro", "noexec", "nosuid", "nodev"):
+            with self.subTest(option=option):
+                output = self.MOUNTED.replace(f",{option},", ",").replace(
+                    f" {option},", " "
+                )
+                self.assertIn("lacks " + option, self.fails(output))
+        self.assertIn(
+            "not iso9660", self.fails(self.MOUNTED.replace("iso9660", "ext4"))
+        )
+        self.assertIn("no mount line", self.fails(self.MOUNTED.replace("MOUNT ", "X ")))
+
+    def test_other_content_or_modes_fail(self):
+        fewer = dict(self.CONTENT)
+        del fewer["platform/credentials/web.key"]
+        self.assertIn("holds", self.fails(self.MOUNTED, fewer))
+        # The declared type counts: an RPM that is a directory, a credential
+        # that is a link, even with the expected mode.
+        for old, new in (("noarch.rpm root 644 f", "noarch.rpm root 644 d"),
+                         ("web.key root 600 f", "web.key root 600 l")):  # fmt: skip
+            with self.subTest(new=new):
+                self.assertIn("holds", self.fails(self.MOUNTED.replace(old, new)))
+        self.assertIn(
+            "not private", self.fails(self.MOUNTED.replace("IMAGE 600", "IMAGE 644"))
+        )
+        for old, new, cause in (
+            ("web.key root 600", "web.key root 644", "web.key is root 644"),
+            ("noarch.rpm root 644", "noarch.rpm root 600", ".rpm is root 600"),
+            ("platform root 700", "platform root 755", "platform is root 755"),
+            ("web.key root 600", "web.key oper 600", "web.key is oper 600"),
+            ("ENTRY  root 755 d", "ENTRY  root 700 d", "not root 755"),
+        ):  # fmt: skip
+            with self.subTest(cause=cause):
+                self.assertIn(cause, self.fails(self.MOUNTED.replace(old, new)))
+
+    def test_the_tools_upgrade_continues_to_pass(self):
+        values = dict(VALUES)
+        upgrade = (
+            "[OK] preflight\n"
+            "[OK] installed myproduct-tools 0.3.14; starting it\n"
+            "[OK] preflight\n"
+            "[OK] installed myproduct-help-0.4.14-1\n"
+            "PASS: myproduct-admin completed\n"
+        )
+        releases = ["myproduct-help-0.4.14-1"]
+        manual_run.check_tools_upgrade(upgrade, values, "0.3.14", releases)
+        release_first = (
+            "[OK] preflight\n[OK] installed myproduct-help-0.4.14-1\n"
+            "[OK] installed myproduct-tools 0.3.14; starting it\n"
+            "[OK] preflight\nPASS: myproduct-admin completed\n"
+        )
+        for output, cause in (
+            (upgrade.replace("0.3.14;", "0.3.13;"), "not upgraded"),
+            (upgrade.replace("[OK] preflight\n[OK] installed myproduct-help", "[OK] installed myproduct-help"),
+             "did not continue"),
+            (release_first, "installed before the tools"),
+            (upgrade.replace("[OK] installed myproduct-help-0.4.14-1\n", ""),
+             "not installed by the started tools"),
+            (upgrade.replace("PASS", "FAIL"), "no PASS line"),
+        ):  # fmt: skip
+            with self.subTest(cause=cause), self.assertRaisesRegex(RuntimeError, cause):
+                manual_run.check_tools_upgrade(output, values, "0.3.14", releases)
+
+    def test_the_insert_and_fixture_scripts_are_valid_bash(self):
+        for script in (
+            manual_run.insert_script("a/b", "first"),
+            manual_run.tools_fixtures_script(
+                "a/b", "cedar", ["0.3.12"], "tools-fixtures"
+            ),
+        ):
+            subprocess.run(["bash", "-n", "-c", script], check=True)
+
+    def test_the_image_holds_its_sources_with_private_credentials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            stand_ins = {
+                "sudo": '#!/bin/bash\n[[ $1 == -n ]] && shift; exec "$@"\n',
+                "dnf": "#!/bin/bash\n[[ $DNF == ok ]]\n",
+                # Copies the tree it was given beside the image name.
+                "xorriso": "#!/bin/bash\nout=; while (($#)); do\n"
+                "[[ $1 == -o ]] && { out=$2; shift; }; last=$1; shift; done\n"
+                'cp -a "$last" "$out.tree"; touch "$out"\n',
+            }
+            for name, text in stand_ins.items():
+                (bin_dir / name).write_text(text)
+                (bin_dir / name).chmod(0o755)
+            (base / "src/dist/delivery").mkdir(parents=True)
+            (base / "src/dist/delivery/cedar-help-1-1.noarch.rpm").write_text("")
+            (base / "medium/platform/credentials").mkdir(parents=True)
+            (base / "medium/platform/credentials/web.key").write_text("key\n")
+            script = manual_run.image_script(
+                str(base), "first", ["src/dist/delivery/*.rpm", "medium/platform"]
+            )
+
+            def make(dnf):
+                env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", DNF=dnf)
+                return subprocess.run(["bash", "-c", "umask 022\n" + script],
+                                      capture_output=True, text=True, env=env, check=False)  # fmt: skip
+
+            self.assertIn("could not install xorriso", make("broken").stdout)
+            result = make("ok")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(manual_run.image_content(result.stdout), {
+                "cedar-help-1-1.noarch.rpm": "f", "platform": "d", "platform/credentials": "d",
+                "platform/credentials/web.key": "f"})  # fmt: skip
+            # The image file holds the private key: private, in a private folder.
+            self.assertEqual((base / "media/first.iso").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((base / "media").stat().st_mode & 0o777, 0o700)
+            tree = base / "media/first.iso.tree"
+            for path, mode in (("", 0o755), ("cedar-help-1-1.noarch.rpm", 0o644),
+                               ("platform", 0o700), ("platform/credentials/web.key", 0o600)):  # fmt: skip
+                self.assertEqual((tree / path).stat().st_mode & 0o777, mode, path)
+
+
 class ScenarioTests(unittest.TestCase):
-    def test_steps_run_the_manual_and_every_remote_action_exists(self):
+    def scenario(self, strict):
+        """(step names, step actions, the run) of execute, nothing run."""
         run = mock.Mock()
         run.id, run.product = "rpm-manual-1", "myproduct"
         run.cfg = {
@@ -409,25 +582,36 @@ class ScenarioTests(unittest.TestCase):
             actions[name] = action
 
         run.step.side_effect = step
-        manual_run.execute(run, strict=True)
+        manual_run.execute(run, strict=strict)
+        return names, actions, run
+
+    def image_sources(self, actions, run, step):
+        """The sources the image step gives image_script, its run on DEV stubbed."""
+        with mock.patch.object(manual_run, "image_script", return_value="") as script:
+            run.ssh.return_value = ""
+            with self.assertRaises(RuntimeError):  # the stub image is empty
+                actions[step]()
+        return script.call_args.args[2]
+
+    def test_steps_run_the_manual_and_every_remote_action_exists(self):
+        names, actions, run = self.scenario(strict=True)
         self.assertEqual(names[0], "03-build-images")
-        # The upgrade is delivered from its own directory, never dist/rpm/ with
-        # every earlier RPM and its .bundle.sha256 record.
-        old = manual_run.demo_version("help").split(".")
-        new = ".".join(old[:2] + [str(int(old[2]) + 1)])
-        actions["08-transfer-rpms"]()
-        run.transfer_rpms.assert_called_with("dist/release-help-" + new + "-1")
         self.assertIn("06-fapolicyd-p2", names)
         manual = [name for name in names if "-manual-" in name]
         # Each ordinary manual step runs, including the stops and the repair.
         for expected in (
-            "06-manual-tools", "06-manual-admin-no-account", "06-manual-admin",
-            "07-manual-runtime-no-credentials", "07-manual-credentials",
-            "07-manual-credentials-other", "07-manual-runtime", "07-manual-runtime-repeat",
+            "06-manual-admin-no-tools", "06-manual-tools", "06-manual-admin-no-account",
+            "06-manual-admin",
+            "07-manual-runtime-no-credentials", "07-manual-umount-first",
+            "07-manual-admin-credentials-only",
+            "07-manual-admin-credentials-only-repeat", "07-manual-admin-credentials-other",
+            "07-manual-umount-credentials", "07-manual-runtime", "07-manual-runtime-repeat",
             "08-manual-credentials-scp", "08-manual-runtime-waiting",
-            "08-manual-runtime-platform", "09-manual-runtime-interrupted",
+            "08-manual-runtime-platform", "09-manual-admin-upgrade",
+            "09-manual-runtime-interrupted",
             "09-manual-runtime-resumed", "09-manual-admin-retire",
             "10-manual-tools-version", "10-manual-tools-reinstall", "10-manual-help-journal",
+            "10-manual-umount",
         ):  # fmt: skip
             self.assertIn(expected, manual)
         self.assertLess(
@@ -436,15 +620,27 @@ class ScenarioTests(unittest.TestCase):
         # The strict umask is in place before the first manual step, the repair
         # of an older host's /etc/<product> is checked after the repeat, and the
         # umasks are reported once the services run.
-        self.assertLess(names.index("05-strict-umask"), names.index("06-manual-tools"))
+        self.assertLess(
+            names.index("05-strict-umask"), names.index("06-manual-admin-no-tools")
+        )
+        self.assertLess(
+            names.index("06-manual-admin-no-tools"), names.index("06-manual-tools")
+        )
         self.assertLess(names.index("06-runtime-umask"), names.index("06-manual-admin"))
         self.assertEqual(
             names[names.index("06-etc-root-only") :][:3],
             ["06-etc-root-only", "06-manual-admin-repeat", "06-host-repaired"],
         )
         self.assertLess(names.index("07-manual-runtime"), names.index("07-umask"))
+        # On P2 the first medium holds no credentials: the runtime stops on
+        # them, then a medium of credentials only hands them over.
+        self.assertNotIn(
+            "medium/platform", self.image_sources(actions, run, "04-image-first")
+        )
         self.assertLess(names.index("07-manual-runtime-no-credentials"),
-                        names.index("07-manual-credentials"))  # fmt: skip
+                        names.index("07-manual-admin-credentials-only"))  # fmt: skip
+        self.assertLess(names.index("07-credentials-delivered"),
+                        names.index("07-manual-runtime"))  # fmt: skip
         self.assertLess(names.index("09-manual-runtime-interrupted"),
                         names.index("09-left-unfinished"))  # fmt: skip
         self.assertLess(names.index("09-left-unfinished"),
@@ -462,6 +658,104 @@ class ScenarioTests(unittest.TestCase):
             self.assertRegex(
                 REMOTE, r"(?m)^(?:[a-z0-9|-]*\|)?" + name + r"(?:\|[a-z0-9|-]*)?\)"
             )
+
+    def test_every_delivery_is_a_medium_inserted_after_the_last_was_removed(self):
+        for strict in (False, True):
+            with self.subTest(strict=strict):
+                names, _, _ = self.scenario(strict)
+                media = [n for n in names if "-insert-" in n or n.endswith(
+                    ("-manual-umount-first", "-manual-umount-credentials", "-manual-umount"))]  # fmt: skip
+                self.assertEqual(media, [
+                    "06-insert-first", "07-manual-umount-first", "07-insert-credentials",
+                    "07-manual-umount-credentials", "09-insert-upgrade", "10-manual-umount",
+                ])  # fmt: skip
+                self.assertLess(names.index("06-insert-first"),
+                                names.index("06-manual-admin-no-tools"))  # fmt: skip
+                self.assertEqual(names[-1], "10-medium-removed")
+
+    def test_the_tools_upgrade_between_the_first_and_the_upgrade_medium(self):
+        _, actions, run = self.scenario(strict=False)
+        tools = (manual_run.ROOT / "tools/VERSION").read_text().strip()
+        older = manual_run.tools_versions(tools)[0]
+        first = self.image_sources(actions, run, "04-image-first")
+        # The first medium: the delivered releases, the older tools, and on
+        # P1 the credentials; never the checkout's own tools.
+        self.assertIn(f"tools-fixtures/myproduct-tools-{older}-1.noarch.rpm", first)
+        self.assertIn("medium/platform", first)
+        self.assertFalse([s for s in first if f"tools-{tools}-" in s])
+        # The upgrade comes from its own directory, never dist/rpm/ with every
+        # earlier RPM and its .bundle.sha256 record.
+        old = manual_run.demo_version("help").split(".")
+        new = ".".join(old[:2] + [str(int(old[2]) + 1)])
+        self.assertEqual(self.image_sources(actions, run, "08-image-help-upgrade"),
+                         [f"src/dist/release-help-{new}-1/*.rpm"])  # fmt: skip
+        actions["08-transfer-upgrade"]()
+        run.transfer_image.assert_called_with("help-upgrade")
+
+        # An image must hold exactly the declared delivery: its RPMs, one
+        # tools RPM of the expected version, and on P1 the credential tree.
+        def printed(*entries):
+            return "IMAGE 600\n" + "".join(f"CONTENT {e} {k}\n" for e, k in entries)
+
+        platform = manual_run.demo_version("platform")
+        declared = [
+            (f"myproduct-platform-{platform}-1-{platform}-1.noarch.rpm", "f"),
+            (f"myproduct-help-{'.'.join(old)}-1-{'.'.join(old)}-1.noarch.rpm", "f"),
+            (f"myproduct-tools-{older}-1.noarch.rpm", "f"),
+            ("platform", "d"), ("platform/credentials", "d"),
+            ("platform/credentials/web", "d"),
+            ("platform/credentials/web/web.crt", "f"),
+            ("platform/credentials/web/web.key", "f"),
+        ]  # fmt: skip
+        run.ssh.return_value = printed(*declared)
+        actions["04-image-first"]()
+        for entries in (
+            declared[1:],  # a release missing
+            [
+                *declared[:2],
+                (f"myproduct-tools-{tools}-1.noarch.rpm", "f"),
+                *declared[3:],
+            ],
+            [*declared, ("src", "d")],  # more than the delivery
+            [*declared[:7], ("platform/credentials/web/web.key", "l")],
+        ):
+            run.ssh.return_value = printed(*entries)
+            with self.assertRaisesRegex(RuntimeError, "holds"):
+                actions["04-image-first"]()
+
+    def test_repeats_from_the_upgrade_medium_expect_only_its_release(self):
+        # The lab output of rpm-manual-b641cf4: the medium holds help and the
+        # tools; platform stays installed and is not reported.
+        old = manual_run.demo_version("help").split(".")
+        new = ".".join(old[:2] + [str(int(old[2]) + 1)])
+        repeat = (
+            "[OK] preflight\n[OK] myproduct-tools 0.3.14 is installed\n"
+            f"[OK] myproduct-help-{new}-1 {new} build 1 is installed\n"
+            f"[OK] myproduct-ops can run myproduct-help-{new}-1\n"
+            "PASS: myproduct-admin completed\n"
+        )
+        _, actions, _ = self.scenario(strict=False)
+        for step in ("09-manual-admin-retire-repeat", "10-manual-admin-repaired"):
+            with (
+                self.subTest(step=step),
+                mock.patch.object(manual_run, "run_step", return_value=repeat),
+            ):
+                actions[step]()
+
+    def test_p1_delivers_the_credentials_with_the_rpms(self):
+        names, actions, run = self.scenario(strict=False)
+        self.assertNotIn("07-manual-runtime-no-credentials", names)
+        self.assertLess(
+            names.index("07-credentials-delivered"), names.index("07-manual-runtime")
+        )
+        # incoming/ is checked right after the first admin command, before
+        # any credentials-only medium could have delivered the same files.
+        self.assertEqual(
+            names[names.index("06-manual-admin") + 1], "06-credentials-handed-over"
+        )
+        actions["06-credentials-handed-over"]()
+        run.guest.assert_called_with("PROD", "rpm-credentials-check")
+        self.assertNotIn("06-credentials-handed-over", self.scenario(strict=True)[0])
 
     def test_manual_step_checks_the_login_and_elevated_umask(self):
         run = mock.Mock()

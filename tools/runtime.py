@@ -353,10 +353,10 @@ def credential_files(top):
             path = os.path.join(directory, name)
             info = os.lstat(path)
             if name.endswith(".partial"):
-                # Left by an interrupted sudo <product>-admin --credentials.
+                # Left by an interrupted credential copy of <product>-admin.
                 raise ToolError(
-                    f"{path} is an interrupted copy; the administrator runs "
-                    "--credentials again"
+                    f"{path} is an interrupted copy; the administrator runs the "
+                    "same admin command with the delivery again"
                 )
             if stat.S_ISREG(info.st_mode):
                 files[os.path.relpath(path, str(top))] = path

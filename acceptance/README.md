@@ -208,13 +208,13 @@ Every operator block of `docs/PRODUCTION-INSTALL.md` has a step ID
 runs it: as the administrator over SSH, as the runtime user through a real SSH
 login (a lab-only key; the account is the declared prerequisite), from the
 controller as the runtime user's laptop (`scp`), or as a declared substitute
-(the lab copies the delivery to a directory instead of mounting a medium,
-which the manual allows). A block runs literally; only the manual's example
+(the lab loop-mounts an ISO image itself instead of the manual's device
+and mount lines). A block runs literally; only the manual's example
 values are replaced, and a changed step ID or example table stops the run.
 The RPMs come from `./build-bundle.sh platform help --build 1` (built once
 before, so both are reused with the same content): its `dist/delivery/` must
-hold exactly those two release RPMs and the tools RPM, and `05-transfer-rpms`
-delivers that directory (backlog 85). After the upgrade and retirement, the
+hold exactly those two release RPMs and the tools RPM, which the media below
+carry (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
 of the manual: the environment file sent with `scp`, `myproduct --environment
 prod1` (every listed release checks the file), the uninstall of help from its
@@ -240,34 +240,111 @@ admin command made it `root 755` again. This tests the repair on the old
 directory state, without installing an older tools RPM first. The actual
 upgrade from tools 0.3.11 requires a separate check.
 
-DEV builds the bundles, the platform, help and tools RPMs and the demo
-supplier's web certificate in the delivery layout; the delivery directory on
-PROD holds the RPMs and `platform/credentials/` as one medium would. PROD
-then follows the manual: the tools with `dnf` (answering `y`); the admin
+DEV builds the bundles, the platform, help and tools RPMs, the demo
+supplier's web certificate in the delivery layout and a tools RPM one patch
+version older than `tools/VERSION` (a clone of the checkout with only that
+file changed). Each delivery reaches PROD as an ISO image written on DEV
+(`xorriso`, root-owned, RPMs `0644`, credential folders and files private;
+the image file itself `0600` in a `0700` folder on DEV, the controller and
+PROD, as it holds the private key) and mounted by the lab at `/mnt` with `ro,noexec,nosuid,nodev`, so nothing
+on a medium can run; the manual's own device and mount lines are
+substituted, its `umount` line runs before the next medium is inserted.
+The first medium holds the releases and the older tools, and on P1 also
+`platform/credentials/`; a second medium holds only the credentials; the
+upgrade medium holds the newer help release and this checkout's tools.
+Each image must hold exactly the entries, with their types, that the
+scenario declares for it. PROD then follows the manual: the admin command before the tools stops with
+`command not found`; the tools with `dnf` (answering `y`); the admin
 command stops in preflight while the runtime account is missing and changes
 nothing; once the account exists it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain
-`dnf remove`/`rpm -e` are refused. The runtime user's first `myproduct`
-(public address and IP address typed) stops on the missing web credentials;
-`--credentials` delivers them (a repeat keeps them, a different file on
-another medium is refused) and the next `myproduct` installs platform and
-help without asking again (`/livez` 204, `/help/` 200); a repeat restarts
+`dnf remove`/`rpm -e` are refused. The first installation differs by
+profile. On P1 the admin command also hands the delivered credentials over,
+checked in `incoming/` right after it (`06-credentials-handed-over`; its
+repeat says `is already there`); after `umount` the credentials-only
+medium hands them over again and installs nothing. On P2 the first medium
+has no credentials: the runtime user's first `myproduct` (public
+address and IP address typed) stops on the missing web credentials, and the
+admin command on the credentials-only medium delivers them (a repeat
+keeps them). On both, a different file on another medium is refused
+without `PASS`, and the next `myproduct` installs platform and help
+(`/livez` 204, `/help/` 200); a repeat restarts
 nothing and `myproduct help` restarts only help. The platform credentials,
 sent again with `scp` from the controller as the runtime user's laptop, make
 plain `myproduct` warn that platform does not use them yet, and `myproduct
-platform` takes them. A newer help release follows: the admin command keeps
-the older help,
+platform` takes them. A newer help release follows on its own medium: one
+admin command installs the newer tools before any release, starts them, and
+the started tools install the help release after their preflight and
+continue to `PASS`,
+keeping the older help;
 `myproduct` is interrupted (the terminal closes once podman has loaded the
 new help image; help is checked to be still completed at the old version)
 and a fresh login completes it, platform keeps running, and the next admin run
 removes the older release while a plain `rpm -e` stays refused. Last, with a
 tools module removed, the admin command fails with the documented symptom,
 `rpm -q` names the delivered version, the documented reinstall repairs it,
-and the journal lines for sharing are checked. The audit check requires no
+and the journal lines for sharing are checked; the last `umount` removes
+the medium. The audit check requires no
 FANOTIFY/AVC denial. Local checks: `acceptance/test_manual_run.py`.
 The interruption comes before the install records its pending attempt (it
 logs nothing between that record and its health line); resuming a recorded
 attempt is covered by `--status-retry` and the platform tests.
+
+Backlog 106.0: a probe of the administrator's first commands from a
+delivery medium (`acceptance/install_probe.py`), on P1 and P2. It changes no
+product code and does not verify a product change:
+
+```sh
+python3 acceptance/acceptance.py --run "install-probe-$(git rev-parse --short HEAD)" --install-probe run
+python3 acceptance/acceptance.py --run "install-probe-p2-$(git rev-parse --short HEAD)" --install-probe --strict-fapolicyd run
+```
+
+DEV builds the platform, help and tools RPMs as `--rpm-manual` does, two
+probe tools RPMs that differ only in `tools/VERSION` (one patch version
+lower and higher, `04-tools-fixtures`), and an ISO image with Rock Ridge
+of `dist/delivery/` plus a harmless `install.sh` (mode `0755`; it prints
+who ran it and `rpm -q` of the tools). `04-iso` installs `xorriso` on
+VM-1 with dnf, so VM-1 needs its OL9 package repositories; the snapshot
+is not changed.
+PROD gets the strict umask of `--rpm-manual`, then P2 when asked, and
+loop-mounts the image at `/mnt/probe` with `ro,noexec,nosuid,nodev`;
+`05-mount` requires that file system, those options, exactly the
+delivered names, mode `0755` for the mount point and the script and
+`0644` for the RPMs, and `05-facts` logs SELinux, the effective fapolicyd
+rules and settings (`trust`, `integrity`, `permissive`, `watch_fs`),
+`%_pkgverify_level` under `sudo` and dnf's `localpkg_gpgcheck` and
+`gpgcheck`.
+
+Each case runs as the administrator over SSH: it checks umask `0077` in the
+session and under `sudo`, records the tools version and `rpm -V` before
+and after, runs the command from `/`, and counts FANOTIFY, AVC and
+USER_AVC records since the case started; the output and events are logged
+indented. A case stops instead of recording when `rpm -q` fails other than
+with "package ... is not installed", or when `ausearch` fails or finds
+records in no known format (`type=...`, optionally after `node=...`). Its
+result (exit status, events, versions, `rpm -V` before and after, the
+first and last lines) is in the report's metadata under
+`install_probe_cases`. Every case that names a starting version stops
+before its command when it starts from another one or with changed tools
+files.
+
+| Step | Command | Required |
+| --- | --- | --- |
+| `06-p4-admin-without-tools` | `sudo -n <product>-admin /mnt/probe` | no tools before or after; the message is recorded |
+| `06-p1-direct-script`, `06-p2-sh-script` | `sudo -n /mnt/probe/install.sh`, `sudo -n sh /mnt/probe/install.sh` | no tools after; result and events recorded |
+| `07-p3-none`, `-same`, `-newer-installed`, `-older-installed` | the manual's tools line for `/mnt/probe` with `sudo -n` and `-y` (`tools_line`) | none and same: exit 0, the delivered version; older: exit 0, upgraded to it; newer: the version left and the exit status recorded; no events in any |
+| `07-p3-setup-newer`, `-setup-older` | the newer fixture installed over the delivered version, then `dnf downgrade` to the older one from the version `-newer-installed` left | exit 0, the fixture's version |
+| `08-p5-admin` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` after `admin-baseline` | starts from the delivered version; exit 0, `PASS:`, no events |
+| `10-gpgcheck-on` | `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf` | dnf's own configuration API reports it in effect |
+| `10-p6-without-setopt`, `10-p6-with-setopt` | after `09-reset-prod` and the same preparation: the tools line without and with its `--setopt` | both start without tools, otherwise recorded only; if the first installs the tools, the run stops at the second |
+
+Recorded cases fail only when the probe cannot record or the state the next
+case starts from changed. Because P-1 and P-2 may be denied on purpose, the
+final audit step collects the events without the check (`audit`, not
+`audit-check`). The controller keeps a copy of the image and the fixtures in
+the run folder for the second transfer after the reset; `11-remove-copies`
+removes them when the scenario ends, also after a failure, and a failed
+removal makes the run NOT CLEAN. Local checks: `acceptance/test_install_probe.py`.
 
 Focused lab results, exact tested commits, the six conversion points and the
 public versus internal comparison are in [latest results](RESULTS.md).

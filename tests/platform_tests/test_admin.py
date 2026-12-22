@@ -895,10 +895,9 @@ class AdminInstallTests(AdminFixture):
         )
 
     def test_usage_and_root_errors(self):
-        self.assertEqual(self.admin("--credentials", self.delivery, "--user", "x"), 2)
-        self.assertIn(
-            "ERROR: --credentials takes no --user or --port", self.stderr.getvalue()
-        )
+        # Credentials go through the main command; the old option is unknown.
+        self.assertEqual(self.admin("--credentials", self.delivery), 2)
+        self.assertIn("--credentials", self.stderr.getvalue())
         self.assertEqual(self.admin(self.delivery, "--port", "80"), 2)
         self.euid.return_value = 1000
         self.assertEqual(self.admin(self.delivery), 1)
@@ -1423,6 +1422,8 @@ class AdminSelectionTests(unittest.TestCase):
 
 
 class AdminCredentialTests(AdminFixture):
+    """Credentials in the directory given to the one admin command."""
+
     def setUp(self):
         super().setUp()
         self.first_install()
@@ -1434,10 +1435,18 @@ class AdminCredentialTests(AdminFixture):
         (self.media / "cedar-notes.txt").write_text("not a credential\n")
         (self.media / "photos").mkdir()
 
-    def test_files_are_copied_with_the_same_layout_and_kept_on_a_repeat(self):
-        self.assertEqual(
-            self.admin("--credentials", self.media), 0, self.stderr.getvalue()
+    def host_changes(self):
+        """What a run may change on the host besides incoming/."""
+        return (
+            list(self.host.transactions),
+            list(self.host.prepared),
+            list(self.host.trust_runs),
+            list(self.host.status_runs),
         )
+
+    def test_files_are_copied_with_the_same_layout_and_kept_on_a_repeat(self):
+        before = self.host_changes()
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
         target = self.incoming / "worker/credentials/database/password"
         self.assertEqual(target.read_text(), "delivered-secret-value\n")
         self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
@@ -1447,23 +1456,27 @@ class AdminCredentialTests(AdminFixture):
             "[OK] incoming/worker/credentials/database/password\n",
             self.stdout.getvalue(),
         )
-        self.assertEqual(
-            self.admin("--credentials", self.media), 0, self.stderr.getvalue()
-        )
+        # Credentials only: nothing installed or removed, no host
+        # preparation, no trust run, no retirement, no next line.
+        self.assertEqual(self.host_changes(), before)
+        self.assertNotIn("[OK] next:", self.stdout.getvalue())
+        self.assertIn("PASS: cedar-admin completed", self.stdout.getvalue())
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
         self.assertIn("password is already there", self.stdout.getvalue())
         for stream in (self.stdout, self.stderr):
             self.assertNotIn("delivered-secret-value", stream.getvalue())
 
     def test_a_different_existing_file_stops_before_any_copy(self):
-        self.assertEqual(self.admin("--credentials", self.media), 0)
+        self.assertEqual(self.admin(self.media), 0)
         self.password.write_text("another-secret\n")
         (self.password.parent / "user").write_text("reports\n")
-        self.assertEqual(self.admin("--credentials", self.media), 1)
+        self.assertEqual(self.admin(self.media), 1)
         self.assertIn(
             "ERROR: incoming/worker/credentials/database/password already exist with other "
             "content; nothing was copied",
             self.stderr.getvalue(),
         )
+        self.assertNotIn("PASS", self.stdout.getvalue())
         self.assertNotIn("another-secret", self.stderr.getvalue())
         database = self.incoming / "worker/credentials/database"
         self.assertEqual(
@@ -1476,20 +1489,251 @@ class AdminCredentialTests(AdminFixture):
         outside.write_text("not delivered\n")
         link = self.password.parent / "linked"
         link.symlink_to(outside)
-        self.assertEqual(self.admin("--credentials", self.media), 1)
+        self.assertEqual(self.admin(self.media), 1)
         self.assertIn("linked is a link or special file", self.stderr.getvalue())
         link.unlink()
         (self.media / "reports/credentials").mkdir(parents=True)
-        self.assertEqual(self.admin("--credentials", self.media), 1)
+        self.assertEqual(self.admin(self.media), 1)
         self.assertIn(
             "no cedar release of reports is installed", self.stderr.getvalue()
         )
         self.assertFalse((self.incoming / "worker").exists())
+        shutil.rmtree(str(self.media / "reports"))
         shutil.rmtree(str(self.host.lib / "cedar/state"))
-        self.assertEqual(self.admin("--credentials", self.media), 1)
+        self.assertEqual(self.admin(self.media), 1)
         self.assertIn(
             "is not prepared; first run sudo cedar-admin", self.stderr.getvalue()
         )
+
+    def test_a_credentials_only_directory_takes_no_installation_answers(self):
+        self.assertEqual(self.admin(self.media, "--user", "operator-a"), 1)
+        self.assertIn(
+            "holds only credentials, which go to the account already prepared; run "
+            "it without --user and --port",
+            self.stderr.getvalue(),
+        )
+        self.assertFalse(self.incoming.joinpath("worker").exists())
+
+    def test_an_empty_user_is_refused_for_credentials_only(self):
+        self.assertEqual(self.admin(self.media, "--user", ""), 1)
+        self.assertIn("run it without --user and --port", self.stderr.getvalue())
+        self.assertFalse(self.incoming.joinpath("worker").exists())
+
+    def retirement_ready(self):
+        """worker 1.2.3 and 1.3.0 installed, 1.3.0 completed: 1.2.3 can go."""
+        write_version(self.source / "components/worker", "1.3.0")
+        newer_rpm, _ = self.build_rpms()
+        shutil.copyfile(str(newer_rpm), str(self.delivery / newer_rpm.name))
+        self.host.status = report("1.2.3")
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.host.status = report("1.3.0")
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+
+    def foreign_rpm(self, name):
+        """A real noarch RPM of another product whose name starts with cedar-."""
+        top = self.root / "rpmbuild"
+        spec = self.root / f"{name}.spec"
+        spec.write_text(
+            f"Name: {name}\nVersion: 0.3.14\nRelease: 1\nSummary: other\n"
+            "License: none\nBuildArch: noarch\n%description\nother\n%files\n"
+        )
+        result = real(["rpmbuild", "-bb", "--define", f"_topdir {top}", str(spec)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return top / f"RPMS/noarch/{name}-0.3.14-1.noarch.rpm"
+
+    def test_another_products_rpm_with_this_prefix_installs_and_retires_nothing(self):
+        self.retirement_ready()
+        other = self.root / "other"
+        other.mkdir()
+        rpm = self.foreign_rpm("cedar-extra-tools")
+        shutil.copyfile(str(rpm), str(other / rpm.name))
+        before = self.host_changes()
+        self.assertEqual(self.admin(other), 1)
+        self.assertIn(
+            f"ERROR: {other} holds no cedar RPM file and no "
+            "<component>/credentials/ directory",
+            self.stderr.getvalue(),
+        )
+        self.assertIn("is not a cedar package; ignored", self.stderr.getvalue())
+        self.assertEqual(self.host_changes(), before)
+        # With credentials it is a credentials-only delivery: no retirement.
+        shutil.copytree(str(self.media / "worker"), str(other / "worker"))
+        self.assertEqual(self.admin(other), 0, self.stderr.getvalue())
+        self.assertEqual(self.host_changes(), before)
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+        self.assertNotIn("[OK] removed", self.stdout.getvalue())
+        self.assertIn("[OK] credentials are in", self.stdout.getvalue())
+
+    def test_a_linked_component_folder_is_refused_before_any_change(self):
+        self.retirement_ready()
+        elsewhere = self.root / "elsewhere"
+        shutil.copytree(str(self.media / "worker"), str(elsewhere / "worker"))
+        for delivery in (self.delivery, self.media):
+            with self.subTest(delivery=delivery.name):
+                shutil.rmtree(str(delivery / "worker"), ignore_errors=True)
+                (delivery / "worker").symlink_to(elsewhere / "worker")
+                before = self.host_changes()
+                self.assertEqual(self.admin(delivery), 1)
+                self.assertEqual(
+                    self.stderr.getvalue().splitlines(),
+                    [
+                        (
+                            f"ERROR: {delivery}/worker is a link; deliver the files "
+                            "and folders themselves"
+                        )
+                    ],
+                )
+                self.assertEqual(self.host_changes(), before)
+                self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+                self.assertFalse(self.incoming.joinpath("worker").exists())
+                self.assertNotIn("PASS", self.stdout.getvalue())
+
+    def test_a_delivery_path_changed_during_the_run_is_not_read_again(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        swapped = self.root / "swapped"
+        shutil.copytree(str(self.delivery), str(swapped))
+        (swapped / "worker/credentials/database/password").write_text("other\n")
+        link = self.root / "delivery"
+        link.symlink_to(self.delivery)
+        original = admin.check_trust
+
+        def check_trust(*args):
+            # Another delivery takes the path after the RPMs were read.
+            link.unlink()
+            link.symlink_to(swapped)
+            return original(*args)
+
+        self.stack.enter_context(mock.patch.object(admin, "check_trust", check_trust))
+        self.assertEqual(self.admin(link), 0, self.stderr.getvalue())
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "delivered-secret-value\n",
+        )
+
+    def test_a_directory_without_rpms_or_credentials_is_refused(self):
+        shutil.rmtree(str(self.media / "worker"))
+        # Another product's RPM is not a delivery for this one.
+        (self.media / "maple-tools-1.0.0-1.noarch.rpm").write_text("")
+        before = self.host_changes()
+        self.assertEqual(self.admin(self.media), 1)
+        self.assertEqual(
+            self.stderr.getvalue().splitlines(),
+            [
+                (
+                    f"ERROR: {self.media} holds no cedar RPM file and no "
+                    '<component>/credentials/ directory; see "Before you begin" in '
+                    "the manual for the layout of a delivery"
+                )
+            ],
+        )
+        self.assertEqual(self.host_changes(), before)
+        (self.media / "worker/credentials").mkdir(parents=True)
+        self.assertEqual(self.admin(self.media), 1)
+        self.assertIn("credentials/ directories in", self.stderr.getvalue())
+        self.assertIn("hold no files", self.stderr.getvalue())
+
+    def test_an_rpm_delivery_hands_its_credentials_over_before_retirement(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        write_version(self.source / "components/worker", "1.3.0")
+        newer_rpm, _ = self.build_rpms()
+        shutil.copyfile(str(newer_rpm), str(self.delivery / newer_rpm.name))
+        self.host.status = report("1.3.0")  # 1.2.3 could be retired
+        order = []
+        for name in ("check_trust", "hand_over_credentials", "retire"):
+            original = getattr(admin, name)
+
+            def traced(*args, _name=name, _original=original):
+                order.append(_name)
+                return _original(*args)
+
+            self.stack.enter_context(mock.patch.object(admin, name, traced))
+        # A delivered file that differs from the one in incoming/: the newer
+        # release stays installed, nothing is retired, no PASS.
+        existing = self.incoming / "worker/credentials/database/password"
+        existing.parent.mkdir(parents=True)
+        existing.write_text("an-older-delivery\n")
+        self.assertEqual(self.admin(self.delivery), 1)
+        self.assertIn("already exist with other content", self.stderr.getvalue())
+        self.assertEqual(order, ["check_trust", "hand_over_credentials"])
+        self.assertIn("cedar-worker-1.3.0-1", self.host.installed)
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+        self.assertNotIn("PASS", self.stdout.getvalue())
+        # After the fix the same command continues: credentials, retirement.
+        existing.unlink()
+        order.clear()
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.assertEqual(order, ["check_trust", "hand_over_credentials", "retire"])
+        self.assertEqual(existing.read_text(), "delivered-secret-value\n")
+        self.assertNotIn("cedar-worker-1.2.3-1", self.host.installed)
+        out = self.stdout.getvalue()
+        self.assertLess(
+            out.index("[OK] credentials are in"), out.index("[OK] removed cedar-worker")
+        )
+        self.assertTrue(out.endswith("PASS: cedar-admin completed\n"), out)
+
+    def test_a_delivery_given_through_a_link_is_read(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        link = self.root / "delivery"
+        link.symlink_to(self.delivery)
+        self.assertEqual(self.admin(link), 0, self.stderr.getvalue())
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "delivered-secret-value\n",
+        )
+
+    def test_an_interrupted_copy_of_several_files_is_completed(self):
+        (self.password.parent / "user").write_text("reports\n")
+        # The state an interruption leaves: the first file copied, the second
+        # only as a partial file.
+        database = self.incoming / "worker/credentials/database"
+        database.mkdir(parents=True)
+        (database / "password").write_text("delivered-secret-value\n")
+        (database / "user.partial").write_text("rep")
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        self.assertIn("password is already there", self.stdout.getvalue())
+        self.assertIn(
+            "[OK] incoming/worker/credentials/database/user\n", self.stdout.getvalue()
+        )
+        self.assertEqual(
+            sorted(p.name for p in database.iterdir()), ["password", "user"]
+        )
+        self.assertEqual((database / "user").read_text(), "reports\n")
+
+    def test_a_repeat_after_the_runtime_took_the_files_leaves_state_alone(self):
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        # The runtime command moved them from incoming/ to state/.
+        state = self.host.lib / "cedar/state/worker/credentials/database/password"
+        state.parent.mkdir(parents=True)
+        shutil.move(
+            str(self.incoming / "worker/credentials/database/password"), str(state)
+        )
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        # The delivery is handed over again; the runtime command finds it
+        # identical to state/ and names the component to run.
+        self.assertEqual(state.read_text(), "delivered-secret-value\n")
+        self.assertEqual(
+            (self.incoming / "worker/credentials/database/password").read_text(),
+            "delivered-secret-value\n",
+        )
+
+    def test_the_restarted_tools_hand_the_credentials_over(self):
+        shutil.copytree(str(self.media / "worker"), str(self.delivery / "worker"))
+        self.host.installed.clear()
+        with self.assertRaises(Restarted):
+            self.admin(self.delivery)
+        self.assertFalse(self.incoming.joinpath("worker").exists())
+        # The new process: the same delivery and the answers the first one read.
+        (_, argv), _ = admin.os.execv.call_args
+        self.assertEqual(self.admin(*argv[1:]), 0, self.stderr.getvalue())
+        self.assertIn("[OK] credentials are in", self.stdout.getvalue())
+        self.assertTrue(
+            self.stdout.getvalue().endswith("PASS: cedar-admin completed\n")
+        )
+
+    def test_an_rpm_delivery_without_credentials_says_nothing_about_them(self):
+        self.assertEqual(self.admin(self.delivery), 0, self.stderr.getvalue())
+        self.assertNotIn("credentials", self.stdout.getvalue() + self.stderr.getvalue())
+        self.assertFalse(self.incoming.joinpath("worker").exists())
 
 
 @unittest.skipUnless(shutil.which("rpmbuild"), "rpmbuild is not installed")

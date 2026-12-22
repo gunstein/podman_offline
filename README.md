@@ -625,12 +625,12 @@ job that starts from a clean checkout keeps or restores it first.
 Every run also builds (or reuses) the tools RPM
 `dist/rpm/<product>-tools-<version>-1.noarch.rpm` (`--tools` alone builds only
 it; version in `tools/VERSION`; raise it whenever a file it carries changes,
-see `TOOLS_FILES` in `rpms.py`, or the run is refused). It installs the administrator command (WP2):
+see `TOOLS_FILES` in `rpms.py`, or the run is refused). It installs the administrator command (WP2); the operator's commands and
+their warnings are in `docs/PRODUCTION-INSTALL.md`:
 
 ```sh
-sudo dnf --disablerepo='*' install /mnt/myproduct-tools-*.rpm   # once per server
-sudo myproduct-admin /mnt                  # every delivery; asks account and port once
-sudo myproduct-admin --credentials /mnt    # credentials on a medium
+sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install /mnt/myproduct-tools-*.rpm   # new server only
+sudo myproduct-admin /mnt                  # every delivery, credentials included; asks account and port once
 ```
 
 `myproduct-admin <directory>` stops before any change when the host lacks
@@ -646,10 +646,13 @@ and version with other content, and reinstalls an identical one that fails
 journal, `/etc/<product>/host.conf` with the port) and runs each newest
 release once as the runtime account, so a release fapolicyd does not trust
 stops there. The runtime account and port are not changed after the first
-preparation. `--credentials` copies `<directory>/<component>/credentials/...`
-into `/var/lib/<product>/incoming/` with the same layout as the runtime
-account (0600 files); a file that already exists with other content stops the
-copy. Signature checking is off in phase 1 (`DNF` in `tools/admin.py`);
+preparation. When the directory holds `<component>/credentials/...`, the
+command then copies them into `/var/lib/<product>/incoming/` with the same
+layout as the runtime account (0600 files), before retirement; a file that
+already exists with other content stops the copy, and nothing is retired
+until the repeat completes. A directory with credentials and no product RPM
+only hands them over, on a prepared host for components with an installed
+release; a directory with neither is refused. Signature checking is off in phase 1 (`DNF` in `tools/admin.py`);
 phase 2 of backlog 69 signs the RPMs and checks them against the product's
 own key before installation.
 
@@ -1303,8 +1306,8 @@ socket the commands work as before.
 **Operator guide:** follow the
 [production installation manual](docs/PRODUCTION-INSTALL.md) (backlog 69,
 RPM delivery): the administrator installs the tools RPM once, then runs
-`sudo <product>-admin <directory>` for every delivery and `--credentials` for
-credentials on a medium; the runtime account logs in and runs `<product>`
+`sudo <product>-admin <directory>` for every delivery, credentials included;
+the runtime account logs in and runs `<product>`
 (see [Release RPMs](#release-rpms-backlog-69-phase-1)). It installs as an
 existing login account whose home only holds `~/.<product>/<product>.env`;
 everything else lives under `/var/lib/<product>`. See
