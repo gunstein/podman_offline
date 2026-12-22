@@ -384,17 +384,18 @@ automatic retirement still never erases the newest release.
 
 ## 106. One installation command per role
 
-Status: **implemented and closed by the product owner (2026-12-22); the lab
-run of the final code is pending** (tools `0.3.16`: `--rpm-manual` on P1 and
-P2, then the fixed matrix; a failure there reopens the item). History:
+Status: **implemented and closed by the product owner (2026-12-22); final
+code lab-verified by `--rpm-manual` on P1 and P2 (`a146b2d`, tools `0.3.16`,
+2026-12-22); the fixed matrix is outstanding** (a failure there reopens the
+item). History:
 **alternative D decided (product owner, 2026-12-21; see "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
 confirmed decision 6 with that evidence and the manual text against
 running the tools line over installed tools (2026-12-21); 106.1
 and 106.2 implemented (tools `0.3.14`); 106.3 `--rpm-manual` CLEAN PASS on
-P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)"); the review fixes after it
-have local tests only**. Requested by the
+P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)")**, and again on `a146b2d` with
+the review fixes. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -829,8 +830,12 @@ installation (R5). Credentials only, and what its medium shows, is
 described also for a component whose first installation stopped on missing
 credentials (R6). Stale lab statements are corrected (R7).
 
-Verification still outstanding when the item was closed: `--rpm-manual` on
-P1 and P2 with this code; the fixed matrix (latest on `3af785a`); the
+*Lab run of the final code.* `rpm-manual-a146b2d` (P1, 81 steps) and
+`rpm-manual-p2-a146b2d` (P2, 82 steps), 2026-12-22: CLEAN PASS, tools
+`0.3.15` upgraded to `0.3.16`. `a146b2d` differs from the closing commit
+`9237e3b` only in this file. Details are in `acceptance/RESULTS.md`.
+
+Verification still outstanding: the fixed matrix (latest on `3af785a`); the
 upgrade from tools that really predate 106.1 (criterion 15, a separate
 check: both lab tools versions hold the same code); a comparison of the
 host state before and after a credentials-only delivery; and an
@@ -1198,7 +1203,7 @@ A general audit of every root write on the host, and changes to
 ## 104. Install and run correctly under a strict umask
 
 Status: **implemented and reviewed; lab-verified with umask `077` by
-`--rpm-manual` on P1 and P2 (`02a35c8`, 2026-12-22); the fixed matrix is
+`--rpm-manual` on P1 and P2 (`a146b2d`, 2026-12-22); the fixed matrix is
 outstanding**. Requested by the product
 owner on 2026-12-21 after the first installation on a physical offline
 server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
