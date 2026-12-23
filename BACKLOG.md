@@ -67,7 +67,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 Status: **open; cause confirmed on the lab, remedy to be decided by the product
 owner.** Found in `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`).
-Not caused by item 107, and no process of the product was denied.
+Not caused by item 107, and no process of the product was denied. The product
+owner decided on 2026-12-23 to keep it a separate item: it does not hold back
+item 107, whose P2 run is repeated.
 
 ### Observation
 
