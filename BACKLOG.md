@@ -9,6 +9,10 @@ and verification. Item numbers are stable references, not execution priority.
 The recommended implementation sequence through item 1 is complete. Remaining
 items retain their individual scopes below; agree the next priority separately.
 
+**High priority (2026-12-23)** — [108. Test upgrades and recovery on existing installations](#108-test-upgrades-and-recovery-on-existing-installations).
+Start with real older releases and follow the operator through recovery.
+Prioritize 108.1 and 108.2 before wider rollout.
+
 **High priority (2026-12-22)** — [107. Remove a component and all its release RPMs](#107-remove-a-component-and-all-its-release-rpms).
 Support explicit removal of the last release and a safe reinstall while
 keeping automatic retirement and unrelated components unchanged.
@@ -62,6 +66,126 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 108. Test upgrades and recovery on existing installations
+
+**Planned, high priority. Requested by the product owner on 2026-12-23.**
+Start with 108.1 and 108.2. Extend the existing tests and acceptance harness.
+Keep the clean P1 and P2 runs reproducible. Track each part separately.
+
+### First regression to reproduce
+
+A physical server already had tools and Platform. A delivery contained the
+same Platform version and build with different content. The server correctly
+refused it with `is installed with other content`. The operator could
+uninstall Platform, but the installed RPM still blocked the replacement.
+A test ending at the refusal would have passed.
+
+Reproduce this on an isolated OL9 host with only tools and Platform, using
+two independently built lab deliveries. Verify that the refusal leaves the
+running installation intact. Follow [step 9 of the production manual](docs/PRODUCTION-INSTALL.md)
+once [107](#107-remove-a-component-and-all-its-release-rpms) provides it.
+Upgrade only the tools first if needed. With supplier approval for replacement,
+uninstall Platform keeping data, remove its RPMs, verify tools still work with
+zero releases, deliver the replacement and activate it. Check HTTPS, retained
+configuration, credential fingerprints and a previously written data value.
+Repeat from the snapshot with deliberate data deletion and check that only
+the selected data is gone. Record the first blocked step until the whole
+journey works. Preserve the collision check and the rule that suppliers
+publish changed content under a new version or build.
+
+### 108.1. Map starting states to tests
+
+In [the acceptance README](acceptance/README.md), map each starting state and
+action to the expected outcome, test or lab step, evidence level and gaps.
+Include the following cases, combining rows where one test proves both.
+
+| Starting state | Exercise |
+| --- | --- |
+| Clean host, tools only, Platform only, partial product | First install, add missing components, repeat |
+| Existing release | Identical delivery, conflicting content, higher build of the same version, newer version |
+| Older tools and releases | Tools alone, one component, whole product, retirement with multiple RPMs present |
+| Component uninstalled | RPM retained or removed, data kept or deleted, reinstall including after the last release is gone |
+| Existing environment, edited config, certificates and database | Upgrade and check effective settings, credentials and stored data |
+| Interrupted install, uninstall or RPM removal | Fresh login, reboot, repeat and verify completion |
+
+Mark what uses simulated state, real historical code and a real host separately.
+Use fast tests for combinations and reserve the lab for host behavior and
+representative complete journeys. Record unsupported cases explicitly.
+
+### 108.2. Upgrade from real historical deliveries
+
+Pin archived RPMs or rebuild from identified historical commits with their
+original inputs. Use the old tools, releases and corresponding instructions
+to prepare and populate the host. Record source revisions, artifact digests,
+versions, builds and the starting inventory. Run the candidate delivery
+offline using the current manual. Retain the existing tests that vary only
+`tools/VERSION` for package ordering. They cannot prove compatibility with
+older code or the state it wrote.
+
+Start with the preceding real release. Add the release three versions back,
+a selected older reference and the last production-approved delivery when
+available. Deduplicate identical baselines. Record missing artifacts or an
+unsupported upgrade path as gaps. Demonstrate one tools-only upgrade with
+the old component still running and one component upgrade with retained data.
+Check the full RPM inventory before and after, actual service health,
+unaffected siblings and persistence through reboot.
+
+### 108.3. Keep a lab host with history
+
+Use a dedicated long-lived P3 VM outside the normal clean-host reset.
+Snapshot before upgrades and record the delivery sequence and starting
+snapshot so failures can be replayed. Across runs install Platform, add
+Help, upgrade tools alone, upgrade Platform, uninstall Help, add Identity,
+reinstall Help and upgrade the product. Keep the same data throughout.
+Prove that two successive runs use the retained state. Exercise destructive
+variants on disposable clones. Never reset an unrelated host.
+
+### 108.4. Follow each refusal through recovery
+
+For each expected operator-facing refusal in these journeys verify the
+reason, absence of unintended changes and the next action as the indicated
+role. Execute the documented remedy and retry to a working end state.
+Where supplier input is needed, supply the corrected delivery or file in
+the scenario. Flag loops, missing instructions and requests for impossible
+actions. Cover missing credentials, a missing dependency, conflicting
+content and interrupted work. Include removal of a dependent component
+before its dependency. A successful refusal alone does not prove recovery.
+
+### 108.5. Exercise repeatable sequences of operations
+
+Start with a small seeded Python test using existing fixtures. Vary delivery,
+activation, upgrade, repeat, uninstall, removal, interruption and retry.
+Record the seed, starting state and ordered actions without secrets. Replay
+a failing sequence and retain a short deterministic regression. After each
+step check the expected dependencies, package inventory, unrelated data,
+credentials and ability to continue, allowing documented intermediate states.
+Derive expectations from the scenario independently of product decisions.
+Replay selected sequences on a disposable VM for reboot and service behavior.
+
+### 108.6. Review lifecycle and operator experience independently
+
+Extend [the review guide](docs/REVIEW_GUIDE.md) for relevant changes.
+Ask which real earlier release was exercised, what happens on a partial
+installation, repeat, interruption, reboot, changed operator decision,
+removal and reinstall, and which assumptions the tests share with the code.
+Identify any refusal with no supported way forward.
+
+Give an independent reviewer a goal, an existing lab installation, the
+delivery and the operator manual. Withhold source code and expected faults
+during the walkthrough. For example, add Identity and Help to an older
+Platform installation while retaining data. Record the first blocker,
+commands, role changes, time and final checks. Distinguish AI walkthroughs
+from unassisted human trials and actual host execution.
+
+### Evidence for completion
+
+For each part record the exact reproducer and outstanding gaps. Add a local
+negative test for each new harness check, including a lost unrelated RPM
+and a remedy that repeats the same refusal. Show that the check fails for
+the intended reason. Keep real results in [acceptance/RESULTS.md](acceptance/RESULTS.md)
+under the existing reporting rules. Track product fixes separately. This
+item adds test coverage without changing supported upgrade or removal rules.
 
 ## 107. Remove a component and all its release RPMs
 
