@@ -1488,7 +1488,9 @@ Otherwise it is dropped with a warning and the data is kept.
 
 Every volume name starts with its component's ID, so an ID that is another ID
 plus `-` is refused, also when that other component is uninstalled and its
-packages are gone; an ordinary run leaves it out with a warning. The runtime
+packages are gone. `<product>-admin` checks a new component's name before it
+installs any release package: against the packages, and against the uninstalled
+components, which `removal_check.py` lists as the runtime account. The runtime
 command drops the variables that select a Podman service or storage
 (`PODMAN_VARIABLES` in `tools/host.py`), so a login that points Podman elsewhere
 cannot make it query or delete from another storage.

@@ -1,10 +1,13 @@
-"""Is a component completely uninstalled? Run by <product>-admin --remove.
+"""What <product>-admin asks about the runtime account's state.
 
-    /usr/bin/python3 -E -s -B removal_check.py <component>
+    /usr/bin/python3 -E -s -B removal_check.py [<component>]
 
-The administrator command runs this as the runtime account, inside that
-account's own systemd user manager, before it erases a release package: root
-never opens the account's files. It changes nothing and prints one word, which
+The administrator command runs this as the runtime account: root never opens
+the account's files. Without <component> it prints the uninstalled components,
+one per line, before new ones are installed.
+
+With <component>: is it completely uninstalled? Asked before a release package
+is erased, inside the account's own systemd user manager. It changes nothing and prints one word, which
 the administrator command explains; a check that failed prints none. It does
 not ask the release itself: its status report may come from an older release
 that checks less.
@@ -79,7 +82,12 @@ def check(product, component):
 def main():
     host.local_podman()
     try:
-        print(check(host.product_name(), sys.argv[1]))
+        product = host.product_name()
+        if len(sys.argv) == 1:
+            for name in runtime.uninstalled(host.LIB / product / "state"):
+                print(name)
+        else:
+            print(check(product, sys.argv[1]))
     except (ToolError, OSError, UnicodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

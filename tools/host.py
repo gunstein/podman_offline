@@ -98,6 +98,32 @@ def local_podman():
         os.environ.pop(name, None)
 
 
+def check_names(names, others):
+    """Refuse an ID that is another ID plus "-", also one uninstalled long ago.
+
+    Every volume name starts with its component's ID, so orders-data-db could
+    belong to orders and to orders-data. deploy.sh refuses such a pair while
+    both are installed; an uninstalled component's volumes can still be here
+    after its packages are gone.
+    """
+    for name in names:
+        for other in others:
+            if name.startswith(other + "-") or other.startswith(name + "-"):
+                raise ToolError(
+                    f"The data of {name} and {other} cannot be told apart, because one "
+                    f"name is the beginning of the other. Nothing was changed; ask the "
+                    f"supplier for {name} under another name"
+                )
+
+
+def install_again(product, component):
+    """How the runtime user installs an uninstalled component, for messages."""
+    return (
+        f"{product} {component}, or with an environment file first put its entries "
+        f"back there, then {product} --environment <environment> {component}"
+    )
+
+
 def product_name():
     """The product the tools RPM was built for (bundle.yaml beside this file)."""
     return yaml.safe_load((TOOLS / "bundle.yaml").read_text())["product"]

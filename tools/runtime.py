@@ -257,49 +257,6 @@ def check_not_older(product, package):
         )
 
 
-def check_names(names, others):
-    """Refuse an ID that is another ID plus "-", also one uninstalled long ago.
-
-    Every volume name starts with its component's ID, so orders-data-db could
-    belong to orders and to orders-data. deploy.sh refuses such a pair while
-    both are installed; an uninstalled component's volumes can still be here
-    after its packages are gone.
-    """
-    for name in names:
-        for other in others:
-            if name.startswith(other + "-") or other.startswith(name + "-"):
-                raise ToolError(
-                    f"The data of {name} and {other} cannot be told apart, because one "
-                    f"name is the beginning of the other. {name} was not changed; ask "
-                    "the supplier for it under another name"
-                )
-
-
-def usable(found, order, removed):
-    """order without the components check_names refuses, and those needing them.
-
-    One such package, delivered to a host where an earlier component's data can
-    remain, must not stop the other components.
-    """
-    names = []
-    refused = set()
-    for name in order:
-        try:
-            if name not in removed:
-                check_names([name], removed)
-            needs = sorted(refused & set(found[name][2]["requires"]))
-            if needs:
-                raise ToolError(f"{name} requires {', '.join(needs)}")
-        except ToolError as error:
-            refused.add(name)
-            log.warning(f"WARNING: {name} is left out: {error}")
-        else:
-            names.append(name)
-    if not names:
-        raise ToolError("No component is left to install; see the warnings above")
-    return names
-
-
 def exists(path):
     """Whether path is there, also as a broken link.
 
@@ -326,6 +283,15 @@ def record_deletion(state, component):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(partial, str(state / DELETION))
+    sync_directory(state)
+
+
+def forget_deletion(state):
+    (state / DELETION).unlink()
+    sync_directory(state)
+
+
+def sync_directory(state):
     directory = os.open(str(state), os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory)
@@ -333,15 +299,31 @@ def record_deletion(state, component):
         os.close(directory)
 
 
-def unfinished_deletion(state, report):
-    """The component whose data deletion has begun and is not finished, or None.
+def deletion_begun(state, component, report, removed):
+    """Whether the state shows that deleting component's data has begun.
 
-    Only evidence counts: deploy.sh's unfinished uninstall that deletes data,
-    or a recorded uninstall whose data directory is gone, which deploy.sh
-    deletes before it is done. In any other case the deletion never began, or
-    the component was uninstalled or installed again with a release's own
-    deploy.sh. The record is dropped then, so that it cannot turn data that
-    was kept into data to delete.
+    Either deploy.sh's uninstall that deletes data is unfinished, or it is
+    done: then the uninstall is recorded and the data directory is gone, which
+    deploy.sh deletes before the record.
+    """
+    pending = report["pending"]
+    if (
+        pending
+        and pending["operation"] == "uninstall"
+        and pending["component"] == component
+    ):
+        return pending_deletes_data(state)
+    if component in [item["name"] for item in report["components"]]:
+        return False
+    return component in removed and not exists(state / component)
+
+
+def resolve_deletion(state, report, removed):
+    """The component whose data deletion must be finished, or None.
+
+    A record the state does not support is dropped: the deletion never began,
+    or a release's own deploy.sh uninstalled or installed the component since.
+    It must not turn data that was kept into data to delete.
     """
     path = state / DELETION
     if not exists(path):
@@ -350,22 +332,9 @@ def unfinished_deletion(state, report):
     component = text[:-1]
     if text != component + "\n" or not host.ID.fullmatch(component):
         raise ToolError(f"Invalid deletion record {path}; ask for help")
-    pending = report["pending"]
-    if (
-        pending
-        and pending["operation"] == "uninstall"
-        and pending["component"] == component
-    ):
-        begun = pending_deletes_data(state)
-    else:
-        begun = (
-            component not in [item["name"] for item in report["components"]]
-            and component in uninstalled(state)
-            and not exists(state / component)
-        )
-    if begun:
+    if deletion_begun(state, component, report, removed):
         return component
-    path.unlink()
+    forget_deletion(state)
     log.warning(
         f"WARNING: an earlier --delete-data of {component} did not begin or was "
         "replaced by another command; its remaining data is kept"
@@ -387,8 +356,10 @@ def pending_deletes_data(state):
 
 def deletion_message(product, component):
     return (
-        f"Deleting the data of {component} is unfinished; run {product} --uninstall "
-        f"{component} --delete-data to finish it. Nothing was changed"
+        f"Deleting the data of {component} is unfinished. Nothing was changed. Run "
+        f"{product} --uninstall {component} --delete-data to finish it; this deletes "
+        "all its data. If its data was moved or restored since, or a release's own "
+        "deploy.sh was used, ask for help first"
     )
 
 
@@ -728,18 +699,20 @@ def install(product, args):
     removed = uninstalled(host.LIB / product / "state")
     if args.component in removed:
         check_not_older(product, packages[args.component])
-    if args.component or args.environment:
-        # Asked for by name: refuse instead of leaving it out.
-        check_names([args.component] if args.component else order, removed)
-    else:
-        order = usable(found, order, removed)
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
     pending = report["pending"]
     check_no_pending_uninstall(product, report)
-    deleting = unfinished_deletion(host.LIB / product / "state", report)
+    deleting = resolve_deletion(host.LIB / product / "state", report, removed)
     if deleting:
         raise ToolError(deletion_message(product, deleting))
+    # <product>-admin refuses such a package already. A component that is
+    # installed or half installed is not stopped: only this can finish it.
+    present = {item["name"] for item in report["components"]}
+    if pending:
+        present.add(pending["component"])
+    asked = {args.component} if args.component else set(order) - set(removed)
+    host.check_names(sorted(asked - present), removed)
     if args.environment and pending and pending["component"] not in order:
         raise ToolError(
             f"The {pending['operation']} of {pending['component']} is unfinished, and "
@@ -969,7 +942,7 @@ def uninstall(product, component, delete_data):
             f"with the {product} command that started it. Nothing was changed"
         )
     installed = [item["name"] for item in report["components"]]
-    deleting = unfinished_deletion(state, report)
+    deleting = resolve_deletion(state, report, removed)
     if deleting and (deleting != component or not delete_data):
         raise ToolError(deletion_message(product, deleting))
     if resumed and pending_deletes_data(state) != delete_data:
@@ -979,7 +952,7 @@ def uninstall(product, component, delete_data):
             "same command. Nothing was changed"
         )
     if delete_data:
-        check_names([component], sorted(set(removed) | set(installed)))
+        host.check_names([component], sorted(set(removed) | set(installed)))
     if component in removed and component not in installed and not resumed:
         # deploy.sh has finished. Without a deletion in progress, whatever is
         # left was kept on purpose.
@@ -987,9 +960,9 @@ def uninstall(product, component, delete_data):
         if kept:
             raise ToolError(
                 f"{component} was already uninstalled and its data kept "
-                f"({', '.join(kept)}); nothing was deleted. To delete it, install "
-                f"{component} again with {product} {component}, then run this command "
-                "again"
+                f"({', '.join(kept)}); nothing was deleted. To delete it, install the "
+                f"component again ({host.install_again(product, component)}). Then run "
+                "this command again"
             )
         log.info(f"[OK] {component} was already uninstalled")
     elif component not in installed and not resumed:
@@ -1006,7 +979,7 @@ def uninstall(product, component, delete_data):
         deployed(path, "uninstall", *(["--delete-data"] if delete_data else []))
     if delete_data and exists(state / DELETION):
         delete_volumes(product, component)
-        (state / DELETION).unlink()
+        forget_deletion(state)
     incoming = host.LIB / product / "incoming" / component
     if incoming.is_dir() and any(incoming.iterdir()):
         log.warning(
@@ -1014,9 +987,9 @@ def uninstall(product, component, delete_data):
             f"{component} uses; remove them if they are not meant for it"
         )
     log.info(
-        f"[OK] {product} {component} installs it again. If you use an environment "
-        f"file: keep a copy, then remove {component} from it, unless it is the only "
-        "component there"
+        f"[OK] next: if you use an environment file, keep a copy, then remove "
+        f"{component} from it, unless it is the only component there. To install it "
+        f"again: {host.install_again(product, component)}"
     )
 
 

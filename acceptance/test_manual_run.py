@@ -867,6 +867,7 @@ class HostCheckTests(unittest.TestCase):
             (root / "invocations-now").write_text(
                 "myproduct-platform.service p1\nmyproduct-help.service h1\n"
             )
+            (root / "other-db").write_text("bash\nother-help-1.0.0-1\n")
             (root / "help-page").write_text("<p>help-release-0.4.14</p>\n")
             (root / "lib/incoming").mkdir(parents=True)
             stubs = refusal + (
@@ -878,7 +879,8 @@ class HostCheckTests(unittest.TestCase):
                 "rpm() {\n"
                 '  case "$1" in\n'
                 '    -q) for name in "${@:2}"; do grep -Fxq "$name" "$root/db" || return 1; done;;\n'
-                '    -qa) grep "^${2%\\*}" "$root/db" || true;;\n'
+                "    -qa) if [[ $2 == --queryformat ]]; then sed 's/$/ (none):1-1.noarch/' \"$root/db\" \"$root/other-db\";\n"
+                '        else grep "^${2%\\*}" "$root/db" || true; fi;;\n'
                 '    -V) for name in "${@:2}"; do if grep -Fxq "$name" "$root/damaged" 2>/dev/null; then return 1; fi; done; return 0;;\n'
                 "    -e) if [[ -e $root/guard-open ]]; then return 0; fi\n"
                 '        echo "myproduct: removing $2 is refused; use: sudo myproduct-admin" >&2; return 1;;\n'
@@ -975,6 +977,8 @@ class HostCheckTests(unittest.TestCase):
                 (f'echo {gone} >> "$root/db"', "other packages than expected"),
                 ('echo myproduct-help-0.4.13-1 >> "$root/db"', "other packages than expected"),
                 ('echo myproduct-tools > "$root/db"', "other packages than expected"),
+                ('echo bash > "$root/other-db"', "other packages than expected"),
+                ('find() { command find "$@"; [[ $* != *printf* ]]; }', "help's data could not be read"),
                 (f'mkdir "$release_root/{gone}"', "is left"),
                 (f'ln -s nowhere "$release_root/{gone}"', "is left"),
                 ('rmdir "$release_root"', "could not be read"),

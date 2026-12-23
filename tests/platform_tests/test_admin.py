@@ -168,6 +168,13 @@ class FakeHost:
                 ), mock.patch.object(sys, "argv", rest[-2:]):
                     status = removal_check.main()
                 return done(out.getvalue(), status, err.getvalue())
+            if rest[-1].endswith("removal_check.py"):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(
+                    err
+                ), mock.patch.object(sys, "argv", rest[-1:]):
+                    status = removal_check.main()
+                return done(out.getvalue(), status, err.getvalue())
             if rest[-2:] == ["status", "--json"]:
                 self.status_runs.append(args)
                 if self.status is None:
@@ -1402,6 +1409,29 @@ class AdminRemovalTests(AdminFixture):
             self.host.installed["cedar-worker-1.3.0-1"].read_bytes(), other.read_bytes()
         )
 
+    def test_a_name_overlapping_an_earlier_component_is_never_installed(self):
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        self.host.transactions.clear()
+        delivery = [str(self.delivery)]
+        for name in ("worker-extra", "work", "wor"):
+            record = self.write_state("uninstalled/" + name, "1.0.0\n1\n")
+            with self.subTest(name=name):
+                expected = 1 if name == "worker-extra" else 0
+                self.assertEqual(self.admin(*delivery), expected)
+            record.unlink()
+        self.assertIn("cedar-worker-1.2.3-1", self.host.installed)
+        # Known now, so an ordinary repeat does not ask the account.
+        self.write_state("uninstalled/worker-extra", "1.0.0\n1\n")
+        self.assertEqual(self.admin(*delivery), 0, self.stderr.getvalue())
+
+    def test_unreadable_uninstall_records_stop_a_new_component(self):
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+        self.host.transactions.clear()
+        self.write_state("uninstalled/Not-an-ID", "")
+        self.assertEqual(self.admin(str(self.delivery)), 1)
+        self.assertIn("no release was installed", self.stderr.getvalue())
+        self.assertEqual(self.host.transactions, [])
+
     def test_a_component_that_is_not_uninstalled_keeps_its_packages(self):
         self.uninstalled.unlink()
         self.assert_kept("no record that it was installed")
@@ -1498,6 +1528,7 @@ class AdminRemovalTests(AdminFixture):
             good.replace("name: api", "name: web"),
             good.replace("product: cedar", "product: other"),
             good.replace("build: 1", "build: 2"),
+            good.replace("build: 1", "build: true"),
         ):
             with self.subTest(text=text):
                 self.assertNotEqual(text, good)
@@ -1510,7 +1541,10 @@ class AdminRemovalTests(AdminFixture):
         releases = self.host.lib / "cedar/releases"
         releases.rename(self.root / "moved")
         releases.symlink_to(self.root / "moved")
-        self.assert_kept("is missing, unsafe or invalid")
+        self.assert_kept("releases is a link, or not root's own")
+        self.host.extra_installed.clear()  # Also without another component.
+        shutil.rmtree(str(self.root / "moved/cedar-api-1.0.0-1"))
+        self.assert_kept("releases is a link, or not root's own")
         self.assertEqual(self.host.check_runs, [])
 
     def test_an_invalid_uninstall_record_keeps_the_packages(self):

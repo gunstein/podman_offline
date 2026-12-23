@@ -107,6 +107,7 @@ TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
 REPORT_LIMIT = 64 * 1024  # bytes read from a command run as the runtime account
 STATUS_WAIT = 120  # seconds for deploy.sh status --json as the runtime account
 CHECK_WAIT = 90  # seconds for removal_check.py in the account's user manager
+CHECK = ["/usr/bin/python3", "-E", "-s", "-B"]  # how removal_check.py is started
 CREDENTIAL_LIMIT = 1024 * 1024  # bytes per credential file
 PRIVILEGED_GROUPS = {"root", "wheel", "adm", "systemd-journal"}
 
@@ -564,6 +565,37 @@ def restart(product, args, account, port):
     os.execv(command, argv)
 
 
+def check_new_names(product, install, delivered_packages):
+    """Refuse a new component whose name overlaps with an earlier one's.
+
+    Before its package is installed: the runtime command would refuse it, and
+    --remove removes only what was once installed. The account names the
+    components it uninstalled; it can only make this refuse.
+    """
+    before = {package.component for package in installed(product)}
+    known = before | {package.component for package in delivered_packages}
+    known.discard("")  # the tools
+    new = sorted({p.component for p in install} - before)
+    account = prepared_account(product)
+    if new and account and account.pw_uid != 0:
+        result = run_bounded(
+            as_account(account)
+            + ["env", "-i", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"]
+            + CHECK
+            + [str(host.TOOLS / "removal_check.py")],
+            CHECK_WAIT,
+        )
+        names = result.stdout.splitlines()
+        if result.returncode != 0 or not all(host.ID.fullmatch(n) for n in names):
+            raise ToolError(
+                f"The components {account.pw_name} uninstalled could not be read from "
+                f"{host.LIB / product / 'state/uninstalled'}; no release was "
+                "installed. Ask for help"
+            )
+        known.update(names)
+    host.check_names(new, sorted(known))
+
+
 def install_packages(product, args, account, port, packages, private):
     """Steps 3 to 5; returns only when the newest tools are running."""
     install, reinstall = select(product, packages, installed(product))
@@ -574,6 +606,7 @@ def install_packages(product, args, account, port, packages, private):
         # execv replaces this process, so nothing after it removes the copies.
         shutil.rmtree(str(private))
         restart(product, args, account, port)
+    check_new_names(product, install, packages)
     if reinstall:
         run(DNF + ["reinstall"] + [str(package.file) for package in reinstall])
     if install:
@@ -855,6 +888,18 @@ def remove(product, package, again):
         )
 
 
+def check_root_owned(path, kind):
+    """Root reads and erases only below what no other account can replace.
+
+    kind is stat.S_ISDIR or stat.S_ISREG; a link is neither.
+    """
+    info = os.lstat(str(path))
+    if not kind(info.st_mode) or info.st_uid != host.ROOT_UID or info.st_mode & 0o022:
+        raise ToolError(
+            f"{path} is a link, or not root's own; nothing was removed. Ask for help"
+        )
+
+
 def check_trees(product, packages):
     """Stop at a release tree without its package until someone inspects it.
 
@@ -862,6 +907,9 @@ def check_trees(product, packages):
     """
     owned = {package.name for package in packages if package.component}
     releases = host.LIB / product / "releases"
+    for path in (releases.parent, releases):
+        if path.exists() or path.is_symlink():
+            check_root_owned(path, stat.S_ISDIR)
     for tree in sorted(releases.iterdir()) if releases.is_dir() else ():
         if tree.name not in owned:
             raise ToolError(
@@ -914,7 +962,7 @@ ANSWERS = {
     "never": (
         "there is no record that it was installed or uninstalled",
         (
-            "The runtime user first runs {product} {component}, then {product} "
+            "The runtime user first installs it ({again}), then runs {product} "
             "--uninstall {component}"
         ),
     ),
@@ -962,10 +1010,7 @@ def runtime_state(account, component):
         "--collect",
         f"--property=RuntimeMaxSec={CHECK_WAIT}",
         "--property=TimeoutStopSec=10",
-        "/usr/bin/python3",
-        "-E",
-        "-s",
-        "-B",
+        *CHECK,
         str(host.TOOLS / "removal_check.py"),
         component,
     ]
@@ -976,10 +1021,11 @@ def runtime_state(account, component):
     return None
 
 
-def not_checked(product, account, component):
+def not_checked(product, account, component, packages):
+    """packages: what is true of the component's packages now."""
     return ToolError(
-        f"The state of {component} could not be checked as {account.pw_name}; no "
-        "package is removed without that. Check that the account's user manager runs "
+        f"The state of {component} could not be checked as {account.pw_name}; "
+        f"{packages}. Check that the account's user manager runs "
         f"(systemctl status user@{account.pw_uid}), then run sudo {product}-admin "
         f"--remove {component} again; if it stays, ask for help"
     )
@@ -989,12 +1035,18 @@ def check_uninstalled(product, account, component):
     """Refuse to erase a package unless the account's checks all passed."""
     answer = runtime_state(account, component)
     if answer is None:
-        raise not_checked(product, account, component)
+        raise not_checked(
+            product, account, component, "the remaining packages are kept"
+        )
     if answer != "uninstalled":
         meaning, action = ANSWERS[answer]
         raise ToolError(
             f"The remaining {component} packages are kept: {meaning}. "
-            + action.format(product=product, component=component)
+            + action.format(
+                product=product,
+                component=component,
+                again=host.install_again(product, component),
+            )
         )
 
 
@@ -1008,7 +1060,7 @@ def check_removed(product, account, component, erased):
     """
     answer = runtime_state(account, component)
     if answer is None:
-        raise not_checked(product, account, component)
+        raise not_checked(product, account, component, "no package of it is installed")
     if answer != "uninstalled" and (erased or answer != "never"):
         raise ToolError(
             f"No {product} release package of {component} is installed, but "
@@ -1021,22 +1073,16 @@ def check_removed(product, account, component, erased):
 def required(product, package):
     """The components a release requires, from its bundle.yaml, read as root.
 
-    Only root-owned directories and a file that no one else can write are
-    trusted; a link could lead to a file of the runtime account.
+    check_trees has checked the directories above it.
     """
     tree = host.release_path(product, package)
     path = tree / "bundle.yaml"
     try:
-        for item in (tree.parent.parent, tree.parent, tree, path):
-            info = os.lstat(str(item))
-            kind = stat.S_ISREG if item == path else stat.S_ISDIR
-            if (
-                not kind(info.st_mode)
-                or info.st_uid != host.ROOT_UID
-                or info.st_mode & 0o022
-            ):
-                raise ValueError("unsafe")
+        check_root_owned(tree, stat.S_ISDIR)
+        check_root_owned(path, stat.S_ISREG)
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if data["build"] is True:
+            raise TypeError("build")  # equal to 1 in Python
         if (data["product"], data["name"], data["version"], data["build"]) != (
             product,
             package.component,
@@ -1047,7 +1093,7 @@ def required(product, package):
         requires = data["requires"]
         if not isinstance(requires, dict):
             raise TypeError("requires")
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+    except (ToolError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         raise ToolError(
             f"{path} is missing, unsafe or invalid. Nothing was removed. Repeat sudo "
             f"{product}-admin with the delivery that holds {package.name}, or ask for "
@@ -1104,6 +1150,10 @@ def remove_component(product, component):
         )
         return
     check_not_required(product, component, packages)
+    for package in targets:
+        tree = host.release_path(product, package)
+        if tree.exists() or tree.is_symlink():  # gone after an interrupted erase
+            check_root_owned(tree, stat.S_ISDIR)
     names = [package.name for package in targets]
     # All at once: a package outside the product that needs one of them would
     # be removed with it by dnf.
@@ -1122,8 +1172,8 @@ def remove_component(product, component):
     log.info(
         f"[OK] {component} has no release package left; the tools, the prepared host "
         f"and data kept by {account.pw_name} are unchanged. To install it again: sudo "
-        f"{product}-admin <delivery directory>, then {product} {component} as "
-        f"{account.pw_name}"
+        f"{product}-admin <delivery directory>, then as {account.pw_name} "
+        + host.install_again(product, component)
     )
 
 

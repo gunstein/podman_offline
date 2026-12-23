@@ -346,7 +346,7 @@ those first. Removing the component that receives the browser traffic
   certificates. Then add `--delete-data` at the end of the command below. This
   cannot be undone. A database on another server is not deleted.
 
-These commands need tools `0.3.20` or newer. **Administrator:** check with
+These commands need tools `0.3.21` or newer. **Administrator:** check with
 `rpm -q myproduct-tools`. If they are older, ask the supplier for the newer
 `myproduct-tools-....rpm` alone in a directory of its own, and run step 3 with
 that directory instead of `/mnt`; the running components are not changed. A
@@ -454,19 +454,19 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
 | `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
-| `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again, then remove it with `--delete-data`. |
+| `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again ("To install it again" in step 9), then remove it with `--delete-data`. |
 | `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. If an operation is unfinished, repeat exactly the command that was interrupted, with the same `--environment` or `--delete-data`. Then the administrator repeats the command. |
-| `The state of ... could not be checked as produser` (step 9) | administrator | No package is removed without that check. Run the `systemctl status` command it names, then the same command again. If it stays, ask for help (see below). |
-| `... is not installed, so there is nothing to uninstall` (step 9) | runtime user | Nothing was changed. If only its packages must go, install it first (`myproduct <component>`), then uninstall it. |
+| `The state of ... could not be checked as produser` (step 9) | administrator | The message says whether packages remain. Run the `systemctl status` command it names, then the same `--remove` command again; it is safe also when no package is left. If it stays, ask for help (see below). |
+| `... is not installed, so there is nothing to uninstall` (step 9) | runtime user | Nothing was changed. If only its packages must go, install it first (step 7; with an environment file, use `--environment`), then uninstall it. |
 | `No myproduct release of ... is installed` (step 9) | runtime user, administrator | Check the name. If its package was removed before the uninstall was finished, the administrator installs the package again (step 3), then repeat the command. |
 | `... is required by ..., whose packages are still installed` (step 9) | runtime user, then administrator | Nothing was removed. Uninstall and remove the named components first. |
 | `... is older than ..., which was uninstalled here` (step 7) | supplier | Nothing was changed. Deliver the named version and build, or a newer one. |
 | `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
-| `Deleting the data of ... is unfinished` | runtime user | Run the command it names; nothing else can be done before it is finished. |
+| `Deleting the data of ... is unfinished` | runtime user | Run the command it names; it deletes all the component's data, and nothing else can be done before it is finished. If you moved or restored its data, or used another command than those in this manual, ask for help first. |
 | `The uninstall of ... was started with ...` or `... without --delete-data` (step 9) | runtime user | Nothing was changed. Repeat the uninstall as it was started. |
-| `The data of ... and ... cannot be told apart` | supplier | That component was not changed. It needs another name; its package can stay. |
-| `WARNING: ... is left out: ...` (step 7) | supplier | The other components are installed. The named one cannot be used on this server; send the message to the supplier. |
-| `No ... release package of ... is installed, but ...` (step 9) | administrator | The packages are gone, but the runtime user has begun something. If it concerns this component, install its package again with step 3; then the runtime user repeats the last command. |
+| `The data of ... and ... cannot be told apart` (step 3 or 7) | supplier | No component was installed. An earlier component on this server has a name that overlaps with a new one. Send the message to the supplier, who gives the new component another name. |
+| `The components produser uninstalled could not be read ...` (step 3) | administrator | No release was installed. Ask for help (see below); do not delete the files it names. |
+| `No ... release package of ... is installed, but ...` (step 9) | administrator | The packages are gone, but the runtime user's part is not as expected. If the runtime user has begun to install the component again, install its package with step 3; then the runtime user repeats the last command. Otherwise ask for help (see below). |
 | `... these volumes remain: ...` (step 9) | runtime user | The component is removed, but not all its data. Run the same command again; if it stays, ask for help (see below). |
 | `WARNING: ... holds delivered files that the next install of ... uses` (step 9) | runtime user | Leave them if they belong to the next installation; otherwise remove them, for example `rm -r /var/lib/myproduct/incoming/<component>`. |
 | `WARNING: older releases kept ...` | administrator | Normal before the runtime user's first `myproduct`; a later step 3 removes them. If it repeats afterwards, ask for help with the reason it names; the releases are kept. |

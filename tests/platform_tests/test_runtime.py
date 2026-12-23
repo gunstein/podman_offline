@@ -637,8 +637,8 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(other=other):
                 self.assertEqual(self.run_command(*other), 1)
                 self.assertIn(
-                    "Deleting the data of worker is unfinished; run cedar --uninstall "
-                    "worker --delete-data",
+                    "Deleting the data of worker is unfinished. Nothing was changed. Run "
+                    "cedar --uninstall worker --delete-data to finish it",
                     self.stderr.getvalue(),
                 )
                 self.assertEqual(self.releases.commands(), ["status --json"])
@@ -718,15 +718,13 @@ class RuntimeTests(unittest.TestCase):
             )
             if other == "worker-extra":
                 record.unlink()
-        # An ordinary run leaves out only that component and what needs it.
-        needs = {"requires": {"work-er": {}}, "accepts": {}}
-        self.releases.add("later", "1.0.0", needs)
-        self.releases.add("web", "1.1.0")
+        # Stopped before anything is done; one already begun can be finished.
+        self.assertEqual(self.run_command(), 1)
+        self.assertEqual(self.releases.commands(), ["status --json"])
+        self.releases.pending = {"operation": "install", "component": "work-er"}
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
-        self.assertEqual(self.releases.installed["web"], ("1.1.0", 1))
-        for name in ("work-er", "later"):
-            self.assertIn(f"WARNING: {name} is left out", self.stderr.getvalue())
-            self.assertNotIn(name, self.releases.installed)
+        self.assertIn("work-er", self.releases.installed)
+        self.assertEqual(self.run_command("work-er"), 0, self.stderr.getvalue())
 
     def test_the_logins_podman_settings_never_choose_the_storage(self):
         self.first_run()

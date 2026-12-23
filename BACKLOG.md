@@ -95,18 +95,26 @@ uninstalled components nor the unfinished deletion.
 
 A second review fixed in tools `0.3.20`: the deletion record now needs
 supporting state, so it can neither lock the product nor turn kept data into a
-deletion; a delivered component with an overlapping name is left out instead of
-stopping the product; only named Podman variables are dropped; the
+deletion; only named Podman variables are dropped; the
 administrator's messages no longer suggest a run without the environment.
 `test_retry.py` runs `myproduct --uninstall` over the real `deploy.sh` code.
 
-- A package left out for its name stays installed: `--remove` refuses it as
-  never activated. It is harmless.
+A third review fixed in tools `0.3.21`: a component whose name overlaps with an
+earlier one is refused before its package is installed, because such a package
+could neither be removed nor be used and could block removing what it requires;
+the messages about installing again include the environment file; the lab
+compares every package on the host around an erase.
+
+- Known limit: after a deletion was interrupted before it began, a release's
+  own `deploy.sh uninstall` that keeps the data and a moved data directory look
+  like an unfinished deletion. The message then says that finishing it deletes
+  all data and when to ask for help. Older releases do not record which it was.
 - Known gap, older than this item: `myproduct` without `--environment` resumes
   a first install that was begun with one, without its overrides. The pending
   record does not name the environment.
 - The lab must also compare Podman's `graphRoot` in the runtime command, the
-  services and the removal check, and the whole RPM inventory around an erase.
+  services and the removal check, and run step 9 with real overrides: edit the
+  environment file, put the entries back and install the component again.
 
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.

@@ -157,12 +157,13 @@ must remain usable without the original source catalog or sibling release.
   record that a deletion has begun: it blocks other work and `--remove` until
   the last volume is gone, and without it a repeat never deletes kept data. It
   is written only for an installed component and dropped, never obeyed, when
-  the state does not agree (`runtime.unfinished_deletion`).
+  the state does not agree (`runtime.resolve_deletion`).
   The stored data choice is compared before a resumed uninstall stops anything.
 - Component IDs that are another ID plus `-` are refused on a host, also
-  against uninstalled components (`runtime.check_names`); volume ownership is
-  decided by that prefix alone. An ordinary run leaves such a component out, so
-  one unusable package never stops the others.
+  against uninstalled components (`host.check_names`); volume ownership is
+  decided by that prefix alone. The administrator command refuses before the
+  package is installed (`admin.check_new_names`), since a package that was never
+  activated cannot be removed and could block the removal of what it requires.
 - `<product>-admin --remove <component>` is the only way the newest release is
   erased. Targets come from the argument and the RPM database, never from the
   account. `tools/removal_check.py`, run as the account before each erase, can

@@ -10,7 +10,7 @@ from unittest import mock
 import yaml
 from deployment import catalog, common
 
-from helpers.retry_fixture import service
+from helpers.retry_fixture import DRIVER, REAL_RUN, SOURCE, service
 from helpers.retry_lifecycle import RetryFixture
 from helpers.version_fixture import write_version
 
@@ -493,14 +493,25 @@ class RuntimeUninstallTests(RetryFixture):
         self.volumes = self.root / "host-volumes.json"
         self.volumes.write_text('["app1-data", "app1-old", "app2-data"]')
         self.busy = False
+        self.active = False
 
     def report(self, path):
-        pending = common.STATE / "pending-operation.json"
-        installed = catalog.load_installed_metadata(common.STATE)
-        return {
-            "components": [{"name": name} for name in installed],
-            "pending": json.loads(pending.read_text()) if pending.exists() else None,
+        """The real deploy.sh status --json, in its own process."""
+        parameters = {
+            "root": str(self.root),
+            "source": str(SOURCE),
+            "record": str(self.root / "status.json"),
+            "action": "status",
         }
+        result = REAL_RUN(
+            [sys.executable, "-B", str(DRIVER)],
+            input=json.dumps(parameters),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            check=False,
+        )
+        return json.loads(result.stdout)
 
     def deployed(self, path, *command):
         options = dict(self.options, delete_data="--delete-data" in command)
@@ -518,8 +529,14 @@ class RuntimeUninstallTests(RetryFixture):
             self.volumes.write_text(json.dumps(names))
         elif command[:3] == ("podman", "volume", "ls"):
             text = "\n".join(names)
+        elif command[:3] == ("systemctl", "--user", "stop"):
+            self.active = False
         elif command[0] == "systemctl":
-            text = "LoadState=not-found\nActiveState=inactive\n"
+            loaded = catalog.component_paths("app1")[3].exists()
+            text = (
+                f"LoadState={'loaded' if loaded else 'not-found'}\n"
+                f"ActiveState={'active' if self.active else 'inactive'}\n"
+            )
         return subprocess.CompletedProcess(command, 0, text, "")
 
     def uninstall(self, delete_data=True):
@@ -565,6 +582,24 @@ class RuntimeUninstallTests(RetryFixture):
         with self.assertRaisesRegex(host.ToolError, "its data kept"):
             self.uninstall()
         self.assertEqual(self.left(), ["app1-data", "app1-old", "app2-data"])
+        self.assertEqual(self.protected(), self.before)
+
+    def test_a_service_started_by_a_reboot_is_stopped_before_its_files_go(self):
+        # deploy.sh has recorded the stop; its Quadlet file is still there.
+        self.options = {
+            "interrupt": ["systemctl", "--user", "daemon-reload"],
+            "expected": 99,
+        }
+        quadlet = catalog.component_paths("app1")[3]
+        text = quadlet.read_text()
+        with self.assertRaises(host.ToolError):
+            self.uninstall(delete_data=False)
+        self.assertTrue(self.pending()["stopped"])
+        quadlet.write_text(text)
+        self.options, self.active = {}, True
+        self.uninstall(delete_data=False)
+        self.assertFalse(self.active)
+        self.assertFalse(quadlet.exists())
         self.assertEqual(self.protected(), self.before)
 
     def test_another_data_choice_is_refused_with_the_real_record(self):
