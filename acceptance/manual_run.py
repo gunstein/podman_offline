@@ -404,12 +404,13 @@ def check_credentials_only(output, values, files, repeat):
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
-def check_runtime(output, values, installed, status, asked=False):
+def check_runtime(output, values, installed, status, asked=False, uninstalled=""):
     """<product>: the components installed now, status complete, PASS; prompts only first.
 
     installed: {component: version} this run installs; status: every
     component and version the final status table must show, active and
-    installed, and nothing else.
+    installed, and nothing else. uninstalled: the component the line after
+    the table must name; without one there must be no such line.
     """
     printed = lines(output)
     for component, version in installed.items():
@@ -426,6 +427,10 @@ def check_runtime(output, values, installed, status, asked=False):
     product = f"Product: {values['product']}"
     require(product in rows, "the status table names no or another product")
     rows = rows[: rows.index(product)]
+    named = [row for row in rows if row.startswith("Uninstalled: ")]
+    require(named == ([f"Uninstalled: {uninstalled}"] if uninstalled else []),
+            "uninstalled components: " + ("; ".join(named) or "none"))  # fmt: skip
+    rows = [row for row in rows if row not in named]
     expected = sorted(
         f"{component} {version} {BUILD} {values['product']}-{component}.service "
         "active installed"
@@ -1048,7 +1053,8 @@ def execute(run, strict=False):
     run.step("09-removed", lambda: run.guest("PROD", "rpm-remove-check", new))
     run.step("09-manual-environment-edited", lambda: environment_scp(without_help))
     runtime("09-manual-runtime-environment-edited",
-            lambda out: check_runtime(out, values, {}, {"platform": platform}),
+            lambda out: check_runtime(out, values, {}, {"platform": platform},
+                                      uninstalled="help"),
             step="runtime-environment")  # fmt: skip
     admin("09-manual-admin-redeliver", lambda out: check_admin_first(out, values, on_upgrade))
     run.step("09-manual-environment-restored", lambda: environment_scp(full))
@@ -1129,7 +1135,8 @@ def execute(run, strict=False):
     admin("11-manual-admin-replacement",
           lambda out: check_admin_first(out, values, replacement))  # fmt: skip
     runtime("11-manual-runtime-replacement",
-            lambda out: check_runtime(out, values, replacement, replacement),
+            lambda out: check_runtime(out, values, replacement, replacement,
+                                      uninstalled="help"),
             component="platform")  # fmt: skip
     run.step("11-replacement-runs", lambda: run.guest("PROD", "rpm-other-content"))
     admin("11-manual-umount-replacement", step="umount")

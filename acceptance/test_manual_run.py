@@ -309,6 +309,28 @@ class OutputCheckTests(unittest.TestCase):
                     ),
                 )
 
+    def test_an_uninstalled_component_is_named_only_when_expected(self):
+        # As printed on the lab once help was uninstalled.
+        output = (
+            "COMPONENT VERSION BUILD UNIT STATE INSTALLATION\n"
+            "platform 0.4.14 1 myproduct-platform.service active installed\n"
+            "Uninstalled: help\nProduct: myproduct\nPending: none\n"
+            "PASS: myproduct completed\n"
+        )
+        status = {"platform": "0.4.14"}
+
+        def check(text, name):
+            manual_run.check_runtime(text, VALUES, {}, status, uninstalled=name)
+
+        check(output, "help")
+        for text, name in (
+            (output, ""),
+            (output.replace("Uninstalled: help\n", ""), "help"),
+            (output.replace("Uninstalled: help", "Uninstalled: help, app1"), "help"),
+        ):
+            with self.subTest(text=text, name=name):
+                self.assertIn("uninstalled components: ", self.fails(check, text, name))
+
     def test_missing_credential_stop(self):
         stop = (
             "ERROR: Missing /var/lib/myproduct/state/platform/credentials/web (SECRET_FILES)\n"
