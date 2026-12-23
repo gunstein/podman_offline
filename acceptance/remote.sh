@@ -1117,11 +1117,13 @@ help_data() {
     sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort
 }
 # What deleting help's data must leave unchanged: every file of platform's state
-# directory and in the volumes that are not help's. helpdesk- only looks like
+# directory and in the volumes that are not help's. Only platform's generated
+# route archive must change, since it loses help's route. helpdesk- only looks like
 # help-: it would belong to a component helpdesk.
 other_data() {
     local name path
-    sudo -n find "$install_root/state/platform" -type f -exec sha256sum {} + | sort || return 1
+    sudo -n find "$install_root/state/platform" -type f \
+        ! -path "$install_root/state/platform/files/platform-routes.tar" -exec sha256sum {} + | sort || return 1
     for name in helpdesk-data platform-data; do
         path=$(as_product podman volume inspect --format '{{.Mountpoint}}' "$name") || return 1
         sudo -n find "$path" -type f -exec sha256sum {} + || return 1

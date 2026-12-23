@@ -1152,6 +1152,7 @@ class HostCheckTests(unittest.TestCase):
             function[: function.index("\n}\n") + 3]
             + 'state="$install_root/state"; mkdir -p "$state/platform" "$state/help" "$root/v"\n'
             'echo a > "$state/platform/config.yaml"\n'
+            'mkdir "$state/platform/files"; echo a > "$state/platform/files/platform-routes.tar"\n'
             'as_product() { "$@"; }\n'
             "podman() {\n"
             '  case "$1 $2" in\n'
@@ -1167,6 +1168,8 @@ class HostCheckTests(unittest.TestCase):
         deleted = (
             created + 'rm -r "$root/v/help-data"\n' + block("rpm-volume-released")
             + 'rm -r "$root/v/help-old" "$state/help"\n'
+            # As on the lab: platform's routes are written again without help's.
+            'echo b > "$state/platform/files/platform-routes.tar"\n'
         )
         result = self.run_action("rpm-data-deleted", setup=deleted)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1178,6 +1181,7 @@ class HostCheckTests(unittest.TestCase):
                 ('rm -r "$root/v/helpdesk-data"', "could not be read"),
                 ('rm "$root/v/platform-data/content"', "other data than help's changed"),
                 ('echo b > "$state/platform/config.yaml"', "other data than help's changed"),
+                ('echo b > "$state/platform/files/other.tar"', "other data than help's changed"),
             )
         ])  # fmt: skip
 
