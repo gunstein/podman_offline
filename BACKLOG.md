@@ -9,6 +9,14 @@ and verification. Item numbers are stable references, not execution priority.
 The recommended implementation sequence through item 1 is complete. Remaining
 items retain their individual scopes below; agree the next priority separately.
 
+**High priority** — [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
+Start with a Skopeo trial against a private registry. Verify the resulting
+images on an offline OL9 host before choosing the archive format.
+
+**High priority (2026-12-23)** — [108. Test upgrades and recovery on existing installations](#108-test-upgrades-and-recovery-on-existing-installations).
+Start with real older releases and follow the operator through recovery.
+Prioritize 108.1 and 108.2 before wider rollout.
+
 **High priority (2026-12-22)** — [107. Remove a component and all its release RPMs](#107-remove-a-component-and-all-its-release-rpms).
 Support explicit removal of the last release and a safe reinstall while
 keeping automatic retirement and unrelated components unchanged.
@@ -216,6 +224,481 @@ the same code.
 
 Constraints: as item 96: no weaker rules and nothing that hides the denial. A
 passing rerun is no evidence that it is gone.
+
+## 110. Independent product quality and robustness review
+
+Status: **planned**, requested by the product owner on 2026-12-23. Existing
+priorities are unchanged. Reuse the upgrade and recovery scenarios from
+[item 108](#108-test-upgrades-and-recovery-on-existing-installations).
+
+Find failures that can lose data, expose credentials, leave a server down or
+give an operator a false success. Follow one delivery from build through
+offline installation, reboot, upgrade, removal and reinstall. Use the
+[review guide](docs/REVIEW_GUIDE.md) to check each guarantee against both the
+implementation and the test that claims to prove it.
+
+Keep 110.1–110.6 read-only in the repository. Run fault injection and mutations
+in disposable copies or lab VMs. Keep fapolicyd, SELinux and the audit checks
+in force. Report findings before making fixes.
+
+### 110.1 Establish the static analysis baseline
+
+Run the [contributor checks](tests/README.md#contributor-checks) and the
+[acceptance checks](acceptance/README.md#local-checks-of-the-test-harness).
+Record the revision, tool versions, commands and coverage gaps. Check Python
+entry points such as `bundle.py` and shell scripts outside the usual scope.
+Try additional Ruff security rules and assess whether tools such as Semgrep
+find distinct defects. Separate existing findings from regressions and false
+positives. Do not add runtime dependencies to the offline server.
+
+### 110.2 Review privileged operations and secrets
+
+Trace what root reads, trusts, writes and removes, including paths supplied by
+the runtime account. Check ownership, permissions, links, temporary files and
+atomic replacement. Use synthetic secrets to test error output, journals and
+acceptance evidence. Include an unexpected `Environment=` line in an existing
+systemd drop-in and check that refusal does not print its value.
+
+### 110.3 Check interruption, retry and data integrity
+
+At each persistent change, identify what a fresh process can rely on. Interrupt
+installation, upgrade, uninstall and removal around those changes. Exercise
+disk-full errors, missing state, reboot and retries with changed arguments,
+including a missing `--environment` on resume. Verify that retained data,
+credentials and unrelated components survive. Include an upgrade from a real
+earlier tools revision so the test exercises the previous implementation.
+
+### 110.4 Challenge the tests
+
+Introduce one defect at a time in a disposable copy. For example, omit an
+ownership check, ignore a failed command, remove a required systemd setting
+or return the wrong release over HTTPS. Identify which product or harness
+test fails and why. Check expected values against scenario inputs or
+independent state. Record defects that pass undetected, tests that fail for
+another reason and claims that need real Podman or systemd verification.
+
+### 110.5 Find opportunities to simplify
+
+Trace an ordinary operator task and a likely developer change through the
+product, acceptance harness and manual. Look for steps, files and decisions
+that could be removed. Keep this review read-only and report proposals in
+110.6 before any changes in 110.7.
+
+For each proposal, name the affected files and functions, explain what makes
+the current code hard to maintain and show the smallest change that would
+help. Estimate the effect on code size and maintenance effort, including any
+new dependencies. Describe the risks, the behavior to preserve and the tests
+that protect it. Flag missing coverage. Explain when keeping similar code
+separate makes the result easier to understand or safer to change.
+
+#### 110.5.1 Detect duplicated code and repeated implementation patterns
+
+Look for copied blocks and near duplicates in Python, shell scripts and tests.
+Compare variations in validation order, error handling and cleanup. Check
+whether a previous fix reached every copy.
+
+#### 110.5.2 Identify equivalent functionality across Python modules
+
+Find functions that make the same decision even when their code looks
+different. Compare how callers validate paths and ownership, read YAML,
+compare versions, run commands and record persistent state. Check whether
+they agree on missing, invalid and partially written inputs.
+
+#### 110.5.3 Identify opportunities for shared functions and modules
+
+For each candidate, show which callers could use one implementation, where
+it would live and what each caller would still decide. Prefer an existing
+function when it fits. Check whether sharing would require extra flags,
+hidden defaults or special cases that outweigh the benefit.
+
+#### 110.5.4 Simplify control flow and reduce function complexity
+
+Look for deeply nested branches, long parameter lists, repeated conversions
+and functions that mix planning with host changes. Trace both success and
+interruption to verify that validation still precedes writes and that retries
+can recover from every partial change.
+
+#### 110.5.5 Identify dead code and unnecessary abstractions
+
+Check unused helpers, forwarding wrappers, obsolete special cases and state
+that can be derived from an authoritative source. Check command entry points,
+generated scripts, packaged releases and supported integrations before
+classifying code as unused.
+
+#### 110.5.6 Simplify test code, fixtures and test maintenance
+
+Look for repeated setup, test data and assertions that can be shared or
+parameterized while keeping individual failures easy to diagnose. Simplify
+test doubles that reproduce product logic. Keep expected results independent
+of the implementation under test and preserve distinct failure scenarios.
+
+#### 110.5.7 Review module boundaries and dependency direction
+
+Trace imports and packaging across build tools, administrator commands,
+runtime commands and standalone releases. Check whether embedded Python
+can move into a regular module within the existing delivery constraints.
+Preserve the separation between root and the runtime account. Verify that
+a release still works offline without the source checkout or sibling releases.
+
+### 110.6 Report and prioritize findings
+
+For each finding give severity, file and line or function, trigger, expected
+and actual behavior, impact, smallest proposed fix and regression test.
+Distinguish reproduced failures from source-based risks and accepted limits.
+Report product tests, harness tests, lab runs and outstanding verification
+separately. Cross-reference existing backlog items to avoid duplicate work.
+
+### 110.7 Fix confirmed defects in small changes
+
+Address prioritized findings separately. Demonstrate each regression test
+failing for the intended reason before the fix and passing afterwards. Repeat
+the affected lifecycle checks and update the relevant contracts, manual and
+evidence. Keep new automated checks only where they catch a concrete defect
+that existing checks miss.
+
+## 109. Build production RPMs in an unprivileged container
+
+**Planned, high priority.** The supplier must be able to build a customer
+installation by running the project's production build in a container.
+The build network is restricted. It can reach approved internal services
+such as the image registry. The customer server stays offline.
+
+### Outcome and scope
+
+A clean job gets a versioned builder image, a checkout, the requested
+components and build inputs, registry access and the publication history.
+It runs `./build-bundle.sh` and exports `dist/delivery/`. A second job can
+start in a fresh container and repeat the build safely. An operator installs
+the resulting RPMs using the [production manual](docs/PRODUCTION-INSTALL.md),
+without access to the builder, registry or application source.
+
+- Run the build as a non-root user without privileged mode, a host engine
+  socket, a mounted host image store or a nested container engine. Use the
+  existing product commands. Preserve direct builds and the local demo.
+- Application pipelines already publish the application images. This job
+  packages them. Building applications, creating customer credentials,
+  signing policy, customer-specific configuration and publication to the
+  organisation's artifact service remain separate concerns.
+- **Try Skopeo first.** It may already be available internally. Confirm the
+  actual package, version and permitted base image in the closed network.
+  Crane availability is unknown. Neither tool is a customer prerequisite.
+  The choice of tool and the internal archive layout remain open until 109.1.
+
+### 109.1. Prove the image transfer before changing the release format
+
+Today [bundle.py](bundle.py) resolves one image list per component, pulls
+registry images afresh and runs `podman save -m`. [rpms.py](rpms.py)
+reads `RepoTags`, `Config` and `Layers` from the Docker archive's
+`manifest.json` for the content record. Each release carries its own
+[deployment/deploy.py](deployment/deploy.py), which loads `images/images.tar`
+and checks each required name before persistent service changes. Exercise
+all three parts of that contract.
+
+1. Choose a small component with two different images sharing a layer,
+   including an init container. Repeat one reference. Use a private registry
+   with a test CA and authentication. Record the expected platform, full
+   names and image identities from the inputs. Build a Podman reference
+   delivery in a separate workspace.
+2. In a clean, unprivileged container, try the approved Skopeo version with
+   an explicit destination tag. For one image the experiment is
+   `skopeo copy "docker://$image" "docker-archive:$archive:$image"`.
+   Use a fresh archive for each distinct image. Prove the actual contents
+   after transfer and offline load. Two tags on one image do not prove that
+   two different images were saved.
+3. Compare the current single archive with one Docker archive per distinct
+   image. Prefer the existing layout if an approved tool can produce it
+   directly. For separate archives measure duplicate layers, compressed RPM
+   size, peak working space, build time and offline load time. Include a
+   representative large customer component before deciding.
+4. Load into empty Podman storage on OL9. Verify all expected full references,
+   their image identities, OS and architecture, and successful startup with
+   pulls disabled. Compare the inputs to `rpms.image_identity` across tools
+   and repeated exports. Isolate changes to archive paths from changes to
+   image content. Do not assume byte-identical tar files or RPMs.
+5. Record exact versions, commands, results and the recommended layout.
+   If Skopeo cannot meet the requirements, evaluate Crane if available or
+   report the specific blocker. Choose one production path. Avoid a custom
+   registry client, handwritten archive merger or automatic tool fallback.
+
+If multiple archives are chosen, specify their deterministic names and
+mapping to the resolved image list. Update packaging, the content record,
+the release's loader and affected acceptance checks together. Detect
+missing, unexpected, corrupt or incorrectly tagged archives even if the
+target already has a matching tag. Stop before changing services and test
+a retry after only the first archive loaded. Keep existing RPMs intact and
+test an upgrade from one. No migration of an old release's private files.
+
+### 109.2. Package the build tools and reuse the existing entry point
+
+- Supply a small Containerfile and instructions for building and identifying
+  the builder from approved sources. Start with an OL9-compatible base,
+  Bash, Python, PyYAML, rpm-build, Git and the selected transfer tool.
+  Record the builder digest and tool versions for each release job.
+  Run without public downloads or package installation at job startup.
+- Mount the project at run time so the checkout supplies the matching
+  scripts, templates, manifests and documentation. Document writable
+  `build/`, `dist/`, temporary space, file ownership and SELinux labeling.
+  Verify that the invoking user can collect the RPMs and clean up afterwards.
+- Keep the existing CLI for all components, selected components and
+  `--tools`. Retain `--build`, `--version`, `--git-hash`, environment
+  overrides, validation order, exit codes and diagnostics. A tools-only
+  build needs no registry, registry credentials or application images.
+- Use the existing manifest and version resolvers, including init containers.
+  Resolve only selected images and the required versions. Keep whole-catalog
+  validation and secret checks. Isolate image transfer in a small function.
+  Preserve the distinction between locally prepared `localhost/...` and
+  registry `localhost:<port>/...`. Explain how local demos continue to work.
+  If a registry-only job encounters a local image, report the offending
+  reference and remedy before publication. Never silently substitute a tag.
+
+### 109.3. Preserve build history across ephemeral jobs
+
+Follow the existing [delivery contract](docs/COMPONENTS.md#deliveries) and
+[build numbering rules](README.md#build-numbers). A new container with an
+empty workspace must not accidentally publish another content for a build
+that already exists.
+
+- Use a persistent `dist/rpm/` or restore the authoritative RPMs and their
+  `.bundle.sha256` records, including claims left by interrupted builds.
+  Distinguish an initial empty history from a failed restore. Keep partial
+  work and final publication on a filesystem supporting the required hard
+  links and atomic renames. Mount `dist/` rather than pinning the replaceable
+  `dist/delivery/` directory as a mount point.
+- Serialize jobs sharing `dist/` through collection of their delivery.
+  For isolated jobs sharing an artifact store, document who serializes
+  restore, publication and persistence to prevent two conflicting writers.
+  Retain the existing publish-once checks. Test competing jobs.
+- Job A publishes a component. Fresh job B repeats the same inputs and
+  reuses the original RPM. Change a layer under a test tag, a shipped file
+  or a dependency range under the same identity. Each change must be
+  refused. Retry an interrupted publication with unchanged inputs. Verify
+  the previous record remains valid. Never export a stale or partial
+  delivery from a failed job, including when setup fails before the CLI runs.
+
+### 109.4. Handle registry access and the target platform
+
+- Mount a read-only credential file and internal CA trust material for the
+  job. Use scoped registry read access, TLS verification and noninteractive
+  authentication. Keep tokens, passwords and private keys out of image layers,
+  build context, command arguments, logs, RPMs and exported artifacts.
+  Exercise failure paths with synthetic credentials and check for leaks.
+- Preserve fresh registry lookup. An untrusted CA, denied access, missing
+  tag, unavailable registry or incomplete download must stop the build.
+  Test with cached content present. Give a useful image-specific error
+  without printing raw registry responses. No insecure retry or local build.
+- Confirm the customer OS and CPU architecture. Explicitly select and verify
+  the target variant of a multi-platform image independently of the runner.
+  A `noarch` RPM can contain architecture-specific images. Test a wrong
+  single-platform image and a missing variant. If several target platforms
+  are required, settle how builds remain uniquely identified before publishing
+  different payloads. Never reuse a build identity for a different platform.
+
+### 109.5. Document the build system integration
+
+Provide a copyable local container invocation and an equivalent example for
+a restricted CI job. Describe the inputs, mount points, permissions, network
+access, builder version, publication history, retry and artifact collection.
+Demonstrate a full build, one component with a dependency, and tools alone.
+Only the RPMs from this successful job's `dist/delivery/` go to the customer.
+
+Keep MinVer, .NET, internal Artifactory addresses and organisation-specific
+scripts in the offline integration as agreed in item 102. Reuse
+`deployment.catalog.build_version_variables` where needed. Show how CI can
+provide versions, build number and the deployment checkout's Git hash even
+without `.git` in the workspace. An internal derived image may supply local
+tools. Keep the generic build independent of that image and CI vendor.
+
+### 109.6. Prove the complete customer journey
+
+Extend the [existing lab](acceptance/README.md) and its registry scenario.
+Retain independent evidence of real manifest and blob reads. Update checks
+that assume a particular Podman command sequence for the new path without
+weakening the existing local build tests.
+
+| Test | Evidence required |
+| --- | --- |
+| Product tests | Exact inputs, selected and repeated image names, failures, content checks, retries and tools-only isolation |
+| Harness tests | Negative cases catch an omitted init image, stale target tag, wrong architecture, lost build history and stale delivery |
+| Restricted build job | Real non-root run with no engine access, approved packages and only internal network access. Record any unverified differences from the organisation's runner |
+| Clean offline OL9 host | Install the container-built RPMs through the manual with SELinux enforcing and fapolicyd active. Prove image identity, service health and restart after reboot |
+| Existing OL9 installation | Use a real earlier Podman-built release as in [108](#108-test-upgrades-and-recovery-on-existing-installations). Upgrade one component, verify data and credentials, repeat and confirm unaffected services stay up |
+
+Run [108.7](#1087-deliver-and-run-the-whole-catalog-together) with the
+container-built delivery. Make all demo images available through the lab
+registry for this run. Reuse the same transfer and offline checks, without
+rebuilding the RPMs on the host. Record the builder digest with the result.
+
+Record reproducible commands, source revision, builder identity and actual
+results under the [review guide](docs/REVIEW_GUIDE.md). Keep unexecuted
+closed-network checks visible. Review the supplier's procedure and trace a
+developer change to image handling from resolution through offline load.
+Update the build and archive documentation for the selected design.
+
+## 108. Test upgrades and recovery on existing installations
+
+**Planned, high priority. Requested by the product owner on 2026-12-23.**
+Start with 108.1 and 108.2. Extend the existing tests and acceptance harness.
+Keep the clean P1 and P2 runs reproducible. Track each part separately.
+
+### First regression to reproduce
+
+A physical server already had tools and Platform. A delivery contained the
+same Platform version and build with different content. The server correctly
+refused it with `is installed with other content`. The operator could
+uninstall Platform, but the installed RPM still blocked the replacement.
+A test ending at the refusal would have passed.
+
+Reproduce this on an isolated OL9 host with only tools and Platform, using
+two independently built lab deliveries. Verify that the refusal leaves the
+running installation intact. Follow [step 9 of the production manual](docs/PRODUCTION-INSTALL.md)
+once [107](#107-remove-a-component-and-all-its-release-rpms) provides it.
+Upgrade only the tools first if needed. With supplier approval for replacement,
+uninstall Platform keeping data, remove its RPMs, verify tools still work with
+zero releases, deliver the replacement and activate it. Check HTTPS, retained
+configuration, credential fingerprints and a previously written data value.
+Repeat from the snapshot with deliberate data deletion and check that only
+the selected data is gone. Record the first blocked step until the whole
+journey works. Preserve the collision check and the rule that suppliers
+publish changed content under a new version or build.
+
+### 108.1. Map starting states to tests
+
+In [the acceptance README](acceptance/README.md), map each starting state and
+action to the expected outcome, test or lab step, evidence level and gaps.
+Include the following cases, combining rows where one test proves both.
+
+| Starting state | Exercise |
+| --- | --- |
+| Clean host, tools only, Platform only, partial product | First install, add missing components, repeat |
+| Existing release | Identical delivery, conflicting content, higher build of the same version, newer version |
+| Older tools and releases | Tools alone, one component, whole product, retirement with multiple RPMs present |
+| Component uninstalled | RPM retained or removed, data kept or deleted, reinstall including after the last release is gone |
+| Existing environment, edited config, certificates and database | Upgrade and check effective settings, credentials and stored data |
+| Interrupted install, uninstall or RPM removal | Fresh login, reboot, repeat and verify completion |
+
+Mark what uses simulated state, real historical code and a real host separately.
+Use fast tests for combinations and reserve the lab for host behavior and
+representative complete journeys. Record unsupported cases explicitly.
+
+### 108.2. Upgrade from real historical deliveries
+
+Pin archived RPMs or rebuild from identified historical commits with their
+original inputs. Use the old tools, releases and corresponding instructions
+to prepare and populate the host. Record source revisions, artifact digests,
+versions, builds and the starting inventory. Run the candidate delivery
+offline using the current manual. Retain the existing tests that vary only
+`tools/VERSION` for package ordering. They cannot prove compatibility with
+older code or the state it wrote.
+
+Start with the preceding real release. Add the release three versions back,
+a selected older reference and the last production-approved delivery when
+available. Deduplicate identical baselines. Record missing artifacts or an
+unsupported upgrade path as gaps. Demonstrate one tools-only upgrade with
+the old component still running and one component upgrade with retained data.
+Check the full RPM inventory before and after, actual service health,
+unaffected siblings and persistence through reboot.
+
+### 108.3. Keep a lab host with history
+
+Use a dedicated long-lived P3 VM outside the normal clean-host reset.
+Snapshot before upgrades and record the delivery sequence and starting
+snapshot so failures can be replayed. Across runs install Platform, add
+Help, upgrade tools alone, upgrade Platform, uninstall Help, add Identity,
+reinstall Help and upgrade the product. Keep the same data throughout.
+Prove that two successive runs use the retained state. Exercise destructive
+variants on disposable clones. Never reset an unrelated host.
+
+### 108.4. Follow each refusal through recovery
+
+For each expected operator-facing refusal in these journeys verify the
+reason, absence of unintended changes and the next action as the indicated
+role. Execute the documented remedy and retry to a working end state.
+Where supplier input is needed, supply the corrected delivery or file in
+the scenario. Flag loops, missing instructions and requests for impossible
+actions. Cover missing credentials, a missing dependency, conflicting
+content and interrupted work. Include removal of a dependent component
+before its dependency. A successful refusal alone does not prove recovery.
+
+### 108.5. Exercise repeatable sequences of operations
+
+Start with a small seeded Python test using existing fixtures. Vary delivery,
+activation, upgrade, repeat, uninstall, removal, interruption and retry.
+Record the seed, starting state and ordered actions without secrets. Replay
+a failing sequence and retain a short deterministic regression. After each
+step check the expected dependencies, package inventory, unrelated data,
+credentials and ability to continue, allowing documented intermediate states.
+Derive expectations from the scenario independently of product decisions.
+Replay selected sequences on a disposable VM for reboot and service behavior.
+
+### 108.6. Review lifecycle and operator experience independently
+
+Extend [the review guide](docs/REVIEW_GUIDE.md) for relevant changes.
+Ask which real earlier release was exercised, what happens on a partial
+installation, repeat, interruption, reboot, changed operator decision,
+removal and reinstall, and which assumptions the tests share with the code.
+Identify any refusal with no supported way forward.
+
+Give an independent reviewer a goal, an existing lab installation, the
+delivery and the operator manual. Withhold source code and expected faults
+during the walkthrough. For example, add Identity and Help to an older
+Platform installation while retaining data. Record the first blocker,
+commands, role changes, time and final checks. Distinguish AI walkthroughs
+from unassisted human trials and actual host execution.
+
+### 108.7. Deliver and run the whole catalog together
+
+**Planned.** Run this scenario with the current builder independently of
+item 109. The normal run builds the whole catalog but `transfer_bundles`
+omits app3. `--whoami` exercises app3 with only Platform and Identity.
+`--rpm-manual` sends Platform and Help together. Keep those focused tests.
+Add one run that follows the same complete delivery from DEV to offline PROD.
+
+1. Before building, read the product and expected components from the DEV
+   checkout's [bundles.yaml](bundles.yaml). Today these are platform,
+   identity, app1, app2, app3 and help. Derive membership from the catalog
+   alone, never from a fixed list, a directory listing or the build output.
+   Record the expected versions and builds from the scenario inputs.
+2. Run `./build-bundle.sh` once without component arguments. Require exactly
+   one matching release RPM per catalog entry and one matching tools RPM in
+   `dist/delivery/`. Check package identities and record file digests on DEV.
+3. Transfer that directory as one delivery through the controller. Reuse
+   the manual scenario's read-only medium and compare the full RPM inventory
+   and digests on PROD before installation. No per-component transfers,
+   rebuilding, filling gaps from `dist/rpm/` or source checkout on PROD.
+   Supply the documented credentials separately from the RPM inventory.
+4. On a clean isolated OL9 host follow the [production manual](docs/PRODUCTION-INSTALL.md)
+   using its checked command blocks. Bootstrap tools once, run one
+   `sudo myproduct-admin /mnt` for the whole delivery, then use a real
+   runtime login. Supply a lab environment file listing every catalog entry
+   and preserving the Identity overrides from [whoami.yaml](config/whoami.yaml)
+   for app3. The existing three-component file alone is insufficient.
+   Run `myproduct --environment prod1` once for the whole product.
+5. Compare installed RPMs and active component versions and builds against
+   the original expectations. Require all components healthy together.
+   Check HTTPS routing, Help, app1 and app2 with their databases, and app3
+   sign-in and API registration with Identity on that same installation.
+   Keep demo-specific probes separate from generic membership checks.
+6. Repeat the admin and runtime steps with the same delivery and environment.
+   Verify unchanged packages, service invocation IDs, configuration, credential
+   fingerprints and test data. Reboot PROD, confirm a new boot ID and repeat
+   the complete inventory, health, application and persistence checks before
+   any manual repair or redeployment.
+
+Add harness tests with an extra catalog entry and with missing, duplicate,
+unexpected or altered packages. Fail if a component is omitted from the
+environment, inactive after reboot or needlessly restarted on repeat, even
+when the commands report PASS. Document the run command, VM resets and
+evidence in the [acceptance README](acceptance/README.md). Record the
+expected, transferred and running sets and the revision for each real run.
+
+### Evidence for completion
+
+For each part record the exact reproducer and outstanding gaps. Add a local
+negative test for each new harness check, including a lost unrelated RPM
+and a remedy that repeats the same refusal. Show that the check fails for
+the intended reason. Keep real results in [acceptance/RESULTS.md](acceptance/RESULTS.md)
+under the existing reporting rules. Track product fixes separately. This
+item adds test coverage without changing supported upgrade or removal rules.
 
 ## 107. Remove a component and all its release RPMs
 
@@ -686,17 +1169,18 @@ automatic retirement still never erases the newest release.
 
 ## 106. One installation command per role
 
-Status: **implemented and closed by the product owner (2026-12-22); lab-verified
-2026-12-23**: `--rpm-manual` on P1 and P2 (`49e739f`) and the fixed matrix
-(`752917a`) are CLEAN PASS. History:
+Status: **implemented and closed by the product owner (2026-12-22); final
+code lab-verified by `--rpm-manual` on P1 and P2 (`a146b2d`, tools `0.3.16`,
+2026-12-22) and by the fixed matrix (`f8e551f`, the same code); later tools
+passed again on `49e739f` and `752917a` (2026-12-23)**. History:
 **alternative D decided (product owner, 2026-12-21; see "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
 confirmed decision 6 with that evidence and the manual text against
 running the tools line over installed tools (2026-12-21); 106.1
 and 106.2 implemented (tools `0.3.14`); 106.3 `--rpm-manual` CLEAN PASS on
-P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)"); the review fixes after it
-have local tests only**. Requested by the
+P1 and P2 (`02a35c8`, 2026-12-22, see "Lab run (106.3)")**, and again on `a146b2d` with
+the review fixes. Requested by the
 product owner on 2026-12-21. Priority: high. The code map uses the branch
 at `fa6f4b4` (tools `0.3.13`, including item 105's refusal of a linked
 `host.conf`, `0e6c90a`). Related items:
@@ -1083,8 +1567,7 @@ by the admin command. Details are in `acceptance/RESULTS.md`. The first
 attempt on `b641cf4` stopped on both profiles at
 `09-manual-admin-retire-repeat` on a harness expectation (platform reported
 from the upgrade medium, which holds only help); `02a35c8` fixed the
-expectation with a scenario test. The fixed matrix passed later with
-this item's code (`752917a`, 2026-12-23).
+expectation with a scenario test.
 
 *Independent review (2026-12-22) and its fixes (tools `0.3.15`, local tests
 only; the lab run above predates them).* The review of `b641cf4` found:
@@ -1131,8 +1614,14 @@ installation (R5). Credentials only, and what its medium shows, is
 described also for a component whose first installation stopped on missing
 credentials (R6). Stale lab statements are corrected (R7).
 
-Verification still outstanding when the item was closed: `--rpm-manual` on
-P1 and P2 with this code; the fixed matrix (latest on `3af785a`); the
+*Lab run of the final code.* `rpm-manual-a146b2d` (P1, 81 steps) and
+`rpm-manual-p2-a146b2d` (P2, 82 steps), 2026-12-22: CLEAN PASS, tools
+`0.3.15` upgraded to `0.3.16`. `a146b2d` differs from the closing commit
+`9237e3b` only in this file. The fixed matrix followed on `f8e551f` (the
+same code), eight runs, all CLEAN PASS. Details are in
+`acceptance/RESULTS.md`.
+
+Verification still outstanding: the
 upgrade from tools that really predate 106.1 (criterion 15, a separate
 check: both lab tools versions hold the same code); a comparison of the
 host state before and after a credentials-only delivery; and an
@@ -1344,8 +1833,9 @@ credential rotation, and changes to `runtime.py` beyond one message text.
 
 ## 105. Write root-owned host files without following a planted link
 
-Status: **implemented and reviewed five times; approved for the lab run**
-(the combined 104+105 run with tools `0.3.13`). Found in the independent
+Status: **implemented and reviewed five times; ordinary install, repeat and
+retirement (case 5) lab-verified with item 104 on 2026-12-22** (`a146b2d` and
+`f8e551f`, tools `0.3.16`); the other cases have product tests, as planned. Found in the independent
 review of item 104 on 2026-12-21; decided by the product owner the same day. The code map uses the branch at `982c0b7` (tools
 `0.3.12`); `main` at `9258845` behaves the same. Related items include
 46 (done; the same class of problem in `prepare-host.sh`, text in the git
@@ -1500,8 +1990,9 @@ A general audit of every root write on the host, and changes to
 ## 104. Install and run correctly under a strict umask
 
 Status: **implemented and reviewed; lab-verified with umask `077` by
-`--rpm-manual` on P1 and P2 (`02a35c8`, 2026-12-22); the fixed matrix
-passed on `752917a` (2026-12-23)**. Requested by the product
+`--rpm-manual` on P1 and P2 (`a146b2d`) and with umask `022` by the fixed
+matrix (`f8e551f`), 2026-12-22, and again on `49e739f` and `752917a`
+(2026-12-23)**. Requested by the product
 owner on 2026-12-21 after the first installation on a physical offline
 server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
 items include
