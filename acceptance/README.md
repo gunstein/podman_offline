@@ -231,15 +231,17 @@ own command line to show, with both components running, that the check answers,
 that it sees the same storage (`graphRoot`) and pods as the runtime login, and
 that neither its process nor its unit is left after its time limit and after
 an interruption, as Ctrl+C gives it. The `11-*` steps then replace platform
-with other content under the same version and build: the refusal, an uninstall
+with other content under the same version and build: the refusal, `--uninstall help --delete-data` with
+real volumes (one in use, so that the command stops and is repeated; platform's
+data and volumes that are not help's stay unchanged), an uninstall
 interrupted while its service stops, a reboot that starts that service again,
 the refused `--remove`, the resumed uninstall, a second reboot with nothing
 left to run, `--remove help` as the first use of Podman after it, the probe
 again, `--remove platform`, the comparison of every package on the host
 (`11-only-tools`) and the installation of the replacement.
 Not covered: Ctrl+C typed in a terminal during `--remove` (the probe raises the
-same exception), `--uninstall --delete-data` (neither component has a volume),
-and uninstall with a release older than backlog 107.
+same exception), a deleted volume that the installed release itself declares
+(neither component has one), and uninstall with a release older than backlog 107.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.
 

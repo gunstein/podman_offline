@@ -1105,8 +1105,31 @@ def execute(run, strict=False):
             f"[OK] Uninstalled {component}; shared network retained; data preserved"
             in lines(out), f"{component} was not uninstalled")  # fmt: skip
 
-    runtime("11-manual-uninstall-help", uninstalled("help"),
-            step="uninstall", fill={"<component>": "help"})  # fmt: skip
+    # help is uninstalled with its data. A volume in use stops that after
+    # deploy.sh has finished; everything else is refused until it is repeated.
+    delete_data = {"<component>": "help --delete-data"}
+    run.step("11-volumes", lambda: run.guest("PROD", "rpm-volumes", new))
+    runtime("11-manual-delete-data-in-use",
+            lambda out: require(
+                "[OK] Uninstalled help; shared network retained; data deleted" in lines(out)
+                and "help is uninstalled, but these volumes remain: " in out
+                and "help-old" in out, "the volume in use was not named"),
+            expect=1, step="uninstall", fill=delete_data)  # fmt: skip
+    runtime("11-manual-runtime-deletion-unfinished",
+            lambda out: require("Deleting the data of help is unfinished" in out,
+                                "the unfinished deletion was not named"), expect=1)  # fmt: skip
+    admin("11-manual-remove-deletion-unfinished",
+          lambda out: require("an operation of the runtime user is unfinished" in out,
+                              "the unfinished deletion was not named"),
+          expect=1, step="remove", fill={"<component>": "help"})  # fmt: skip
+    run.step("11-volume-released", lambda: run.guest("PROD", "rpm-volume-released"))
+    runtime("11-manual-delete-data-repeated",
+            lambda out: require(
+                "[OK] deleted volume help-old of an earlier help release" in lines(out)
+                and lines(out)[-1] == f"PASS: {product} completed",
+                "the deletion was not finished"),
+            step="uninstall", fill=delete_data)  # fmt: skip
+    run.step("11-data-deleted", lambda: run.guest("PROD", "rpm-data-deleted"))
     run.step("11-uninstall-interrupted",
              lambda: run.guest("PROD", "rpm-uninstall-interrupted"))  # fmt: skip
     run.step("11-reboot-unfinished", run.reboot)

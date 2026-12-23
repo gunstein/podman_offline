@@ -1116,6 +1116,17 @@ help_data() {
     sudo -n find "$install_root/state/help" -printf '%m %U:%G %y %P\n' | sort &&
     sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort
 }
+# What deleting help's data must leave unchanged: every file of platform's state
+# directory and in the volumes that are not help's. helpdesk- only looks like
+# help-: it would belong to a component helpdesk.
+other_data() {
+    local name path
+    sudo -n find "$install_root/state/platform" -type f -exec sha256sum {} + | sort || return 1
+    for name in helpdesk-data platform-data; do
+        path=$(as_product podman volume inspect --format '{{.Mountpoint}}' "$name") || return 1
+        sudo -n find "$path" -type f -exec sha256sum {} + || return 1
+    done
+}
 # A command expected to fail; its output is indented so that an "Error:" line
 # from dnf is evidence here, not a harness failure.
 # Target-environment lab steps: the state the runtime account owns (every file's
@@ -4103,6 +4114,38 @@ rpm-override-check)
     value=$(as_product podman exec help-web-web printenv LAB_SETTING) || value=""
     [[ $value == kept ]] || { echo "FAIL: help runs without its override"; exit 1; }
     echo "PASS: help runs with its override"
+    ;;
+rpm-volumes)
+    # Real volumes in the product's storage; no lab release of help declares one,
+    # so all of help's are as an earlier release left them. A container that
+    # never runs holds help-old: podman refuses to delete it.
+    for name in help-data help-old helpdesk-data platform-data; do
+        as_product podman volume create "$name"
+        path=$(as_product podman volume inspect --format '{{.Mountpoint}}' "$name")
+        as_product sh -c 'echo "$1" > "$2/content"' - "$name" "$path"
+    done
+    as_product podman create --pull=never --name lab-holder --volume help-old:/held \
+        "localhost/demo-help:$requested_version"
+    other_data > "$base/other-data"
+    [[ $(grep -c '/content$' "$base/other-data") == 2 ]] || { echo "FAIL: the other volumes hold no data"; exit 1; }
+    echo "PASS: volumes created; help-old is in use"
+    ;;
+rpm-volume-released)
+    volumes=$(as_product podman volume ls --format '{{.Name}}')
+    grep -Fxq help-old <<< "$volumes" || { echo "FAIL: help-old is gone while it was in use"; exit 1; }
+    as_product podman rm lab-holder
+    echo "PASS: help-old is no longer in use"
+    ;;
+rpm-data-deleted)
+    # help's volumes and state directory are gone, and nothing else.
+    volumes=$(as_product podman volume ls --format '{{.Name}}')
+    if grep '^help-' <<< "$volumes"; then echo "FAIL: a volume of help is left"; exit 1; fi
+    left=$(sudo -n find "$state/" -maxdepth 1 \( -name help -o -name 'pending-*' \)) \
+        || { echo "FAIL: $state could not be read"; exit 1; }
+    [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
+    now=$(other_data) || { echo "FAIL: the other data could not be read"; exit 1; }
+    diff "$base/other-data" - <<< "$now" || { echo "FAIL: other data than help's changed"; exit 1; }
+    echo "PASS: help's volumes and state are deleted; all other data is unchanged"
     ;;
 rpm-uninstall-interrupted)
     # Ctrl+C in <product> --uninstall platform while its service is stopped.

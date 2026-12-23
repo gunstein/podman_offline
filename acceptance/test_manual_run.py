@@ -693,6 +693,7 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-retire-check", "rpm-uninstall-before", "rpm-remove-before",
                      "rpm-remove-check", "rpm-override-check", "rpm-other-platform",
                      "rpm-uninstall-interrupted", "rpm-user-manager",
+                     "rpm-volumes", "rpm-volume-released", "rpm-data-deleted",
                      "rpm-only-tools", "rpm-other-content", "wait-boot-service",
                      "launch-audit-check",
                      "rpm-tools-damage", "rpm-tools-intact", "rpm-release-protection", "admin-baseline",
@@ -722,7 +723,10 @@ class ScenarioTests(unittest.TestCase):
                     "11-platform-other", "11-image-platform-other",
                     "11-transfer-platform-other", "11-insert-platform-other",
                     "11-manual-admin-other-content", "11-manual-umount-other",
-                    "11-launch-audit", "11-manual-uninstall-help",
+                    "11-launch-audit", "11-volumes", "11-manual-delete-data-in-use",
+                    "11-manual-runtime-deletion-unfinished",
+                    "11-manual-remove-deletion-unfinished", "11-volume-released",
+                    "11-manual-delete-data-repeated", "11-data-deleted",
                     "11-uninstall-interrupted", "11-reboot-unfinished",
                     "11-platform-started", "11-manual-remove-required",
                     "11-manual-remove-unfinished",
@@ -1136,6 +1140,46 @@ class HostCheckTests(unittest.TestCase):
                 ('echo myproduct-tools > "$root/damaged"', "the tools are damaged"),
             )
         ], left)  # fmt: skip
+
+    def test_only_helps_data_is_deleted(self):
+        def block(action):
+            text = REMOTE[REMOTE.index("\n" + action + ")\n") + len(action) + 3 :]
+            return text[: text.index("\n    ;;\n")] + "\n"
+
+        function = REMOTE[REMOTE.index("\nother_data() {") :]
+        # podman: a volume is a directory; help-old is in use while held exists.
+        created = (
+            function[: function.index("\n}\n") + 3]
+            + 'state="$install_root/state"; mkdir -p "$state/platform" "$state/help" "$root/v"\n'
+            'echo a > "$state/platform/config.yaml"\n'
+            'as_product() { "$@"; }\n'
+            "podman() {\n"
+            '  case "$1 $2" in\n'
+            '    "volume create") mkdir "$root/v/$3";;\n'
+            '    "volume inspect") [[ -d $root/v/$5 ]] && echo "$root/v/$5";;\n'
+            '    "volume ls") ls "$root/v";;\n'
+            '    "create "*) touch "$root/held";;\n'
+            '    "rm "*) rm "$root/held";;\n'
+            "  esac\n"
+            "}\n" + block("rpm-volumes")
+        )
+        self.expect("rpm-volume-released", [(created + 'rm -r "$root/v/help-old"', "help-old is gone")])
+        deleted = (
+            created + 'rm -r "$root/v/help-data"\n' + block("rpm-volume-released")
+            + 'rm -r "$root/v/help-old" "$state/help"\n'
+        )
+        result = self.run_action("rpm-data-deleted", setup=deleted)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect("rpm-data-deleted", [
+            (deleted + fault, cause) for fault, cause in (
+                ('mkdir "$root/v/help-data"', "a volume of help is left"),
+                ('mkdir "$state/help"', "is left"),
+                ('touch "$state/pending-deletion.txt"', "is left"),
+                ('rm -r "$root/v/helpdesk-data"', "could not be read"),
+                ('rm "$root/v/platform-data/content"', "other data than help's changed"),
+                ('echo b > "$state/platform/config.yaml"', "other data than help's changed"),
+            )
+        ])  # fmt: skip
 
     def test_the_override_and_the_replacement_are_seen_in_what_runs(self):
         for action, name, good in (
