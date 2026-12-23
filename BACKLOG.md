@@ -65,12 +65,14 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 108. fapolicyd can deny a user manager at boot
 
-Status: **open, high priority; cause confirmed on the lab, it has kept the
-runtime account's user manager down after a reboot, remedy to be decided by the product owner.** Found in `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`).
-Not caused by item 107, and no process of the product was denied. The product
-owner decided on 2026-12-23 to keep it a separate item: it does not hold back
-item 107, whose P2 run is repeated. That run then failed on this item; see
-"Second run".
+Status: **open, high priority; to be solved before production. The denial and a
+runtime account without its user manager are confirmed on the lab; the exact
+cause is inferred. Remedy to be decided by the product owner.** Found in
+`rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
+107, and no process of the product was denied. The product owner decided on
+2026-12-23 to keep it a separate item: it does not hold back item 107. An
+independent analysis (2026-12-23) is included below; its claims about
+fapolicyd's source, the P1 rule and the packages were checked again.
 
 ### Observation
 
@@ -89,13 +91,25 @@ PROD, `fapolicyd-1.4.5-1.1.el9_8`, `systemd-252-67.0.2.el9_8.4`, the boot after
 
 ### Cause
 
-The `execve` was under way when fapolicyd began to watch. Its source (v1.4.5,
-`new_event` and `subj_pattern_test`) treats a process whose first seen event is
-the execution of `ld.so` as a standalone loader run and denies it. So a program
-whose own opening was not seen, but whose loader's was, is denied. The PIDs are
-far below `subj_cache_size`: this is not item 96's slot collision, and a
-larger cache does not help. The rule is in P1 too. The same condition is in
-upstream's `main` (read 2026-12-23), so no release with a fix is known.
+Most likely, not proven: fapolicyd set its watch between the kernel's opening
+of the program and of its loader. Facts from the source (v1.4.5):
+
+- A process whose first seen event is the execution of `ld.so` is taken for a
+  standalone loader run (`new_event`, `subj_pattern_test`), which
+  `pattern=ld_so` denies.
+- `init_fanotify` sets the watches before `Starting to listen for events` is
+  logged, so that line is slightly later than the start of the watch. The moment
+  of the watch and of the two openings was not recorded.
+- `subj_trust=unknown` only means that no earlier rule had looked the trust up.
+
+The PIDs are far below `subj_cache_size`, so item 96's slot collision is very
+unlikely and a larger cache does not help.
+
+*Why P2.* The default rules, and so P1, have `allow perm=any uid=0 trust=1 : all`
+before the `ld_so` rule, and the first matching rule decides. The denied process
+is root's and its program is still the trusted systemd, so P1 should allow it.
+P2 removes that rule. Not measured. A process of the runtime account itself
+(`systemd --user`, Podman) has no such rule on either profile.
 
 ### Consequence
 
@@ -114,26 +128,58 @@ boot had no component installed; the lab has not seen an installed product stay
 down.)
 
 Frequency: in the three P2 `--rpm-manual` runs of 2026-12-23 three of six boots
-had a denial; in the two P1 runs none of four, and none in the audits of the
-P1 matrix. The rule is the same, so why P2 is hit more is not known.
+had a denial; in the two P1 runs none of four. Too few to compare on their own.
+
+### Vendor fix
+
+Oracle's OL9 appstream has `fapolicyd-2.0.1-1.el9` (built 2026-09-03; read
+2026-12-23). The unpacked package, not installed or run:
+
+- its unit is `Type=notify`; 1.4.5's is `Type=forking`. The source (v2.0) sends
+  `READY=1` after `init_fanotify`, so systemd reports it started only when it
+  watches. With 1.4.5 systemd reported it 0.66 s too early.
+- it defers an event that would evict a process still being classified, which is
+  the fix item 96 asks about;
+- its sample rules still have the root rule and the `ld_so` rule.
+
+### Proposed remedy
+
+Not implemented or tested. Two parts, each insufficient alone:
+
+1. The host has fapolicyd 2.0.1 or newer (the security or system administrator,
+   from the OS media, as the other OS packages).
+2. `prepare-host.sh` adds a drop-in for the runtime account's
+   `user-runtime-dir@<uid>.service` with `After=fapolicyd.service`. It must be on
+   that unit, the first one that was denied; `user@<uid>.service` follows it.
+
+Then no program of the account starts before fapolicyd watches, on any profile.
+No rule changes, no retry and no waiting program. With 1.4.5 the ordering is
+harmless but not enough.
+
+Rejected: `OnFailure=user@<uid>.service` on the same unit. It would start the
+manager again after this denial, but also after a failed stop, and a lasting
+failure repeats until systemd's start limit. It repairs what the ordering
+prevents. Reconsider it only if 2.0.1 cannot be required.
 
 ### To decide
 
-- Whether the manual gets this stop and its recovery: `sudo systemctl start
-  user@<uid>.service`, then `myproduct` as the runtime user. Not tested.
-- Whether the host preparation makes the runtime account's start survive the
-  denial. Proposed, not tested: a drop-in for `user-runtime-dir@<uid>.service`
-  with `OnFailure=user@<uid>.service`, beside the drop-in that already exists for
-  `user@<uid>.service`. systemd then starts the user manager again, which starts
-  the failed unit again; no extra program runs in the window, and the denial
-  stays in the audit log. Per systemd v252's source (`unit_notify`) the failed
-  dependency is settled before `OnFailure=` starts anything. `Restart=` is not
-  enough: the user manager's start has failed by then. `After=fapolicyd.service`
-  is not enough either: systemd reports the daemon started 0.66 s before it
-  listens.
-- How the lab gate handles this denial of a process outside the product. Today
-  it fails the run, which found this; do not hide it.
-- Reporting it to upstream and Oracle.
+- Whether the product requires fapolicyd 2.0.1 or newer. If so, the preflight
+  stops on an older one and the manual's requirements name it.
+- Whether customers run the default rules or strict ones like P2. It decides how
+  exposed an existing server is.
+
+### Verification
+
+- Lab PROD with fapolicyd 2.0.1: P1, P2 and item 96's early evictions.
+- Ordering, made certain by delaying fapolicyd's start some seconds in the lab:
+  the account's first program starts after fapolicyd is ready with the drop-in,
+  and before it without (the control). This does not depend on hitting the race.
+- An installed product answers over HTTPS after a reboot without a login as the
+  runtime account. Today's P2 reboots do not show that.
+- The recovery `sudo systemctl start user@<uid>.service`, for the manual.
+- Evidence per boot, collected before the next reboot: both units' journal,
+  fapolicyd's start and the audit events. The second run's was lost.
+- Any FANOTIFY denial stays NOT CLEAN, also when the product recovers.
 
 Constraints: as item 96: no weaker rules and nothing that hides the denial. A
 passing rerun is no evidence that it is gone.
@@ -3887,6 +3933,9 @@ one offline.
 Status: **open; root cause analysed, not yet confirmed on PROD.** Found in the
 backlog 95 lab run `normal-fcd1680` (revision `fcd1680`, 2026-12-14). Not
 caused by backlog 95: nothing in 95 changes process launches or healthchecks.
+
+Oracle's `fapolicyd-2.0.1-1.el9` has the upstream change named below (package and
+source read 2026-12-23, not tested); see [108](#108-fapolicyd-can-deny-a-user-manager-at-boot).
 
 ### Observation
 
