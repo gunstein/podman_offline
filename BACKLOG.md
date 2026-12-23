@@ -70,10 +70,11 @@ the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
 --uninstall <component> [--delete-data]`, F3, the leftover volumes and the
 tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
 `myproduct-admin --remove <component>` and the refusal of an older release than
-the uninstalled one. `--rpm-manual` ran CLEAN PASS on P1 and P2 with tools
-`0.3.21` (`55cb47b`, 2026-12-23; [results](acceptance/RESULTS.md)). Still
-without a lab run: `--uninstall --delete-data` on real volumes, an uninstall
-with a release older than this item, and the fixed matrix.
+the uninstalled one. `--rpm-manual` with tools `0.3.21` (`533a4d6`, 2026-12-23;
+[results](acceptance/RESULTS.md)) was CLEAN PASS on P1; on P2 every step of this
+item passed, but the final audit found a fapolicyd denial of a systemd process
+at boot (item 96), so that run is not a pass. Still without a lab run: an
+uninstall with a release older than this item, and the fixed matrix.
 Until part 3, a component that was reset with `--delete-data` is also refused
 in an older version.
 
@@ -3850,6 +3851,28 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   to the runs with the full step 09, and which runs have them varies between
   matrices. The PIDs were again not recorded; these runs neither confirm nor
   reject the analysis below.
+
+- `rpm-manual-p2-533a4d6-20261223-1352` (P2, 2026-12-23): one denial, about
+  three seconds before the first event of the runtime account's user manager
+  after a reboot:
+
+  ```text
+  14:13:16.567 syscall=execve exit=EPERM ppid=1 pid=785 uid=root comm=(time-dir) exe=/usr/lib/systemd/systemd
+  FANOTIFY resp=deny fan_info=3 subj_trust=unknown obj_trust=yes
+  ```
+
+  `(time-dir)` is systemd's name for a child about to run
+  `systemd-user-runtime-dir` (the last eight characters). P2 lacks the two root
+  rules before the `ld_so` rule, so its number there is 3, not 5. Platform
+  was running afterwards. A slot collision needs two PIDs 16381 apart, so it
+  does not explain PID 785 in a new boot. Unconfirmed hypothesis from the
+  v1.4.5 source (`new_event`, `subj_pattern_test`): fapolicyd started watching
+  between the kernel's opening of the program and of its loader, so the first
+  event it saw for the process was the execution of `ld.so`. To confirm: the
+  journal of that boot must show fapolicyd becoming active at that moment.
+  `user@<uid>.service` requires `user-runtime-dir@<uid>.service`; if this hits
+  the runtime account at boot, its services do not start. "A reboot is the
+  least exposed case" below then holds for slot collisions only.
 
 ### Analysis
 

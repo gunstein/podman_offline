@@ -41,7 +41,7 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--renamed-product` | `renamed-3af785a` | 56 | CLEAN PASS |
 
 All ten runs of the matrix batch (these seven, `--status-retry` and two
-`--rpm-manual` runs, since replaced by the `55cb47b` runs below and kept in
+`--rpm-manual` runs, since replaced by the `533a4d6` runs below and kept in
 the git history) are on `3af785a` (branch
 `claude/awesome-darwin-9t8qpe`: `main` at `67f4f7f`, which has backlog 99,
 and backlog 100 with its review fixes; not merged to `main`), reported
@@ -91,23 +91,24 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-3af785a` | 119 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-55cb47b-20261223-0807` | 117 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-55cb47b-20261223-0807` | 118 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-533a4d6-20261223-1352` | 123 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-533a4d6-20261223-1352` | 124 | **NOT CLEAN** (`11-prod-audit`) |
 | `--install-probe` (fapolicyd P1) | `install-probe-p1-ff657e3-20261221-2027` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
 `--status-retry` is on `3af785a`, same OS and Podman as above. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
-Both `--rpm-manual` runs (backlog 107, parts 1 and 2) are on `55cb47b` (branch
+Both `--rpm-manual` runs (backlog 107, parts 1 and 2) are on `533a4d6` (branch
 `claude/dreamy-turing-3hgw3z`, not merged to `main`), 2026-12-23, clean
 checkout, one after the other, each after the harness's reset; Oracle Linux
 Server 9.8, Podman 5.8.2, systemd 252, PyYAML 5.4.1, SELinux Enforcing, umask
 0077 at login and under `sudo`, tools `0.3.20` on the first medium and
 `0.3.21` on the upgrade medium (the same code; only the version differs). P2
-is `strict_fapolicyd: true`. Both `REPORT.md` files were collected, not the
-step logs: what is said here is what each step asserts (it fails otherwise).
-The steps up to `10-*` run the manual as [README.md](README.md) describes.
+is `strict_fapolicyd: true`. The reports' `11-*` steps and the failed step's
+log were collected, not the other logs: what is said here is what each step
+asserts (it fails otherwise). The steps up to `10-*` run the manual as
+[README.md](README.md) describes.
 
 For backlog 107, on both profiles: `myproduct --uninstall help` kept its data
 and `myproduct-admin --remove help` erased exactly its package, with every
@@ -123,22 +124,32 @@ of platform was interrupted, the reboot started its service again, `--remove`
 was refused meanwhile, and the same command finished the uninstall. After a
 second reboot `--remove help` was the first use of Podman; then platform was
 removed, only the tools were left (`11-only-tools`), and the replacement was
-installed and ran (`11-replacement-runs`). `11-launch-audit` and
-`11-prod-audit` found no FANOTIFY/AVC event.
+installed and ran (`11-replacement-runs`).
 
-Two earlier attempts the same day stopped on P1 at the harness's own
-expectations, with no product change between them and these runs: `f45fa11` at
-`09-manual-runtime-environment-edited` (the status line `Uninstalled: help`)
-and `c7cecbb` at `11-manual-remove-unfinished` (platform is refused first
-because help's package requires it).
+`--uninstall help --delete-data` ran on both profiles with real volumes of an
+earlier release (`11-volumes` to `11-data-deleted`): it stopped on a volume in
+use and named it, `myproduct` and `--remove help` were refused meanwhile, and
+the same command finished once the volume was free. Help's volumes and state
+directory were gone; the volumes `helpdesk-data` and `platform-data` and
+platform's state, except its generated route archive, were unchanged.
 
-Not covered: `--uninstall --delete-data` and the deletion of volumes (help has
-none, and platform was uninstalled with its data kept), an uninstall with a release older than backlog 107, the
-refusal of an overlapping component name, Ctrl+C typed in a terminal during
-`--remove` (the probe raises the same exception), a physical device (the lab
-loop-mounts an image), and the upgrade from tools that predate backlog 106.1.
-The fixed matrix above is on `3af785a`, before backlog 106 and 107, and has
-not been rerun.
+**P2 is not a pass.** Every step before the last audit passed, but
+`11-prod-audit` found one FANOTIFY denial, 14:13:16 VM time, at the start of
+the boot after `11-reboot-unfinished`: PID 1's child `(time-dir)`, which is
+systemd's name for `systemd-user-runtime-dir`, was denied by rule 3, on P2 the
+`pattern=ld_so` rule. It is not a process of the product. Which account it was
+for and the cause are open; see [backlog
+96](../BACKLOG.md#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size).
+P1 had no FANOTIFY/AVC event. P2 on `55cb47b` earlier the same day, same
+product code without the `--delete-data` steps, was CLEAN PASS; that does not
+explain the denial away.
+
+Not covered: a deleted volume that the installed release itself declares, an
+uninstall with a release older than backlog 107, the refusal of an overlapping
+component name, Ctrl+C typed in a terminal during `--remove` (the probe raises
+the same exception), a physical device (the lab loop-mounts an image), and the
+upgrade from tools that predate backlog 106.1. The fixed matrix above is on
+`3af785a`, before backlog 106 and 107, and has not been rerun.
 
 The install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run
@@ -166,7 +177,7 @@ stay; the probe now records that case.
 
 `11-prod-audit` prints `fapolicyd-cli --check-status` lines on PROD at the
 end of each run. These are the eight `3af785a` runs still listed above; the
-`55cb47b` `--rpm-manual` runs were not collected for this table. Subject
+`533a4d6` `--rpm-manual` runs were not collected for this table. Subject
 cache size was 16381 in all ten runs of that batch and no run had
 a FANOTIFY or AVC event (each `09-launch-audit-*` and `11-prod-audit`
 passed):
