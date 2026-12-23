@@ -132,8 +132,8 @@ expectations, with no product change between them and these runs: `f45fa11` at
 and `c7cecbb` at `11-manual-remove-unfinished` (platform is refused first
 because help's package requires it).
 
-Not covered: `--uninstall --delete-data` and the deletion of volumes (platform
-and help have none), an uninstall with a release older than backlog 107, the
+Not covered: `--uninstall --delete-data` and the deletion of volumes (help has
+none, and platform was uninstalled with its data kept), an uninstall with a release older than backlog 107, the
 refusal of an overlapping component name, Ctrl+C typed in a terminal during
 `--remove` (the probe raises the same exception), a physical device (the lab
 loop-mounts an image), and the upgrade from tools that predate backlog 106.1.
