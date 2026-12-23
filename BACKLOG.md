@@ -9,6 +9,10 @@ and verification. Item numbers are stable references, not execution priority.
 The recommended implementation sequence through item 1 is complete. Remaining
 items retain their individual scopes below; agree the next priority separately.
 
+**High priority** — [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
+Start with a Skopeo trial against a private registry. Verify the resulting
+images on an offline OL9 host before choosing the archive format.
+
 **High priority (2026-12-23)** — [108. Test upgrades and recovery on existing installations](#108-test-upgrades-and-recovery-on-existing-installations).
 Start with real older releases and follow the operator through recovery.
 Prioritize 108.1 and 108.2 before wider rollout.
@@ -66,6 +70,179 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 109. Build production RPMs in an unprivileged container
+
+**Planned, high priority.** The supplier must be able to build a customer
+installation by running the project's production build in a container.
+The build network is restricted. It can reach approved internal services
+such as the image registry. The customer server stays offline.
+
+### Outcome and scope
+
+A clean job gets a versioned builder image, a checkout, the requested
+components and build inputs, registry access and the publication history.
+It runs `./build-bundle.sh` and exports `dist/delivery/`. A second job can
+start in a fresh container and repeat the build safely. An operator installs
+the resulting RPMs using the [production manual](docs/PRODUCTION-INSTALL.md),
+without access to the builder, registry or application source.
+
+- Run the build as a non-root user without privileged mode, a host engine
+  socket, a mounted host image store or a nested container engine. Use the
+  existing product commands. Preserve direct builds and the local demo.
+- Application pipelines already publish the application images. This job
+  packages them. Building applications, creating customer credentials,
+  signing policy, customer-specific configuration and publication to the
+  organisation's artifact service remain separate concerns.
+- **Try Skopeo first.** It may already be available internally. Confirm the
+  actual package, version and permitted base image in the closed network.
+  Crane availability is unknown. Neither tool is a customer prerequisite.
+  The choice of tool and the internal archive layout remain open until 109.1.
+
+### 109.1. Prove the image transfer before changing the release format
+
+Today [bundle.py](bundle.py) resolves one image list per component, pulls
+registry images afresh and runs `podman save -m`. [rpms.py](rpms.py)
+reads `RepoTags`, `Config` and `Layers` from the Docker archive's
+`manifest.json` for the content record. Each release carries its own
+[deployment/deploy.py](deployment/deploy.py), which loads `images/images.tar`
+and checks each required name before persistent service changes. Exercise
+all three parts of that contract.
+
+1. Choose a small component with two different images sharing a layer,
+   including an init container. Repeat one reference. Use a private registry
+   with a test CA and authentication. Record the expected platform, full
+   names and image identities from the inputs. Build a Podman reference
+   delivery in a separate workspace.
+2. In a clean, unprivileged container, try the approved Skopeo version with
+   an explicit destination tag. For one image the experiment is
+   `skopeo copy "docker://$image" "docker-archive:$archive:$image"`.
+   Use a fresh archive for each distinct image. Prove the actual contents
+   after transfer and offline load. Two tags on one image do not prove that
+   two different images were saved.
+3. Compare the current single archive with one Docker archive per distinct
+   image. Prefer the existing layout if an approved tool can produce it
+   directly. For separate archives measure duplicate layers, compressed RPM
+   size, peak working space, build time and offline load time. Include a
+   representative large customer component before deciding.
+4. Load into empty Podman storage on OL9. Verify all expected full references,
+   their image identities, OS and architecture, and successful startup with
+   pulls disabled. Compare the inputs to `rpms.image_identity` across tools
+   and repeated exports. Isolate changes to archive paths from changes to
+   image content. Do not assume byte-identical tar files or RPMs.
+5. Record exact versions, commands, results and the recommended layout.
+   If Skopeo cannot meet the requirements, evaluate Crane if available or
+   report the specific blocker. Choose one production path. Avoid a custom
+   registry client, handwritten archive merger or automatic tool fallback.
+
+If multiple archives are chosen, specify their deterministic names and
+mapping to the resolved image list. Update packaging, the content record,
+the release's loader and affected acceptance checks together. Detect
+missing, unexpected, corrupt or incorrectly tagged archives even if the
+target already has a matching tag. Stop before changing services and test
+a retry after only the first archive loaded. Keep existing RPMs intact and
+test an upgrade from one. No migration of an old release's private files.
+
+### 109.2. Package the build tools and reuse the existing entry point
+
+- Supply a small Containerfile and instructions for building and identifying
+  the builder from approved sources. Start with an OL9-compatible base,
+  Bash, Python, PyYAML, rpm-build, Git and the selected transfer tool.
+  Record the builder digest and tool versions for each release job.
+  Run without public downloads or package installation at job startup.
+- Mount the project at run time so the checkout supplies the matching
+  scripts, templates, manifests and documentation. Document writable
+  `build/`, `dist/`, temporary space, file ownership and SELinux labeling.
+  Verify that the invoking user can collect the RPMs and clean up afterwards.
+- Keep the existing CLI for all components, selected components and
+  `--tools`. Retain `--build`, `--version`, `--git-hash`, environment
+  overrides, validation order, exit codes and diagnostics. A tools-only
+  build needs no registry, registry credentials or application images.
+- Use the existing manifest and version resolvers, including init containers.
+  Resolve only selected images and the required versions. Keep whole-catalog
+  validation and secret checks. Isolate image transfer in a small function.
+  Preserve the distinction between locally prepared `localhost/...` and
+  registry `localhost:<port>/...`. Explain how local demos continue to work.
+  If a registry-only job encounters a local image, report the offending
+  reference and remedy before publication. Never silently substitute a tag.
+
+### 109.3. Preserve build history across ephemeral jobs
+
+Follow the existing [delivery contract](docs/COMPONENTS.md#deliveries) and
+[build numbering rules](README.md#build-numbers). A new container with an
+empty workspace must not accidentally publish another content for a build
+that already exists.
+
+- Use a persistent `dist/rpm/` or restore the authoritative RPMs and their
+  `.bundle.sha256` records, including claims left by interrupted builds.
+  Distinguish an initial empty history from a failed restore. Keep partial
+  work and final publication on a filesystem supporting the required hard
+  links and atomic renames. Mount `dist/` rather than pinning the replaceable
+  `dist/delivery/` directory as a mount point.
+- Serialize jobs sharing `dist/` through collection of their delivery.
+  For isolated jobs sharing an artifact store, document who serializes
+  restore, publication and persistence to prevent two conflicting writers.
+  Retain the existing publish-once checks. Test competing jobs.
+- Job A publishes a component. Fresh job B repeats the same inputs and
+  reuses the original RPM. Change a layer under a test tag, a shipped file
+  or a dependency range under the same identity. Each change must be
+  refused. Retry an interrupted publication with unchanged inputs. Verify
+  the previous record remains valid. Never export a stale or partial
+  delivery from a failed job, including when setup fails before the CLI runs.
+
+### 109.4. Handle registry access and the target platform
+
+- Mount a read-only credential file and internal CA trust material for the
+  job. Use scoped registry read access, TLS verification and noninteractive
+  authentication. Keep tokens, passwords and private keys out of image layers,
+  build context, command arguments, logs, RPMs and exported artifacts.
+  Exercise failure paths with synthetic credentials and check for leaks.
+- Preserve fresh registry lookup. An untrusted CA, denied access, missing
+  tag, unavailable registry or incomplete download must stop the build.
+  Test with cached content present. Give a useful image-specific error
+  without printing raw registry responses. No insecure retry or local build.
+- Confirm the customer OS and CPU architecture. Explicitly select and verify
+  the target variant of a multi-platform image independently of the runner.
+  A `noarch` RPM can contain architecture-specific images. Test a wrong
+  single-platform image and a missing variant. If several target platforms
+  are required, settle how builds remain uniquely identified before publishing
+  different payloads. Never reuse a build identity for a different platform.
+
+### 109.5. Document the build system integration
+
+Provide a copyable local container invocation and an equivalent example for
+a restricted CI job. Describe the inputs, mount points, permissions, network
+access, builder version, publication history, retry and artifact collection.
+Demonstrate a full build, one component with a dependency, and tools alone.
+Only the RPMs from this successful job's `dist/delivery/` go to the customer.
+
+Keep MinVer, .NET, internal Artifactory addresses and organisation-specific
+scripts in the offline integration as agreed in item 102. Reuse
+`deployment.catalog.build_version_variables` where needed. Show how CI can
+provide versions, build number and the deployment checkout's Git hash even
+without `.git` in the workspace. An internal derived image may supply local
+tools. Keep the generic build independent of that image and CI vendor.
+
+### 109.6. Prove the complete customer journey
+
+Extend the [existing lab](acceptance/README.md) and its registry scenario.
+Retain independent evidence of real manifest and blob reads. Update checks
+that assume a particular Podman command sequence for the new path without
+weakening the existing local build tests.
+
+| Test | Evidence required |
+| --- | --- |
+| Product tests | Exact inputs, selected and repeated image names, failures, content checks, retries and tools-only isolation |
+| Harness tests | Negative cases catch an omitted init image, stale target tag, wrong architecture, lost build history and stale delivery |
+| Restricted build job | Real non-root run with no engine access, approved packages and only internal network access. Record any unverified differences from the organisation's runner |
+| Clean offline OL9 host | Install the container-built RPMs through the manual with SELinux enforcing and fapolicyd active. Prove image identity, service health and restart after reboot |
+| Existing OL9 installation | Use a real earlier Podman-built release as in [108](#108-test-upgrades-and-recovery-on-existing-installations). Upgrade one component, verify data and credentials, repeat and confirm unaffected services stay up |
+
+Record reproducible commands, source revision, builder identity and actual
+results under the [review guide](docs/REVIEW_GUIDE.md). Keep unexecuted
+closed-network checks visible. Review the supplier's procedure and trace a
+developer change to image handling from resolution through offline load.
+Update the build and archive documentation for the selected design.
 
 ## 108. Test upgrades and recovery on existing installations
 
