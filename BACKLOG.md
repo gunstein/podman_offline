@@ -65,11 +65,12 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 108. fapolicyd can deny a user manager at boot
 
-Status: **open; cause confirmed on the lab, remedy to be decided by the product
-owner.** Found in `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`).
+Status: **open, high priority; cause confirmed on the lab, it has kept the
+runtime account's user manager down after a reboot, remedy to be decided by the product owner.** Found in `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`).
 Not caused by item 107, and no process of the product was denied. The product
 owner decided on 2026-12-23 to keep it a separate item: it does not hold back
-item 107, whose P2 run is repeated.
+item 107, whose P2 run is repeated. That run then failed on this item; see
+"Second run".
 
 ### Observation
 
@@ -98,22 +99,38 @@ upstream's `main` (read 2026-12-23), so no release with a fix is known.
 
 ### Consequence
 
-UID 1000 is the lab's administrator. Its user manager stayed down until its
-next SSH login, 1.7 s later, started it. The runtime account's unit started 9 ms
-after fapolicyd began to listen. Inference, not observed: had it been hit
-instead, no service of the product would have started at that boot, and nothing
-would have retried until someone logged in as the runtime account or started
-`user@<uid>.service`. The window is one program start per boot, so it is rare;
-how rare is not known.
+In the first run it hit UID 1000, the lab's administrator. That user manager
+stayed down until the next SSH login, 1.7 s later, started it. The runtime
+account's unit started 9 ms after fapolicyd began to listen.
+
+*Second run* (`rpm-manual-p2-752917a-20261223-1605`): one such denial at each of
+its two reboots (16:15:45.574, PID 787; 16:16:15.831, PID 789). After the
+second, `11-user-manager` found the system `degraded` and the runtime account's
+`user@<uid>.service` `inactive`. The journal was not collected, so that this
+denial was for that account is inferred from the two. No service of the product
+can start without that manager, and nothing retries: it stays down until
+someone logs in as the runtime account or starts `user@<uid>.service`. (That
+boot had no component installed; the lab has not seen an installed product stay
+down.)
+
+Frequency: in the three P2 `--rpm-manual` runs of 2026-12-23 three of six boots
+had a denial; in the two P1 runs none of four, and none in the audits of the
+P1 matrix. The rule is the same, so why P2 is hit more is not known.
 
 ### To decide
 
 - Whether the manual gets this stop and its recovery: `sudo systemctl start
   user@<uid>.service`, then `myproduct` as the runtime user. Not tested.
-- Whether the host preparation should order the runtime account after
-  fapolicyd. `After=fapolicyd.service` alone is not enough: systemd reports the
-  daemon started 0.66 s before it listens. A remedy must wait for the
-  listening itself, and it must not depend on fapolicyd being installed.
+- Whether the host preparation makes the runtime account's start survive the
+  denial. Proposed, not tested: a drop-in for `user-runtime-dir@<uid>.service`
+  with `OnFailure=user@<uid>.service`, beside the drop-in that already exists for
+  `user@<uid>.service`. systemd then starts the user manager again, which starts
+  the failed unit again; no extra program runs in the window, and the denial
+  stays in the audit log. Per systemd v252's source (`unit_notify`) the failed
+  dependency is settled before `OnFailure=` starts anything. `Restart=` is not
+  enough: the user manager's start has failed by then. `After=fapolicyd.service`
+  is not enough either: systemd reports the daemon started 0.66 s before it
+  listens.
 - How the lab gate handles this denial of a process outside the product. Today
   it fails the run, which found this; do not hide it.
 - Reporting it to upstream and Oracle.
@@ -132,7 +149,8 @@ the uninstalled one. `--rpm-manual` with tools `0.3.21` (`533a4d6`, 2026-12-23;
 [results](acceptance/RESULTS.md)) was CLEAN PASS on P1; on P2 every step of this
 item passed, but the final audit found a fapolicyd denial of a systemd process
 at boot (item 108), so that run is not a pass. Still without a lab run: an
-uninstall with a release older than this item, and the fixed matrix.
+uninstall with a release older than this item. The fixed matrix is CLEAN PASS on
+`752917a` (2026-12-23); P2 there failed on item 108 again.
 Until part 3, a component that was reset with `--delete-data` is also refused
 in an older version.
 
@@ -570,7 +588,8 @@ automatic retirement still never erases the newest release.
 
 Status: **implemented and closed by the product owner (2026-12-22); the lab
 run of the final code is pending** (tools `0.3.16`: `--rpm-manual` on P1 and
-P2, then the fixed matrix; a failure there reopens the item). History:
+P2, then the fixed matrix; a failure there reopens the item). On 2026-12-23 P1
+(`533a4d6`) and the matrix (`752917a`) passed; P2 waits for item 108. History:
 **alternative D decided (product owner, 2026-12-21; see "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner
@@ -965,8 +984,8 @@ by the admin command. Details are in `acceptance/RESULTS.md`. The first
 attempt on `b641cf4` stopped on both profiles at
 `09-manual-admin-retire-repeat` on a harness expectation (platform reported
 from the upgrade medium, which holds only help); `02a35c8` fixed the
-expectation with a scenario test. Still outstanding: the fixed matrix (latest
-on `3af785a`, before this item).
+expectation with a scenario test. The fixed matrix passed later with
+this item's code (`752917a`, 2026-12-23).
 
 *Independent review (2026-12-22) and its fixes (tools `0.3.15`, local tests
 only; the lab run above predates them).* The review of `b641cf4` found:
@@ -1382,8 +1401,8 @@ A general audit of every root write on the host, and changes to
 ## 104. Install and run correctly under a strict umask
 
 Status: **implemented and reviewed; lab-verified with umask `077` by
-`--rpm-manual` on P1 and P2 (`02a35c8`, 2026-12-22); the fixed matrix is
-outstanding**. Requested by the product
+`--rpm-manual` on P1 and P2 (`02a35c8`, 2026-12-22); the fixed matrix
+passed on `752917a` (2026-12-23)**. Requested by the product
 owner on 2026-12-21 after the first installation on a physical offline
 server. The code map uses `main` at `d81f92b` (tools `0.3.11`). Related
 items include

@@ -32,38 +32,29 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--identity-only` | `identity-3af785a` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-3af785a` | 61 | CLEAN PASS |
-| normal | `normal-3af785a` | 135 | CLEAN PASS |
-| `--first-app app2` | `app2-3af785a` | 118 | CLEAN PASS |
-| `--help-only` | `help-3af785a` | 46 | CLEAN PASS |
-| `--platform-help-only` | `platform-help-3af785a` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-3af785a` | 56 | CLEAN PASS |
+| `--identity-only` | `identity-752917a-20261223-1605` | 58 | CLEAN PASS |
+| `--whoami` | `whoami-752917a-20261223-1605` | 61 | CLEAN PASS |
+| normal | `normal-752917a-20261223-1605` | 135 | CLEAN PASS |
+| `--first-app app2` | `app2-752917a-20261223-1605` | 118 | CLEAN PASS |
+| `--help-only` | `help-752917a-20261223-1605` | 46 | CLEAN PASS |
+| `--platform-help-only` | `platform-help-752917a-20261223-1605` | 25 | CLEAN PASS |
+| `--renamed-product` | `renamed-752917a-20261223-1605` | 56 | CLEAN PASS |
 
-All ten runs of the matrix batch (these seven, `--status-retry` and two
-`--rpm-manual` runs, since replaced by the `533a4d6` runs below and kept in
-the git history) are on `3af785a` (branch
-`claude/awesome-darwin-9t8qpe`: `main` at `67f4f7f`, which has backlog 99,
-and backlog 100 with its review fixes; not merged to `main`), reported
-2026-12-18, clean detached checkout, run one after the other, each after the
-harness's reset. Oracle Linux Server 9.8, Podman 5.8.2, systemd 252 and
-PyYAML 5.4.1 in every run's report; no failed or skipped step. Every step
-count equals the previous run of the same scenario (on `9a8d241`) except
-normal, which has backlog 100's new step `03-dev-state` (134 before). One
-earlier attempt on this branch, `normal-96b938f`, failed at
-`03-database-runtime`: the lab probe `init_secret_test.py` played its dev
-pod on Podman's default network, so its second `deploy.sh prepare` was
-refused by the new dev state check as designed. `3af785a` plays it on the
-probe's own product network, like `./dev/dev.sh up`; the renamed and
-`--whoami` runs of that attempt did not start. For the `3af785a` runs each
-`REPORT.md` (verdict, steps, OS and Podman versions), the fapolicyd lines
-of `11-prod-audit`, the `PASS`/`ERROR` lines of normal's `03-dev-state`,
-`03-database-runtime` and versionless steps, and the tools RPM name in both
-`--rpm-manual` logs were collected, not the other step logs: where a
-section below quotes a step's output, the quote is from those lines, is
-what the step asserts (it fails otherwise) or is marked with the earlier
-run whose log it comes from, and is not evidence for `3af785a`. Local
-checks on `3af785a`: see [Backlog 100](#backlog-100-in-normal-3af785a).
+These seven, `--status-retry` and P2 of `--rpm-manual` below ran on `752917a`
+(branch `claude/dreamy-turing-3hgw3z`, backlog 106 and 107, tools `0.3.21`; not
+merged to `main`), 2026-12-23, clean detached checkout, one after the other,
+each after the harness's reset. Every step count equals the previous batch's
+(`3af785a`, 2026-12-18). Collected: each run's verdict, revision and step count
+and three fapolicyd lines of its `11-prod-audit`; not the OS and Podman versions
+or the step logs.
+
+The sections below on backlog 88, 89, 90, 93, 95, 99 and 100 describe the
+`3af785a` batch, whose logs they quote. The same scenarios passed again on
+`752917a` with the same number of steps; their logs were not collected, so a
+quoted line is not evidence for `752917a`. In that batch `REPORT.md`, the
+fapolicyd lines, the `PASS`/`ERROR` lines of normal's `03-dev-state`,
+`03-database-runtime` and versionless steps and the tools RPM names were
+collected.
 
 The steps these runs share with the previous batch ran unchanged and passed
 again; what each of them shows is described with the steps in
@@ -90,16 +81,17 @@ Not covered by the lab (product and harness tests only):
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--status-retry` | `status-retry-3af785a` | 119 | CLEAN PASS |
+| `--status-retry` | `status-retry-752917a-20261223-1605` | 119 | CLEAN PASS |
 | `--rpm-manual` (fapolicyd P1) | `rpm-manual-533a4d6-20261223-1352` | 123 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-533a4d6-20261223-1352` | 124 | **NOT CLEAN** (`11-prod-audit`) |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-752917a-20261223-1605` | 115 | **NOT CLEAN** (`11-user-manager`) |
 | `--install-probe` (fapolicyd P1) | `install-probe-p1-ff657e3-20261221-2027` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
-`--status-retry` is on `3af785a`, same OS and Podman as above. The
+`--status-retry` is on `752917a`, in the batch above. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
-Both `--rpm-manual` runs (backlog 107, parts 1 and 2) are on `533a4d6` (branch
+The P1 run and an earlier P2 run (`rpm-manual-p2-533a4d6-20261223-1352`), for
+backlog 107, parts 1 and 2, are on `533a4d6` (branch
 `claude/dreamy-turing-3hgw3z`, not merged to `main`), 2026-12-23, clean
 checkout, one after the other, each after the harness's reset; Oracle Linux
 Server 9.8, Podman 5.8.2, systemd 252, PyYAML 5.4.1, SELinux Enforcing, umask
@@ -133,24 +125,27 @@ the same command finished once the volume was free. Help's volumes and state
 directory were gone; the volumes `helpdesk-data` and `platform-data` and
 platform's state, except its generated route archive, were unchanged.
 
-**P2 is not a pass.** Every step before the last audit passed, but
-`11-prod-audit` found one FANOTIFY denial, 14:13:16 VM time, at the start of
-the boot after `11-reboot-unfinished`: PID 1's child `(time-dir)`, which is
-systemd's name for `systemd-user-runtime-dir`, was denied by rule 3, on P2 the
-`pattern=ld_so` rule. It is not a process of the product: it
-belongs to the user manager of the lab's administrator. The journal shows that
-fapolicyd began to watch while that program was being started; see [backlog
-108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot).
-P1 had no FANOTIFY/AVC event. P2 on `55cb47b` earlier the same day, same
-product code without the `--delete-data` steps, was CLEAN PASS; that does not
-explain the denial away.
+**P2 is not a pass, twice, for a reason outside backlog 107.** fapolicyd denied
+systemd's `systemd-user-runtime-dir` at boot (rule 3, on P2 the `pattern=ld_so`
+rule), which can keep a user manager down; see [backlog
+108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot):
+
+- `533a4d6`: 124 steps, every scenario step passed; `11-prod-audit` failed on
+  one denial, which hit the lab administrator's account.
+- `752917a`: one denial at each of the two reboots. After the second the
+  runtime account's user manager did not run (`degraded`, `inactive`), so
+  `11-user-manager` failed and the later steps were not run: the first
+  `--remove` after a reboot, `--remove platform` and the replacement. They
+  passed on P1 and in the P2 run on `533a4d6`; between the two only
+  documentation changed.
+
+P1 had no FANOTIFY/AVC event.
 
 Not covered: a deleted volume that the installed release itself declares, an
 uninstall with a release older than backlog 107, the refusal of an overlapping
 component name, Ctrl+C typed in a terminal during `--remove` (the probe raises
 the same exception), a physical device (the lab loop-mounts an image), and the
-upgrade from tools that predate backlog 106.1. The fixed matrix above is on
-`3af785a`, before backlog 106 and 107, and has not been rerun.
+upgrade from tools that predate backlog 106.1.
 
 The install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run
@@ -177,28 +172,23 @@ stay; the probe now records that case.
 ## fapolicyd subject cache in these runs (backlog 96)
 
 `11-prod-audit` prints `fapolicyd-cli --check-status` lines on PROD at the
-end of each run. These are the eight `3af785a` runs still listed above; the
-`533a4d6` `--rpm-manual` runs were not collected for this table. Subject
-cache size was 16381 in all ten runs of that batch and no run had
-a FANOTIFY or AVC event (each `09-launch-audit-*` and `11-prod-audit`
-passed):
+end of each run. These are the eight `752917a` runs
+listed above, all on P1 with a subject cache of 16381, and no run had a
+FANOTIFY or AVC event:
 
 | Run | Subject evictions | Early subject cache evictions | Max queue depth |
 | --- | ---: | ---: | ---: |
-| `normal-3af785a` | 1270 | 2 | 15 |
-| `identity-3af785a` | 1109 | 1 | 15 |
-| `status-retry-3af785a` | 1324 | 0 | 12 |
-| `app2-3af785a` | 1308 | 2 | 14 |
-| `renamed-3af785a` | 813 | 0 | 14 |
-| `whoami-3af785a` | 664 | 0 | 12 |
-| `help-3af785a` | 658 | 0 | 14 |
-| `platform-help-3af785a` | 265 | 0 | 14 |
+| `normal-752917a-20261223-1605` | 1286 | 0 | 13 |
+| `identity-752917a-20261223-1605` | 1117 | 1 | 15 |
+| `status-retry-752917a-20261223-1605` | 1322 | 0 | 14 |
+| `app2-752917a-20261223-1605` | 1313 | 0 | 14 |
+| `renamed-752917a-20261223-1605` | 825 | 1 | 15 |
+| `whoami-752917a-20261223-1605` | 664 | 0 | 12 |
+| `help-752917a-20261223-1605` | 664 | 0 | 14 |
+| `platform-help-752917a-20261223-1605` | 267 | 0 | 12 |
 
-Five early evictions in three runs, none of which led to a denial. Two of
-the runs (normal and `--first-app app2`) have the full step 09 (stop,
-start, restart, crash, hang, reboot); `--identity-only` has not, so early
-evictions are not limited to step 09. `--status-retry`, which had one on
-`9a8d241`, had none this time. The PIDs reached
+Two early evictions in two runs, neither of which led to a denial; neither run
+has the full step 09 (stop, start, restart, crash, hang, reboot). The PIDs reached
 are not recorded; the `q_size` and slot lines are in the step logs but were
 not collected for this file. What this means for item 96 is in its backlog
 entry; it does not show that the denial in `normal-fcd1680` cannot recur.
