@@ -998,6 +998,7 @@ def execute(run, strict=False):
 
     runtime("09-manual-runtime-environment", checked_everywhere,
             step="runtime-environment")  # fmt: skip
+    run.step("09-before-uninstall", lambda: run.guest("PROD", "rpm-uninstall-before"))
     runtime("09-manual-uninstall",
             lambda out: require("[OK] Uninstalled help; shared network retained; "
                                 "data preserved" in lines(out), "help was not uninstalled"),
@@ -1008,7 +1009,7 @@ def execute(run, strict=False):
     runtime("09-manual-runtime-environment-uninstalled",
             lambda out: require(stopped in out, "the uninstalled help was not refused"),
             expect=1, step="runtime-environment")  # fmt: skip
-    run.step("09-before-remove", lambda: run.guest("PROD", "rpm-remove-before"))
+    run.step("09-before-remove", lambda: run.guest("PROD", "rpm-remove-before", new))
     admin("09-manual-remove", lambda out: check_admin_remove(out, values, new),
           step="remove", fill={"<component>": "help"})  # fmt: skip
     run.step("09-removed", lambda: run.guest("PROD", "rpm-remove-check", new))

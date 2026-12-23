@@ -30,6 +30,7 @@ from unittest import mock
 
 import bundle
 import rpms
+import yaml
 
 from helpers.product_fixture import WORKER, ProductFixture
 
@@ -1327,6 +1328,21 @@ class AdminRemovalTests(AdminFixture):
     def remove(self, component="worker"):
         return self.admin("--remove", component)
 
+    def descriptor(self, tree, requires):
+        """api 1.0.0 build 1's bundle.yaml, as required() reads it."""
+        text = yaml.safe_dump(
+            {
+                "product": "cedar",
+                "name": "api",
+                "version": "1.0.0",
+                "build": 1,
+                "requires": requires,
+            }
+        )
+        (tree / "bundle.yaml").write_text(text)
+        (tree / "bundle.yaml").chmod(0o644)
+        return text
+
     def assert_kept(self, message, code=1):
         before = dict(self.host.installed)
         self.host.transactions.clear()
@@ -1388,7 +1404,7 @@ class AdminRemovalTests(AdminFixture):
 
     def test_a_component_that_is_not_uninstalled_keeps_its_packages(self):
         self.uninstalled.unlink()
-        self.assert_kept("never installed it")
+        self.assert_kept("no record that it was installed")
         marker = self.write_state("installed/worker", "1.3.0\n1\n")
         self.assert_kept("The runtime user first runs cedar --uninstall worker")
         marker.unlink()
@@ -1421,14 +1437,44 @@ class AdminRemovalTests(AdminFixture):
             return self.service(product, *command)
 
         with mock.patch.object(runtime, "service_run", side_effect=service):
-            self.assertEqual(self.remove(), 0, self.stderr.getvalue())
-        for _ in range(2):  # Also when nothing is left to remove.
+            for _ in range(2):  # Also when nothing is left to remove.
+                self.assertEqual(self.remove(), 1)
+                self.assertIn(
+                    "No cedar release package of worker is installed, but it is "
+                    "installed. If the runtime user works on worker, install its "
+                    "package again first",
+                    self.stderr.getvalue(),
+                )
+                self.assertNotIn("PASS", self.stdout.getvalue())
+
+    def test_the_end_of_a_removal_needs_the_uninstall_record(self):
+        real_remove = admin.remove
+
+        def remove(product, package, again):
+            real_remove(product, package, again)
+            if package.version == "1.3.0":
+                self.uninstalled.unlink()
+
+        with mock.patch.object(admin, "remove", remove):
             self.assertEqual(self.remove(), 1)
-            self.assertIn(
-                "No cedar release package of worker is installed, but it is still",
-                self.stderr.getvalue(),
-            )
-            self.assertNotIn("PASS", self.stdout.getvalue())
+        self.assertIn("there is no record", self.stderr.getvalue())
+
+    def test_a_failed_last_check_is_repeated_without_packages(self):
+        real_remove = admin.remove
+
+        def remove(*arguments):
+            real_remove(*arguments)
+            if not any("worker" in name for name in self.host.installed):
+                self.host.check_answer = (1, "", "")
+
+        with mock.patch.object(admin, "remove", remove):
+            self.assertEqual(self.remove(), 1)
+        self.assertIn("could not be checked as operator-a", self.stderr.getvalue())
+        self.host.check_answer = None
+        self.assertEqual(self.remove(), 0, self.stderr.getvalue())
+
+    def test_dnf_erases_without_unneeded_dependencies(self):
+        self.assertIn("--setopt=clean_requirements_on_remove=False", admin.DNF)
 
     def test_root_reads_only_a_safe_release_descriptor(self):
         name = "cedar-api-1.0.0-1"
@@ -1443,11 +1489,27 @@ class AdminRemovalTests(AdminFixture):
         descriptor.symlink_to(account_file)
         self.assert_kept("is missing, unsafe or invalid")
         descriptor.unlink()
-        for text in ("{}\n", "[]\n", "requires: worker\n", "a: [\n"):
-            descriptor.write_text(text)
-            self.assert_kept("is missing, unsafe or invalid")
-        descriptor.write_text("requires: {}\n")
+        good = self.descriptor(tree, {})
+        for text in (
+            "{}\n",
+            "[]\n",
+            "a: [\n",
+            good.replace("requires: {}", "requires: worker"),
+            good.replace("name: api", "name: web"),
+            good.replace("product: cedar", "product: other"),
+            good.replace("build: 1", "build: 2"),
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual(text, good)
+                descriptor.write_text(text)
+                self.assert_kept("is missing, unsafe or invalid")
+        descriptor.write_text(good)
         descriptor.chmod(0o666)
+        self.assert_kept("is missing, unsafe or invalid")
+        descriptor.chmod(0o644)
+        releases = self.host.lib / "cedar/releases"
+        releases.rename(self.root / "moved")
+        releases.symlink_to(self.root / "moved")
         self.assert_kept("is missing, unsafe or invalid")
         self.assertEqual(self.host.check_runs, [])
 
@@ -1492,7 +1554,7 @@ class AdminRemovalTests(AdminFixture):
         ):
             with self.subTest(unit=unit, pods=pods):
                 self.unit, self.pods = unit, pods
-                self.assert_kept("The remaining worker packages are kept: ")
+                self.assert_kept("worker", 1)
         # Another component's pod is no reason.
         self.unit, self.pods = gone, "workers-pod\nweb-pod\n"
         self.assertEqual(self.remove(), 0, self.stderr.getvalue())
@@ -1507,7 +1569,7 @@ class AdminRemovalTests(AdminFixture):
         ):
             with self.subTest(answer=answer):
                 self.host.check_answer = answer
-                self.assert_kept("The remaining worker packages are kept: ")
+                self.assert_kept("worker", 1)
                 self.assertNotIn("\x1b", self.stderr.getvalue())
                 self.assertNotIn("stop", self.stderr.getvalue())
 
@@ -1540,7 +1602,7 @@ class AdminRemovalTests(AdminFixture):
         name = "cedar-api-1.0.0-1"
         tree = self.host.lib / "cedar/releases" / name
         tree.mkdir(parents=True)
-        (tree / "bundle.yaml").write_text("requires: {worker: {}}\n")
+        self.descriptor(tree, {"worker": {}})
         self.host.extra_installed.append(
             f"{name} 1.0.0 1 /var/lib/cedar/releases/{name}\n"
         )
@@ -1548,7 +1610,7 @@ class AdminRemovalTests(AdminFixture):
             "worker is required by api, whose packages are still installed"
         )
         self.assertEqual(self.host.check_runs, [])
-        (tree / "bundle.yaml").write_text("requires: {}\n")
+        self.descriptor(tree, {})
         self.host.needed = "\tcedar-worker is needed by (installed) other-1\n"
         self.assert_kept("rpm refuses to erase cedar-worker-1.2.3-1, ")
         self.host.needed = ""
@@ -2180,7 +2242,13 @@ class ToolsRpmTests(ProductFixture):
                 self.assertTrue(result.stdout.startswith(usage), result.stdout)
         # removal_check.py as --remove starts it; no such component exists here.
         script = str(libexec / "removal_check.py")
-        result = real([sys.executable, "-E", "-s", "-B", script, "no-such"])
+        # This machine's own user manager must not decide the answer.
+        failing = self.root / "failing"
+        failing.mkdir()
+        (failing / "systemctl").write_text("#!/bin/sh\nexit 1\n")
+        (failing / "systemctl").chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{failing}:{os.environ['PATH']}"}):
+            result = real([sys.executable, "-E", "-s", "-B", script, "no-such"])
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("ERROR: systemctl --user failed", result.stderr)
 

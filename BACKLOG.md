@@ -93,6 +93,21 @@ a host with only Platform. No lock was added: older releases would ignore it.
 The direct `deploy.sh` commands of a release check neither overlapping IDs of
 uninstalled components nor the unfinished deletion.
 
+A second review fixed in tools `0.3.20`: the deletion record now needs
+supporting state, so it can neither lock the product nor turn kept data into a
+deletion; a delivered component with an overlapping name is left out instead of
+stopping the product; only named Podman variables are dropped; the
+administrator's messages no longer suggest a run without the environment.
+`test_retry.py` runs `myproduct --uninstall` over the real `deploy.sh` code.
+
+- A package left out for its name stays installed: `--remove` refuses it as
+  never activated. It is harmless.
+- Known gap, older than this item: `myproduct` without `--environment` resumes
+  a first install that was begun with one, without its overrides. The pending
+  record does not name the environment.
+- The lab must also compare Podman's `graphRoot` in the runtime command, the
+  services and the removal check, and the whole RPM inventory around an erase.
+
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.
 Keep the tools installed and the host prepared for the next delivery.

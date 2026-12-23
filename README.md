@@ -1482,11 +1482,16 @@ accepted, and `--remove` keeps the packages. A completed uninstall that kept
 the data is never turned into a deletion: without that record, `--delete-data`
 is refused while the state directory or a volume of the component is there.
 
+The record counts only while the state agrees: an unfinished `deploy.sh
+uninstall --delete-data`, or a recorded uninstall whose state directory is gone.
+Otherwise it is dropped with a warning and the data is kept.
+
 Every volume name starts with its component's ID, so an ID that is another ID
 plus `-` is refused, also when that other component is uninstalled and its
-packages are gone. The runtime command drops `CONTAINER_*`, `CONTAINERS_*`,
-`PODMAN_*` and `STORAGE_*` from its environment, so a login that points Podman
-elsewhere cannot make it query or delete from another storage.
+packages are gone; an ordinary run leaves it out with a warning. The runtime
+command drops the variables that select a Podman service or storage
+(`PODMAN_VARIABLES` in `tools/host.py`), so a login that points Podman elsewhere
+cannot make it query or delete from another storage.
 
 The release's own `deploy.sh uninstall [<component>] [--delete-data]` accepts only the bundle's own
 component. The bundle of a component removed from the source catalog still

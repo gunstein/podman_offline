@@ -154,18 +154,22 @@ must remain usable without the original source catalog or sibling release.
   the product's XDG paths (`service_run`), or an empty default storage reads as
   absence; a failed query stops, and `host.local_podman` drops the login's
   Podman settings for every child. `state/pending-deletion.txt` is the only
-  proof that a deletion has begun: it blocks other work and `--remove` until
-  the last volume is gone, and without it a repeat never deletes kept data.
+  record that a deletion has begun: it blocks other work and `--remove` until
+  the last volume is gone, and without it a repeat never deletes kept data. It
+  is written only for an installed component and dropped, never obeyed, when
+  the state does not agree (`runtime.unfinished_deletion`).
   The stored data choice is compared before a resumed uninstall stops anything.
 - Component IDs that are another ID plus `-` are refused on a host, also
   against uninstalled components (`runtime.check_names`); volume ownership is
-  decided by that prefix alone.
+  decided by that prefix alone. An ordinary run leaves such a component out, so
+  one unusable package never stops the others.
 - `<product>-admin --remove <component>` is the only way the newest release is
   erased. Targets come from the argument and the RPM database, never from the
   account. `tools/removal_check.py`, run as the account before each erase, can
   only veto; its answer is one of `admin.ANSWERS`, nothing else it wrote is
   shown, and a timeout, failed query, unreadable path or invalid record keeps
-  the packages. It runs once more after the last erase. Root reads a remaining
+  the packages. It runs once more after the last erase, which then
+  needs the uninstall record. Root reads a remaining
   release's `requires` only from a root-owned regular file. Remaining dependents' packages and
   packages outside the product are checked before the first erase. Automatic
   retirement is unchanged.

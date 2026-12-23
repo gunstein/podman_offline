@@ -69,6 +69,7 @@ import re
 import socket
 import stat
 import sys
+import tempfile
 
 import host
 import yaml
@@ -269,9 +270,34 @@ def check_names(names, others):
             if name.startswith(other + "-") or other.startswith(name + "-"):
                 raise ToolError(
                     f"The data of {name} and {other} cannot be told apart, because one "
-                    "name is the beginning of the other; nothing was changed. Ask the "
-                    f"supplier for {name} under another name"
+                    f"name is the beginning of the other. {name} was not changed; ask "
+                    "the supplier for it under another name"
                 )
+
+
+def usable(found, order, removed):
+    """order without the components check_names refuses, and those needing them.
+
+    One such package, delivered to a host where an earlier component's data can
+    remain, must not stop the other components.
+    """
+    names = []
+    refused = set()
+    for name in order:
+        try:
+            if name not in removed:
+                check_names([name], removed)
+            needs = sorted(refused & set(found[name][2]["requires"]))
+            if needs:
+                raise ToolError(f"{name} requires {', '.join(needs)}")
+        except ToolError as error:
+            refused.add(name)
+            log.warning(f"WARNING: {name} is left out: {error}")
+        else:
+            names.append(name)
+    if not names:
+        raise ToolError("No component is left to install; see the warnings above")
+    return names
 
 
 def exists(path):
@@ -293,20 +319,29 @@ DELETION = "pending-deletion.txt"
 
 
 def record_deletion(state, component):
-    partial = state / ("." + DELETION)
-    with open(str(partial), "w", encoding="utf-8") as stream:
+    """Durable before the first change, and never written through a link."""
+    descriptor, partial = tempfile.mkstemp(prefix=".pending-deletion-", dir=str(state))
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
         stream.write(component + "\n")
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(str(partial), str(state / DELETION))
+    os.replace(partial, str(state / DELETION))
+    directory = os.open(str(state), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def unfinished_deletion(state, report):
     """The component whose data deletion has begun and is not finished, or None.
 
-    A record without a begun deletion (deploy.sh refused it, or the command was
-    killed first) is dropped: the component is still installed then, and the
-    record must not turn a later uninstall that keeps the data into a deletion.
+    Only evidence counts: deploy.sh's unfinished uninstall that deletes data,
+    or a recorded uninstall whose data directory is gone, which deploy.sh
+    deletes before it is done. In any other case the deletion never began, or
+    the component was uninstalled or installed again with a release's own
+    deploy.sh. The record is dropped then, so that it cannot turn data that
+    was kept into data to delete.
     """
     path = state / DELETION
     if not exists(path):
@@ -323,10 +358,18 @@ def unfinished_deletion(state, report):
     ):
         begun = pending_deletes_data(state)
     else:
-        begun = component not in [item["name"] for item in report["components"]]
+        begun = (
+            component not in [item["name"] for item in report["components"]]
+            and component in uninstalled(state)
+            and not exists(state / component)
+        )
     if begun:
         return component
     path.unlink()
+    log.warning(
+        f"WARNING: an earlier --delete-data of {component} did not begin or was "
+        "replaced by another command; its remaining data is kept"
+    )
     return None
 
 
@@ -685,10 +728,11 @@ def install(product, args):
     removed = uninstalled(host.LIB / product / "state")
     if args.component in removed:
         check_not_older(product, packages[args.component])
-    check_names(
-        [args.component] if args.component else [n for n in order if n not in removed],
-        removed,
-    )
+    if args.component or args.environment:
+        # Asked for by name: refuse instead of leaving it out.
+        check_names([args.component] if args.component else order, removed)
+    else:
+        order = usable(found, order, removed)
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
     pending = report["pending"]
@@ -905,6 +949,8 @@ def uninstall(product, component, delete_data):
         raise ToolError(
             f"No {product} release of {component} is installed; installed: "
             + (", ".join(sorted(packages)) or "none")
+            + f". If its package was removed too early, the administrator installs it "
+            f"again first (sudo {product}-admin <delivery directory>)"
         )
     path = host.release_path(product, packages[component])
     state = host.LIB / product / "state"
@@ -946,6 +992,12 @@ def uninstall(product, component, delete_data):
                 "again"
             )
         log.info(f"[OK] {component} was already uninstalled")
+    elif component not in installed and not resumed:
+        # Before anything is recorded: deploy.sh would refuse it as well.
+        raise ToolError(
+            f"{component} is not installed, so there is nothing to uninstall; nothing "
+            "was changed"
+        )
     else:
         if delete_data:
             record_deletion(state, component)
@@ -962,8 +1014,9 @@ def uninstall(product, component, delete_data):
             f"{component} uses; remove them if they are not meant for it"
         )
     log.info(
-        f"[OK] next: remove {component} from components: and overrides: in your "
-        f"environment file, if you use one. {product} {component} installs it again"
+        f"[OK] {product} {component} installs it again. If you use an environment "
+        f"file: keep a copy, then remove {component} from it, unless it is the only "
+        "component there"
     )
 
 

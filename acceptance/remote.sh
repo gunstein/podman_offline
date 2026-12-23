@@ -1109,6 +1109,12 @@ invocations() {
         printf '%s %s\n' "$unit" "$(user_service show -p InvocationID --value "$unit")"
     done
 }
+# Mode, owner, type and path of everything in help's state directory, then each
+# file's digest: what an uninstall that keeps the data must leave unchanged.
+help_data() {
+    sudo -n find "$install_root/state/help" -printf '%m %U:%G %y %P\n' | sort
+    sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort
+}
 # A command expected to fail; its output is indented so that an "Error:" line
 # from dnf is evidence here, not a harness failure.
 # Target-environment lab steps: the state the runtime account owns (every file's
@@ -4030,37 +4036,48 @@ rpm-retire-check)
     rpm -q "$new" || { echo "FAIL: $new is gone"; exit 1; }
     echo "PASS: $old removed with its tree, $new and the others intact, a plain erase still refused"
     ;;
+rpm-uninstall-before)
+    help_data > "$base/help-data"
+    grep -Fq "/config.yaml" "$base/help-data" || { echo "FAIL: help has no config.yaml"; exit 1; }
+    echo "PASS: help's data recorded before its uninstall"
+    ;;
 rpm-remove-before)
     # Help is uninstalled, its package not removed yet: what --remove must keep.
-    # The uninstall itself restarted what it had to, so record it only now.
+    # The uninstall itself restarted what it had to, so record services only now.
+    gone="$product_name-help-$requested_version-$build"
+    now=$(help_data)
+    diff "$base/help-data" - <<< "$now" || { echo "FAIL: the uninstall changed help's data"; exit 1; }
+    now=$(rpm -qa "$product_name-help-*" --queryformat '%{NAME}\n')
+    [[ $now == "$gone" ]] || { echo "FAIL: expected only $gone, found: $now"; exit 1; }
+    rpm -qa "$product_name-*" --queryformat '%{NAME}\n' | sort > "$base/remove-packages"
     invocations > "$base/remove-invocations"
-    rpm -qa "$product_name-*" | sort > "$base/remove-packages"
-    sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort > "$base/remove-state"
-    grep -Fq "/config.yaml" "$base/remove-state" || { echo "FAIL: help's data was not kept"; exit 1; }
-    echo "PASS: packages, services and help's kept data recorded"
+    grep -q "^$product_name-platform.service [^ ]" "$base/remove-invocations" \
+        || { echo "FAIL: platform has no invocation ID"; exit 1; }
+    echo "PASS: help's data kept; packages and services recorded"
     ;;
 rpm-remove-check)
     # --remove took help's package and tree, and nothing else.
     gone="$product_name-help-$requested_version-$build"
-    for path in "$release_root/$gone" "$erase_authorization"; do
-        if sudo -n test -e "$path" || sudo -n test -L "$path"; then
-            echo "FAIL: $path is left"; exit 1
-        fi
-    done
-    expected=$(grep -v "^$gone\(\.noarch\)\?$\|^$gone-" "$base/remove-packages" || true)
-    now=$(rpm -qa "$product_name-*" | sort)
+    # find fails when it cannot look, so a failed look is not taken as absence.
+    left=$(sudo -n find "$release_root" -mindepth 1 -maxdepth 1 -name "$gone") \
+        || { echo "FAIL: $release_root could not be read"; exit 1; }
+    [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
+    left=$(sudo -n find "$(dirname "$erase_authorization")" -maxdepth 1 -name "$(basename "$erase_authorization")") \
+        || { echo "FAIL: the erase authorization could not be checked"; exit 1; }
+    [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
+    expected=$(grep -Fxv "$gone" "$base/remove-packages")
+    now=$(rpm -qa "$product_name-*" --queryformat '%{NAME}\n' | sort)
     diff - <(echo "$now") <<< "$expected" \
         || { echo "FAIL: other packages than expected are installed"; exit 1; }
     platform=$(rpm -qa "$product_name-platform-*" --queryformat '%{NAME}\n')
-    [[ -n $platform ]] || { echo "FAIL: platform was removed too"; exit 1; }
     rpm -V "$platform" "$product_name-tools" \
         || { echo "FAIL: a remaining package is damaged"; exit 1; }
     now=$(invocations)
     diff "$base/remove-invocations" - <<< "$now" || { echo "FAIL: a service changed"; exit 1; }
     user_service is-active --quiet "$product_name-platform.service" \
         || { echo "FAIL: platform does not run"; exit 1; }
-    now=$(sudo -n find "$install_root/state/help" -type f -exec sha256sum {} + | sort)
-    diff "$base/remove-state" - <<< "$now" || { echo "FAIL: help's kept data changed"; exit 1; }
+    now=$(help_data)
+    diff "$base/help-data" - <<< "$now" || { echo "FAIL: help's kept data changed"; exit 1; }
     echo "PASS: $gone removed with its tree; other packages, platform and help's data intact"
     ;;
 rpm-release-protection)

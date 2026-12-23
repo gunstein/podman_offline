@@ -37,12 +37,18 @@ def check(product, component):
 
     unfinished   an operation of the runtime user is not finished
     installed    it is installed, or its first install stopped
+    leftover     it is not installed, but a file, unit or pod remains
+    uninstalled  its uninstall is recorded and nothing remains; data may
     never        nothing of it is here and no uninstall is recorded
-    leftover     recorded as uninstalled, but a file, unit or pod remains
-    uninstalled  recorded as uninstalled and nothing remains; data may
+
+    systemd and Podman are asked first, so an install that begins meanwhile is
+    seen in the files, which it writes before it starts anything.
     """
     root = host.LIB / product
     state = root / "state"
+    unit = f"{product}-{component}"
+    loaded, active = runtime.unit_properties(product, unit + ".service")
+    pods = runtime.component_pods(product, component)
     recorded = component in runtime.uninstalled(state)
     if recorded:
         runtime.uninstalled_delivery(state, component)  # refuses an invalid record
@@ -54,9 +60,8 @@ def check(product, component):
         root, f"state/metadata/{component}.json"
     ):
         return "installed"
-    unit = f"{product}-{component}"
-    left = [
-        relative
+    left = any(
+        present(root, relative)
         for relative in (
             f"state/environment/{component}.json",
             f"state/routes/{component}.conf",
@@ -65,10 +70,7 @@ def check(product, component):
             f"config/containers/systemd/{unit}.yaml",
             f"config/containers/systemd/{unit}.kube",
         )
-        if present(root, relative)
-    ]
-    loaded, active = runtime.unit_properties(product, unit + ".service")
-    pods = runtime.component_pods(product, component)
+    )
     if left or loaded != "not-found" or active not in runtime.DOWN or pods:
         return "leftover"
     return "uninstalled" if recorded else "never"

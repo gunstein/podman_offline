@@ -219,7 +219,7 @@ carry (backlog 85). After the upgrade and retirement, the
 of the manual: the environment file sent with `scp`, `myproduct --environment
 prod1` (every listed release checks the file), the uninstall of help with
 `myproduct --uninstall help`, the documented stop for the uninstalled but listed help, the
-removal of its package (`09-before-remove`, `09-manual-remove`, `09-removed`), its delivery again and its
+removal of its package (`09-before-uninstall`, `09-before-remove`, `09-manual-remove`, `09-removed`), its delivery again and its
 reinstall with `myproduct --environment prod1 help`.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.

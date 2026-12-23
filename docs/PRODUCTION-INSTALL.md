@@ -346,14 +346,15 @@ those first. Removing the component that receives the browser traffic
   certificates. Then add `--delete-data` at the end of the command below. This
   cannot be undone. A database on another server is not deleted.
 
-These commands need tools `0.3.19` or newer. **Administrator:** check with
+These commands need tools `0.3.20` or newer. **Administrator:** check with
 `rpm -q myproduct-tools`. If they are older, ask the supplier for the newer
 `myproduct-tools-....rpm` alone in a directory of its own, and run step 3 with
 that directory instead of `/mnt`; the running components are not changed. A
 later delivery must not contain older tools than those.
 
 The administrator and the runtime user must not run commands for this product
-at the same time.
+at the same time. Use only the commands in this manual: a release's own
+`deploy.sh` does not know about an unfinished uninstall.
 
 **Server, runtime user**, replacing `<component>`:
 
@@ -368,14 +369,18 @@ Later runs of `myproduct` leave the component out (`[OK] <component> was
 uninstalled`). After an interruption, run the same command again, with
 `--delete-data` if you gave it.
 
-With an environment file, delete the component's line under `components:` in
-`/var/lib/myproduct/state/prod1.yaml` afterwards (and its part under
-`overrides:`). If it was the last line, leave the file as it is and do not use
-`--environment` until you install a component again.
+**With an environment file**, afterwards:
 
-To install it again, run `myproduct <component>`; with an environment file,
-first add its line under `components:` again, then run `myproduct
---environment prod1 <component>`. If you kept the data and now want it
+- Other components are left: copy `/var/lib/myproduct/state/prod1.yaml` to a
+  safe place first. Then delete the component's line under `components:` and
+  its part under `overrides:`; if nothing is left under `overrides:`, delete
+  that line too.
+- It was the only component in the file: change nothing, and do not use
+  `--environment` until you install it again.
+
+To install it again, run `myproduct <component>`. With an environment file,
+first put back what you deleted from it, both the line and the overrides, then
+run `myproduct --environment prod1 <component>`. If you kept the data and now want it
 deleted, install the component again first, then remove it with
 `--delete-data`.
 
@@ -403,9 +408,7 @@ command again. If another component's package needs this one, the command names
 it and removes nothing: uninstall and remove that component first.
 
 To install the component again, run step 3 with the delivery, then the runtime
-user runs `myproduct <component>` (with an environment file: `myproduct
---environment prod1 <component>`, with its line under `components:` again).
-It must be the same version and build as the one uninstalled, or a newer one.
+user installs it as described above ("To install it again"). It must be the same version and build as the one uninstalled, or a newer one.
 
 ## If a command stops
 
@@ -452,14 +455,18 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
 | `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again, then remove it with `--delete-data`. |
-| `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. Then the administrator repeats the command. |
+| `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. If an operation is unfinished, repeat exactly the command that was interrupted, with the same `--environment` or `--delete-data`. Then the administrator repeats the command. |
+| `The state of ... could not be checked as produser` (step 9) | administrator | No package is removed without that check. Run the `systemctl status` command it names, then the same command again. If it stays, ask for help (see below). |
+| `... is not installed, so there is nothing to uninstall` (step 9) | runtime user | Nothing was changed. If only its packages must go, install it first (`myproduct <component>`), then uninstall it. |
+| `No myproduct release of ... is installed` (step 9) | runtime user, administrator | Check the name. If its package was removed before the uninstall was finished, the administrator installs the package again (step 3), then repeat the command. |
 | `... is required by ..., whose packages are still installed` (step 9) | runtime user, then administrator | Nothing was removed. Uninstall and remove the named components first. |
 | `... is older than ..., which was uninstalled here` (step 7) | supplier | Nothing was changed. Deliver the named version and build, or a newer one. |
 | `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
 | `Deleting the data of ... is unfinished` | runtime user | Run the command it names; nothing else can be done before it is finished. |
 | `The uninstall of ... was started with ...` or `... without --delete-data` (step 9) | runtime user | Nothing was changed. Repeat the uninstall as it was started. |
-| `The data of ... and ... cannot be told apart` | supplier | Nothing was changed. The new component needs another name. |
-| `No ... release package of ... is installed, but ...` (step 9) | administrator | The runtime user changed the component at the same time. If it is in use, install its package again with step 3. |
+| `The data of ... and ... cannot be told apart` | supplier | That component was not changed. It needs another name; its package can stay. |
+| `WARNING: ... is left out: ...` (step 7) | supplier | The other components are installed. The named one cannot be used on this server; send the message to the supplier. |
+| `No ... release package of ... is installed, but ...` (step 9) | administrator | The packages are gone, but the runtime user has begun something. If it concerns this component, install its package again with step 3; then the runtime user repeats the last command. |
 | `... these volumes remain: ...` (step 9) | runtime user | The component is removed, but not all its data. Run the same command again; if it stays, ask for help (see below). |
 | `WARNING: ... holds delivered files that the next install of ... uses` (step 9) | runtime user | Leave them if they belong to the next installation; otherwise remove them, for example `rm -r /var/lib/myproduct/incoming/<component>`. |
 | `WARNING: older releases kept ...` | administrator | Normal before the runtime user's first `myproduct`; a later step 3 removes them. If it repeats afterwards, ask for help with the reason it names; the releases are kept. |

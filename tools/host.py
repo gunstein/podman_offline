@@ -75,16 +75,27 @@ def run(command, check=True, capture=True, stdin=None, env=None):
     return result
 
 
-def local_podman():
-    """Drop what the login exports to point Podman at another service or storage.
+# What a login can export to point Podman at another service or storage. Other
+# variables stay: an environment file may use any exported name.
+PODMAN_VARIABLES = (
+    "CONTAINER_CONNECTION",
+    "CONTAINER_HOST",
+    "CONTAINERS_CONF",
+    "CONTAINERS_CONF_OVERRIDE",
+    "CONTAINERS_STORAGE_CONF",
+    "PODMAN_CONNECTIONS_CONF",
+    "STORAGE_DRIVER",
+    "STORAGE_OPTS",
+)
 
-    For example CONTAINER_HOST or CONTAINERS_STORAGE_CONF: this command and
-    every deploy.sh it starts must ask, and delete from, the product's own
-    storage only.
+
+def local_podman():
+    """Drop PODMAN_VARIABLES for this command and every deploy.sh it starts.
+
+    Both must ask, and delete from, the product's own storage only.
     """
-    for name in list(os.environ):
-        if name.startswith(("CONTAINER_", "CONTAINERS_", "PODMAN_", "STORAGE_")):
-            del os.environ[name]
+    for name in PODMAN_VARIABLES:
+        os.environ.pop(name, None)
 
 
 def product_name():

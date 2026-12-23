@@ -907,17 +907,32 @@ def retire(product, account):
 # Requested removal -------------------------------------------------------
 
 
-# removal_check.py's answers and what the operator does about each.
+# removal_check.py's answers: what each means, and what must happen before the
+# packages can be removed.
 ANSWERS = {
-    "uninstalled": "",
-    "never": "the runtime user never installed it. The runtime user first runs "
-    "{product} {component}, then {product} --uninstall {component}",
-    "installed": "it is still installed. The runtime user first runs {product} "
-    "--uninstall {component}",
-    "unfinished": "an operation of the runtime user is unfinished. The runtime user "
-    "runs {product} and finishes what it names",
-    "leftover": "it is recorded as uninstalled, but a part of it still exists. Ask "
-    "for help",
+    "uninstalled": ("its uninstall is complete", ""),
+    "never": (
+        "there is no record that it was installed or uninstalled",
+        (
+            "The runtime user first runs {product} {component}, then {product} "
+            "--uninstall {component}"
+        ),
+    ),
+    "installed": (
+        "it is installed",
+        "The runtime user first runs {product} --uninstall {component}",
+    ),
+    "unfinished": (
+        "an operation of the runtime user is unfinished",
+        (
+            "The runtime user first repeats the command that was interrupted, with "
+            "the same --environment or --delete-data"
+        ),
+    ),
+    "leftover": (
+        "it is not installed, but a part of it still exists",
+        "Ask for help",
+    ),
 }
 
 
@@ -927,8 +942,9 @@ def runtime_state(account, component):
     It runs in the account's own systemd user manager, as the product's
     services do: that gives Podman the product's storage, and the user
     namespace it needs even when none of the account's containers run.
-    as_account's --no-new-privs could deny it that. The manager's own time
-    limit ends first, so no check is left running. The answer is the account's
+    as_account's --no-new-privs could deny it that. The manager stops the
+    check itself at its own, earlier limit, also when this command is gone;
+    until then a check that only reads can still run. The answer is the account's
     word: it can stop the removal, never choose what is removed, and nothing
     else the account wrote is shown.
     """
@@ -945,6 +961,7 @@ def runtime_state(account, component):
         "--wait",
         "--collect",
         f"--property=RuntimeMaxSec={CHECK_WAIT}",
+        "--property=TimeoutStopSec=10",
         "/usr/bin/python3",
         "-E",
         "-s",
@@ -959,61 +976,75 @@ def runtime_state(account, component):
     return None
 
 
+def not_checked(product, account, component):
+    return ToolError(
+        f"The state of {component} could not be checked as {account.pw_name}; no "
+        "package is removed without that. Check that the account's user manager runs "
+        f"(systemctl status user@{account.pw_uid}), then run sudo {product}-admin "
+        f"--remove {component} again; if it stays, ask for help"
+    )
+
+
 def check_uninstalled(product, account, component):
     """Refuse to erase a package unless the account's checks all passed."""
     answer = runtime_state(account, component)
-    if answer != "uninstalled":
-        raise ToolError(
-            f"The remaining {component} packages are kept: "
-            + state_problem(product, account, component, answer)
-        )
-
-
-def state_problem(product, account, component, answer):
     if answer is None:
-        return (
-            f"the state of {component} could not be checked as {account.pw_name}. Check "
-            f"that its user manager runs (systemctl status user@{account.pw_uid}), then "
-            f"run sudo {product}-admin --remove {component} again; if it stays, ask for "
-            "help"
+        raise not_checked(product, account, component)
+    if answer != "uninstalled":
+        meaning, action = ANSWERS[answer]
+        raise ToolError(
+            f"The remaining {component} packages are kept: {meaning}. "
+            + action.format(product=product, component=component)
         )
-    return ANSWERS[answer].format(product=product, component=component)
 
 
-def check_removed(product, account, component):
-    """After the last erase: the runtime user has not installed it meanwhile.
+def check_removed(product, account, component, erased):
+    """No package is left: the runtime user has not installed it meanwhile.
 
     There is no lock against the runtime account's own commands. A component
-    that runs without its release package cannot be maintained.
+    without its release package cannot even be uninstalled, so the package
+    must come back first. erased: this command removed the last package, so
+    the uninstall record it was allowed by must still be there.
     """
     answer = runtime_state(account, component)
-    if answer not in ("uninstalled", "never"):
+    if answer is None:
+        raise not_checked(product, account, component)
+    if answer != "uninstalled" and (erased or answer != "never"):
         raise ToolError(
             f"No {product} release package of {component} is installed, but "
-            + state_problem(product, account, component, answer)
-            + f". If {component} is in use, install its package again: sudo "
-            f"{product}-admin <delivery directory>"
+            f"{ANSWERS[answer][0]}. If the runtime user works on {component}, install "
+            f"its package again first: sudo {product}-admin <delivery directory>. The "
+            "runtime user then repeats the last command"
         )
 
 
 def required(product, package):
     """The components a release requires, from its bundle.yaml, read as root.
 
-    Only a root-owned tree and file that no one else can write are trusted;
-    a link could lead to a file of the runtime account.
+    Only root-owned directories and a file that no one else can write are
+    trusted; a link could lead to a file of the runtime account.
     """
     tree = host.release_path(product, package)
     path = tree / "bundle.yaml"
     try:
-        for item, kind in ((tree, stat.S_ISDIR), (path, stat.S_ISREG)):
+        for item in (tree.parent.parent, tree.parent, tree, path):
             info = os.lstat(str(item))
+            kind = stat.S_ISREG if item == path else stat.S_ISDIR
             if (
                 not kind(info.st_mode)
                 or info.st_uid != host.ROOT_UID
                 or info.st_mode & 0o022
             ):
                 raise ValueError("unsafe")
-        requires = yaml.safe_load(path.read_text(encoding="utf-8"))["requires"]
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if (data["product"], data["name"], data["version"], data["build"]) != (
+            product,
+            package.component,
+            package.version,
+            package.build,
+        ):
+            raise ValueError("another release")
+        requires = data["requires"]
         if not isinstance(requires, dict):
             raise TypeError("requires")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
@@ -1065,7 +1096,7 @@ def remove_component(product, component):
             "<delivery directory> first. Nothing was removed"
         )
     if not targets:
-        check_removed(product, account, component)
+        check_removed(product, account, component, erased=False)
         others = sorted(newest_releases(packages))
         log.info(
             f"[OK] no {product} release package of {component} is installed; nothing "
@@ -1087,7 +1118,7 @@ def remove_component(product, component):
         check_uninstalled(product, account, component)
         remove(product, package, again)
         log.info(f"[OK] removed {package.name}")
-    check_removed(product, account, component)
+    check_removed(product, account, component, erased=True)
     log.info(
         f"[OK] {component} has no release package left; the tools, the prepared host "
         f"and data kept by {account.pw_name} are unchanged. To install it again: sudo "

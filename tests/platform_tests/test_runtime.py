@@ -649,6 +649,25 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.run_command(*command), 0, self.stderr.getvalue())
         self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
 
+    def test_a_component_that_was_never_installed_leaves_no_deletion_behind(self):
+        self.first_run()
+        del self.releases.installed["worker"]
+        for option in ([], ["--delete-data"]):
+            self.assertEqual(self.run_command("--uninstall", "worker", *option), 1)
+            self.assertIn("worker is not installed", self.stderr.getvalue())
+            self.assertEqual(self.releases.commands(), ["status --json"])
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+
+    def test_the_deletion_record_is_never_written_through_a_link(self):
+        self.first_run()
+        config = self.lib / "cedar/state/api/config.yaml"
+        before = config.read_text()
+        for name in (runtime.DELETION, "." + runtime.DELETION):
+            (self.lib / "cedar/state" / name).symlink_to(config)
+        runtime.record_deletion(self.lib / "cedar/state", "worker")
+        self.assertEqual(config.read_text(), before)
+        self.assertFalse((self.lib / "cedar/state" / runtime.DELETION).is_symlink())
+
     def test_a_refused_deletion_does_not_make_a_later_uninstall_delete(self):
         self.first_run()
         self.releases.volumes = ["worker-data"]
@@ -687,7 +706,7 @@ class RuntimeTests(unittest.TestCase):
             commands = (
                 [("--uninstall", "worker", "--delete-data")]
                 if other == "worker-extra"
-                else [(), ("work-er",)]
+                else [("work-er",)]
             )
             for command in commands:
                 with self.subTest(other=other, command=command):
@@ -697,16 +716,32 @@ class RuntimeTests(unittest.TestCase):
             self.assertFalse(
                 {"install", "uninstall --delete-data"} & set(self.releases.commands())
             )
-            record.unlink()
+            if other == "worker-extra":
+                record.unlink()
+        # An ordinary run leaves out only that component and what needs it.
+        needs = {"requires": {"work-er": {}}, "accepts": {}}
+        self.releases.add("later", "1.0.0", needs)
+        self.releases.add("web", "1.1.0")
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        self.assertEqual(self.releases.installed["web"], ("1.1.0", 1))
+        for name in ("work-er", "later"):
+            self.assertIn(f"WARNING: {name} is left out", self.stderr.getvalue())
+            self.assertNotIn(name, self.releases.installed)
 
     def test_the_logins_podman_settings_never_choose_the_storage(self):
         self.first_run()
         self.releases.volumes = ["worker-data"]
         with mock.patch.dict(
             os.environ,
-            {"CONTAINER_HOST": "ssh://other", "CONTAINERS_STORAGE_CONF": "/other"},
+            {
+                "CONTAINER_HOST": "ssh://other",
+                "CONTAINERS_STORAGE_CONF": "/other",
+                # An environment file may use any other exported name.
+                "STORAGE_ACCOUNT": "shop",
+            },
         ):
             code = self.run_command("--uninstall", "worker", "--delete-data")
+            self.assertEqual(os.environ["STORAGE_ACCOUNT"], "shop")
         self.assertEqual(code, 0, self.stderr.getvalue())
         self.assertEqual(self.releases.volumes, [])
 

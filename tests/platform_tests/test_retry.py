@@ -2,6 +2,10 @@
 
 import base64
 import json
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
 
 import yaml
 from deployment import catalog, common
@@ -9,6 +13,10 @@ from deployment import catalog, common
 from helpers.retry_fixture import service
 from helpers.retry_lifecycle import RetryFixture
 from helpers.version_fixture import write_version
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import host  # pyright: ignore[reportMissingImports] - tools/ is added above
+import runtime  # pyright: ignore[reportMissingImports] - tools/ is added above
 
 
 class RetryTests(RetryFixture):
@@ -455,3 +463,116 @@ class RetryTests(RetryFixture):
         )
         self.attempt("uninstall", delete_data=True)
         self.assertFalse((common.STATE / "pending-operation.json").exists())
+
+
+class RuntimeUninstallTests(RetryFixture):
+    """<product> --uninstall over the real deploy.sh code; only the host is simulated."""
+
+    def setUp(self):
+        super().setUp()
+        lib = self.root / "lib"
+        (lib / "myproduct").mkdir(parents=True)
+        (lib / "myproduct/state").symlink_to(common.STATE)
+        self.options = {}
+        package = host.Package("myproduct-app1-1.2.3-1", "1.2.3", 1, "app1", None)
+        for target, values in (
+            (host, {"LIB": lib, "installed": lambda product: [package]}),
+            (
+                runtime,
+                {
+                    "check_account": lambda product: None,
+                    "status_report": self.report,
+                    "deployed": self.deployed,
+                    "service_run": self.service_run,
+                },
+            ),
+        ):
+            patch = mock.patch.multiple(target, **values)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.volumes = self.root / "host-volumes.json"
+        self.volumes.write_text('["app1-data", "app1-old", "app2-data"]')
+        self.busy = False
+
+    def report(self, path):
+        pending = common.STATE / "pending-operation.json"
+        installed = catalog.load_installed_metadata(common.STATE)
+        return {
+            "components": [{"name": name} for name in installed],
+            "pending": json.loads(pending.read_text()) if pending.exists() else None,
+        }
+
+    def deployed(self, path, *command):
+        options = dict(self.options, delete_data="--delete-data" in command)
+        self.attempt("uninstall", expected=options.pop("expected", 0), **options)
+        if self.options:
+            raise host.ToolError("deploy.sh uninstall stopped")
+
+    def service_run(self, product, *command):
+        names = json.loads(self.volumes.read_text())
+        text = ""
+        if command[:3] == ("podman", "volume", "rm"):
+            if self.busy:
+                raise host.ToolError("volume is being used")
+            names.remove(command[3])
+            self.volumes.write_text(json.dumps(names))
+        elif command[:3] == ("podman", "volume", "ls"):
+            text = "\n".join(names)
+        elif command[0] == "systemctl":
+            text = "LoadState=not-found\nActiveState=inactive\n"
+        return subprocess.CompletedProcess(command, 0, text, "")
+
+    def uninstall(self, delete_data=True):
+        runtime.uninstall("myproduct", "app1", delete_data)
+
+    def left(self):
+        return json.loads(self.volumes.read_text())
+
+    def test_each_interruption_is_finished_by_the_same_command(self):
+        for name, options in (
+            ("stop", {"interrupt": service("app1", "stop"), "expected": 99}),
+            ("marker", {"clear_failure": True, "expected": 1}),
+            ("volumes", None),
+        ):
+            with self.subTest(name=name):
+                self.options, self.busy = options or {}, options is None
+                with self.assertRaises(host.ToolError):
+                    self.uninstall()
+                self.assertTrue((common.STATE / runtime.DELETION).exists())
+                self.options, self.busy = {}, False
+                self.uninstall()
+                self.assertEqual(self.left(), ["app2-data"])
+                self.assertFalse((common.STATE / runtime.DELETION).exists())
+                self.assertFalse((common.STATE / "app1").exists())
+            self.install_again()
+
+    def install_again(self):
+        """app1 installed again with its data, for the next interruption."""
+        self.write("home/app1/config.yaml", "{}\n", 0o600)
+        for name, (data, mode) in self.before.items():
+            if name.startswith("app1/"):
+                self.write("home/" + name, data, mode & 0o777)
+        self.attempt()
+        self.volumes.write_text('["app1-data", "app1-old", "app2-data"]')
+
+    def test_data_kept_by_deploy_sh_survives_a_deletion_that_never_began(self):
+        with mock.patch.object(runtime, "deployed", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.uninstall()
+        self.attempt("uninstall")  # The release's own command, which keeps the data.
+        self.uninstall(delete_data=False)
+        self.assertFalse((common.STATE / runtime.DELETION).exists())
+        with self.assertRaisesRegex(host.ToolError, "its data kept"):
+            self.uninstall()
+        self.assertEqual(self.left(), ["app1-data", "app1-old", "app2-data"])
+        self.assertEqual(self.protected(), self.before)
+
+    def test_another_data_choice_is_refused_with_the_real_record(self):
+        self.options = {"interrupt": service("app1", "stop"), "expected": 99}
+        with self.assertRaises(host.ToolError):
+            self.uninstall(delete_data=False)
+        self.options = {}
+        with self.assertRaisesRegex(host.ToolError, "started without --delete-data"):
+            self.uninstall()
+        self.uninstall(delete_data=False)
+        self.assertEqual(self.protected(), self.before)

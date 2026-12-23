@@ -663,7 +663,8 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-credentials-check", "rpm-runtime-check", "rpm-no-restart",
                      "rpm-reinstall-check", "rpm-before-upgrade", "rpm-interrupted-check",
                      "rpm-upgrade-check",
-                     "rpm-retire-check", "rpm-remove-before", "rpm-remove-check",
+                     "rpm-retire-check", "rpm-uninstall-before", "rpm-remove-before",
+                     "rpm-remove-check",
                      "rpm-tools-damage", "rpm-tools-intact", "rpm-release-protection", "admin-baseline",
                      "rpm-strict-umask", "rpm-umask-check", "rpm-etc-root-only",
                      "admin-erase-guard", "admin-medium", "rpms", "release-rpm",
@@ -940,18 +941,35 @@ class HostCheckTests(unittest.TestCase):
     def test_remove_check(self):
         gone = "myproduct-help-0.4.14-1"
         before = [gone, "myproduct-platform-0.4.14-1", "myproduct-tools"]
-        record = REMOTE[REMOTE.index("\nrpm-remove-before)\n") + 20 :]
-        record = record[: record.index("\n    ;;\n")]
-        # Recorded with help installed, then --remove took it.
-        setup = (
-            'user_service() { [[ ! -e "$root/stopped" ]]; }\n'
+
+        def block(action):
+            text = REMOTE[REMOTE.index("\n" + action + ")\n") + len(action) + 3 :]
+            return text[: text.index("\n    ;;\n")] + "\n"
+
+        function = REMOTE[REMOTE.index("\nhelp_data() {") :]
+        data = (
+            function[: function.index("\n}\n") + 3]
+            + 'user_service() { [[ ! -e "$root/stopped" ]]; }\n'
             'mkdir -p "$install_root/state/help" "$release_root"\n'
             'echo "KEPT: 1" > "$install_root/state/help/config.yaml"\n'
-            + record
-            + f'\ngrep -Fxv {gone} "$root/db" > "$root/left"; mv "$root/left" "$root/db"\n'
+            'chmod 600 "$install_root/state/help/config.yaml"\n'
+            + block("rpm-uninstall-before")
+        )
+        # Recorded with help installed, then --remove took it.
+        setup = data + block("rpm-remove-before") + (
+            f'grep -Fxv {gone} "$root/db" > "$root/left"; mv "$root/left" "$root/db"\n'
         )
         result = self.run_action("rpm-remove-check", before, setup)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        config = '"$install_root/state/help/config.yaml"'
+        self.expect("rpm-remove-before", [
+            (data + fault, cause) for fault, cause in (
+                (f'echo "KEPT: 2" > {config}', "the uninstall changed help's data"),
+                (f'grep -Fxv {gone} "$root/db" > "$root/l"; mv "$root/l" "$root/db"', "expected only"),
+                ('echo myproduct-help-0.4.13-1 >> "$root/db"', "expected only"),
+                ('echo "myproduct-platform.service " > "$root/invocations-now"', "no invocation ID"),
+            )
+        ], before)  # fmt: skip
         self.expect("rpm-remove-check", [
             (setup + fault, cause) for fault, cause in (
                 (f'echo {gone} >> "$root/db"', "other packages than expected"),
@@ -959,13 +977,15 @@ class HostCheckTests(unittest.TestCase):
                 ('echo myproduct-tools > "$root/db"', "other packages than expected"),
                 (f'mkdir "$release_root/{gone}"', "is left"),
                 (f'ln -s nowhere "$release_root/{gone}"', "is left"),
+                ('rmdir "$release_root"', "could not be read"),
                 ('touch "$erase_authorization"', "erase-authorization is left"),
                 ('ln -s nowhere "$erase_authorization"', "erase-authorization is left"),
                 ('echo myproduct-tools > "$root/damaged"', "a remaining package is damaged"),
                 ('echo "myproduct-platform.service p2" > "$root/invocations-now"', "a service changed"),
                 ('touch "$root/stopped"', "platform does not run"),
-                ('echo "KEPT: 2" > "$install_root/state/help/config.yaml"', "kept data changed"),
-                ('rm "$install_root/state/help/config.yaml"', "kept data changed"),
+                (f'echo "KEPT: 2" > {config}', "kept data changed"),
+                (f'chmod 777 {config}', "kept data changed"),
+                (f'rm {config}', "kept data changed"),
             )
         ], before)  # fmt: skip
 
