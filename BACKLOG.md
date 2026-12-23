@@ -142,31 +142,33 @@ Oracle's OL9 appstream has `fapolicyd-2.0.1-1.el9` (built 2026-09-03; read
   the fix item 96 asks about;
 - its sample rules still have the root rule and the `ld_so` rule.
 
+### Decided
+
+Product owner, 2026-12-23: which fapolicyd an offline server has is outside our
+control, so the product cannot depend on 2.0.1. The lab may test with it.
+Consequence: an older fapolicyd is not a preflight stop.
+
 ### Proposed remedy
 
-Not implemented or tested. Two parts, each insufficient alone:
+Not implemented, tested or decided. `prepare-host.sh` makes systemd settings for
+the runtime account's two units, the same on every server:
 
-1. The host has fapolicyd 2.0.1 or newer (the security or system administrator,
-   from the OS media, as the other OS packages).
-2. `prepare-host.sh` adds a drop-in for the runtime account's
-   `user-runtime-dir@<uid>.service` with `After=fapolicyd.service`. It must be on
-   that unit, the first one that was denied; `user@<uid>.service` follows it.
+1. `After=fapolicyd.service` on `user-runtime-dir@<uid>.service`, which
+   `user@<uid>.service` follows. With 2.0.1 it prevents the denial; with 1.4.5
+   it is harmless but not enough.
+2. A new start after a denial, for 1.4.5: `OnFailure=user@<uid>.service` on
+   `user-runtime-dir@<uid>.service`, and `Restart=on-failure` on
+   `user@<uid>.service`, whose own program can be denied too, also with the
+   default rules. fapolicyd watches by then. The denial stays in the audit log.
 
-Then no program of the account starts before fapolicyd watches, on any profile.
-No rule changes, no retry and no waiting program. With 1.4.5 the ordering is
-harmless but not enough.
-
-Rejected: `OnFailure=user@<uid>.service` on the same unit. It would start the
-manager again after this denial, but also after a failed stop, and a lasting
-failure repeats until systemd's start limit. It repairs what the ordering
-prevents. Reconsider it only if 2.0.1 cannot be required.
+The known risks of part 2 must be tested: a lasting failure must end at
+systemd's start limit, and a deliberate stop or a shutdown must not start the
+manager again, also when the stop itself fails.
 
 ### To decide
 
-- Whether the product requires fapolicyd 2.0.1 or newer. If so, the preflight
-  stops on an older one and the manual's requirements name it.
-- Whether customers run the default rules or strict ones like P2. It decides how
-  exposed an existing server is.
+- Whether part 2 is built, or the manual only documents the recovery.
+- How the lab judges a run where a denial was repaired. Today it is NOT CLEAN.
 
 ### Verification
 
