@@ -71,6 +71,81 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 110. Independent product quality and robustness review
+
+Status: **planned**, requested by the product owner on 2026-12-23. Existing
+priorities are unchanged. Reuse the upgrade and recovery scenarios from
+[item 108](#108-test-upgrades-and-recovery-on-existing-installations).
+
+Find failures that can lose data, expose credentials, leave a server down or
+give an operator a false success. Follow one delivery from build through
+offline installation, reboot, upgrade, removal and reinstall. Use the
+[review guide](docs/REVIEW_GUIDE.md) to check each guarantee against both the
+implementation and the test that claims to prove it.
+
+Keep 110.1–110.6 read-only in the repository. Run fault injection and mutations
+in disposable copies or lab VMs. Keep fapolicyd, SELinux and the audit checks
+in force. Report findings before making fixes.
+
+### 110.1 Establish the static analysis baseline
+
+Run the [contributor checks](tests/README.md#contributor-checks) and the
+[acceptance checks](acceptance/README.md#local-checks-of-the-test-harness).
+Record the revision, tool versions, commands and coverage gaps. Check Python
+entry points such as `bundle.py` and shell scripts outside the usual scope.
+Try additional Ruff security rules and assess whether tools such as Semgrep
+find distinct defects. Separate existing findings from regressions and false
+positives. Do not add runtime dependencies to the offline server.
+
+### 110.2 Review privileged operations and secrets
+
+Trace what root reads, trusts, writes and removes, including paths supplied by
+the runtime account. Check ownership, permissions, links, temporary files and
+atomic replacement. Use synthetic secrets to test error output, journals and
+acceptance evidence. Include an unexpected `Environment=` line in an existing
+systemd drop-in and check that refusal does not print its value.
+
+### 110.3 Check interruption, retry and data integrity
+
+At each persistent change, identify what a fresh process can rely on. Interrupt
+installation, upgrade, uninstall and removal around those changes. Exercise
+disk-full errors, missing state, reboot and retries with changed arguments,
+including a missing `--environment` on resume. Verify that retained data,
+credentials and unrelated components survive. Include an upgrade from a real
+earlier tools revision so the test exercises the previous implementation.
+
+### 110.4 Challenge the tests
+
+Introduce one defect at a time in a disposable copy. For example, omit an
+ownership check, ignore a failed command, remove a required systemd setting
+or return the wrong release over HTTPS. Identify which product or harness
+test fails and why. Check expected values against scenario inputs or
+independent state. Record defects that pass undetected, tests that fail for
+another reason and claims that need real Podman or systemd verification.
+
+### 110.5 Find opportunities to simplify
+
+Trace an ordinary operator task and a likely developer change. Identify
+duplicate decisions, redundant state, dead code and unnecessary steps in the
+product, harness and manual. For each proposed simplification, name the
+behavior to preserve and the test that protects it.
+
+### 110.6 Report and prioritize findings
+
+For each finding give severity, file and line or function, trigger, expected
+and actual behavior, impact, smallest proposed fix and regression test.
+Distinguish reproduced failures from source-based risks and accepted limits.
+Report product tests, harness tests, lab runs and outstanding verification
+separately. Cross-reference existing backlog items to avoid duplicate work.
+
+### 110.7 Fix confirmed defects in small changes
+
+Address prioritized findings separately. Demonstrate each regression test
+failing for the intended reason before the fix and passing afterwards. Repeat
+the affected lifecycle checks and update the relevant contracts, manual and
+evidence. Keep new automated checks only where they catch a concrete defect
+that existing checks miss.
+
 ## 109. Build production RPMs in an unprivileged container
 
 **Planned, high priority.** The supplier must be able to build a customer
