@@ -65,9 +65,10 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 108. fapolicyd can deny a user manager at boot
 
-Status: **open, high priority; to be solved before production. The denial and a
-runtime account without its user manager are confirmed on the lab; the exact
-cause is inferred. Remedy implemented (tools `0.3.22`), not yet run on the lab.** Found in
+Status: **remedy implemented (tools `0.3.22`) and CLEAN PASS on the lab with a
+provoked failure (`49e739f`, P1 and P2, 2026-12-23); the repair of a real denial
+has not been seen, and fapolicyd 2.0.1 is not tested. The exact cause is
+inferred.** Found in
 `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
 107, and no process of the product was denied. The product owner decided on
 2026-12-23 to keep it a separate item: it does not hold back item 107. An
@@ -167,9 +168,7 @@ What stops working without it: a server with strict rules can stay down after a
 reboot until someone logs in. Two settings are needed because two units can be
 hit; `Restart=` on the first does not start the second again.
 
-Checked with stand-in units in a real systemd 255 (not OL9's 252): one failure of
-each unit is followed by a new start; a stopped manager stays stopped; a lasting
-failure ends after five starts. Accepted: if a stop of `user-runtime-dir@<uid>`
+Accepted: if a stop of `user-runtime-dir@<uid>`
 itself fails, systemd starts the manager again; the account has linger, so it
 is meant to run.
 
@@ -186,7 +185,8 @@ new setting without a manual step. Other directories are still refused.
 - `--rpm-manual` (`11-start-faults` to `11-start-limits`, and a journal step
   after each reboot): both units made to fail once at boot, the installed
   product answers over HTTPS without a login as the account, a stop holds, a
-  lasting failure ends. Not yet run.
+  lasting failure ends. CLEAN PASS on P1 and P2 on `49e739f`
+  ([results](acceptance/RESULTS.md)). None of the six boots had a denial.
 - With fapolicyd 2.0.1 on the lab: P1, P2, item 96's early evictions, and the
   ordering with a delayed fapolicyd. Needs a changed PROD snapshot.
 - Any FANOTIFY denial stays NOT CLEAN, also when the product recovers.
@@ -204,9 +204,10 @@ tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
 the uninstalled one. `--rpm-manual` with tools `0.3.21` (`533a4d6`, 2026-12-23;
 [results](acceptance/RESULTS.md)) was CLEAN PASS on P1; on P2 every step of this
 item passed, but the final audit found a fapolicyd denial of a systemd process
-at boot (item 108), so that run is not a pass. Still without a lab run: an
+at boot (item 108). With item 108's remedy both are CLEAN PASS (`49e739f`,
+tools `0.3.22`). Still without a lab run: an
 uninstall with a release older than this item. The fixed matrix is CLEAN PASS on
-`752917a` (2026-12-23); P2 there failed on item 108 again.
+`752917a` (2026-12-23).
 Until part 3, a component that was reset with `--delete-data` is also refused
 in an older version.
 
@@ -642,10 +643,9 @@ automatic retirement still never erases the newest release.
 
 ## 106. One installation command per role
 
-Status: **implemented and closed by the product owner (2026-12-22); the lab
-run of the final code is pending** (tools `0.3.16`: `--rpm-manual` on P1 and
-P2, then the fixed matrix; a failure there reopens the item). On 2026-12-23 P1
-(`533a4d6`) and the matrix (`752917a`) passed; P2 waits for item 108. History:
+Status: **implemented and closed by the product owner (2026-12-22); lab-verified
+2026-12-23**: `--rpm-manual` on P1 and P2 (`49e739f`) and the fixed matrix
+(`752917a`) are CLEAN PASS. History:
 **alternative D decided (product owner, 2026-12-21; see "Decisions"); independent review of the item incorporated the same day;
 questions 4–10 decided the same day; the lab probe 106.0 ran CLEAN PASS on
 P1 and P2 (`ff657e3`, see "Lab probe (106.0)"); the product owner

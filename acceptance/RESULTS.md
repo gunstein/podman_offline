@@ -40,11 +40,12 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--platform-help-only` | `platform-help-752917a-20261223-1605` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-752917a-20261223-1605` | 56 | CLEAN PASS |
 
-These seven, `--status-retry` and P2 of `--rpm-manual` below ran on `752917a`
+These seven and `--status-retry` below ran on `752917a`
 (branch `claude/dreamy-turing-3hgw3z`, backlog 106 and 107, tools `0.3.21`; not
 merged to `main`), 2026-12-23, clean detached checkout, one after the other,
 each after the harness's reset. Every step count equals the previous batch's
-(`3af785a`, 2026-12-18). Collected: each run's verdict, revision and step count
+(`3af785a`, 2026-12-18). They have not run with tools `0.3.22` (backlog 108,
+which changes the host preparation every scenario uses). Collected: each run's verdict, revision and step count
 and three fapolicyd lines of its `11-prod-audit`; not the OS and Podman versions
 or the step logs.
 
@@ -82,25 +83,36 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-752917a-20261223-1605` | 119 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-533a4d6-20261223-1352` | 123 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-752917a-20261223-1605` | 115 | **NOT CLEAN** (`11-user-manager`) |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-49e739f-20261223-1940` | 130 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-49e739f-20261223-1940` | 131 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-p1-ff657e3-20261221-2027` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
 `--status-retry` is on `752917a`, in the batch above. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
-The P1 run and an earlier P2 run (`rpm-manual-p2-533a4d6-20261223-1352`), for
-backlog 107, parts 1 and 2, are on `533a4d6` (branch
-`claude/dreamy-turing-3hgw3z`, not merged to `main`), 2026-12-23, clean
-checkout, one after the other, each after the harness's reset; Oracle Linux
-Server 9.8, Podman 5.8.2, systemd 252, PyYAML 5.4.1, SELinux Enforcing, umask
-0077 at login and under `sudo`, tools `0.3.20` on the first medium and
-`0.3.21` on the upgrade medium (the same code; only the version differs). P2
-is `strict_fapolicyd: true`. The reports' `11-*` steps and the failed step's
-log were collected, not the other logs: what is said here is what each step
-asserts (it fails otherwise). The steps up to `10-*` run the manual as
-[README.md](README.md) describes.
+Both `--rpm-manual` runs are on `49e739f` (branch
+`claude/dreamy-turing-3hgw3z`, not merged to `main`, tools `0.3.22`),
+2026-12-23, clean checkout, one after the other, each after the harness's reset.
+P2 is `strict_fapolicyd: true`. Collected: the verdict, revision, step count and
+`11-*` steps of each report, and the logs of the start and journal steps; not
+the other logs or the OS and Podman versions. What is said about the other steps
+is what each asserts (it fails otherwise). The steps up to `10-*` run the manual
+as [README.md](README.md) describes.
+
+For backlog 108, on both profiles: at one boot each of the runtime account's two
+systemd units was made to fail once. systemd started both again, 1.4 s (P1) and
+1.7 s (P2) after the first failure the user manager ran, and platform and help
+were up and `/help/` answered over HTTPS without a login as the account
+(`11-faults-journal`, `11-start-recovered`). A stopped manager stayed stopped,
+and a start that always fails ended: six failures per unit, most likely five
+starts and the refused sixth, and none in the next 12 s (`11-start-limits`).
+
+No boot in these runs had a real fapolicyd denial, so the repair of one has not
+been seen; the failure was an `ExecStartPre=` that fails. fapolicyd still
+reported started 0.4 to 1.1 s before it listened at all six boots, so the
+moment in which a denial is possible remains
+([backlog 108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot)).
 
 For backlog 107, on both profiles: `myproduct --uninstall help` kept its data
 and `myproduct-admin --remove help` erased exactly its package, with every
@@ -124,22 +136,6 @@ use and named it, `myproduct` and `--remove help` were refused meanwhile, and
 the same command finished once the volume was free. Help's volumes and state
 directory were gone; the volumes `helpdesk-data` and `platform-data` and
 platform's state, except its generated route archive, were unchanged.
-
-**P2 is not a pass, twice, for a reason outside backlog 107.** fapolicyd denied
-systemd's `systemd-user-runtime-dir` at boot (rule 3, on P2 the `pattern=ld_so`
-rule), which can keep a user manager down; see [backlog
-108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot):
-
-- `533a4d6`: 124 steps, every scenario step passed; `11-prod-audit` failed on
-  one denial, which hit the lab administrator's account.
-- `752917a`: one denial at each of the two reboots. After the second the
-  runtime account's user manager did not run (`degraded`, `inactive`), so
-  `11-user-manager` failed and the later steps were not run: the first
-  `--remove` after a reboot, `--remove platform` and the replacement. They
-  passed on P1 and in the P2 run on `533a4d6`; between the two only
-  documentation changed.
-
-P1 had no FANOTIFY/AVC event.
 
 Not covered: a deleted volume that the installed release itself declares, an
 uninstall with a release older than backlog 107, the refusal of an overlapping
@@ -173,7 +169,7 @@ stay; the probe now records that case.
 
 `11-prod-audit` prints `fapolicyd-cli --check-status` lines on PROD at the
 end of each run. These are the eight `752917a` runs
-listed above, all on P1 with a subject cache of 16381, and no run had a
+of the fixed matrix, all on P1 with a subject cache of 16381, and no run had a
 FANOTIFY or AVC event:
 
 | Run | Subject evictions | Early subject cache evictions | Max queue depth |
