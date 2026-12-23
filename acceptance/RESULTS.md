@@ -110,7 +110,7 @@ starts and the refused sixth, and none in the next 12 s (`11-start-limits`).
 
 No boot in these runs had a real fapolicyd denial, so the repair of one has not
 been seen; the failure was an `ExecStartPre=` that fails. fapolicyd still
-reported started 0.4 to 1.1 s before it listened at all six boots, so the
+reported started 0.7 to 1.1 s before it listened at all six boots, so the
 moment in which a denial is possible remains
 ([backlog 108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot)).
 
