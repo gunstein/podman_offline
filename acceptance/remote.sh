@@ -4191,6 +4191,98 @@ rpm-user-manager)
     systemctl is-active "user@$(id -u "$service_user").service"
     echo "PASS: the user manager runs"
     ;;
+rpm-boot-journal)
+    # What systemd and fapolicyd said about the account's start in this boot,
+    # kept before the next reboot. No container output.
+    uid=$(id -u "$service_user")
+    timeout 180 systemctl is-system-running --wait || true
+    sudo -n journalctl -b -o short-precise --no-pager -t systemd -t fapolicyd \
+        | grep -E "File Access Policy|Starting to listen|user(-runtime-dir)?@[0-9]+\.service|User Runtime Directory|User Manager" \
+        || { echo "FAIL: the journal says nothing about the start"; exit 1; }
+    systemctl show -p After,OnFailure "user-runtime-dir@$uid.service"
+    systemctl show -p Restart,NRestarts,ActiveState "user@$uid.service"
+    ;;
+rpm-start-faults)
+    # Fault injection outside the product: at the next boot the first start of
+    # each of the account's two units fails, as when fapolicyd denies it. The
+    # marks in /run are gone after a reboot. "+" runs it as root in user@ too.
+    uid=$(id -u "$service_user")
+    for unit in user-runtime-dir user; do
+        directory="/etc/systemd/system/$unit@$uid.service.d"
+        sudo -n test -d "$directory" || { echo "FAIL: $directory is missing"; exit 1; }
+        sudo -n tee "$directory/zz-lab.conf" >/dev/null <<LAB_FAULT
+[Service]
+ExecStartPre=+/bin/sh -c 'test -e /run/lab-$unit || { touch /run/lab-$unit; exit 1; }'
+LAB_FAULT
+    done
+    sudo -n systemctl daemon-reload
+    echo "PASS: both units fail once at the next boot"
+    ;;
+rpm-start-recovered)
+    # Asked as root only: a login as the account, also through systemctl --user,
+    # would itself start the manager.
+    uid=$(id -u "$service_user")
+    for _ in {1..60}; do
+        [[ $(systemctl show -p ActiveState --value "user@$uid.service") != active ]] || break
+        sleep 1
+    done
+    systemctl is-active "user@$uid.service" || { echo "FAIL: the user manager is down"; exit 1; }
+    journal=$(sudo -n journalctl -b -o cat --no-pager -t systemd -t systemd-logind)
+    for unit in user-runtime-dir user; do
+        test -e "/run/lab-$unit" || { echo "FAIL: $unit@$uid.service was not made to fail"; exit 1; }
+        grep -Fq "$unit@$uid.service: Failed with result" <<< "$journal" \
+            || { echo "FAIL: $unit@$uid.service did not fail"; exit 1; }
+    done
+    if grep -E "New session .* of user $service_user\." <<< "$journal"; then
+        echo "FAIL: a login could have started the manager"; exit 1
+    fi
+    wait_boot_service
+    body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
+        --resolve "$prod_host:$port:$prod_ip" --silent --show-error --max-time 5 \
+        --retry 12 --retry-delay 5 --retry-all-errors "https://$prod_host:$port/help/")
+    grep -Fq "help-release-$requested_version" <<< "$body" \
+        || { echo "FAIL: /help/ does not answer after the reboot"; exit 1; }
+    for unit in user-runtime-dir user; do
+        sudo -n rm "/etc/systemd/system/$unit@$uid.service.d/zz-lab.conf"
+    done
+    sudo -n systemctl daemon-reload
+    echo "PASS: both units failed once and the product started without a login"
+    ;;
+rpm-start-limits)
+    # A stopped manager stays stopped, and a start that always fails ends.
+    uid=$(id -u "$service_user")
+    manager="user@$uid.service"
+    sudo -n systemctl stop "$manager"
+    sleep 5
+    [[ $(systemctl show -p ActiveState --value "$manager") == inactive ]] \
+        || { echo "FAIL: the stopped manager started again"; exit 1; }
+    for unit in user-runtime-dir user; do
+        directory="/run/systemd/system/$unit@$uid.service.d"
+        sudo -n mkdir -p "$directory"
+        printf '[Service]\nExecStartPre=+/bin/false\n' | sudo -n tee "$directory/zz-lab.conf" >/dev/null
+        sudo -n systemctl daemon-reload
+        started=$(date +%s)
+        if sudo -n systemctl start "$manager"; then echo "FAIL: the manager started"; exit 1; fi
+        failures() {
+            sudo -n journalctl -b -o cat --no-pager -t systemd --since "@$started" \
+                | grep -Fc "$unit@$uid.service: Failed with result" || true
+        }
+        # Longer than the start limit's interval: what ended does not begin again.
+        sleep 5
+        before=$(failures)
+        sleep 12
+        after=$(failures)
+        echo "$unit@$uid.service failed $before times, $after after a wait"
+        [[ $before == "$after" && $before -ge 2 && $before -le 10 ]] \
+            || { echo "FAIL: the failing start was not repeated a few times and then ended"; exit 1; }
+        sudo -n rm "$directory/zz-lab.conf"
+        sudo -n systemctl daemon-reload
+        sudo -n systemctl reset-failed "user-runtime-dir@$uid.service" "$manager" || true
+    done
+    sudo -n systemctl start "$manager"
+    wait_boot_service
+    echo "PASS: a stop holds, a lasting failure ends, and a start brings the product back"
+    ;;
 rpm-only-tools)
     # Both releases were removed: compared with the packages recorded before
     # help's first removal, exactly the two release packages are gone.

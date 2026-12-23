@@ -231,7 +231,11 @@ own command line to show, with both components running, that the check answers,
 that it sees the same storage (`graphRoot`) and pods as the runtime login, and
 that neither its process nor its unit is left after its time limit and after
 an interruption, as Ctrl+C gives it. The `11-*` steps then replace platform
-with other content under the same version and build: the refusal, `--uninstall help --delete-data` with
+with other content under the same version and build: the refusal, a reboot at
+which each of the account's two systemd units is made to fail once
+(`11-start-faults`; the product must answer without a login as the account),
+a stop of the user manager and starts that always fail (`11-start-limits`),
+`--uninstall help --delete-data` with
 real volumes (one in use, so that the command stops and is repeated; platform's
 data and volumes that are not help's stay unchanged), an uninstall
 interrupted while its service stops, a reboot that starts that service again,
@@ -239,7 +243,10 @@ the refused `--remove`, the resumed uninstall, a second reboot with nothing
 left to run, `--remove help` as the first use of Podman after it, the probe
 again, `--remove platform`, the comparison of every package on the host
 (`11-only-tools`) and the installation of the replacement.
-Not covered: Ctrl+C typed in a terminal during `--remove` (the probe raises the
+After each of the three reboots a `*-journal` step keeps what systemd and
+fapolicyd said about the account's start. A FANOTIFY denial still fails the run.
+Not covered: a real denial on demand (the fault is a failing `ExecStartPre=`)
+and fapolicyd 2.0; Ctrl+C typed in a terminal during `--remove` (the probe raises the
 same exception), a deleted volume that the installed release itself declares
 (platform's generated `platform-routes` is one, but platform is uninstalled with
 its data kept), and uninstall with a release older than backlog 107.

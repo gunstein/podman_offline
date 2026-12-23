@@ -1099,6 +1099,12 @@ def execute(run, strict=False):
     admin("11-manual-umount-other", step="umount")
     # Before a reboot discards fapolicyd's own records.
     run.step("11-launch-audit", lambda: run.guest("PROD", "launch-audit-check"))
+    # A boot where the account's units fail once, as when fapolicyd denies them.
+    run.step("11-start-faults", lambda: run.guest("PROD", "rpm-start-faults"))
+    run.step("11-reboot-faults", run.reboot)
+    run.step("11-faults-journal", lambda: run.guest("PROD", "rpm-boot-journal"))
+    run.step("11-start-recovered", lambda: run.guest("PROD", "rpm-start-recovered", new))
+    run.step("11-start-limits", lambda: run.guest("PROD", "rpm-start-limits"))
 
     def uninstalled(component):
         return lambda out: require(
@@ -1133,6 +1139,7 @@ def execute(run, strict=False):
     run.step("11-uninstall-interrupted",
              lambda: run.guest("PROD", "rpm-uninstall-interrupted"))  # fmt: skip
     run.step("11-reboot-unfinished", run.reboot)
+    run.step("11-unfinished-journal", lambda: run.guest("PROD", "rpm-boot-journal"))
     # systemd starts the half uninstalled platform again.
     run.step("11-platform-started", lambda: run.guest("PROD", "wait-boot-service"))
     # An unfinished operation of any component stops --remove. Platform itself is
@@ -1148,6 +1155,7 @@ def execute(run, strict=False):
     runtime("11-manual-uninstall-resumed", uninstalled("platform"),
             step="uninstall", fill={"<component>": "platform"})  # fmt: skip
     run.step("11-reboot-empty", run.reboot)
+    run.step("11-empty-journal", lambda: run.guest("PROD", "rpm-boot-journal"))
     run.step("11-user-manager", lambda: run.guest("PROD", "rpm-user-manager"))
     # The first use of Podman after this boot, and nothing of the product runs.
     admin("11-manual-remove-help",

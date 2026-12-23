@@ -1346,8 +1346,20 @@ manager's environment (`systemctl --user -M <account>@ show-environment`):
 a stopped manager is started, one without the two values is restarted, and the
 script fails unless the manager finally carries them. A repeat therefore also
 completes a run that stopped after writing the drop-in. The Quadlet generator,
-every service and boot-time starts use that Podman configuration and storage. A changed drop-in or a second product for the
-same account is refused. SELinux stays Enforcing. Storage outside the normal home uses Podman's [troubleshooting guide, point 11](https://github.com/containers/podman/blob/v5.8.2/troubleshooting.md#11-podman-run-fails-with-cannot-open-shared-object-file):
+every service and boot-time starts use that Podman configuration and storage. A drop-in with other directories or a second product for the
+same account is refused.
+
+fapolicyd can deny one of the account's two systemd units while it starts at
+boot (`pattern=ld_so`, `203/EXEC`), and systemd would leave the product down.
+The same drop-in therefore has `Restart=on-failure`, and
+`user-runtime-dir@<uid>.service.d/podman-offline-<product>.conf` has
+`OnFailure=user@<uid>.service` and `After=fapolicyd.service`: the start is
+repeated, and where fapolicyd reports when it is ready (2.0 and newer) it waits
+instead. The denial stays in the audit log; no rule changes. A lasting failure
+ends at systemd's start limit (five starts in ten seconds). After a stop of
+the manager that itself fails, systemd starts it again.
+
+ SELinux stays Enforcing. Storage outside the normal home uses Podman's [troubleshooting guide, point 11](https://github.com/containers/podman/blob/v5.8.2/troubleshooting.md#11-podman-run-fails-with-cannot-open-shared-object-file):
 `/var/lib/containers` is mapped to `/var/lib/<product>/storage/containers`.
 Unexpected existing equivalences fail instead of being deleted automatically.
 Recursive restorecon excludes storage; only the storage directory itself is
@@ -1515,7 +1527,7 @@ Explicit own-data deletion removes those volumes too. Never enable KubeDownForce
 it can delete database volumes. At final host removal, an administrator uninstalls
 all components, removes their release RPMs with `--remove`, then the tools RPM (not
 supported yet: its erase guard refuses it) and the `/var/lib/<product>` tree, the `user@<uid>.service.d/podman-offline-<product>.conf`
-drop-in and the account's `~/.<product>/` directory, disables linger with
+and `user-runtime-dir@<uid>.service.d/podman-offline-<product>.conf` drop-ins and the account's `~/.<product>/` directory, disables linger with
 `loginctl disable-linger <user>` when nothing else needs it, and removes the
 storage fcontext equivalence with
 `semanage fcontext -d /var/lib/<product>/storage/containers`. The login account

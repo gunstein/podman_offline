@@ -67,7 +67,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 Status: **open, high priority; to be solved before production. The denial and a
 runtime account without its user manager are confirmed on the lab; the exact
-cause is inferred. Remedy to be decided by the product owner.** Found in
+cause is inferred. Remedy implemented (tools `0.3.22`), not yet run on the lab.** Found in
 `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
 107, and no process of the product was denied. The product owner decided on
 2026-12-23 to keep it a separate item: it does not hold back item 107. An
@@ -148,9 +148,11 @@ Product owner, 2026-12-23: which fapolicyd an offline server has is outside our
 control, so the product cannot depend on 2.0.1. The lab may test with it.
 Consequence: an older fapolicyd is not a preflight stop.
 
-### Proposed remedy
+The product owner decided the same day to build the remedy below.
 
-Not implemented, tested or decided. `prepare-host.sh` makes systemd settings for
+### Remedy
+
+`prepare-host.sh` makes systemd settings for
 the runtime account's two units, the same on every server:
 
 1. `After=fapolicyd.service` on `user-runtime-dir@<uid>.service`, which
@@ -161,26 +163,32 @@ the runtime account's two units, the same on every server:
    `user@<uid>.service`, whose own program can be denied too, also with the
    default rules. fapolicyd watches by then. The denial stays in the audit log.
 
-The known risks of part 2 must be tested: a lasting failure must end at
-systemd's start limit, and a deliberate stop or a shutdown must not start the
-manager again, also when the stop itself fails.
+What stops working without it: a server with strict rules can stay down after a
+reboot until someone logs in. Two settings are needed because two units can be
+hit; `Restart=` on the first does not start the second again.
+
+Checked with stand-in units in a real systemd 255 (not OL9's 252): one failure of
+each unit is followed by a new start; a stopped manager stays stopped; a lasting
+failure ends after five starts. Accepted: if a stop of `user-runtime-dir@<uid>`
+itself fails, systemd starts the manager again; the account has linger, so it
+is meant to run.
+
+The drop-in for `user@<uid>.service` is now written again when only other lines
+than the two directories differ, so a server prepared by older tools gets the
+new setting without a manual step. Other directories are still refused.
 
 ### To decide
 
-- Whether part 2 is built, or the manual only documents the recovery.
 - How the lab judges a run where a denial was repaired. Today it is NOT CLEAN.
 
 ### Verification
 
-- Lab PROD with fapolicyd 2.0.1: P1, P2 and item 96's early evictions.
-- Ordering, made certain by delaying fapolicyd's start some seconds in the lab:
-  the account's first program starts after fapolicyd is ready with the drop-in,
-  and before it without (the control). This does not depend on hitting the race.
-- An installed product answers over HTTPS after a reboot without a login as the
-  runtime account. Today's P2 reboots do not show that.
-- The recovery `sudo systemctl start user@<uid>.service`, for the manual.
-- Evidence per boot, collected before the next reboot: both units' journal,
-  fapolicyd's start and the audit events. The second run's was lost.
+- `--rpm-manual` (`11-start-faults` to `11-start-limits`, and a journal step
+  after each reboot): both units made to fail once at boot, the installed
+  product answers over HTTPS without a login as the account, a stop holds, a
+  lasting failure ends. Not yet run.
+- With fapolicyd 2.0.1 on the lab: P1, P2, item 96's early evictions, and the
+  ordering with a delayed fapolicyd. Needs a changed PROD snapshot.
 - Any FANOTIFY denial stays NOT CLEAN, also when the product recovers.
 
 Constraints: as item 96: no weaker rules and nothing that hides the denial. A

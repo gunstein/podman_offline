@@ -13,6 +13,15 @@ as_service_user() {
     setpriv --reuid="$service_uid" --regid="$service_gid" --clear-groups \
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- "$@"
 }
+# Write systemd settings for one unit unless they are already there.
+write_unit_settings() {
+    local path=$1 text=$2
+    [[ ! -L $path && -f $path && $(cat "$path") == "$text" ]] && return
+    install -d -m 0755 "${path%/*}"
+    printf '%s\n' "$text" > "$path.tmp"
+    chmod 0644 "$path.tmp"
+    mv -fT "$path.tmp" "$path"
+}
 # Also used by the disposable acceptance probe; source this trusted script to
 # load the functions without running host-wide setup.
 prepare_install_directories() {
@@ -304,19 +313,28 @@ prepare_install_directories
 # at boot get Podman's config and storage from these two variables. A terminal
 # export cannot reach them; this root-owned drop-in is the one persistent place.
 printf 'HOST-PHASE: user-manager\n' >&2
-dropin_text="# Managed by podman-offline scripts/prepare-host.sh for product $product.
-[Service]
-Environment=XDG_CONFIG_HOME=$install_root/config XDG_DATA_HOME=$install_root/storage
-"
+environment="Environment=XDG_CONFIG_HOME=$install_root/config XDG_DATA_HOME=$install_root/storage"
 if [[ -e $dropin || -L $dropin ]]; then
-    [[ ! -L $dropin && -f $dropin && $(cat "$dropin") == "${dropin_text%$'\n'}" ]] \
+    [[ ! -L $dropin && -f $dropin ]] && grep -Fqx "$environment" "$dropin" \
         || die "$dropin differs from the expected settings; inspect and remove it manually (a changed installation root is not migrated)"
-else
-    install -d -m 0755 "$dropin_dir"
-    printf '%s' "$dropin_text" > "$dropin.tmp"
-    chmod 0644 "$dropin.tmp"
-    mv -f "$dropin.tmp" "$dropin"
 fi
+managed="# Managed by podman-offline scripts/prepare-host.sh for product $product."
+# While fapolicyd starts, it can deny a program that systemd is starting at that
+# moment: it sees only the program's loader being opened. Nothing else would
+# start the manager, and with it the product, again before the account's next
+# login. Both units the manager depends on can be hit: its own, and the one that
+# creates /run/user/<uid>, whose failure ends the manager's start. A lasting
+# failure ends at systemd's start limit.
+write_unit_settings "$dropin" "$managed
+[Service]
+$environment
+Restart=on-failure"
+# After= prevents the denial where fapolicyd tells systemd when it is ready
+# (2.0 and newer); older versions are reported as started too early.
+write_unit_settings "/etc/systemd/system/user-runtime-dir@$service_uid.service.d/podman-offline-$product.conf" "$managed
+[Unit]
+After=fapolicyd.service
+OnFailure=user@$service_uid.service"
 systemctl daemon-reload
 loginctl enable-linger "$user"
 # Decide from the running manager, not from whether this run wrote the file:

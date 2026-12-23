@@ -237,6 +237,11 @@ class HostUserManagerTests(unittest.TestCase):
                 "# The root creates the account's directories"
             )
         ]
+        function = script[
+            script.index("write_unit_settings() {") : script.index(
+                "# Also used by the disposable"
+            )
+        ]
         block = script[
             script.index("# The user's systemd manager") : script.index(
                 "printf 'HOST-PHASE: firewall"
@@ -283,7 +288,9 @@ XDG_DATA_HOME=/var/lib/orders/storage
                     "service_uid=4321\nuser=operator1\nproduct=orders\n"
                     "install_root=/var/lib/orders\nstate=$1\nbroken=$2\n"
                     + stubs
-                    + (guard + block).replace("/etc/systemd/system", str(etc)),
+                    + (function + guard + block).replace(
+                        "/etc/systemd/system", str(etc)
+                    ),
                     "probe",
                     str(state),
                     "1" if broken else "0",
@@ -294,6 +301,14 @@ XDG_DATA_HOME=/var/lib/orders/storage
                 check=False,
             )
             written = dropins / "podman-offline-orders.conf"
+            runtime = etc / "user-runtime-dir@4321.service.d/podman-offline-orders.conf"
+            self.runtime_text = runtime.read_text() if runtime.exists() else None
+            self.modes = [
+                path.stat().st_mode & 0o777
+                for path in (written, runtime, runtime.parent)
+                if path.exists()
+            ]
+            self.assertEqual(list(etc.rglob("*.tmp")), [])
             calls = (state / "calls").read_text().splitlines()
             return (
                 result,
@@ -346,11 +361,41 @@ XDG_DATA_HOME=/var/lib/orders/storage
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not use /var/lib/orders/config", result.stdout)
 
+    def test_a_denied_start_at_boot_is_followed_by_a_new_one(self):
+        """Either of the manager's two units can fail while fapolicyd starts."""
+        text = self.dropin_text()
+        self.assertIn("[Service]\n", text)
+        self.assertEqual(text.splitlines()[-1], "Restart=on-failure")
+        assert self.runtime_text is not None
+        self.assertEqual(
+            self.runtime_text.splitlines()[1:],
+            [
+                "[Unit]",
+                "After=fapolicyd.service",
+                "OnFailure=user@4321.service",
+            ],
+        )
+        self.assertEqual(self.modes, [0o644, 0o644, 0o755])
+
+    def test_other_settings_beside_the_same_directories_are_written_again(self):
+        """Settings of another tools version; the manager is not restarted."""
+        text = self.dropin_text()
+        result, now, calls = self.run_dropin(
+            existing=text.replace("Restart=on-failure\n", ""),
+            active=True,
+            current=self.EXPECTED,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(now, text)
+        self.assertIn("systemctl daemon-reload", calls)
+        self.assertNotIn("systemctl restart user@4321.service", calls)
+
     def test_changed_dropin_or_second_product_is_refused(self):
         result, text, calls = self.run_dropin(existing="[Service]\nEnvironment=X=1\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("differs from the expected settings", result.stdout)
         self.assertEqual(text, "[Service]\nEnvironment=X=1\n")
+        self.assertIsNone(self.runtime_text)
         self.assertEqual(calls, [])
         result, text, calls = self.run_dropin(other=True)
         self.assertNotEqual(result.returncode, 0)

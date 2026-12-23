@@ -431,7 +431,8 @@ generators, so the Quadlet generator reads `config/containers/systemd`, and
 services started at boot use the same graphroot; the OL9 lab `check` step
 verifies both (unit `SourcePath`, `podman info` graphroot, container layers)
 before and after reboot. A terminal export could not reach either. The
-drop-in redirects the XDG directories of that account's user manager only (one
+drop-in also repeats a failed start, as does one for `user-runtime-dir@<uid>.service`,
+because fapolicyd can deny either while it starts at boot. It redirects the XDG directories of that account's user manager only (one
 product per account); login shells keep their defaults, so interactive Podman
 diagnostics set the two variables explicitly (operator guide).
 

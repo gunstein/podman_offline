@@ -693,6 +693,8 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-retire-check", "rpm-uninstall-before", "rpm-remove-before",
                      "rpm-remove-check", "rpm-override-check", "rpm-other-platform",
                      "rpm-uninstall-interrupted", "rpm-user-manager",
+                     "rpm-boot-journal", "rpm-start-faults", "rpm-start-recovered",
+                     "rpm-start-limits",
                      "rpm-volumes", "rpm-volume-released", "rpm-data-deleted",
                      "rpm-only-tools", "rpm-other-content", "wait-boot-service",
                      "launch-audit-check",
@@ -723,14 +725,18 @@ class ScenarioTests(unittest.TestCase):
                     "11-platform-other", "11-image-platform-other",
                     "11-transfer-platform-other", "11-insert-platform-other",
                     "11-manual-admin-other-content", "11-manual-umount-other",
-                    "11-launch-audit", "11-volumes", "11-manual-delete-data-in-use",
+                    "11-launch-audit", "11-start-faults", "11-reboot-faults",
+                    "11-faults-journal", "11-start-recovered", "11-start-limits",
+                    "11-volumes", "11-manual-delete-data-in-use",
                     "11-manual-runtime-deletion-unfinished",
                     "11-manual-remove-deletion-unfinished", "11-volume-released",
                     "11-manual-delete-data-repeated", "11-data-deleted",
                     "11-uninstall-interrupted", "11-reboot-unfinished",
+                    "11-unfinished-journal",
                     "11-platform-started", "11-manual-remove-required",
                     "11-manual-remove-unfinished",
                     "11-manual-uninstall-resumed", "11-reboot-empty",
+                    "11-empty-journal",
                     "11-user-manager", "11-manual-remove-help", "11-removal-probe",
                     "11-manual-remove-platform", "11-only-tools",
                     "11-insert-replacement", "11-manual-admin-replacement",
@@ -1140,6 +1146,56 @@ class HostCheckTests(unittest.TestCase):
                 ('echo myproduct-tools > "$root/damaged"', "the tools are damaged"),
             )
         ], left)  # fmt: skip
+
+    def test_a_recovered_start_needs_both_failures_and_no_login(self):
+        good = (
+            "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
+            'sudo() { shift; if [[ $1 != rm ]]; then "$@"; fi; }\n'
+            'test() { [[ $2 != "${gone:-}" ]]; }\n'
+            "state=active answer=help-release-0.4.14\n"
+            "log='user-runtime-dir@1001.service: Failed with result exit-code.\n"
+            "user@1001.service: Failed with result exit-code.\n"
+            "New session 4 of user admin.'\n"
+            "systemctl() { case $1 in show|is-active) echo \"$state\"; [[ $state == active ]];; esac; }\n"
+            'journalctl() { echo "$log"; }\n'
+            'curl() { echo "$answer"; }\n'
+        )
+        result = self.run_action("rpm-start-recovered", setup=good)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect("rpm-start-recovered", [
+            (good + fault, cause) for fault, cause in (
+                ("state=failed", "the user manager is down"),
+                ("gone=/run/lab-user", "user@1001.service was not made to fail"),
+                ("log=${log#*$'\\n'}", "user-runtime-dir@1001.service did not fail"),
+                ("log+=$'\\n''New session 5 of user myproduct-ops.'", "a login could have started"),
+                ("answer=", "does not answer after the reboot"),
+            )
+        ])  # fmt: skip
+
+    def test_a_failing_start_must_end_and_a_stop_must_hold(self):
+        good = (
+            "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
+            'sudo() { shift; case $1 in mkdir|tee|rm) cat >/dev/null </dev/null;; *) "$@";; esac; }\n'
+            "stopped=inactive count=5 more=0\n"
+            'systemctl() { case $1 in show) echo "$stopped";; start) [[ -e $root/both ]];; esac; }\n'
+            "journalctl() {\n"
+            '    echo x >> "$root/asked"; asked=$(wc -l < "$root/asked")\n'
+            '    [[ $asked -lt 4 ]] || touch "$root/both"\n'
+            "    for ((i = 0; i < count + more * asked; i++)); do\n"
+            '        echo "user-runtime-dir@1001.service: Failed with result"; echo "user@1001.service: Failed with result"\n'
+            "    done\n"
+            "}\n"
+        )
+        result = self.run_action("rpm-start-limits", setup=good)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect("rpm-start-limits", [
+            (good + fault, cause) for fault, cause in (
+                ("stopped=active", "the stopped manager started again"),
+                ('touch "$root/both"', "the manager started"),
+                ("count=1", "was not repeated a few times and then ended"),
+                ("more=1", "was not repeated a few times and then ended"),
+            )
+        ])  # fmt: skip
 
     def test_only_helps_data_is_deleted(self):
         def block(action):
