@@ -238,6 +238,11 @@ weakening the existing local build tests.
 | Clean offline OL9 host | Install the container-built RPMs through the manual with SELinux enforcing and fapolicyd active. Prove image identity, service health and restart after reboot |
 | Existing OL9 installation | Use a real earlier Podman-built release as in [108](#108-test-upgrades-and-recovery-on-existing-installations). Upgrade one component, verify data and credentials, repeat and confirm unaffected services stay up |
 
+Run [108.7](#1087-deliver-and-run-the-whole-catalog-together) with the
+container-built delivery. Make all demo images available through the lab
+registry for this run. Reuse the same transfer and offline checks, without
+rebuilding the RPMs on the host. Record the builder digest with the result.
+
 Record reproducible commands, source revision, builder identity and actual
 results under the [review guide](docs/REVIEW_GUIDE.md). Keep unexecuted
 closed-network checks visible. Review the supplier's procedure and trace a
@@ -354,6 +359,52 @@ during the walkthrough. For example, add Identity and Help to an older
 Platform installation while retaining data. Record the first blocker,
 commands, role changes, time and final checks. Distinguish AI walkthroughs
 from unassisted human trials and actual host execution.
+
+### 108.7. Deliver and run the whole catalog together
+
+**Planned.** Run this scenario with the current builder independently of
+item 109. The normal run builds the whole catalog but `transfer_bundles`
+omits app3. `--whoami` exercises app3 with only Platform and Identity.
+`--rpm-manual` sends Platform and Help together. Keep those focused tests.
+Add one run that follows the same complete delivery from DEV to offline PROD.
+
+1. Before building, read the product and expected components from the DEV
+   checkout's [bundles.yaml](bundles.yaml). Today these are platform,
+   identity, app1, app2, app3 and help. Derive membership from the catalog
+   alone, never from a fixed list, a directory listing or the build output.
+   Record the expected versions and builds from the scenario inputs.
+2. Run `./build-bundle.sh` once without component arguments. Require exactly
+   one matching release RPM per catalog entry and one matching tools RPM in
+   `dist/delivery/`. Check package identities and record file digests on DEV.
+3. Transfer that directory as one delivery through the controller. Reuse
+   the manual scenario's read-only medium and compare the full RPM inventory
+   and digests on PROD before installation. No per-component transfers,
+   rebuilding, filling gaps from `dist/rpm/` or source checkout on PROD.
+   Supply the documented credentials separately from the RPM inventory.
+4. On a clean isolated OL9 host follow the [production manual](docs/PRODUCTION-INSTALL.md)
+   using its checked command blocks. Bootstrap tools once, run one
+   `sudo myproduct-admin /mnt` for the whole delivery, then use a real
+   runtime login. Supply a lab environment file listing every catalog entry
+   and preserving the Identity overrides from [whoami.yaml](config/whoami.yaml)
+   for app3. The existing three-component file alone is insufficient.
+   Run `myproduct --environment prod1` once for the whole product.
+5. Compare installed RPMs and active component versions and builds against
+   the original expectations. Require all components healthy together.
+   Check HTTPS routing, Help, app1 and app2 with their databases, and app3
+   sign-in and API registration with Identity on that same installation.
+   Keep demo-specific probes separate from generic membership checks.
+6. Repeat the admin and runtime steps with the same delivery and environment.
+   Verify unchanged packages, service invocation IDs, configuration, credential
+   fingerprints and test data. Reboot PROD, confirm a new boot ID and repeat
+   the complete inventory, health, application and persistence checks before
+   any manual repair or redeployment.
+
+Add harness tests with an extra catalog entry and with missing, duplicate,
+unexpected or altered packages. Fail if a component is omitted from the
+environment, inactive after reboot or needlessly restarted on repeat, even
+when the commands report PASS. Document the run command, VM resets and
+evidence in the [acceptance README](acceptance/README.md). Record the
+expected, transferred and running sets and the revision for each real run.
 
 ### Evidence for completion
 
