@@ -1112,10 +1112,16 @@ def execute(run, strict=False):
     run.step("11-reboot-unfinished", run.reboot)
     # systemd starts the half uninstalled platform again.
     run.step("11-platform-started", lambda: run.guest("PROD", "wait-boot-service"))
+    # An unfinished operation of any component stops --remove. Platform itself is
+    # refused earlier: help's package requires it, also when help is uninstalled.
+    admin("11-manual-remove-required",
+          lambda out: require("platform is required by help, whose packages are still "
+                              "installed" in out, "help's package was not named"),
+          expect=1, step="remove", fill={"<component>": "platform"})  # fmt: skip
     admin("11-manual-remove-unfinished",
           lambda out: require("an operation of the runtime user is unfinished" in out,
                               "the unfinished uninstall was not named"),
-          expect=1, step="remove", fill={"<component>": "platform"})  # fmt: skip
+          expect=1, step="remove", fill={"<component>": "help"})  # fmt: skip
     runtime("11-manual-uninstall-resumed", uninstalled("platform"),
             step="uninstall", fill={"<component>": "platform"})  # fmt: skip
     run.step("11-reboot-empty", run.reboot)
