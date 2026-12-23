@@ -125,10 +125,66 @@ another reason and claims that need real Podman or systemd verification.
 
 ### 110.5 Find opportunities to simplify
 
-Trace an ordinary operator task and a likely developer change. Identify
-duplicate decisions, redundant state, dead code and unnecessary steps in the
-product, harness and manual. For each proposed simplification, name the
-behavior to preserve and the test that protects it.
+Trace an ordinary operator task and a likely developer change through the
+product, acceptance harness and manual. Look for steps, files and decisions
+that could be removed. Keep this review read-only and report proposals in
+110.6 before any changes in 110.7.
+
+For each proposal, name the affected files and functions, explain what makes
+the current code hard to maintain and show the smallest change that would
+help. Estimate the effect on code size and maintenance effort, including any
+new dependencies. Describe the risks, the behavior to preserve and the tests
+that protect it. Flag missing coverage. Explain when keeping similar code
+separate makes the result easier to understand or safer to change.
+
+#### 110.5.1 Detect duplicated code and repeated implementation patterns
+
+Look for copied blocks and near duplicates in Python, shell scripts and tests.
+Compare variations in validation order, error handling and cleanup. Check
+whether a previous fix reached every copy.
+
+#### 110.5.2 Identify equivalent functionality across Python modules
+
+Find functions that make the same decision even when their code looks
+different. Compare how callers validate paths and ownership, read YAML,
+compare versions, run commands and record persistent state. Check whether
+they agree on missing, invalid and partially written inputs.
+
+#### 110.5.3 Identify opportunities for shared functions and modules
+
+For each candidate, show which callers could use one implementation, where
+it would live and what each caller would still decide. Prefer an existing
+function when it fits. Check whether sharing would require extra flags,
+hidden defaults or special cases that outweigh the benefit.
+
+#### 110.5.4 Simplify control flow and reduce function complexity
+
+Look for deeply nested branches, long parameter lists, repeated conversions
+and functions that mix planning with host changes. Trace both success and
+interruption to verify that validation still precedes writes and that retries
+can recover from every partial change.
+
+#### 110.5.5 Identify dead code and unnecessary abstractions
+
+Check unused helpers, forwarding wrappers, obsolete special cases and state
+that can be derived from an authoritative source. Check command entry points,
+generated scripts, packaged releases and supported integrations before
+classifying code as unused.
+
+#### 110.5.6 Simplify test code, fixtures and test maintenance
+
+Look for repeated setup, test data and assertions that can be shared or
+parameterized while keeping individual failures easy to diagnose. Simplify
+test doubles that reproduce product logic. Keep expected results independent
+of the implementation under test and preserve distinct failure scenarios.
+
+#### 110.5.7 Review module boundaries and dependency direction
+
+Trace imports and packaging across build tools, administrator commands,
+runtime commands and standalone releases. Check whether embedded Python
+can move into a regular module within the existing delivery constraints.
+Preserve the separation between root and the runtime account. Verify that
+a release still works offline without the source checkout or sibling releases.
 
 ### 110.6 Report and prioritize findings
 
