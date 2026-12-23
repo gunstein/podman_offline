@@ -63,7 +63,10 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
-## 108. fapolicyd can deny a user manager at boot
+## 111. fapolicyd can deny a user manager at boot
+
+This item was 108 on its branch until 2026-12-23; commit messages before the merge
+of `main` use that number.
 
 Status: **remedy implemented (tools `0.3.23`). Tools `0.3.22` were CLEAN PASS on the
 lab with a provoked failure (`49e739f`, P1 and P2, 2026-12-23); the changes after
@@ -224,7 +227,7 @@ tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
 the uninstalled one. `--rpm-manual` with tools `0.3.21` (`533a4d6`, 2026-12-23;
 [results](acceptance/RESULTS.md)) was CLEAN PASS on P1; on P2 every step of this
 item passed, but the final audit found a fapolicyd denial of a systemd process
-at boot (item 108). With item 108's remedy both are CLEAN PASS (`49e739f`,
+at boot (item 111). With item 111's remedy both are CLEAN PASS (`49e739f`,
 tools `0.3.22`). Still without a lab run: an
 uninstall with a release older than this item. The fixed matrix is CLEAN PASS on
 `752917a` (2026-12-23).
@@ -3985,7 +3988,7 @@ backlog 95 lab run `normal-fcd1680` (revision `fcd1680`, 2026-12-14). Not
 caused by backlog 95: nothing in 95 changes process launches or healthchecks.
 
 Oracle's `fapolicyd-2.0.1-1.el9` has the upstream change named below (package and
-source read 2026-12-23, not tested); see [108](#108-fapolicyd-can-deny-a-user-manager-at-boot).
+source read 2026-12-23, not tested); see [111](#111-fapolicyd-can-deny-a-user-manager-at-boot).
 
 ### Observation
 
@@ -4029,7 +4032,7 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   reject the analysis below.
 
 - A denial by the same rule at boot (2026-12-23) has another cause and its own
-  item, [108](#108-fapolicyd-can-deny-a-user-manager-at-boot). "A reboot is the
+  item, [111](#111-fapolicyd-can-deny-a-user-manager-at-boot). "A reboot is the
   least exposed case" below holds for slot collisions only.
 
 ### Analysis
