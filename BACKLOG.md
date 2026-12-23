@@ -170,8 +170,9 @@ What stops working without it: a server with strict rules can stay down after a
 reboot until someone logs in. Two settings are needed because two units can be
 hit; `Restart=` on the first does not start the second again.
 
-Known limits, each seen with stand-in units in a real systemd 255 (an
-independent review of `49e739f`, 2026-12-23, found them in the source of 252):
+Known limits, accepted by the product owner on 2026-12-23. Each was seen with
+stand-in units in a real systemd 255 (an independent review of `49e739f` found
+them in the source of 252):
 
 - Only failures that come quickly end at systemd's start limit (five starts in
   ten seconds). One that takes three seconds is repeated without end, until
