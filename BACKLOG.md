@@ -63,6 +63,62 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 108. fapolicyd can deny a user manager at boot
+
+Status: **open; cause confirmed on the lab, remedy to be decided by the product
+owner.** Found in `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`).
+Not caused by item 107, and no process of the product was denied.
+
+### Observation
+
+PROD, `fapolicyd-1.4.5-1.1.el9_8`, `systemd-252-67.0.2.el9_8.4`, the boot after
+`11-reboot-unfinished` (journal and audit log, 2026-12-23, VM time):
+
+| Time | Event |
+| --- | --- |
+| 14:13:15.916 | systemd: `Started File Access Policy Daemon` |
+| 14:13:16.528 | `user-runtime-dir@1000.service` starts |
+| 14:13:16.567 | PID 785 `(time-dir)` calls `execve` for `systemd-user-runtime-dir` |
+| 14:13:16.575 | fapolicyd: `Starting to listen for events` |
+| 14:13:16.582 | `Failed at step EXEC ... Operation not permitted` (203/EXEC), rule `pattern=ld_so` |
+| 14:13:16.584 | `user-runtime-dir@1001.service` (the runtime account) starts and succeeds |
+| 14:13:16.593 | `user@1000.service/start failed with result 'dependency'` |
+
+### Cause
+
+The `execve` was under way when fapolicyd began to watch. Its source (v1.4.5,
+`new_event` and `subj_pattern_test`) treats a process whose first seen event is
+the execution of `ld.so` as a standalone loader run and denies it. So a program
+whose own opening was not seen, but whose loader's was, is denied. The PIDs are
+far below `subj_cache_size`: this is not item 96's slot collision, and a
+larger cache does not help. The rule is in P1 too. The same condition is in
+upstream's `main` (read 2026-12-23), so no release with a fix is known.
+
+### Consequence
+
+UID 1000 is the lab's administrator. Its user manager stayed down until its
+next SSH login, 1.7 s later, started it. The runtime account's unit started 9 ms
+after fapolicyd began to listen. Inference, not observed: had it been hit
+instead, no service of the product would have started at that boot, and nothing
+would have retried until someone logged in as the runtime account or started
+`user@<uid>.service`. The window is one program start per boot, so it is rare;
+how rare is not known.
+
+### To decide
+
+- Whether the manual gets this stop and its recovery: `sudo systemctl start
+  user@<uid>.service`, then `myproduct` as the runtime user. Not tested.
+- Whether the host preparation should order the runtime account after
+  fapolicyd. `After=fapolicyd.service` alone is not enough: systemd reports the
+  daemon started 0.66 s before it listens. A remedy must wait for the
+  listening itself, and it must not depend on fapolicyd being installed.
+- How the lab gate handles this denial of a process outside the product. Today
+  it fails the run, which found this; do not hide it.
+- Reporting it to upstream and Oracle.
+
+Constraints: as item 96: no weaker rules and nothing that hides the denial. A
+passing rerun is no evidence that it is gone.
+
 ## 107. Remove a component and all its release RPMs
 
 **Parts 1 and 2 of 3 implemented; part 3 planned, high priority. Requested by
@@ -73,7 +129,7 @@ tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
 the uninstalled one. `--rpm-manual` with tools `0.3.21` (`533a4d6`, 2026-12-23;
 [results](acceptance/RESULTS.md)) was CLEAN PASS on P1; on P2 every step of this
 item passed, but the final audit found a fapolicyd denial of a systemd process
-at boot (item 96), so that run is not a pass. Still without a lab run: an
+at boot (item 108), so that run is not a pass. Still without a lab run: an
 uninstall with a release older than this item, and the fixed matrix.
 Until part 3, a component that was reset with `--delete-data` is also refused
 in an older version.
@@ -3852,27 +3908,9 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   matrices. The PIDs were again not recorded; these runs neither confirm nor
   reject the analysis below.
 
-- `rpm-manual-p2-533a4d6-20261223-1352` (P2, 2026-12-23): one denial, about
-  three seconds before the first event of the runtime account's user manager
-  after a reboot:
-
-  ```text
-  14:13:16.567 syscall=execve exit=EPERM ppid=1 pid=785 uid=root comm=(time-dir) exe=/usr/lib/systemd/systemd
-  FANOTIFY resp=deny fan_info=3 subj_trust=unknown obj_trust=yes
-  ```
-
-  `(time-dir)` is systemd's name for a child about to run
-  `systemd-user-runtime-dir` (the last eight characters). P2 lacks the two root
-  rules before the `ld_so` rule, so its number there is 3, not 5. Platform
-  was running afterwards. A slot collision needs two PIDs 16381 apart, so it
-  does not explain PID 785 in a new boot. Unconfirmed hypothesis from the
-  v1.4.5 source (`new_event`, `subj_pattern_test`): fapolicyd started watching
-  between the kernel's opening of the program and of its loader, so the first
-  event it saw for the process was the execution of `ld.so`. To confirm: the
-  journal of that boot must show fapolicyd becoming active at that moment.
-  `user@<uid>.service` requires `user-runtime-dir@<uid>.service`; if this hits
-  the runtime account at boot, its services do not start. "A reboot is the
-  least exposed case" below then holds for slot collisions only.
+- A denial by the same rule at boot (2026-12-23) has another cause and its own
+  item, [108](#108-fapolicyd-can-deny-a-user-manager-at-boot). "A reboot is the
+  least exposed case" below holds for slot collisions only.
 
 ### Analysis
 

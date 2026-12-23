@@ -137,9 +137,10 @@ platform's state, except its generated route archive, were unchanged.
 `11-prod-audit` found one FANOTIFY denial, 14:13:16 VM time, at the start of
 the boot after `11-reboot-unfinished`: PID 1's child `(time-dir)`, which is
 systemd's name for `systemd-user-runtime-dir`, was denied by rule 3, on P2 the
-`pattern=ld_so` rule. It is not a process of the product. Which account it was
-for and the cause are open; see [backlog
-96](../BACKLOG.md#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size).
+`pattern=ld_so` rule. It is not a process of the product: it
+belongs to the user manager of the lab's administrator. The journal shows that
+fapolicyd began to watch while that program was being started; see [backlog
+108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot).
 P1 had no FANOTIFY/AVC event. P2 on `55cb47b` earlier the same day, same
 product code without the `--delete-data` steps, was CLEAN PASS; that does not
 explain the denial away.
