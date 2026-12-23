@@ -61,7 +61,7 @@ refer to that earlier manual.
 | AI literal walkthrough | Findings; seven fixed in this change, five open (below) | First installation, credentials, upgrade, retirement, status/reboot, setting change, interruption and the stops table, tools repair |
 | Human trial without oral assistance | **Not performed; outstanding verification** (backlog 68) | Printed manual only, fresh OL9 VM, one person holding both accounts, console and SSH variants |
 | Product/unit tests | `test_manual` (commands parse with the real parsers, prompts are the tools' questions, cited sections exist, the admin "next" line) and the existing admin/runtime tests | Drift between manual and tools; not the procedure |
-| Real lab evidence | `rpm-manual-02a35c8` (P1) and `rpm-manual-p2-02a35c8` (P2) ran every executed manual block literally, with typed answers and a real SSH login, including the stops, credentials-only media, an interruption, a tools upgrade through the admin command, retirement, the tools repair and `umount` | Not a physical device (the lab loop-mounts an ISO image instead of the manual's device and mount lines) |
+| Real lab evidence | `rpm-manual-a146b2d` (P1) and `rpm-manual-p2-a146b2d` (P2) ran every executed manual block literally, with typed answers and a real SSH login, including the stops, credentials-only media, an interruption, a tools upgrade through the admin command, retirement, the tools repair and `umount` | Not a physical device (the lab loop-mounts an ISO image instead of the manual's device and mount lines) |
 
 Method: static reading of the manual from its stated prerequisites, in
 order, without filling gaps from source code or earlier chat; the expected
@@ -106,7 +106,7 @@ only, step 3 carries a note for `command not found`, and the stops table has
 its row, so an operator who starts with step 3 on a new server is led back
 to step 2 at the cost of one stopped command. The order of steps is given
 by the manual and that stop; the operator never decides it. Not walked by a
-person (backlog 68). The lab ran the commands literally on `02a35c8`
+person (backlog 68). The lab ran the commands literally on `a146b2d`
 (backlog 106.3; the table above).
 
 **Findings fixed in this change:**
@@ -155,7 +155,7 @@ where stated.
    person's prerequisite.
 5. The device and mount lines were run on a host only by the AI
    verification of the trial procedure (2026-11-08, above), not by a
-   person; `umount` also passed in `--rpm-manual` on `02a35c8`. The typed prompts, the tools repair and a real SSH login running `myproduct`
+   person; `umount` also passed in `--rpm-manual` on `a146b2d`. The typed prompts, the tools repair and a real SSH login running `myproduct`
    passed in `--rpm-manual` (WP6).
 
 Interruption/retry trace: every numbered step is safe to repeat except step

@@ -402,7 +402,8 @@ XDG_DATA_HOME=/var/lib/orders/storage
         extra = text + "Environment=XDG_DATA_HOME=/other\n"
         result, now, calls = self.run_dropin(existing=extra)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("XDG_DATA_HOME=/other", result.stdout)
+        self.assertIn("differs from the expected settings", result.stdout)
+        self.assertNotIn("/other", result.stdout)
         self.assertEqual((now, calls), (extra, []))
 
         def runtime(etc):

@@ -16,12 +16,13 @@ as_service_user() {
 # Write systemd settings for one unit. Lines this script would not write are
 # someone else's decision, or another installation root: refuse, do not replace.
 write_unit_settings() {
-    local path=$1 text=$2 other status=0
+    local path=$1 text=$2 status=0
     if [[ -e $path || -L $path ]]; then
         [[ ! -L $path && -f $path ]] || die "$path is not a regular file; inspect and remove it manually"
-        other=$(grep -Fvx -e "$text" -- "$path") || status=$?
+        # Not shown: such a line can hold a password.
+        grep -Fvxq -e "$text" -- "$path" || status=$?
         [[ $status == 1 ]] \
-            || die "$path differs from the expected settings; inspect and remove it manually (a changed installation root is not migrated): $other"
+            || die "$path differs from the expected settings; inspect and remove it manually (a changed installation root is not migrated)"
     fi
     install -d -m 0755 "${path%/*}"
     # A leftover may be a link: never write through it.

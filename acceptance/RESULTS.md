@@ -44,7 +44,7 @@ These seven and `--status-retry` below ran on `752917a`
 (branch `claude/dreamy-turing-3hgw3z`, backlog 106 and 107, tools `0.3.21`; not
 merged to `main`), 2026-12-23, clean detached checkout, one after the other,
 each after the harness's reset. Every step count equals the previous batch's
-(`3af785a`, 2026-12-18). They have not run with tools `0.3.22` or newer (backlog 108,
+(`3af785a`, 2026-12-18). They have not run with tools `0.3.22` or newer (backlog 111,
 which changes the host preparation every scenario uses). Collected: each run's verdict, revision and step count
 and three fapolicyd lines of its `11-prod-audit`; not the OS and Podman versions
 or the step logs.
@@ -100,10 +100,10 @@ the other logs or the OS and Podman versions. What is said about the other steps
 is what each asserts (it fails otherwise). The steps up to `10-*` run the manual
 as [README.md](README.md) describes.
 
-Tools `0.3.23` (stricter settings files and stricter lab steps for backlog 108)
+Newer tools (stricter settings files and stricter lab steps for backlog 111)
 have not run on the lab.
 
-For backlog 108, on both profiles: at one boot each of the runtime account's two
+For backlog 111, on both profiles: at one boot each of the runtime account's two
 systemd units was made to fail once. systemd started both again, 1.4 s (P1) and
 1.7 s (P2) after the first failure the user manager ran, and platform and help
 were up and `/help/` answered over HTTPS without a login as the account
@@ -115,7 +115,7 @@ No boot in these runs had a real fapolicyd denial, so the repair of one has not
 been seen; the failure was an `ExecStartPre=` that fails. fapolicyd still
 reported started 0.7 to 1.1 s before it logged that it listened at all six boots, so the
 moment in which a denial is possible remains
-([backlog 108](../BACKLOG.md#108-fapolicyd-can-deny-a-user-manager-at-boot)).
+([backlog 111](../BACKLOG.md#111-fapolicyd-can-deny-a-user-manager-at-boot)).
 
 For backlog 107, on both profiles: `myproduct --uninstall help` kept its data
 and `myproduct-admin --remove help` erased exactly its package, with every
@@ -144,7 +144,9 @@ Not covered: a deleted volume that the installed release itself declares, an
 uninstall with a release older than backlog 107, the refusal of an overlapping
 component name, Ctrl+C typed in a terminal during `--remove` (the probe raises
 the same exception), a physical device (the lab loop-mounts an image), and the
-upgrade from tools that predate backlog 106.1.
+upgrade from tools that predate backlog 106.1. Product tests only: an
+interruption during the admin command's own credential hand-over, and the
+refusals of a link, an unreadable RPM file and another product's RPM.
 
 The install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run
