@@ -112,9 +112,9 @@ compares every package on the host around an erase.
 - Known gap, older than this item: `myproduct` without `--environment` resumes
   a first install that was begun with one, without its overrides. The pending
   record does not name the environment.
-- The lab must also compare Podman's `graphRoot` in the runtime command, the
-  services and the removal check, and run step 9 with real overrides: edit the
-  environment file, put the entries back and install the component again.
+- `--rpm-manual` covers the lab points above, `graphRoot` and step 9 with real
+  overrides ([acceptance/README.md](acceptance/README.md)); not yet run. The
+  uninstall with a release older than this item is a separate lab check.
 
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.

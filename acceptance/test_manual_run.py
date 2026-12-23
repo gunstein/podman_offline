@@ -5,18 +5,23 @@ output checks and the host-state checks in remote.sh each have a negative
 case that fails for exactly the defect they report.
 """
 
+import contextlib
+import io
 import os
+import re
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import typing
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import manual_run
+import removal_probe
 import yaml
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
@@ -377,7 +382,7 @@ class OutputCheckTests(unittest.TestCase):
         )
         removed = "[OK] removed myproduct-help-0.4.14-1\n"
         done = "PASS: myproduct-admin completed\n"
-        manual_run.check_admin_remove(removed + done, VALUES, "0.4.14")
+        manual_run.check_admin_remove(removed + done, VALUES, "help", "0.4.14")
         for output, cause in (
             (done, "not exactly help was removed"),
             ("[OK] removed myproduct-platform-0.4.14-1\n" + removed + done,
@@ -386,7 +391,7 @@ class OutputCheckTests(unittest.TestCase):
         ):  # fmt: skip
             with self.subTest(output=output):
                 self.assertIn(cause, self.fails(
-                    manual_run.check_admin_remove, output, VALUES, "0.4.14"))  # fmt: skip
+                    manual_run.check_admin_remove, output, VALUES, "help", "0.4.14"))  # fmt: skip
         manual_run.check_tools_version(
             "myproduct-tools-0.3.1-1.noarch\n", VALUES, "0.3.1"
         )
@@ -664,7 +669,10 @@ class ScenarioTests(unittest.TestCase):
                      "rpm-reinstall-check", "rpm-before-upgrade", "rpm-interrupted-check",
                      "rpm-upgrade-check",
                      "rpm-retire-check", "rpm-uninstall-before", "rpm-remove-before",
-                     "rpm-remove-check",
+                     "rpm-remove-check", "rpm-override-check", "rpm-other-platform",
+                     "rpm-uninstall-interrupted", "rpm-user-manager",
+                     "rpm-only-tools", "rpm-other-content", "wait-boot-service",
+                     "launch-audit-check",
                      "rpm-tools-damage", "rpm-tools-intact", "rpm-release-protection", "admin-baseline",
                      "rpm-strict-umask", "rpm-umask-check", "rpm-etc-root-only",
                      "admin-erase-guard", "admin-medium", "rpms", "release-rpm",
@@ -682,10 +690,27 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(media, [
                     "06-insert-first", "07-manual-umount-first", "07-insert-credentials",
                     "07-manual-umount-credentials", "09-insert-upgrade", "10-manual-umount",
+                    "11-insert-platform-other", "11-insert-replacement",
                 ])  # fmt: skip
                 self.assertLess(names.index("06-insert-first"),
                                 names.index("06-manual-admin-no-tools"))  # fmt: skip
-                self.assertEqual(names[-1], "10-medium-removed")
+                # The other content's medium is out before the reboots.
+                order = [n for n in names if n.startswith("11-")]
+                self.assertEqual(order, [
+                    "11-platform-other", "11-image-platform-other",
+                    "11-transfer-platform-other", "11-insert-platform-other",
+                    "11-manual-admin-other-content", "11-manual-umount-other",
+                    "11-launch-audit", "11-manual-uninstall-help",
+                    "11-uninstall-interrupted", "11-reboot-unfinished",
+                    "11-platform-started", "11-manual-remove-unfinished",
+                    "11-manual-uninstall-resumed", "11-reboot-empty",
+                    "11-user-manager", "11-manual-remove-help", "11-removal-probe",
+                    "11-manual-remove-platform", "11-only-tools",
+                    "11-insert-replacement", "11-manual-admin-replacement",
+                    "11-manual-runtime-replacement", "11-replacement-runs",
+                    "11-manual-umount-replacement",
+                ])  # fmt: skip
+                self.assertEqual(names[-1], order[-1])
 
     def test_the_tools_upgrade_between_the_first_and_the_upgrade_medium(self):
         _, actions, run = self.scenario(strict=False)
@@ -813,6 +838,82 @@ class ScenarioTests(unittest.TestCase):
         run = mock.Mock()
         with self.assertRaisesRegex(ValueError, "does not document"):
             manual_run.run_step(run, "admin", VALUES, component="help")
+
+
+class RemovalProbeTests(unittest.TestCase):
+    """removal_probe.main with stand-ins for the installed tools and the host."""
+
+    def probe(self, answer="installed", seen="/s help-web", timed=True, unit=True, stays=False):
+        """What the probe prints, or its FAIL message."""
+        state = {"units": ""}
+        bounded = mock.Mock(side_effect=lambda command: subprocess.CompletedProcess(
+            command, 0 if "time.sleep" not in command[-1] else 1, seen + "\n", ""))  # fmt: skip
+        admin = types.SimpleNamespace(
+            CHECK=["python3"], CHECK_WAIT=90, run_bounded=bounded,
+            prepared_account=lambda product: types.SimpleNamespace(pw_uid=1, pw_name="ops"),
+        )  # fmt: skip
+
+        def runtime_state(account, component):
+            code = admin.CHECK[-1]
+            if code == "python3":
+                return answer
+            waiting = removal_probe.MARKER in code
+            state["units"] = removal_probe.MARKER if waiting and unit else ""
+            if waiting:
+                time.sleep(admin.CHECK_WAIT if timed else 0)
+            admin.run_bounded([code])
+            if not stays:
+                state["units"] = ""
+
+        admin.runtime_state = runtime_state
+        output = io.StringIO()
+        with (
+            mock.patch.dict(sys.modules, admin=admin),
+            mock.patch.object(sys, "path", list(sys.path)),
+            mock.patch.object(sys, "argv", ["-", "myproduct", "help", "installed", "/s help-web"]),
+            mock.patch.multiple(removal_probe, LIMIT=1.1, GRACE=0,
+                                units=lambda account: state["units"],
+                                left=lambda account: state["units"] if stays else ""),
+            contextlib.redirect_stdout(output),
+        ):  # fmt: skip
+            try:
+                removal_probe.main()
+            except SystemExit as error:
+                return str(error)
+        return output.getvalue()
+
+    def test_each_wrong_result_fails(self):
+        self.assertEqual(self.probe().count("PASS: "), 4)
+        for fault, cause in (
+            ({"answer": None}, "says None, not installed"),
+            ({"seen": "/home/s"}, "the check sees '/home/s'"),
+            ({"timed": False}, "did not end the check at its limit"),
+            ({"unit": False}, "no check ran when it was interrupted"),
+            ({"stays": True}, "after the time limit is left"),
+        ):
+            with self.subTest(cause=cause):
+                self.assertIn(cause, self.probe(**fault))
+
+    def test_the_storage_question_uses_the_products_own_modules(self):
+        """The code runs with the real tools and a stand-in for podman."""
+        code = removal_probe.storage_code("myproduct")
+        self.assertNotIn("$", code + removal_probe.WAIT)
+        with tempfile.TemporaryDirectory() as directory:
+            podman = Path(directory) / "podman"
+            podman.write_text(
+                "#!/bin/sh\n"
+                'case $1 in info) echo "$XDG_DATA_HOME";; pod) echo b-pod; echo a-pod;; esac\n'
+            )
+            podman.chmod(0o755)
+            tools = str(manual_run.ROOT / "tools")
+            code = code.replace("/usr/libexec/myproduct-tools", tools).replace(
+                "host.local_podman()", "host.product_name = lambda: 'myproduct'; host.local_podman()")  # fmt: skip
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", code], capture_output=True, text=True, check=False,
+                env=dict(os.environ, PATH=directory + ":" + os.environ["PATH"],
+                         PYTHONPATH=str(manual_run.ROOT)),
+            )  # fmt: skip
+        self.assertEqual(result.stdout, "/var/lib/myproduct/storage a-pod b-pod\n", result.stderr)
 
 
 class ReleasePackageTests(unittest.TestCase):
@@ -992,6 +1093,68 @@ class HostCheckTests(unittest.TestCase):
                 (f'rm {config}', "kept data changed"),
             )
         ], before)  # fmt: skip
+
+    def test_only_tools_are_left(self):
+        recorded = "myproduct-help-1-1", "myproduct-platform-1-1", "myproduct-tools"
+        setup = (
+            f'{{ printf "%s (none):1-1.noarch\\n" {" ".join(recorded)} bash '
+            'other-help-1.0.0-1; } | sort > "$base/remove-packages"\n'
+            'mkdir -p "$release_root"\n'
+        )
+        left = ["myproduct-tools"]
+        result = self.run_action("rpm-only-tools", left, setup)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect("rpm-only-tools", [
+            (setup + fault, cause) for fault, cause in (
+                ('echo myproduct-platform-1-1 >> "$root/db"', "other packages than expected"),
+                ('echo bash > "$root/other-db"', "other packages than expected"),
+                ('mkdir "$release_root/tree"', "is left"),
+                ('rmdir "$release_root"', "could not be read"),
+                ('echo myproduct-tools > "$root/damaged"', "the tools are damaged"),
+            )
+        ], left)  # fmt: skip
+
+    def test_the_override_and_the_replacement_are_seen_in_what_runs(self):
+        for action, name, good in (
+            ("rpm-override-check", "as_product", "kept"),
+            ("rpm-other-content", "curl", "204"),
+        ):
+            for value in (good, "404"):
+                with self.subTest(action=action, value=value):
+                    result = self.run_action(action, setup=f"{name}() {{ echo {value}; }}")
+                    self.assertEqual(result.returncode, int(value != good), result.stdout)
+
+    def test_the_uninstall_is_interrupted_only_after_it_began(self):
+        # A stand-in for <product>: records the uninstall, then waits to be stopped.
+        text = (
+            "#!/usr/bin/env python3\nimport json, os, sys, time\n"
+            "if os.environ['BEGINS'] == '1':\n"
+            "    open(os.environ['PENDING'], 'w').write(json.dumps({'operation': 'uninstall'}))\n"
+            "try:\n    time.sleep(60 if os.environ['BEGINS'] == '1' else 0)\n"
+            "except KeyboardInterrupt:\n    sys.exit(130)\n"
+        )
+        setup = (
+            'state="$root/state"; mkdir -p "$state" "$install_root/config/containers/systemd" "$root/bin"\n'
+            f'printf %s {shlex.quote(text)} > "$root/bin/myproduct"; chmod 755 "$root/bin/myproduct"\n'
+            'export PATH="$root/bin:$PATH" PENDING="$state/pending-operation.json" BEGINS=1\n'
+            'as_product() { "$@"; }\n'
+        )
+        kube = 'touch "$install_root/config/containers/systemd/myproduct-platform.kube"\n'
+        action = "rpm-uninstall-interrupted"
+        result = self.run_action(action, setup=setup + kube)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect(action, [(setup, "too late")])
+        result = self.run_action(action, setup=setup + kube + "export BEGINS=0\n")
+        self.assertIn("not an uninstall interrupted", result.stderr)
+        self.assertEqual(result.returncode, 1)
+
+    def test_other_platform_content_changes_the_real_manifest(self):
+        line = re.search(r"(?m)^    sed -i (.*) \"\$config\"$", REMOTE[REMOTE.index("\nrpm-other-platform)") :])
+        manifest = manual_run.ROOT / "components/platform/manifests/20-proxy-config.yaml"
+        changed = subprocess.run(["bash", "-c", f"sed {line[1]} {shlex.quote(str(manifest))}"],
+                                 capture_output=True, text=True, check=True).stdout  # fmt: skip
+        config = yaml.safe_load(changed)["data"]["default.conf.template"]
+        self.assertIn("\n    location = /other-content { return 204; }\n", config)
 
     def test_restart_checks_read_every_line(self):
         # A check that stops reading early makes its producer fail with SIGPIPE:

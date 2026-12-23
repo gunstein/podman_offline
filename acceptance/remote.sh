@@ -4082,6 +4082,91 @@ rpm-remove-check)
     diff "$base/help-data" - <<< "$now" || { echo "FAIL: help's kept data changed"; exit 1; }
     echo "PASS: $gone removed with its tree; other packages, platform and help's data intact"
     ;;
+rpm-other-platform)
+    # The released platform version and build with other content: a supplier's
+    # mistake that a server with the first one refuses. Built where dist/rpm/
+    # does not have the first one, which the build itself would refuse.
+    tree="$base/other-platform"
+    rm -rf "$tree"
+    git clone -q "$src" "$tree"
+    cd "$tree"
+    git checkout -q --detach "$revision"
+    config=components/platform/manifests/20-proxy-config.yaml
+    sed -i 's|^\( *\)location = /livez .*|&\n\1location = /other-content { return 204; }|' "$config"
+    grep -Fq "location = /other-content" "$config" || { echo "FAIL: $config was not changed"; exit 1; }
+    git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -q -am "acceptance other platform content"
+    ./build-bundle.sh platform --build 1
+    ls -l dist/delivery
+    ;;
+rpm-override-check)
+    # The environment file's variable is in help's container.
+    value=$(as_product podman exec help-web-web printenv LAB_SETTING) || value=""
+    [[ $value == kept ]] || { echo "FAIL: help runs without its override"; exit 1; }
+    echo "PASS: help runs with its override"
+    ;;
+rpm-uninstall-interrupted)
+    # Ctrl+C in <product> --uninstall platform while its service is stopped.
+    as_product python3 - "$state/pending-operation.json" "$product_name" --uninstall platform <<'INTERRUPTED_UNINSTALL'
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+pending, command = Path(sys.argv[1]), sys.argv[2:]
+
+
+def begun():
+    try:
+        return json.loads(pending.read_text())["operation"] == "uninstall"
+    except (OSError, ValueError):
+        return False  # Not there yet, or being replaced.
+
+
+process = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
+deadline = time.monotonic() + 120
+while not begun() and process.poll() is None and time.monotonic() < deadline:
+    time.sleep(0.02)
+if process.poll() is None:
+    os.killpg(process.pid, signal.SIGINT)
+status = process.wait(timeout=120)
+if status != 130 or not begun():
+    raise SystemExit(f"FAIL: exit {status}, not an uninstall interrupted after it began")
+INTERRUPTED_UNINSTALL
+    sudo -n test -e "$install_root/config/containers/systemd/$product_name-platform.kube" \
+        || { echo "FAIL: too late: the service's files are gone, so a reboot cannot start it"; exit 1; }
+    echo "PASS: the uninstall of platform is unfinished; its service files are still there"
+    ;;
+rpm-user-manager)
+    # After a reboot. Podman is not asked here: the check that follows must be
+    # the first to use it.
+    timeout 180 systemctl is-system-running --wait || true  # "degraded" also ends the wait
+    systemctl is-active "user@$(id -u "$service_user").service"
+    echo "PASS: the user manager runs"
+    ;;
+rpm-only-tools)
+    # Both releases were removed: compared with the packages recorded before
+    # help's first removal, exactly the two release packages are gone.
+    now=$(rpm -qa --queryformat '%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort)
+    expected=$(grep -Ev "^$product_name-(help|platform)-" "$base/remove-packages")
+    diff - <(echo "$now") <<< "$expected" \
+        || { echo "FAIL: other packages than expected are installed"; exit 1; }
+    left=$(sudo -n find "$release_root/" -mindepth 1) \
+        || { echo "FAIL: $release_root could not be read"; exit 1; }
+    [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
+    rpm -V "$product_name-tools" || { echo "FAIL: the tools are damaged"; exit 1; }
+    echo "PASS: only the tools are left; no other package changed"
+    ;;
+rpm-other-content)
+    # The running platform is the replacement, not the release it replaced.
+    code=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
+        --resolve "$prod_host:$port:$prod_ip" --silent --show-error --max-time 5 \
+        --output /dev/null --write-out '%{http_code}' "https://$prod_host:$port/other-content")
+    [[ $code == 204 ]] || { echo "FAIL: /other-content answers $code"; exit 1; }
+    echo "PASS: the replacement platform runs"
+    ;;
 rpm-release-protection)
     # The runtime account can change neither an RPM release tree
     # nor releases/ or the product root (the protection release-safety probed

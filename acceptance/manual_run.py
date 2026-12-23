@@ -19,6 +19,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+import removal_probe
+
 ROOT = Path(__file__).resolve().parent.parent
 # A demo component's version: its component.yaml's one quoted top-level
 # version line. The controller uses only the standard library,
@@ -478,12 +480,12 @@ def check_admin_retire(output, values, old):
     )
 
 
-def check_admin_remove(output, values, version):
-    """--remove help: exactly its one release, then the end of the command."""
+def check_admin_remove(output, values, component, version):
+    """--remove: exactly the component's one release, then the end of the command."""
     printed = lines(output)
     removed = [line for line in printed if line.startswith("[OK] removed ")]
-    require(removed == [f"[OK] removed {release(values, 'help', version)}"],
-            "not exactly help was removed: " + "; ".join(removed))  # fmt: skip
+    require(removed == [f"[OK] removed {release(values, component, version)}"],
+            f"not exactly {component} was removed: " + "; ".join(removed))  # fmt: skip
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
@@ -568,6 +570,27 @@ def laptop_step(run, step, values, directory):
     )  # fmt: skip
     run.write("# manual step " + step + " on the laptop: " + line + "\n")
     return run.command(["bash", "-c", script])
+
+
+def probe_removal(run, values, component, answer, pods):
+    """removal_probe.py on PROD: how --remove asks the account, answer expected.
+
+    pods: the pods the runtime user's login must see in the product's storage.
+    """
+    code = removal_probe.storage_code(values["product"])
+    login = run.command(
+        [*run.operator_ssh, "/usr/bin/python3 -E -s -B -c " + shlex.quote(code)]
+    ).strip()
+    storage = f"/var/lib/{values['product']}/storage/containers/storage"
+    require(login == " ".join([storage, *pods]),
+            f"the runtime login sees {login!r}")  # fmt: skip
+    arguments = [values["product"], component, answer, login]
+    run.ssh(
+        "PROD",
+        "sudo -n python3 -I -B - " + " ".join(map(shlex.quote, arguments))
+        + " <<'REMOVAL_PROBE'\n" + Path(removal_probe.__file__).read_text()
+        + "\nREMOVAL_PROBE\n",
+    )  # fmt: skip
 
 
 # Delivery media. Each delivery reaches PROD as an ISO image that the lab
@@ -779,6 +802,7 @@ def execute(run, strict=False):
         + ([] if apart else ["medium/platform"]),
         "credentials": ["medium/platform"],
         "help-upgrade": [f"src/dist/release-help-{new}-{BUILD}/*.rpm"],
+        "platform-other": [f"other-platform/dist/rpm/{rpm_file('platform', platform)}"],
     }
     # What each medium must hold, from the declared delivery: the RPM files
     # (exactly one tools RPM where there are RPMs) and the credential tree.
@@ -794,6 +818,7 @@ def execute(run, strict=False):
         | ({} if apart else medium_credentials),
         "credentials": medium_credentials,
         "help-upgrade": rpms(rpm_file("help", new), f"{product}-tools-{tools}-1.noarch.rpm"),
+        "platform-other": rpms(rpm_file("platform", platform)),
     }  # fmt: skip
     content = {}
 
@@ -981,23 +1006,31 @@ def execute(run, strict=False):
     # The environment file (step 6), the environment form of step
     # 7, an uninstall (step 9), the documented stop, the removal of the
     # package, its delivery again and the reinstall.
-    def environment_scp():
-        """The supplier's file in the laptop folder, then the manual's scp line."""
+    def environment_scp(text):
+        """The operator's file in the laptop folder, then the manual's scp line."""
         environment = run.private / "environment"
         environment.mkdir(exist_ok=True)
-        (environment / "prod1.yaml").write_text("components: [platform, help]\n")
+        (environment / "prod1.yaml").write_text(text)
         return laptop_step(run, "environment-scp", values, environment)
 
-    run.step("09-manual-environment-scp", environment_scp)
+    full = ("components:\n- platform\n- help\noverrides:\n  help:\n"
+            "    ENVIRONMENT:\n      web:\n        LAB_SETTING: kept\n")  # fmt: skip
+    # Step 9's edit: help's line and its part are gone, and with it overrides:.
+    without_help = "components:\n- platform\n"
+    run.step("09-manual-environment-scp", lambda: environment_scp(full))
 
     def checked_everywhere(out):
-        check_runtime(out, values, {}, upgraded)
+        check_runtime(out, values, {"help": new}, upgraded)
         for component in ("platform", "help"):
             require(f"[OK] {component} fits environment prod1" in lines(out),
                     component + " did not check the environment file")  # fmt: skip
 
     runtime("09-manual-runtime-environment", checked_everywhere,
             step="runtime-environment")  # fmt: skip
+    run.step("09-override", lambda: run.guest("PROD", "rpm-override-check"))
+    # Nothing is removed: how --remove would ask, with both components running.
+    run.step("09-removal-probe", lambda: probe_removal(
+        run, values, "help", "installed", ["help-web", "platform-proxy"]))  # fmt: skip
     run.step("09-before-uninstall", lambda: run.guest("PROD", "rpm-uninstall-before"))
     runtime("09-manual-uninstall",
             lambda out: require("[OK] Uninstalled help; shared network retained; "
@@ -1010,13 +1043,19 @@ def execute(run, strict=False):
             lambda out: require(stopped in out, "the uninstalled help was not refused"),
             expect=1, step="runtime-environment")  # fmt: skip
     run.step("09-before-remove", lambda: run.guest("PROD", "rpm-remove-before", new))
-    admin("09-manual-remove", lambda out: check_admin_remove(out, values, new),
+    admin("09-manual-remove", lambda out: check_admin_remove(out, values, "help", new),
           step="remove", fill={"<component>": "help"})  # fmt: skip
     run.step("09-removed", lambda: run.guest("PROD", "rpm-remove-check", new))
+    run.step("09-manual-environment-edited", lambda: environment_scp(without_help))
+    runtime("09-manual-runtime-environment-edited",
+            lambda out: check_runtime(out, values, {}, {"platform": platform}),
+            step="runtime-environment")  # fmt: skip
     admin("09-manual-admin-redeliver", lambda out: check_admin_first(out, values, on_upgrade))
+    run.step("09-manual-environment-restored", lambda: environment_scp(full))
     runtime("09-manual-runtime-environment-help",
             lambda out: check_runtime(out, values, {"help": new}, upgraded),
             step="runtime-environment", component="help")  # fmt: skip
+    run.step("09-override-restored", lambda: run.guest("PROD", "rpm-override-check"))
     # Tools repair: damaged tools (fault injection), the documented repair.
     run.step("10-tools-damaged", lambda: run.guest("PROD", "rpm-tools-damage"))
     # The manual's symptom: a Python error instead of an ERROR: line.
@@ -1039,4 +1078,59 @@ def execute(run, strict=False):
     )
     admin("10-manual-umount", step="umount")
     run.step("10-medium-removed", lambda: run.ssh("PROD", f"! mountpoint -q {MOUNT}"))
+
+    # A replacement of platform under the installed version and build: refused,
+    # then every component is uninstalled and removed, with a reboot during an
+    # uninstall and one with nothing left to run, and the replacement installed.
+    run.step("11-platform-other", lambda: run.guest("DEV", "rpm-other-platform"))
+    image("11-image-platform-other", "platform-other")
+    run.step("11-transfer-platform-other", lambda: run.transfer_image("platform-other"))
+    insert("11-insert-platform-other", "platform-other")
+    other_content = f"{release(values, 'platform', platform)} {platform} build {BUILD} is installed with other content"
+    admin("11-manual-admin-other-content",
+          lambda out: require(other_content in out, "the other content was not refused"),
+          expect=1)  # fmt: skip
+    admin("11-manual-umount-other", step="umount")
+    # Before a reboot discards fapolicyd's own records.
+    run.step("11-launch-audit", lambda: run.guest("PROD", "launch-audit-check"))
+
+    def uninstalled(component):
+        return lambda out: require(
+            f"[OK] Uninstalled {component}; shared network retained; data preserved"
+            in lines(out), f"{component} was not uninstalled")  # fmt: skip
+
+    runtime("11-manual-uninstall-help", uninstalled("help"),
+            step="uninstall", fill={"<component>": "help"})  # fmt: skip
+    run.step("11-uninstall-interrupted",
+             lambda: run.guest("PROD", "rpm-uninstall-interrupted"))  # fmt: skip
+    run.step("11-reboot-unfinished", run.reboot)
+    # systemd starts the half uninstalled platform again.
+    run.step("11-platform-started", lambda: run.guest("PROD", "wait-boot-service"))
+    admin("11-manual-remove-unfinished",
+          lambda out: require("an operation of the runtime user is unfinished" in out,
+                              "the unfinished uninstall was not named"),
+          expect=1, step="remove", fill={"<component>": "platform"})  # fmt: skip
+    runtime("11-manual-uninstall-resumed", uninstalled("platform"),
+            step="uninstall", fill={"<component>": "platform"})  # fmt: skip
+    run.step("11-reboot-empty", run.reboot)
+    run.step("11-user-manager", lambda: run.guest("PROD", "rpm-user-manager"))
+    # The first use of Podman after this boot, and nothing of the product runs.
+    admin("11-manual-remove-help",
+          lambda out: check_admin_remove(out, values, "help", new),
+          step="remove", fill={"<component>": "help"})  # fmt: skip
+    run.step("11-removal-probe",
+             lambda: probe_removal(run, values, "platform", "uninstalled", []))  # fmt: skip
+    admin("11-manual-remove-platform",
+          lambda out: check_admin_remove(out, values, "platform", platform),
+          step="remove", fill={"<component>": "platform"})  # fmt: skip
+    run.step("11-only-tools", lambda: run.guest("PROD", "rpm-only-tools"))
+    insert("11-insert-replacement", "platform-other")  # The reboot removed the mount.
+    replacement = {"platform": platform}
+    admin("11-manual-admin-replacement",
+          lambda out: check_admin_first(out, values, replacement))  # fmt: skip
+    runtime("11-manual-runtime-replacement",
+            lambda out: check_runtime(out, values, replacement, replacement),
+            component="platform")  # fmt: skip
+    run.step("11-replacement-runs", lambda: run.guest("PROD", "rpm-other-content"))
+    admin("11-manual-umount-replacement", step="umount")
     run.finished = True

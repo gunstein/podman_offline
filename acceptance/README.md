@@ -217,10 +217,28 @@ hold exactly those two release RPMs and the tools RPM, which the media below
 carry (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
 of the manual: the environment file sent with `scp`, `myproduct --environment
-prod1` (every listed release checks the file), the uninstall of help with
+prod1` (every listed release checks the file, and help gets the file's
+override), the uninstall of help with
 `myproduct --uninstall help`, the documented stop for the uninstalled but listed help, the
-removal of its package (`09-before-uninstall`, `09-before-remove`, `09-manual-remove`, `09-removed`), its delivery again and its
-reinstall with `myproduct --environment prod1 help`.
+removal of its package (`09-before-uninstall`, `09-before-remove`, `09-manual-remove`, `09-removed`), a run with help's entries
+taken out of the file, its delivery again, the entries put back and its
+reinstall with `myproduct --environment prod1 help`, which has the override
+again.
+
+`--remove` asks the runtime account through `systemd-run --user`.
+`09-removal-probe` (`acceptance/removal_probe.py`) uses the installed tools'
+own command line to show, with both components running, that the check answers,
+that it sees the same storage (`graphRoot`) and pods as the runtime login, and
+that neither its process nor its unit is left after its time limit and after
+an interruption, as Ctrl+C gives it. The `11-*` steps then replace platform
+with other content under the same version and build: the refusal, an uninstall
+interrupted while its service stops, a reboot that starts that service again,
+the refused `--remove`, the resumed uninstall, a second reboot with nothing
+left to run, `--remove help` as the first use of Podman after it, the probe
+again, `--remove platform`, the comparison of every package on the host
+(`11-only-tools`) and the installation of the replacement.
+Not covered: Ctrl+C typed in a terminal during `--remove` (the probe raises the
+same exception), and uninstall with a release older than backlog 107.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.
 
