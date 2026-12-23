@@ -13,11 +13,19 @@ as_service_user() {
     setpriv --reuid="$service_uid" --regid="$service_gid" --clear-groups \
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- "$@"
 }
-# Write systemd settings for one unit unless they are already there.
+# Write systemd settings for one unit. Lines this script would not write are
+# someone else's decision, or another installation root: refuse, do not replace.
 write_unit_settings() {
-    local path=$1 text=$2
-    [[ ! -L $path && -f $path && $(cat "$path") == "$text" ]] && return
+    local path=$1 text=$2 other status=0
+    if [[ -e $path || -L $path ]]; then
+        [[ ! -L $path && -f $path ]] || die "$path is not a regular file; inspect and remove it manually"
+        other=$(grep -Fvx -e "$text" -- "$path") || status=$?
+        [[ $status == 1 ]] \
+            || die "$path differs from the expected settings; inspect and remove it manually (a changed installation root is not migrated): $other"
+    fi
     install -d -m 0755 "${path%/*}"
+    # A leftover may be a link: never write through it.
+    rm -f -- "$path.tmp"
     printf '%s\n' "$text" > "$path.tmp"
     chmod 0644 "$path.tmp"
     mv -fT "$path.tmp" "$path"
@@ -245,8 +253,9 @@ for name in state incoming config storage; do
 done
 dropin_dir=/etc/systemd/system/user@$service_uid.service.d
 dropin=$dropin_dir/podman-offline-$product.conf
-for other in "$dropin_dir"/podman-offline-*.conf; do
-    [[ ! -e $other || $other == "$dropin" ]] || die "$user already runs another product ($other); use a separate account per product"
+runtime_dropin=/etc/systemd/system/user-runtime-dir@$service_uid.service.d/podman-offline-$product.conf
+for other in "$dropin_dir"/podman-offline-*.conf "${runtime_dropin%/*}"/podman-offline-*.conf; do
+    [[ ! -e $other && ! -L $other || $other == "$dropin" || $other == "$runtime_dropin" ]] || die "$user already runs another product ($other); use a separate account per product"
 done
 # The root creates the account's directories directly under the root-owned
 # root; the account cannot replace these entries, so chown/chmod are safe here.
@@ -313,25 +322,20 @@ prepare_install_directories
 # at boot get Podman's config and storage from these two variables. A terminal
 # export cannot reach them; this root-owned drop-in is the one persistent place.
 printf 'HOST-PHASE: user-manager\n' >&2
-environment="Environment=XDG_CONFIG_HOME=$install_root/config XDG_DATA_HOME=$install_root/storage"
-if [[ -e $dropin || -L $dropin ]]; then
-    [[ ! -L $dropin && -f $dropin ]] && grep -Fqx "$environment" "$dropin" \
-        || die "$dropin differs from the expected settings; inspect and remove it manually (a changed installation root is not migrated)"
-fi
 managed="# Managed by podman-offline scripts/prepare-host.sh for product $product."
 # While fapolicyd starts, it can deny a program that systemd is starting at that
 # moment: it sees only the program's loader being opened. Nothing else would
 # start the manager, and with it the product, again before the account's next
 # login. Both units the manager depends on can be hit: its own, and the one that
-# creates /run/user/<uid>, whose failure ends the manager's start. A lasting
-# failure ends at systemd's start limit.
+# creates /run/user/<uid>, whose failure ends the manager's start.
+# systemd's start limit only ends failures that come quickly; slower ones repeat.
 write_unit_settings "$dropin" "$managed
 [Service]
-$environment
+Environment=XDG_CONFIG_HOME=$install_root/config XDG_DATA_HOME=$install_root/storage
 Restart=on-failure"
 # After= prevents the denial where fapolicyd tells systemd when it is ready
-# (2.0 and newer); older versions are reported as started too early.
-write_unit_settings "/etc/systemd/system/user-runtime-dir@$service_uid.service.d/podman-offline-$product.conf" "$managed
+# (Type=notify); 1.4.5 is reported as started too early.
+write_unit_settings "$runtime_dropin" "$managed
 [Unit]
 After=fapolicyd.service
 OnFailure=user@$service_uid.service"

@@ -1147,6 +1147,21 @@ class HostCheckTests(unittest.TestCase):
             )
         ], left)  # fmt: skip
 
+    def test_the_boot_journal_requires_the_settings_in_effect(self):
+        good = (
+            "id() { echo 1001; }; timeout() { :; }; sudo() { echo 'Started User Manager for UID 1001.'; }\n"
+            "after='basic.target fapolicyd.service' failure=user@1001.service restart=on-failure\n"
+            "systemctl() { case $3 in After*) echo After=$after; echo OnFailure=$failure;;"
+            " *) echo Restart=$restart;; esac; }\n"
+        )
+        result = self.run_action("rpm-boot-journal", setup=good)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.expect("rpm-boot-journal", [
+            (good + fault, "not in effect: " + name) for fault, name in (
+                ("after=basic.target", "After"), ("failure=", "OnFailure"), ("restart=no", "Restart"),
+            )
+        ])  # fmt: skip
+
     def test_a_recovered_start_needs_both_failures_and_no_login(self):
         good = (
             "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
@@ -1155,6 +1170,8 @@ class HostCheckTests(unittest.TestCase):
             "state=active answer=help-release-0.4.14\n"
             "log='user-runtime-dir@1001.service: Failed with result exit-code.\n"
             "user@1001.service: Failed with result exit-code.\n"
+            "user-runtime-dir@1001.service: Triggering OnFailure= dependencies.\n"
+            "user@1001.service: Scheduled restart job, restart counter is at 1.\n"
             "New session 4 of user admin.'\n"
             "systemctl() { case $1 in show|is-active) echo \"$state\"; [[ $state == active ]];; esac; }\n"
             'journalctl() { echo "$log"; }\n'
@@ -1168,7 +1185,10 @@ class HostCheckTests(unittest.TestCase):
                 ("gone=/run/lab-user", "user@1001.service was not made to fail"),
                 ("log=${log#*$'\\n'}", "user-runtime-dir@1001.service did not fail"),
                 ("log+=$'\\n''New session 5 of user myproduct-ops.'", "a login could have started"),
+                ("log=${log/Triggering/x}", "the journal lacks: user-runtime-dir@1001"),
+                ("log=${log/Scheduled/x}", "the journal lacks: user@1001"),
                 ("answer=", "does not answer after the reboot"),
+                ("answer+=0", "does not answer after the reboot"),
             )
         ])  # fmt: skip
 
@@ -1176,7 +1196,7 @@ class HostCheckTests(unittest.TestCase):
         good = (
             "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
             'sudo() { shift; case $1 in mkdir|tee|rm) cat >/dev/null </dev/null;; *) "$@";; esac; }\n'
-            "stopped=inactive count=5 more=0\n"
+            "stopped=inactive count=5 more=0 limit='Start request repeated too quickly.'\n"
             'systemctl() { case $1 in show) echo "$stopped";; start) [[ -e $root/both ]];; esac; }\n'
             "journalctl() {\n"
             '    echo x >> "$root/asked"; asked=$(wc -l < "$root/asked")\n'
@@ -1184,6 +1204,7 @@ class HostCheckTests(unittest.TestCase):
             "    for ((i = 0; i < count + more * asked; i++)); do\n"
             '        echo "user-runtime-dir@1001.service: Failed with result"; echo "user@1001.service: Failed with result"\n'
             "    done\n"
+            '    echo "user-runtime-dir@1001.service: $limit"; echo "user@1001.service: $limit"\n'
             "}\n"
         )
         result = self.run_action("rpm-start-limits", setup=good)
@@ -1192,6 +1213,7 @@ class HostCheckTests(unittest.TestCase):
             (good + fault, cause) for fault, cause in (
                 ("stopped=active", "the stopped manager started again"),
                 ('touch "$root/both"', "the manager started"),
+                ("limit=", "user-runtime-dir@1001.service did not reach the start limit"),
                 ("count=1", "was not repeated a few times and then ended"),
                 ("more=1", "was not repeated a few times and then ended"),
             )

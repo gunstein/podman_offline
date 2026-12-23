@@ -227,7 +227,13 @@ class HostUserManagerTests(unittest.TestCase):
     EXPECTED = "XDG_CONFIG_HOME=/var/lib/orders/config\nXDG_DATA_HOME=/var/lib/orders/storage\n"
 
     def run_dropin(
-        self, existing=None, other=False, active=False, current="", broken=False
+        self,
+        existing=None,
+        other=False,
+        active=False,
+        current="",
+        broken=False,
+        arrange=lambda etc: None,
     ):
         script = (
             Path(__file__).resolve().parents[2] / "scripts/prepare-host.sh"
@@ -280,6 +286,7 @@ XDG_DATA_HOME=/var/lib/orders/storage
                 (dropins / "podman-offline-orders.conf").write_text(existing)
             if other:
                 (dropins / "podman-offline-shop.conf").write_text("")
+            arrange(etc)
             result = subprocess.run(
                 [
                     "bash",
@@ -389,6 +396,60 @@ XDG_DATA_HOME=/var/lib/orders/storage
         self.assertEqual(now, text)
         self.assertIn("systemctl daemon-reload", calls)
         self.assertNotIn("systemctl restart user@4321.service", calls)
+
+    def test_a_line_of_someone_else_is_refused_and_kept(self):
+        text = self.dropin_text()
+        extra = text + "Environment=XDG_DATA_HOME=/other\n"
+        result, now, calls = self.run_dropin(existing=extra)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("XDG_DATA_HOME=/other", result.stdout)
+        self.assertEqual((now, calls), (extra, []))
+
+        def runtime(etc):
+            directory = etc / "user-runtime-dir@4321.service.d"
+            directory.mkdir()
+            (directory / "podman-offline-orders.conf").write_text("[Unit]\nWants=x\n")
+
+        result, _, calls = self.run_dropin(arrange=runtime)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.runtime_text, "[Unit]\nWants=x\n")
+        self.assertEqual(calls, [])
+
+    def test_nothing_is_written_through_a_leftover_and_modes_are_repaired(self):
+        text = self.dropin_text()
+        for link in (os.symlink, os.link):
+            with self.subTest(link=link.__name__):
+
+                def leftover(etc, link=link):
+                    victim = etc / "victim"
+                    victim.write_text("kept")
+                    dropins = etc / "user@4321.service.d"
+                    link(victim, dropins / "podman-offline-orders.conf.tmp")
+                    (dropins / "podman-offline-orders.conf").chmod(0o666)
+                    self.victim = os.open(str(victim), os.O_RDONLY)
+
+                result, now, _ = self.run_dropin(existing=text, arrange=leftover)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(os.read(self.victim, 99), b"kept")
+                os.close(self.victim)
+                self.assertEqual(now, text)
+                self.assertEqual(self.modes, [0o644, 0o644, 0o755])
+
+    def test_traces_of_another_product_are_refused(self):
+        def beside(etc):
+            directory = etc / "user-runtime-dir@4321.service.d"
+            directory.mkdir()
+            (directory / "podman-offline-shop.conf").write_text("")
+
+        def dangling(etc):
+            (etc / "user@4321.service.d/podman-offline-shop.conf").symlink_to("gone")
+
+        for arrange in (beside, dangling):
+            with self.subTest(arrange=arrange.__name__):
+                result, text, calls = self.run_dropin(arrange=arrange)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("already runs another product", result.stdout)
+                self.assertEqual((text, calls), (None, []))
 
     def test_changed_dropin_or_second_product_is_refused(self):
         result, text, calls = self.run_dropin(existing="[Service]\nEnvironment=X=1\n")

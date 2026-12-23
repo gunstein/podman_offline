@@ -65,8 +65,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 108. fapolicyd can deny a user manager at boot
 
-Status: **remedy implemented (tools `0.3.22`) and CLEAN PASS on the lab with a
-provoked failure (`49e739f`, P1 and P2, 2026-12-23); the repair of a real denial
+Status: **remedy implemented (tools `0.3.23`). Tools `0.3.22` were CLEAN PASS on the
+lab with a provoked failure (`49e739f`, P1 and P2, 2026-12-23); the changes after
+its review have not run there; the repair of a real denial
 has not been seen, and fapolicyd 2.0.1 is not tested. The exact cause is
 inferred.** Found in
 `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
@@ -157,7 +158,8 @@ The product owner decided the same day to build the remedy below.
 the runtime account's two units, the same on every server:
 
 1. `After=fapolicyd.service` on `user-runtime-dir@<uid>.service`, which
-   `user@<uid>.service` follows. With 2.0.1 it prevents the denial; with 1.4.5
+   `user@<uid>.service` follows. Where fapolicyd is built with `Type=notify`, as
+   Oracle's 2.0.1, it prevents the denial; with 1.4.5
    it is harmless but not enough.
 2. A new start after a denial, for 1.4.5: `OnFailure=user@<uid>.service` on
    `user-runtime-dir@<uid>.service`, and `Restart=on-failure` on
@@ -168,13 +170,30 @@ What stops working without it: a server with strict rules can stay down after a
 reboot until someone logs in. Two settings are needed because two units can be
 hit; `Restart=` on the first does not start the second again.
 
-Accepted: if a stop of `user-runtime-dir@<uid>`
-itself fails, systemd starts the manager again; the account has linger, so it
-is meant to run.
+Known limits, each seen with stand-in units in a real systemd 255 (an
+independent review of `49e739f`, 2026-12-23, found them in the source of 252):
 
-The drop-in for `user@<uid>.service` is now written again when only other lines
-than the two directories differ, so a server prepared by older tools gets the
-new setting without a manual step. Other directories are still refused.
+- Only failures that come quickly end at systemd's start limit (five starts in
+  ten seconds). One that takes three seconds is repeated without end, until
+  `systemctl stop user@<uid>.service`. Kept: the account has linger, so its
+  manager is meant to run.
+- If a stop of `user-runtime-dir@<uid>` itself fails, systemd starts the
+  manager again, also after a deliberate stop.
+- If a unit that `user-runtime-dir@<uid>` *requires* always fails, systemd
+  repeats the start thousands of times a second. systemd's own units have no
+  such requirement beyond the basic system and the account's slice, so it takes
+  a setting someone adds. Not guarded: it would need another unit.
+
+Settings files with a line `prepare-host.sh` does not write are refused, so a
+server prepared by older tools gets the new settings without a manual step, and
+nobody's own settings are lost.
+
+The same review led to tools `0.3.23`: no write through a leftover temporary
+link, strict content again, another product is seen in both directories, and the
+lab steps require the settings in effect, the cause of each new start, the start
+limit in the journal and an HTTP success. The upgrade from real `0.3.21` tools
+has a product test on the file's text only: the lab builds its older tools from
+the same code.
 
 ### To decide
 
@@ -185,7 +204,7 @@ new setting without a manual step. Other directories are still refused.
 - `--rpm-manual` (`11-start-faults` to `11-start-limits`, and a journal step
   after each reboot): both units made to fail once at boot, the installed
   product answers over HTTPS without a login as the account, a stop holds, a
-  lasting failure ends. CLEAN PASS on P1 and P2 on `49e739f`
+  failure that comes quickly ends. CLEAN PASS on P1 and P2 on `49e739f`
   ([results](acceptance/RESULTS.md)). None of the six boots had a denial.
 - With fapolicyd 2.0.1 on the lab: P1, P2, item 96's early evictions, and the
   ordering with a delayed fapolicyd. Needs a changed PROD snapshot.

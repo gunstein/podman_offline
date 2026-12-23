@@ -322,7 +322,7 @@ trusts your organisation's certificates to check it from the user's side.
 | Task | Who | What to do |
 | --- | --- | --- |
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
-| After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user; if they were down, that login starts them again. |
+| After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user; if they were down, that login normally starts them again. |
 | New delivery (upgrade or new credentials) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7; for new credentials of an installed component, `myproduct <component>`. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3. |
