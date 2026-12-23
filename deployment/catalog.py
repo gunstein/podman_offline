@@ -275,8 +275,9 @@ def environment_descriptor(descriptor, env_overrides, installed, root=None):
         ApiResources__<n>__ApiSecrets__0__Value lines. So:
 
         - Identity derives api_secrets (and accepts apis) from its merged
-          ENVIRONMENT, with the environment's components as the listed ones, by
-          the catalog's own rule (api_secret_mapping).
+          ENVIRONMENT, by the catalog's own rule (api_secret_mapping). A line
+          may name a component of the environment or an API of the release's
+          own lines.
         - Any other component is an API of Identity exactly when the installed
           Identity's api_secrets names it (the installed Identity's mapping is
           authoritative); it then requires the installed Identity's series. It
@@ -292,7 +293,10 @@ def environment_descriptor(descriptor, env_overrides, installed, root=None):
     result = json.loads(json.dumps(descriptor))
     name, identity = descriptor["name"], descriptor["identity"]
     if name == identity:
-        files = {other: {"foreign": []} for other in env_overrides.selected}
+        # An API of this release's own lines need not be listed: its line has
+        # no value while it is uninstalled, and one still running stays registered.
+        known = set(env_overrides.selected) | set(descriptor["api_secrets"])
+        files = {other: {"foreign": []} for other in known}
         files[name] = {
             "foreign": environment.foreign_lines(
                 root / "components" / name, env_overrides
@@ -391,7 +395,8 @@ def api_secret_mapping(identity, files):
                 raise common.DeployError(
                     f"{where}: no listed component owns {line.secrets[0]}; a secret ID "
                     "starts with the ID of the component that declares it, which "
-                    "must be in the catalog and in the environment's components:"
+                    "must be in the catalog and in the environment's components:; "
+                    "for a component you removed, delete this line"
                 )
             api, index = owners[0], int(match[1])
             if api in mapping or index in [e["index"] for e in mapping.values()]:

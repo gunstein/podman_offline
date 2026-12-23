@@ -1199,6 +1199,27 @@ if len(secrets) != 1 or base64.b64decode(secrets[0]["data"].get(line, "")) != va
 print("PASS: identity, app3's record and identity-apis follow " + expected["secret"])
 WHOAMI_KEY_CHECK
 }
+# Whether the running Identity holds an API secret for app3 (yes or no), from
+# its container's environment; the value is never printed.
+whoami_identity_secret() {
+    local container_env
+    container_env=$(as_product podman inspect --format '{{range .Config.Env}}{{println .}}{{end}}' identity-server-app) || return 1
+    if grep -q '^ApiResources__0__ApiSecrets__0__Value=.' <<< "$container_env"; then echo yes; else echo no; fi
+}
+# A table in app1's database that only the newer release's run created: it
+# shows whether the database is that run's. "create" makes it, "present" and
+# "absent" require it.
+app1_newer_table() {
+    local sql="SELECT to_regclass('public.lab_newer_release') IS NOT NULL" answer
+    if [[ $1 == create ]]; then sql="CREATE TABLE lab_newer_release (n int)"; fi
+    answer=$(as_product podman exec app1-postgres-db sh -ec \
+        'export PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")"; exec psql -X -q -A -t -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "$1"' \
+        sh "$sql") || { echo "FAIL: app1's database could not be asked"; return 1; }
+    case "$1:$answer" in
+        create:|present:t|absent:f) echo "PASS: the newer release's table: $1";;
+        *) echo "FAIL: the newer release's table is not $1"; return 1;;
+    esac
+}
 # Variables the runtime command gets exported, NAME=value each.
 runtime_env=()
 # The runtime command as the account; its output in $output, shown, and a
@@ -1996,6 +2017,58 @@ PENDING_INSTALL
     environment_installs "$output" ""
     [[ $(environment_fingerprint) == "$before" ]] || { echo 'FAIL: the repeat changed state'; exit 1; }
     echo 'PASS: the resumed app3 was decided again after Identity; a repeat installs nothing'
+    ;;
+whoami-environment-remove)
+    # app3 leaves the environment as the manual says: uninstalled, then its
+    # line, its overrides and Identity's lines for it deleted from the file.
+    [[ $(whoami_identity_secret) == yes ]] || { echo "FAIL: Identity holds no secret for app3 before the uninstall"; exit 1; }
+    runtime_completed --uninstall app3
+    [[ $(whoami_identity_secret) == no ]] || { echo "FAIL: Identity still holds app3's secret"; exit 1; }
+    sudo -n test ! -e "$state/apis/app3"
+    sudo -n test -f "$state/app3/config.yaml"
+    as_product cp -p -- "$state/whoami.yaml" "$state/whoami.yaml.with-app3"
+    as_product python3 - "$state/whoami.yaml" <<'WITHOUT_APP3'
+import sys
+from pathlib import Path
+
+import yaml
+
+path = Path(sys.argv[1])
+document = yaml.safe_load(path.read_text())
+document["components"].remove("app3")
+document["overrides"].pop("app3", None)
+lines = document["overrides"]["identity"]["ENVIRONMENT"]["app"]
+for key in [key for key in lines if key.startswith("ApiResources__0__")]:
+    del lines[key]
+path.write_text(yaml.safe_dump(document, sort_keys=False))
+print("PASS: whoami.yaml no longer names app3")
+WITHOUT_APP3
+    if sudo -n grep -q app3 "$state/whoami.yaml"; then echo 'FAIL: whoami.yaml still names app3'; exit 1; fi
+    runtime_completed --environment whoami
+    environment_installs "$output" identity
+    as_product python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1]))["api_secrets"] != {})' "$state/metadata/identity.json" \
+        || { echo 'FAIL: the installed Identity still registers an API'; exit 1; }
+    [[ $(whoami_identity_secret) == no ]] || { echo "FAIL: Identity holds app3's secret again"; exit 1; }
+    healthy
+    before=$(environment_fingerprint)
+    runtime_completed --environment whoami
+    environment_installs "$output" ""
+    [[ $(environment_fingerprint) == "$before" ]] || { echo 'FAIL: the repeat changed state'; exit 1; }
+    echo 'PASS: app3 and its registration are gone; the smaller environment is applied once'
+    ;;
+whoami-environment-return)
+    # The file as it was, then one command: Identity first, then app3 as its API.
+    as_product mv -- "$state/whoami.yaml.with-app3" "$state/whoami.yaml"
+    runtime_completed --environment whoami app3
+    environment_installs "$output" "identity app3"
+    whoami_api_check value
+    [[ $(whoami_identity_secret) == yes ]] || { echo "FAIL: Identity holds no secret for app3"; exit 1; }
+    healthy
+    before=$(environment_fingerprint)
+    runtime_completed --environment whoami
+    environment_installs "$output" ""
+    [[ $(environment_fingerprint) == "$before" ]] || { echo 'FAIL: the repeat changed state'; exit 1; }
+    echo 'PASS: one command restored app3 and its registration'
     ;;
 whoami-variables)
     # On PROD: app3's overrides in the environment file
@@ -3774,6 +3847,54 @@ try:
 except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
     raise SystemExit("FAIL: invalid or incomplete sibling observation")
 SIBLINGS
+    ;;
+app1-older-release)
+    # app1 was uninstalled with its data kept. Its older release is refused
+    # while that data is there and runs, with a new database, once the newer one
+    # was uninstalled with --delete-data and its packages were removed.
+    record="$state/uninstalled/app1"
+    older_delivery="$base/rpm-app1-$old_version-$old_build"
+    [[ $version != "$old_version" && $(sudo -n cat "$record") == "$installed_marker" ]] \
+        || { echo "FAIL: app1 $version build $build is not the uninstalled release"; exit 1; }
+    sudo -n "$product_name-admin" --remove app1
+    sudo -n "$product_name-admin" "$older_delivery" </dev/null
+    before=$(environment_fingerprint)
+    volumes=$(as_product podman volume ls --format '{{.Name}}' | sort)
+    expect_refusal as_product "$product_name" "${environment_option[@]}" app1
+    grep -Fq "app1 $old_version build $old_build is older than $version build $build, which was uninstalled here, and its data is still here" <<< "$refusal_output"
+    [[ $(environment_fingerprint) == "$before" && $(as_product podman volume ls --format '{{.Name}}' | sort) == "$volumes" ]] \
+        || { echo 'FAIL: the refused older release changed something'; exit 1; }
+
+    # The same delivery returns with its data; then the data is deleted.
+    sudo -n "$product_name-admin" "$base/rpm-app1-$version-$build" </dev/null
+    runtime_completed "${environment_option[@]}" app1
+    healthy
+    app1_newer_table create
+    app1_newer_table present
+    runtime_completed --uninstall app1 --delete-data
+    sudo -n test ! -e "$state/app1"
+    volumes=$(as_product podman volume ls --format '{{.Name}}')
+    if grep '^app1-' <<< "$volumes"; then echo 'FAIL: a volume of app1 is left'; exit 1; fi
+    sudo -n "$product_name-admin" --remove app1
+    sudo -n "$product_name-admin" "$older_delivery" </dev/null
+
+    # Stopped right after init-config, by a link among the delivered files.
+    as_product mkdir -m 700 "$install_root/incoming/app1"
+    as_product ln -s /nonexistent "$install_root/incoming/app1/lab-link"
+    expect_refusal as_product "$product_name" "${environment_option[@]}" app1
+    grep -Fq "lab-link is a link or special file" <<< "$refusal_output"
+    sudo -n test -f "$state/app1/config.yaml"
+    [[ $(sudo -n cat "$record") == "$old_version"$'\n'"$old_build" ]] \
+        || { echo 'FAIL: the uninstall record does not name the accepted release'; exit 1; }
+    as_product rm -r -- "$install_root/incoming/app1"
+    runtime_completed "${environment_option[@]}" app1
+    [[ $(sudo -n cat "$state/installed/app1") == "$old_version"$'\n'"$old_build" ]] \
+        || { echo "FAIL: app1 $old_version build $old_build is not installed"; exit 1; }
+    sudo -n test ! -e "$record"
+    healthy
+    app1_newer_table absent
+    seed_content prod release-v1
+    echo "PASS: app1 $old_version was refused with kept data and runs with a new database after the reset"
     ;;
 uninstall)
     sudo -n -H -u "$service_user" bash -c 'cd "$1" && exec bash ./deploy.sh uninstall' bash "$product"

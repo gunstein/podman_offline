@@ -346,7 +346,7 @@ those first. Removing the component that receives the browser traffic
   certificates. Then add `--delete-data` at the end of the command below. This
   cannot be undone. A database on another server is not deleted.
 
-These commands need tools `0.3.21` or newer. **Administrator:** check with
+These commands need tools `0.3.24` or newer. **Administrator:** check with
 `rpm -q myproduct-tools`. If they are older, ask the supplier for the newer
 `myproduct-tools-....rpm` alone in a directory of its own, and run step 3 with
 that directory instead of `/mnt`; the running components are not changed. A
@@ -374,13 +374,17 @@ uninstalled`). After an interruption, run the same command again, with
 - Other components are left: copy `/var/lib/myproduct/state/prod1.yaml` to a
   safe place first. Then delete the component's line under `components:` and
   its part under `overrides:`; if nothing is left under `overrides:`, delete
-  that line too.
+  that line too. If the file also names the component in another part, in lines
+  such as `ApiResources__0__ApiSecrets__0__Value:
+  '@@secret:<component>-...@@'`, delete every line that begins with the same
+  `ApiResources__0__`. Then run `myproduct --environment prod1`.
 - It was the only component in the file: change nothing, and do not use
   `--environment` until you install it again.
 
 To install it again, run `myproduct <component>`. With an environment file,
 first put back what you deleted from it, both the line and the overrides, then
-run `myproduct --environment prod1 <component>`. If you kept the data and now want it
+run `myproduct --environment prod1 <component>`. This also restores its
+registration for sign-in. If you kept the data and now want it
 deleted, install the component again first, then remove it with
 `--delete-data`.
 
@@ -408,7 +412,26 @@ command again. If another component's package needs this one, the command names
 it and removes nothing: uninstall and remove that component first.
 
 To install the component again, run step 3 with the delivery, then the runtime
-user installs it as described above ("To install it again"). It must be the same version and build as the one uninstalled, or a newer one.
+user installs it as described above ("To install it again"). It must be the
+same version and build as the one uninstalled, or a newer one.
+
+### Go back to an older version
+
+An older version cannot use the data of a newer one, so this deletes all the
+component's data. Do it only when the supplier asks for it.
+
+1. **Runtime user:** back up as described under "Choose before you start", then
+   uninstall the component with `--delete-data`. If it is already uninstalled
+   and its data was kept, install it again first.
+2. **Administrator:** remove its packages with the `--remove` command above, then
+   run step 3 with the older delivery. It must hold the component's credentials
+   again, if it had any, since they were deleted too, and no older tools.
+3. **Runtime user:** install it again as described above ("To install it again").
+   **Expected:** `[OK] <component> <version> build <build> can be installed: the
+   data of the uninstalled version is deleted`, then the usual lines of step 7.
+
+A database on another server is not deleted by this: have it backed up and
+emptied by its administrator before point 3, because nothing checks it.
 
 ## If a command stops
 
@@ -460,7 +483,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is not installed, so there is nothing to uninstall` (step 9) | runtime user | Nothing was changed. If only its packages must go, install it first (step 7; with an environment file, use `--environment`), then uninstall it. |
 | `No myproduct release of ... is installed` (step 9) | runtime user, administrator | Check the name. If its package was removed before the uninstall was finished, the administrator installs the package again (step 3), then repeat the command. |
 | `... is required by ..., whose packages are still installed` (step 9) | runtime user, then administrator | Nothing was removed. Uninstall and remove the named components first. |
-| `... is older than ..., which was uninstalled here` (step 7) | supplier | Nothing was changed. Deliver the named version and build, or a newer one. |
+| `... is older than ..., which was uninstalled here, and its data is still here` (step 7) | supplier | Nothing was changed. Deliver the named version and build, or a newer one. If the older version is what you want, see "Go back to an older version" in step 9. |
+| `... no listed component owns ...` (step 7) | runtime user | Nothing was changed. The environment file still has a line for a component that is not under `components:`. If you removed that component, delete the line it names and the others that begin with the same `ApiResources__<number>__` (step 9). Otherwise ask the supplier for a corrected file. |
 | `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
 | `Deleting the data of ... is unfinished` | runtime user | Run the command it names; it deletes all the component's data, and nothing else can be done before it is finished. If you moved or restored its data, or used another command than those in this manual, ask for help first. |
 | `The uninstall of ... was started with ...` or `... without --delete-data` (step 9) | runtime user | Nothing was changed. Repeat the uninstall as it was started. |

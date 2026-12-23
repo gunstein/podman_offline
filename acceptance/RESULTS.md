@@ -101,7 +101,8 @@ is what each asserts (it fails otherwise). The steps up to `10-*` run the manual
 as [README.md](README.md) describes.
 
 Tools `0.3.23` (stricter settings files and stricter lab steps for backlog 108)
-have not run on the lab.
+and `0.3.24` (backlog 107 part 3: `10-older-app1`, `10-older-e2e`,
+`10-environment-remove`, `10-environment-return`) have not run on the lab.
 
 For backlog 108, on both profiles: at one boot each of the runtime account's two
 systemd units was made to fail once. systemd started both again, 1.4 s (P1) and

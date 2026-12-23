@@ -922,6 +922,8 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             "10-check-uninstall",
             "10-e2e-uninstall",
             "10-markers-uninstall",
+            "10-older-app1",
+            "10-older-e2e",
             "10-home-unchanged",
         ]
         self.assertEqual(records[records.index("09-crash") :], expected)

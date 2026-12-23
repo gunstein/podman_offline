@@ -175,8 +175,20 @@ must remain usable without the original source catalog or sibling release.
   release's `requires` only from a root-owned regular file. Remaining dependents' packages and
   packages outside the product are checked before the first erase. Automatic
   retirement is unchanged.
-- An uninstalled component returns through the runtime command only in the
-  recorded version and build or newer (`runtime.check_not_older`).
+- An uninstalled component returns through the runtime command in the recorded
+  version and build or newer; in an older one only when a successful query finds
+  neither `state/<id>` nor an `<id>-*` volume and nothing is unfinished
+  (`runtime.check_not_older`). No record of the deletion is kept: the state
+  itself decides. After the last refusal and before any new data, the uninstall
+  record is set to the accepted delivery (`accept_older`), so a repeat continues
+  and a still older delivery is refused. A direct `deploy.sh install` and an
+  external database are not covered.
+- An API that leaves an environment is uninstalled, which removes its value from
+  Identity. Identity's own release lines may name an API the file does not list;
+  an override's may not (`catalog.environment_descriptor`). A returning
+  component named with `--environment` is preceded by an installed Identity that
+  lacks the environment's effect (`runtime.install`), or it would be installed
+  unregistered.
 - Refuse conflicting retry flags/operations clearly. Never acknowledge or remove
   another operation's pending work.
 - When a field, layout or placeholder leaves the product, search `acceptance/`

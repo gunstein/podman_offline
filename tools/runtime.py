@@ -22,7 +22,9 @@ across releases):
    one is skipped (with --environment, only when it already has the
    environment's effect, below). With <component>,
    only that one, also when it is complete, so a changed config.yaml takes
-   effect.
+   effect. An uninstalled one comes back in an older delivery only when none
+   of its data is left (check_not_older); with --environment, Identity gets
+   the environment's settings before it.
 4. A component without config.yaml gets one from deploy.sh init-config. For
    the gateway the answers (public origin and IP address, asked the first
    time; the port from /etc/<product>/host.conf) are written with it in one
@@ -230,31 +232,57 @@ def uninstalled_delivery(state, name):
 
 
 def check_not_older(product, package):
-    """An uninstalled component comes back only in the same or a newer delivery.
+    """An older delivery comes back only when none of the component's data is left.
 
     Its data can be kept while its release packages are gone; then neither the
     administrator command nor deploy.sh knows the earlier version, and an
     older release would start with a newer release's database. When the record
     names no delivery, data that was kept is of an unknown version.
+
+    What is there now decides, not a record that it was deleted: an uninstall
+    that keeps the data always leaves state/<component>, and an older
+    release's uninstall can leave volumes. A failed query refuses too.
+
+    Return whether this delivery takes the uninstalled one's place, which
+    accept_older records once nothing else refuses.
     """
     removed = uninstalled_delivery(host.LIB / product / "state", package.component)
+    if removed and host.package_key(package) >= (
+        host.version_key(removed[0]),
+        removed[1],
+    ):
+        return False
+    kept = kept_data(product, package.component)
+    if not kept:
+        return True
     if removed is None:
-        kept = kept_data(product, package.component)
-        if kept:
-            raise ToolError(
-                f"The version of {package.component} uninstalled here is unknown and "
-                f"its data was kept ({', '.join(kept)}); nothing was changed. Ask for "
-                "help"
-            )
-        return
-    version, build = removed
-    if host.package_key(package) < (host.version_key(version), build):
-        needed = f"{version} build {build}"
         raise ToolError(
-            f"{package.component} {host.delivery(package)} is older than {needed}, which "
-            f"was uninstalled here; nothing was changed. The administrator delivers "
-            f"{package.component} {needed} or newer"
+            f"The version of {package.component} uninstalled here is unknown and "
+            f"its data was kept ({', '.join(kept)}); nothing was changed. Ask for "
+            "help"
         )
+    needed = f"{removed[0]} build {removed[1]}"
+    raise ToolError(
+        f"{package.component} {host.delivery(package)} is older than {needed}, which "
+        f"was uninstalled here, and its data is still here ({', '.join(kept)}); "
+        f"nothing was changed. The administrator delivers {package.component} "
+        f"{needed} or newer"
+    )
+
+
+def accept_older(product, package):
+    """The uninstall record names package from now on, before any of its data exists.
+
+    An interrupted installation leaves new data of this version. The same
+    command must then continue, and a still older delivery must be refused.
+    The component stays uninstalled until its install completes.
+    """
+    record = host.LIB / product / "state/uninstalled" / package.component
+    write_record(record, f"{package.version}\n{package.build}\n")
+    log.info(
+        f"[OK] {package.component} {host.delivery(package)} can be installed: the "
+        "data of the uninstalled version is deleted"
+    )
 
 
 def exists(path):
@@ -275,15 +303,15 @@ def exists(path):
 DELETION = "pending-deletion.txt"
 
 
-def record_deletion(state, component):
-    """Durable before the first change, and never written through a link."""
-    descriptor, partial = tempfile.mkstemp(prefix=".pending-deletion-", dir=str(state))
+def write_record(path, text):
+    """Durable when this returns, and never written through a link."""
+    descriptor, partial = tempfile.mkstemp(prefix=".record-", dir=str(path.parent))
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        stream.write(component + "\n")
+        stream.write(text)
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(partial, str(state / DELETION))
-    sync_directory(state)
+    os.replace(partial, str(path))
+    sync_directory(path.parent)
 
 
 def forget_deletion(state):
@@ -291,8 +319,8 @@ def forget_deletion(state):
     sync_directory(state)
 
 
-def sync_directory(state):
-    directory = os.open(str(state), os.O_RDONLY | os.O_DIRECTORY)
+def sync_directory(path):
+    directory = os.open(str(path), os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory)
     finally:
@@ -697,8 +725,6 @@ def install(product, args):
             deployed(found[component][1], "check-environment", args.environment)
     packages = {name: found[name][0] for name in order}
     removed = uninstalled(host.LIB / product / "state")
-    if args.component in removed:
-        check_not_older(product, packages[args.component])
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
     pending = report["pending"]
@@ -713,6 +739,8 @@ def install(product, args):
         present.add(pending["component"])
     asked = {args.component} if args.component else set(order) - set(removed)
     host.check_names(sorted(asked - present), removed)
+    returning = args.component in removed
+    older = returning and check_not_older(product, packages[args.component])
     if args.environment and pending and pending["component"] not in order:
         raise ToolError(
             f"The {pending['operation']} of {pending['component']} is unfinished, and "
@@ -743,6 +771,8 @@ def install(product, args):
             f"sudo {product}-admin <delivery directory> with the original HTTPS "
             "port. Then retry this command as the runtime user"
         )
+    if older:
+        accept_older(product, packages[args.component])
     deployed(first, "init-layout")
     done = []
 
@@ -783,12 +813,20 @@ def install(product, args):
     targets = selected(
         report, order, packages, args.component, product, removed, args.environment
     )
+    if args.environment and returning:
+        # The file can make the component an API again. Its install registers
+        # it only when the installed Identity lists it, and Identity cannot be
+        # installed by name while the file lists an uninstalled component.
+        identity = found[args.component][2].get("identity")
+        installed = [item["name"] for item in report["components"]]
+        if identity in found and identity in installed and identity not in targets:
+            targets.insert(0, identity)
     for component in targets:
         package, path, _ = found[component]
         # At its turn: an install before it (Identity) can change its API role.
         if (
             args.environment
-            and not args.component
+            and component != args.component
             and complete(report, component, package)
             and applied(path, args.environment)
         ):
@@ -973,7 +1011,7 @@ def uninstall(product, component, delete_data):
         )
     else:
         if delete_data:
-            record_deletion(state, component)
+            write_record(state / DELETION, component + "\n")
         if resumed:
             stop_resumed(product, component)
         deployed(path, "uninstall", *(["--delete-data"] if delete_data else []))

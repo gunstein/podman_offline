@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
-from deployment import output
+from deployment import catalog, output
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import host  # pyright: ignore[reportMissingImports] - tools/ is added above
@@ -415,12 +415,15 @@ class RuntimeTests(unittest.TestCase):
             # Only the read-only checks ran.
             self.assertEqual(
                 {command.split()[0] for command in self.releases.commands()},
-                {"status"} | ({"check-environment"} if "--environment" in arguments else set()),
+                {"status"}
+                | ({"check-environment"} if "--environment" in arguments else set()),
             )
             restored()
 
         # A first installation.
-        refused("--public-origin", "https://shop.example:9443", "--ip-address", "10.0.0.5")
+        refused(
+            "--public-origin", "https://shop.example:9443", "--ip-address", "10.0.0.5"
+        )
         # An unfinished install, which a run would otherwise finish first.
         self.releases.fail.add("api")
         self.assertEqual(self.first_run_code(), 1)
@@ -633,7 +636,12 @@ class RuntimeTests(unittest.TestCase):
         self.releases.busy.add("worker-a")
         command = ("--uninstall", "worker", "--delete-data")
         self.assertEqual(self.run_command(*command), 1)
-        for other in ((), ("worker",), ("--uninstall", "worker"), ("--uninstall", "api")):
+        for other in (
+            (),
+            ("worker",),
+            ("--uninstall", "worker"),
+            ("--uninstall", "api"),
+        ):
             with self.subTest(other=other):
                 self.assertEqual(self.run_command(*other), 1)
                 self.assertIn(
@@ -664,7 +672,7 @@ class RuntimeTests(unittest.TestCase):
         before = config.read_text()
         for name in (runtime.DELETION, "." + runtime.DELETION):
             (self.lib / "cedar/state" / name).symlink_to(config)
-        runtime.record_deletion(self.lib / "cedar/state", "worker")
+        runtime.write_record(self.lib / "cedar/state" / runtime.DELETION, "worker\n")
         self.assertEqual(config.read_text(), before)
         self.assertFalse((self.lib / "cedar/state" / runtime.DELETION).is_symlink())
 
@@ -789,7 +797,8 @@ class RuntimeTests(unittest.TestCase):
                     "The administrator delivers worker 2.0.0 build 3 or newer",
                     self.stderr.getvalue(),
                 )
-                self.assertEqual(self.releases.calls, [])
+                self.assertIn("its data is still here", self.stderr.getvalue())
+                self.assertEqual(self.releases.commands(), ["status --json"])
                 self.assertEqual(record.read_text(), "2.0.0\n3\n")
         # Kept data of an unknown version is no permission; without data it is.
         self.releases.installed.pop("worker", None)
@@ -803,6 +812,122 @@ class RuntimeTests(unittest.TestCase):
         record.write_text("2.0.0\n")
         self.assertEqual(self.run_command("worker"), 1)
         self.assertIn("Invalid uninstall record", self.stderr.getvalue())
+
+    def removed_worker(self, version="2.0.0", build=3, delete_data=True):
+        """worker ran in this delivery; it is uninstalled and its packages erased."""
+        releases = self.releases
+        kept = [line for line in releases.rpm_lines if "-worker-" not in line]
+        releases.add("worker", version, build=build)
+        releases.declared["worker"] = ["worker-data"]
+        releases.volumes = ["worker-data"]
+        self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+        option = ["--delete-data"] if delete_data else []
+        self.assertEqual(self.run_command("--uninstall", "worker", *option), 0)
+        releases.rpm_lines = kept
+        return self.lib / "cedar/state/uninstalled/worker"
+
+    def test_an_older_delivery_comes_back_once_the_data_is_deleted(self):
+        self.first_run()
+        for version, build in (("1.0.1", 1), ("2.0.0", 2)):
+            with self.subTest(version=version, build=build):
+                record = self.removed_worker()
+                kept = list(self.releases.rpm_lines)
+                self.releases.add("worker", version, build=build)
+                # An ordinary run still leaves the component out.
+                self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+                self.assertEqual(record.read_text(), "2.0.0\n3\n")
+                self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+                self.assertIn(
+                    "the data of the uninstalled version", self.stdout.getvalue()
+                )
+                self.assertEqual(self.releases.installed["worker"], (version, build))
+                self.assertFalse(record.exists())
+                self.releases.rpm_lines = kept
+                shutil.rmtree(
+                    str(self.lib / f"cedar/releases/cedar-worker-{version}-{build}")
+                )
+                shutil.rmtree(str(self.lib / "cedar/releases/cedar-worker-2.0.0-3"))
+                self.releases.installed.pop("worker")
+
+    def test_any_data_or_doubt_keeps_an_older_delivery_out(self):
+        self.first_run()
+        record = self.removed_worker()
+        self.releases.add("worker", "1.5.0")
+        state = self.lib / "cedar/state"
+
+        def refused(message):
+            self.assertEqual(self.run_command("worker"), 1)
+            self.assertIn(message, self.stderr.getvalue())
+            self.assertEqual(record.read_text(), "2.0.0\n3\n")
+            self.assertEqual(self.releases.commands(), ["status --json"])
+
+        # A volume an older release's own uninstall did not know.
+        self.releases.volumes = ["worker-old"]
+        refused("its data is still here (worker-old)")
+        self.releases.volumes = ["workers-data"]  # another component's
+        (state / "worker").mkdir()
+        refused("its data is still here")
+        (state / "worker").rmdir()
+        self.releases.query_fails = "podman"
+        refused("podman volume failed")
+        self.releases.query_fails = None
+        # Unfinished work is named, not the version.
+        (state / runtime.DELETION).write_text("worker\n")
+        refused("Deleting the data of worker is unfinished")
+        (state / runtime.DELETION).unlink()
+        self.releases.pending = {"operation": "uninstall", "component": "worker"}
+        refused("The uninstall of worker is unfinished")
+        self.releases.pending = None
+        # A refusal after the version check changes nothing either.
+        port = self.root / "etc/cedar/host.conf"
+        port.rename(port.with_name("moved"))
+        refused("host.conf is missing")
+        port.with_name("moved").rename(port)
+        self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+
+    def test_an_interrupted_older_installation_continues(self):
+        """After init-config there is data again, now of the accepted version."""
+        self.first_run()
+        for text in ("2.0.0\n3\n", "\n"):  # also a record that names no delivery
+            with self.subTest(record=text):
+                record = self.removed_worker()
+                record.write_text(text)
+                kept = list(self.releases.rpm_lines)
+                self.releases.add("worker", "1.5.0")
+                # move_credentials stops here, right after init-config.
+                partial = self.deliver("worker", "credentials/key.partial", "x")
+                self.assertEqual(self.run_command("worker"), 1)
+                self.assertTrue((self.lib / "cedar/state/worker/config.yaml").is_file())
+                # deploy.sh reads the record as one of its own.
+                self.assertEqual(
+                    catalog.uninstalled_delivery(self.lib / "cedar/state", "worker"),
+                    ("1.5.0", 1),
+                )
+                partial.unlink()
+                # A still older one is refused: this version's data has begun.
+                newer = self.releases.rpm_lines
+                self.releases.rpm_lines = list(kept)
+                self.releases.add("worker", "1.4.0")
+                self.assertEqual(self.run_command("worker"), 1)
+                self.assertIn(
+                    "worker 1.4.0 build 1 is older than 1.5.0 build 1",
+                    self.stderr.getvalue(),
+                )
+                self.releases.rpm_lines = newer
+                self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+                self.assertFalse(record.exists())
+                # The earlier deletion is no permission after a kept-data uninstall.
+                self.assertEqual(self.run_command("--uninstall", "worker"), 0)
+                self.releases.rpm_lines = list(kept)
+                for name in ("1.4.0-1", "1.5.0-1", "2.0.0-3"):
+                    shutil.rmtree(str(self.lib / f"cedar/releases/cedar-worker-{name}"))
+                self.releases.add("worker", "1.4.0")
+                self.assertEqual(self.run_command("worker"), 1)
+                self.assertIn("is older than 1.5.0 build 1", self.stderr.getvalue())
+                shutil.rmtree(str(self.lib / "cedar/releases/cedar-worker-1.4.0-1"))
+                shutil.rmtree(str(self.lib / "cedar/state/worker"))
+                self.releases.volumes = []
+                self.releases.rpm_lines = kept
 
     def test_a_resumed_uninstall_stops_a_service_the_reboot_started(self):
         self.interrupted_uninstall()
@@ -1233,6 +1358,37 @@ class EnvironmentTests(RuntimeTests):
             self.stderr.getvalue(),
         )
         self.assertNotIn("install --environment prod1", self.releases.commands())
+
+    def test_only_an_installed_identity_comes_before_a_returning_component(self):
+        self.releases.add(
+            "zed", "1.0.0", {"requires": {}, "accepts": {}, "identity": "zed"}
+        )
+        self.releases.add(
+            "alpha", "1.0.0", {"requires": {}, "accepts": {}, "identity": "zed"}
+        )
+        self.place("prod1", "components: [alpha, zed]\n")
+        record = self.lib / "cedar/state/uninstalled/alpha"
+        record.parent.mkdir()
+
+        def installs():
+            record.write_text("1.0.0\n1\n")
+            self.releases.installed.pop("alpha", None)
+            self.assertEqual(self.environment_run("alpha"), 0, self.stderr.getvalue())
+            return [
+                name for name, command in self.releases.calls if command[0] == "install"
+            ]
+
+        self.assertEqual(installs(), ["alpha"])  # zed was never installed
+        self.releases.installed["zed"] = ("1.0.0", 1)
+        self.assertEqual(installs(), ["alpha"])  # zed has the environment
+        self.releases.changed.add("zed")
+        self.assertEqual(installs(), ["zed", "alpha"])
+        # An installed component named again is installed alone, as before.
+        self.releases.changed.add("zed")
+        self.assertEqual(self.environment_run("alpha"), 0, self.stderr.getvalue())
+        self.assertNotIn(
+            ("zed", ["install", "--environment", "prod1"]), self.releases.calls
+        )
 
     def test_identity_comes_before_the_components_it_may_register(self):
         identity = {"requires": {}, "accepts": {}, "identity": "zed"}

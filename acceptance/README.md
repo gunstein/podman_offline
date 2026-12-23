@@ -21,7 +21,7 @@ of Identity's installed `identity-apis` Secret are the same bytes and that the
 installed Identity's `api_secrets` names app3; `test_whoami.py` checks each
 wrong link fails.
 
-After the restore, four steps check backlog 85's target rules on PROD, app3
+After the restore, six steps check backlog 85's target rules on PROD, app3
 being Identity's API through the file. Each step compares a fingerprint
 (every state and Quadlet file's digest, and each container's start time).
 
@@ -43,6 +43,14 @@ being Identity's API through the file. Each step compares a fingerprint
   The file names `value` again. `myproduct --environment whoami` installs
   app3, Identity, then app3 again, and leaves no pending record. A repeat
   installs nothing.
+- `10-environment-remove`: `myproduct --uninstall app3`, then app3's line and
+  Identity's lines for it are deleted from the file. Identity's running container
+  has app3's secret before and not after (only its presence is read). The next
+  run installs Identity alone, whose metadata then names no API; a repeat
+  changes nothing.
+- `10-environment-return`: the file as it was and one command, `myproduct
+  --environment whoami app3`, install Identity, then app3 with its registration;
+  the DEV e2e signs in. `test_component_return.py` checks that each defect fails.
 - `10-variables` (backlogs 86 and 87): app3's overrides get
   `Lab__Level: '@@$APP3_LAB_LEVEL@@'` and `Lab__Literal` with escaped
   `@@@@VERSION`, `@@@@secret:...@@@@` and `@@@@$APP3_LAB_LEVEL@@@@`.
@@ -403,6 +411,18 @@ tries to change, add, link, move or chmod in a release tree, to add a release
 directory and to rename `releases/` and the product root; only a refusal
 counts, any other error fails, and `rpm -V` must stay clean. The earlier `07-release-safety` probe of `release.py`
 was removed with it (last present at `fd3a311`). See [results](RESULTS.md).
+
+# An older app1 after its data was deleted
+
+At the end of normal, `--first-app app2` and `--status-retry`, `10-older-app1`
+starts from app1 uninstalled with its data kept. With only the older app1
+delivered, `myproduct --environment lab app1` is refused and changes no file,
+volume or container. The newer app1 is delivered and installed again; a table is
+created in its database. After `--uninstall app1 --delete-data` and `--remove
+app1`, the older app1 is accepted. A link among its delivered files stops it right
+after `init-config`; the uninstall record then names the older delivery, and the
+repeat completes. The table is gone, and `10-older-e2e` signs in and uses both
+apps. `test_component_return.py` checks that each defect fails the step.
 
 # A new ENVIRONMENT variable on the next dev up
 

@@ -216,8 +216,8 @@ passing rerun is no evidence that it is gone.
 
 ## 107. Remove a component and all its release RPMs
 
-**Parts 1 and 2 of 3 implemented; part 3 planned, high priority. Requested by
-the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
+**All three parts implemented; part 3 (tools `0.3.24`) has not run on the lab.
+Requested by the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
 --uninstall <component> [--delete-data]`, F3, the leftover volumes and the
 tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
 `myproduct-admin --remove <component>` and the refusal of an older release than
@@ -228,8 +228,28 @@ at boot (item 108). With item 108's remedy both are CLEAN PASS (`49e739f`,
 tools `0.3.22`). Still without a lab run: an
 uninstall with a release older than this item. The fixed matrix is CLEAN PASS on
 `752917a` (2026-12-23).
-Until part 3, a component that was reset with `--delete-data` is also refused
-in an older version.
+
+Part 3 (F1 and F4), as built after a review against the code (2026-12-23):
+
+- **F1.** The evidence is the planned one. Two things are simpler than the plan.
+  The uninstall record is not set to the form without a delivery, which part 2
+  refuses once there is data, but to the accepted older delivery. The removal of
+  the newer RPMs needs no check, because the runtime command always uses the
+  newest installed package.
+- **F4, removal.** The uninstall already took the secret from Identity. A line in
+  the environment file is deleted by the operator. A line in Identity's own
+  release may stay (product owner, 2026-12-23): it has no value while the API is
+  uninstalled, and no new Identity release is needed. Accepted consequence: the
+  API's name and scopes stay in Identity, and an API that is only deleted from
+  the file, not uninstalled, keeps running and stays registered.
+- **F4, return.** `myproduct --environment prod1 <api>` completed but left the
+  API unregistered, since Identity had been installed without its line. Identity
+  is now installed first when it lacks the environment's settings.
+
+Lab steps, not run yet: `10-older-app1` and `10-older-e2e` (normal and
+`--first-app app2`), `10-environment-remove` and `-return` (`--whoami`). Product
+tests only: a line in Identity's own release, an older release's leftover
+volume as the reason for a refusal, and a release older than this item.
 
 An independent review of parts 1 and 2 (2026-12-22) reproduced several faults,
 fixed in tools `0.3.19`: a completed uninstall that kept data could become a
@@ -308,8 +328,8 @@ first two resolve the RPM collision.
    Implemented and reviewed, not lab-verified.
 2. `--remove` (107.3, 107.4). Implemented and reviewed, not lab-verified.
 3. Downgrade after a reset (F1) and API removal from an environment (F4).
-   Until this part is delivered, the runtime command refuses every downgrade
-   below the uninstall record, so part 2 cannot open that gap.
+   Implemented, not lab-verified; the outcome is described above and replaces
+   the proposals in F1 and F4 where they differ.
 
 Each part includes its share of 107.5.
 

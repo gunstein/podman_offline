@@ -1,5 +1,21 @@
 # Operator review baseline for backlog 65–67
 
+## Backlog 107 part 3: AI walkthrough of step 9 (2026-12-23)
+
+Static reading of "Remove a component" and "Go back to an older version" in
+the manual of tools `0.3.24`; no command was run. **Human trial: not performed.**
+
+| Task | Commands | Account switches | Result |
+| --- | ---: | ---: | --- |
+| Take an API out of the environment file | 2 and one file edit | 0 | findings, fixed |
+| Bring it back | 1 and one file edit | 0 | pass |
+| Go back to an older version | 4, plus mounting | 2 | findings, fixed |
+
+Fixed in the same change: the manual did not say that lines for the component can
+stand under another component, nor which to delete; and that `--delete-data` also
+deletes the credentials, so the older delivery must hold them again. Open: the
+operator edits the file by hand (open finding 3 of the walkthrough below).
+
 ## Backlog 68 trial procedure: AI verification on the lab VMs (2026-11-08)
 
 An AI agent ran the trial procedure in [backlog 68](../BACKLOG.md#68-human-operator-trial-on-a-fresh-vm)

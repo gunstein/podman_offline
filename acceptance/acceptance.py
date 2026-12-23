@@ -1093,6 +1093,13 @@ class Run:
         self.step("10-check-uninstall", lambda: self.guest("PROD", "check"))
         self.step("10-e2e-uninstall", lambda: self.guest("DEV", "survivor-e2e"))
         self.step("10-markers-uninstall", lambda: self.guest("DEV", "survivor-markers"))
+        self.step(
+            "10-older-app1",
+            lambda: self.guest(
+                "PROD", "app1-older-release", old_version=self.meta["version"]
+            ),
+        )
+        self.step("10-older-e2e", lambda: self.guest("DEV", "prod-e2e"))
         self.step("10-home-unchanged", lambda: self.guest("PROD", "home-unchanged"))
         self.finished = True
 
@@ -1372,15 +1379,16 @@ class Run:
         self.step("10-check-restored", lambda: self.guest("PROD", "check"))
         # Target environments, app3 being Identity's API through the file:
         # an install without the environment, invalid records, another secret
-        # line for the same version, and a pending app3 with a changed file.
-        for name in ("plain", "records", "rotate", "pending"):
+        # line for the same version, a pending app3 with a changed file, and app3
+        # taken out of the file and put back.
+        for name in ("plain", "records", "rotate", "pending", "remove", "return"):
             self.step(
                 "10-environment-" + name,
                 lambda n=name: self.guest(
                     "PROD", "whoami-environment-" + n, bundle="app3"
                 ),
             )
-            if name in ("rotate", "pending"):
+            if name in ("rotate", "pending", "return"):
                 self.step(
                     "10-environment-" + name + "-e2e",
                     lambda: self.guest("DEV", "whoami-e2e"),

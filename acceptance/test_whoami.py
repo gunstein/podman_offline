@@ -161,6 +161,9 @@ class WhoamiScenarioTests(ScenarioFixture):
             "10-environment-rotate-e2e",
             "10-environment-pending",
             "10-environment-pending-e2e",
+            "10-environment-remove",
+            "10-environment-return",
+            "10-environment-return-e2e",
             # A variable and escaped text in app3's overrides.
             "10-variables",
             "10-variables-e2e",
@@ -312,7 +315,7 @@ class EnvironmentStepTests(unittest.TestCase):
         self.assertIn("export DEV_PUBLIC_HOST=myproduct-proxy", REMOTE)
 
     def test_every_step_has_its_action(self):
-        for name in ("plain", "records", "rotate", "pending"):
+        for name in ("plain", "records", "rotate", "pending", "remove", "return"):
             self.assertRegex(REMOTE, r"(?m)^whoami-environment-" + name + r"\)$")
         self.assertRegex(REMOTE, r"(?m)^whoami-variables\)$")
         compile(shell_code(REMOTE, heredoc="PENDING_INSTALL"), "pending", "exec")

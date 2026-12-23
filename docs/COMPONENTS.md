@@ -504,7 +504,8 @@ delivered is no substitute for one). `<product> --environment prod1`:
   command runs again). Nothing is added, fetched or left out silently;
 - refuses a listed component the runtime user uninstalled on purpose
   (`state/uninstalled/<id>`), unless it is named (`<product> --environment
-  prod1 <id>` installs it again);
+  prod1 <id>` installs it again, after Identity when Identity lacks the
+  environment's settings);
 - runs `deploy.sh check-environment prod1` in every listed release: the
   file's structure, an override of a component outside `components:`, and
   each release's merged `ENVIRONMENT` against its own manifests and
@@ -550,7 +551,9 @@ Identity (`identity`). Only the API roles depend on an environment, so they
 are derived on the target (`catalog.environment_descriptor`): Identity
 derives `api_secrets` from its merged `ENVIRONMENT`, with the environment's
 `components:` as the listed components (an Identity line naming a component
-not listed is refused, "no listed component owns ..."); any other component
+not listed is refused, "no listed component owns ...", unless the release's own
+lines register that API: such a line has no value while the API is
+uninstalled, so a file without the API needs no other Identity release); any other component
 is an API of Identity exactly when the installed Identity's `api_secrets`
 names it, and then requires the installed Identity's series. The installed
 descriptor in `metadata/` records the result, and install refuses an
@@ -566,8 +569,12 @@ lines are in `config/whoami.yaml` (platform, identity and app3, the file the
 and Identity refuses its calls.
 
 Removing a component is an explicit `<product> --uninstall <component>`
-([manual](PRODUCTION-INSTALL.md#9-remove-a-component)),
-after deleting it from `components:`; an API goes first. The uninstall
+([manual](PRODUCTION-INSTALL.md#9-remove-a-component)). For an API this also
+removes its secret from Identity. Then delete it from `components:`, with its
+overrides and the lines an override of Identity has for it; the next run
+installs Identity again without them. To bring it back, restore the file and
+run `<product> --environment prod1 <id>`: an installed Identity that lacks the
+file's settings is installed first, so that the API is registered. The uninstall
 writes `state/uninstalled/<id>` (the removed version, kept by a retry),
 which `status` shows and which the runtime command reads itself.
 

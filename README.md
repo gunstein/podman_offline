@@ -1518,8 +1518,13 @@ for reinstall. It removes only the own service, version marker, route and public
 client; only the changed registration owners reload their imports. Network and sibling data/units
 are retained. The release RPM stays installed until
 `sudo <product>-admin --remove <component>`. Afterwards `<product> <component>`
-accepts only the uninstalled version and build or a newer one, from the
-uninstall record; a release's own `deploy.sh install` does not check that. Identity cannot be removed while either app remains; help
+accepts the uninstalled version and build or a newer one, from the
+uninstall record. It accepts an older one only when neither `state/<component>`
+nor a `<component>-*` volume is left, as after `--delete-data`; it then writes the
+accepted delivery to the record before it creates any data, so an interrupted
+installation continues and a still older delivery is refused. A release's own
+`deploy.sh install` checks none of this, and a database outside the product is
+not seen. Identity cannot be removed while either app remains; help
 does not block it. Platform cannot be removed while Identity, apps or help remain.
 After removing dependents, uninstall Identity and platform from their own bundles.
 

@@ -168,25 +168,8 @@ class TargetSelectionTests(ProductFixture):
         self.assertIn("reports", (common.STATE / "prod1.yaml").read_text())
 
 
-class TargetEffectTests(ProductFixture):
-    """The same versions, another file: what changed is installed again."""
-
-    def setUp(self):
-        super().setUp()
-        product = copy.deepcopy(PRODUCT)
-        # Two keys of one secret and a second secret: Identity may name any.
-        product["ledger"]["defaults"]["SECRET_FILES"] = {
-            "ledger-api-secret": [
-                {"path": "credentials/api-secret", "generate": ["value", "alternate"]}
-            ],
-            "ledger-api-key": [{"path": "credentials/api-key", "generate": ["value"]}],
-        }
-        product["ledger"]["env"]["main"]["Authentication__ApiKey"] = (
-            "@@secret:ledger-api-key/value@@"
-        )
-        self.write_product(product)
-        self.releases_built = self.build_and_unpack()
-        shutil.rmtree(self.source)
+class RuntimeFixture(ProductFixture):
+    """tools/runtime.py over the real deploy.sh code."""
 
     def identity_api_value(self):
         """The value Identity's rendered accounts-apis Secret holds for ledger."""
@@ -198,7 +181,7 @@ class TargetEffectTests(ProductFixture):
                 )
         raise AssertionError("no accounts-apis Secret")
 
-    def run_runtime(self, environment_name):
+    def run_runtime(self, environment_name, *component):
         """tools/runtime.py's install, each deploy.sh call run by its release in-process.
 
         Only the host is simulated: the installed packages are the unpacked
@@ -234,7 +217,7 @@ class TargetEffectTests(ProductFixture):
             )
 
         args = runtime.parser("myproduct").parse_args(
-            ["--environment", environment_name]
+            ["--environment", environment_name, *component]
         )
         with mock.patch.multiple(
             runtime,
@@ -247,6 +230,27 @@ class TargetEffectTests(ProductFixture):
             with contextlib.redirect_stdout(io.StringIO()):
                 runtime.install("myproduct", args)
         return installs
+
+
+class TargetEffectTests(RuntimeFixture):
+    """The same versions, another file: what changed is installed again."""
+
+    def setUp(self):
+        super().setUp()
+        product = copy.deepcopy(PRODUCT)
+        # Two keys of one secret and a second secret: Identity may name any.
+        product["ledger"]["defaults"]["SECRET_FILES"] = {
+            "ledger-api-secret": [
+                {"path": "credentials/api-secret", "generate": ["value", "alternate"]}
+            ],
+            "ledger-api-key": [{"path": "credentials/api-key", "generate": ["value"]}],
+        }
+        product["ledger"]["env"]["main"]["Authentication__ApiKey"] = (
+            "@@secret:ledger-api-key/value@@"
+        )
+        self.write_product(product)
+        self.releases_built = self.build_and_unpack()
+        shutil.rmtree(self.source)
 
     def test_a_resumed_install_is_decided_again_after_identity(self):
         """Pending first, then the environment in order: the API role is applied."""
@@ -637,6 +641,105 @@ class TargetEffectTests(ProductFixture):
                     self.assertEqual(
                         sorted(str(path) for path in common.STATE.rglob("*")), before
                     )
+
+
+class ApiRemovalTests(RuntimeFixture):
+    """An API leaves the environment file and comes back."""
+
+    def product(self, own_line):
+        """accounts registers ledger in its own release, or only through the file."""
+        product = copy.deepcopy(PRODUCT)
+        if own_line:
+            product["accounts"]["env"]["main"].update(registration(0, "ledger"))
+        self.write_product(product)
+        self.releases_built = self.build_and_unpack()
+        shutil.rmtree(self.source)
+        return None if own_line else registration(0, "ledger")
+
+    def uninstall_ledger(self):
+        self.use_root(self.releases_built["ledger"])
+        with self.environment(), contextlib.redirect_stdout(io.StringIO()):
+            deploy.uninstall()
+        self.assertFalse((common.STATE / "apis/ledger").exists())
+        with self.assertRaises(KeyError):
+            self.identity_api_value()
+
+    def assert_registered(self):
+        installed = catalog.load_installed_metadata(common.STATE)
+        self.assertEqual(installed["ledger"]["apis"], "accounts")
+        self.assertEqual(
+            self.identity_api_value(),
+            (common.STATE / "ledger/credentials/api-secret/value").read_bytes(),
+        )
+
+    def leave_and_return(self, own_line, reduced_installs, return_installs):
+        lines = self.product(own_line)
+        every = ["accounts", "ledger", "reports"]
+        self.place_environment("prod1", environment_file(every, lines))
+        self.assertEqual(self.run_runtime("prod1"), every)
+        self.assert_registered()
+        self.uninstall_ledger()
+        self.place_environment("prod1", environment_file(["accounts", "reports"]))
+        self.assertEqual(self.run_runtime("prod1"), reduced_installs)
+        self.assertEqual(self.run_runtime("prod1"), [])
+        # One command brings it back with its registration.
+        self.place_environment("prod1", environment_file(every, lines))
+        self.assertEqual(self.run_runtime("prod1", "ledger"), return_installs)
+        self.assert_registered()
+        self.assertEqual(self.run_runtime("prod1"), [])
+
+    def test_registered_by_the_file(self):
+        # The file no longer registers it, so Identity is installed again both ways.
+        self.leave_and_return(False, ["accounts"], ["accounts", "ledger"])
+
+    def test_registered_by_identitys_own_release(self):
+        """Its line has no value meanwhile; Identity needs no other release."""
+        self.leave_and_return(True, [], ["ledger"])
+
+    def test_a_running_api_left_out_of_the_file_stays_registered(self):
+        self.product(True)
+        every = ["accounts", "ledger", "reports"]
+        self.place_environment("prod1", environment_file(every))
+        self.assertEqual(self.run_runtime("prod1"), every)
+        self.place_environment("prod1", environment_file(["accounts", "reports"]))
+        self.assertEqual(self.run_runtime("prod1"), [])
+        self.assert_registered()
+
+    def test_a_line_left_in_the_file_is_refused_with_its_remedy(self):
+        self.product(False)
+        self.place_environment(
+            "prod1", environment_file(["accounts"], registration(0, "ledger"))
+        )
+        self.use_root(self.releases_built["accounts"])
+        with self.environment(), self.assertRaisesRegex(
+            common.DeployError,
+            "no listed component owns ledger-api-secret.*for a component you "
+            "removed, delete this line",
+        ):
+            deploy.check_environment("prod1")
+
+    def test_an_interrupted_return_is_finished_by_the_same_command(self):
+        lines = self.product(False)
+        every = ["accounts", "ledger", "reports"]
+        self.place_environment("prod1", environment_file(every, lines))
+        self.run_runtime("prod1")
+        self.uninstall_ledger()
+        self.place_environment("prod1", environment_file(["accounts", "reports"]))
+        self.run_runtime("prod1")
+        self.place_environment("prod1", environment_file(every, lines))
+        # Identity is done; ledger's install stops at its service start.
+        real = deploy.restart_service
+
+        def restart(component):
+            if component == "ledger":
+                raise common.DeployError("ledger does not start")
+            real(component)
+
+        with mock.patch.object(deploy, "restart_service", restart):
+            with self.assertRaises(host.ToolError):
+                self.run_runtime("prod1", "ledger")
+        self.assertEqual(self.run_runtime("prod1", "ledger"), ["ledger"])
+        self.assert_registered()
 
 
 class TargetDependencyTests(ProductFixture):
