@@ -238,7 +238,8 @@ left to run, `--remove help` as the first use of Podman after it, the probe
 again, `--remove platform`, the comparison of every package on the host
 (`11-only-tools`) and the installation of the replacement.
 Not covered: Ctrl+C typed in a terminal during `--remove` (the probe raises the
-same exception), and uninstall with a release older than backlog 107.
+same exception), `--uninstall --delete-data` (neither component has a volume),
+and uninstall with a release older than backlog 107.
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.
 

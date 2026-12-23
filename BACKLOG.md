@@ -68,13 +68,12 @@ Open items follow, newest first. Finished and superseded items were removed on
 **Parts 1 and 2 of 3 implemented; part 3 planned, high priority. Requested by
 the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
 --uninstall <component> [--delete-data]`, F3, the leftover volumes and the
-tools-only upgrade beside a conflicting release. It has product tests only; the
-lab run (`--rpm-manual` on P1 and P2, a reboot during an uninstall, and an
-uninstall with an older release) is pending. Part 2 (tools `0.3.18`):
+tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
 `myproduct-admin --remove <component>` and the refusal of an older release than
-the uninstalled one. Also product and harness tests only. The first thing to
-verify in the lab is that `removal_check.py` can query systemd and Podman
-through `systemd-run --user`, also with no container left and after a reboot.
+the uninstalled one. `--rpm-manual` ran CLEAN PASS on P1 and P2 with tools
+`0.3.21` (`55cb47b`, 2026-12-23; [results](acceptance/RESULTS.md)). Still
+without a lab run: `--uninstall --delete-data` on real volumes, an uninstall
+with a release older than this item, and the fixed matrix.
 Until part 3, a component that was reset with `--delete-data` is also refused
 in an older version.
 
@@ -86,10 +85,7 @@ earlier component with an overlapping ID; the login's Podman settings chose
 the storage; an unreadable path counted as absent; root followed a link in a
 damaged release tree; a wrong `--delete-data` choice stopped the service before
 it was refused. The new record `state/pending-deletion.txt` is needed because
-`deploy.sh` clears its own record before the last volumes are deleted. The lab
-must also show that the check's transient unit ends after Ctrl+C and a
-timeout, that dnf erases only the named package, and the original collision on
-a host with only Platform. No lock was added: older releases would ignore it.
+`deploy.sh` clears its own record before the last volumes are deleted. No lock was added: older releases would ignore it.
 The direct `deploy.sh` commands of a release check neither overlapping IDs of
 uninstalled components nor the unfinished deletion.
 
@@ -112,9 +108,6 @@ compares every package on the host around an erase.
 - Known gap, older than this item: `myproduct` without `--environment` resumes
   a first install that was begun with one, without its overrides. The pending
   record does not name the environment.
-- `--rpm-manual` covers the lab points above, `graphRoot` and step 9 with real
-  overrides ([acceptance/README.md](acceptance/README.md)); not yet run. The
-  uninstall with a release older than this item is a separate lab check.
 
 An administrator needs to remove the last release of one component from an
 offline server, including when it is the only component of the product.
