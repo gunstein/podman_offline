@@ -17,10 +17,6 @@ images on an offline OL9 host before choosing the archive format.
 Start with real older releases and follow the operator through recovery.
 Prioritize 108.1 and 108.2 before wider rollout.
 
-**High priority (2026-12-22)** — [107. Remove a component and all its release RPMs](#107-remove-a-component-and-all-its-release-rpms).
-Support explicit removal of the last release and a safe reinstall while
-keeping automatic retirement and unrelated components unchanged.
-
 **High priority (2026-12-22)** — [45b. Provision credentials on the target](#45b-provision-credentials-on-the-target).
 Give operators one workflow for the first offline installation, including
 HTTPS, Identity signing and the product's audit keys. Preserve credentials
@@ -76,10 +72,10 @@ Open items follow, newest first. Finished and superseded items were removed on
 This item was 108 on its branch until 2026-12-23; commit messages before the merge
 of `main` use that number.
 
-Status: **remedy implemented (tools `0.3.23`). Tools `0.3.22` were CLEAN PASS on the
-lab with a provoked failure (`49e739f`, P1 and P2, 2026-12-23); the changes after
-its review have not run there; the repair of a real denial
-has not been seen, and fapolicyd 2.0.1 is not tested. The exact cause is
+Status: **remedy implemented and lab-verified with a provoked failure on P1 and P2
+(tools `0.3.24`, `fadec15`, 2026-12-23), which includes the changes after its
+review. That P2 run is NOT CLEAN: a real denial hit another account. The repair
+of a real denial has not been seen, and fapolicyd 2.0.1 is not tested. The exact cause is
 inferred.** Found in
 `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
 107, and no process of the product was denied. The product owner decided on
@@ -226,8 +222,9 @@ the same code.
 - `--rpm-manual` (`11-start-faults` to `11-start-limits`, and a journal step
   after each reboot): both units made to fail once at boot, the installed
   product answers over HTTPS without a login as the account, a stop holds, a
-  failure that comes quickly ends. CLEAN PASS on P1 and P2 on `49e739f`
-  ([results](acceptance/RESULTS.md)). None of the six boots had a denial.
+  failure that comes quickly ends. These steps passed on P1 and P2 on `49e739f`
+  and `fadec15` ([results](acceptance/RESULTS.md)). None of the six boots on
+  `49e739f` had a denial; on `fadec15` one of P2's three had.
 - With fapolicyd 2.0.1 on the lab: P1, P2, item 96's early evictions, and the
   ordering with a delayed fapolicyd. Needs a changed PROD snapshot.
 - Any FANOTIFY denial stays NOT CLEAN, also when the product recovers.
@@ -712,7 +709,7 @@ item adds test coverage without changing supported upgrade or removal rules.
 
 ## 107. Remove a component and all its release RPMs
 
-**All three parts implemented; part 3 (tools `0.3.24`) has not run on the lab.
+**All three parts implemented and lab-verified (tools `0.3.24`, 2026-12-24).
 Requested by the product owner on 2026-12-22.** Part 1 (tools `0.3.17`): `myproduct
 --uninstall <component> [--delete-data]`, F3, the leftover volumes and the
 tools-only upgrade beside a conflicting release. Part 2 (tools `0.3.18`):
@@ -722,8 +719,10 @@ the uninstalled one. `--rpm-manual` with tools `0.3.21` (`533a4d6`, 2026-12-23;
 item passed, but the final audit found a fapolicyd denial of a systemd process
 at boot (item 111). With item 111's remedy both are CLEAN PASS (`49e739f`,
 tools `0.3.22`). Still without a lab run: an
-uninstall with a release older than this item. The fixed matrix is CLEAN PASS on
-`752917a` (2026-12-23).
+uninstall with a release older than this item. With part 3 (tools `0.3.24`) the
+fixed matrix is CLEAN PASS on `fadec15` and `255796f`, the same product code, and
+`--rpm-manual` on P1; on P2 again every step but the final audit passed
+(item 111).
 
 Part 3 (F1 and F4), as built after a review against the code (2026-12-23):
 
@@ -742,9 +741,9 @@ Part 3 (F1 and F4), as built after a review against the code (2026-12-23):
   API unregistered, since Identity had been installed without its line. Identity
   is now installed first when it lacks the environment's settings.
 
-Lab steps, not run yet: `10-older-app1` and `10-older-e2e` (normal and
-`--first-app app2`), `10-environment-remove` and `-return` (`--whoami`). Product
-tests only: a line in Identity's own release, an older release's leftover
+Lab steps, all passed: `10-older-app1` and `10-older-e2e` (normal, `--first-app
+app2` and `--status-retry`, `255796f`), `10-environment-remove` and `-return`
+(`--whoami`, `fadec15`). Product tests only: a line in Identity's own release, an older release's leftover
 volume as the reason for a refusal, and a release older than this item.
 
 An independent review of parts 1 and 2 (2026-12-22) reproduced several faults,
@@ -821,10 +820,10 @@ test fixtures, which simulate Podman and systemd. Nothing was run on a real host
 first two resolve the RPM collision.
 
 1. Uninstall through `myproduct`, with F3 and the volume finding (107.1, 107.2).
-   Implemented and reviewed, not lab-verified.
-2. `--remove` (107.3, 107.4). Implemented and reviewed, not lab-verified.
+   Implemented, reviewed and lab-verified.
+2. `--remove` (107.3, 107.4). Implemented, reviewed and lab-verified.
 3. Downgrade after a reset (F1) and API removal from an environment (F4).
-   Implemented, not lab-verified; the outcome is described above and replaces
+   Implemented and lab-verified; the outcome is described above and replaces
    the proposals in F1 and F4 where they differ.
 
 Each part includes its share of 107.5.
