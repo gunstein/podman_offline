@@ -40,7 +40,7 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--platform-help-only` | `platform-help-fadec15-20261223-2147` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-0582238-20261224-0734` | 57 | **NOT CLEAN**: a fapolicyd denial of a healthcheck |
 
-The four runs on `0582238` (branch `claude/determined-bell-pzwy3p`, tools
+The four runs on `0582238` (now merged to `main`, tools
 `0.3.25`, backlog 45b part 1, 2026-12-24) came from a clean detached checkout,
 one after the other. The other scenarios were not run on this code; their rows
 are older code and do not verify it.
