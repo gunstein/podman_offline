@@ -100,9 +100,11 @@ import sys
 release = Path(sys.argv[1])
 result = subprocess.run(["bash", "./deploy.sh", "install"] + sys.argv[2:], cwd=str(release),
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, check=False)
-credentials = [path.read_text().rstrip("\n") for path in Path(os.environ["PRODUCT_STATE"]).glob("*/credentials/*/password") if path.is_file()]
+credentials = [path.read_text().rstrip("\n") for name in ("password", "pfx-password", "audit/key")
+               for path in Path(os.environ["PRODUCT_STATE"]).glob("*/credentials/" + ("" if "/" in name else "*/") + name)
+               if path.is_file()]
 if any(value and value in result.stdout + result.stderr for value in credentials):
-    raise SystemExit("FAIL: deploy output contains a database password (content withheld)")
+    raise SystemExit("FAIL: deploy output contains a password or key (content withheld)")
 sys.stdout.write(result.stdout)
 sys.stderr.write(result.stderr)
 raise SystemExit(result.returncode)
@@ -733,7 +735,12 @@ def main():
     if digest != hashlib.sha256(key).hexdigest().encode("ascii"):
         raise RuntimeError(app + "'s AUDIT_KEY_SHA256 is not the lowercase SHA-256 of "
                            + identity + "'s Audit__Key")
-    print("PASS: " + app + " has the SHA-256 of " + identity + "'s audit key (" + mode + ")")
+    received = subprocess.run(["podman", "exec", app + "-todo-backend", "printenv"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              check=False, timeout=15)
+    if received.returncode or key in received.stdout:
+        raise RuntimeError(app + "'s environment holds the audit key itself, or cannot be read")
+    print("PASS: " + app + " has the SHA-256 of " + identity + "'s audit key, not the key (" + mode + ")")
 
 
 if __name__ == "__main__":
@@ -3032,11 +3039,12 @@ import sys
 
 
 def credentials(home):
-    """Read retained database passwords of installed components without printing them."""
+    """Read retained passwords and the audit key of installed components without printing them."""
     values = []
-    for component, relative in (("identity", "identity-db"), ("app1", "database"), ("app2", "database")):
+    for component, relative in (("identity", "identity-db/password"), ("identity", "signing/pfx-password"),
+                                ("identity", "audit/key"), ("app1", "database/password"), ("app2", "database/password")):
         if (home / "installed" / component).exists():
-            values.append((home / component / "credentials" / relative / "password").read_bytes().decode("utf-8").rstrip("\n"))
+            values.append((home / component / "credentials" / relative).read_bytes().decode("utf-8").rstrip("\n"))
     return [value for value in values if value]
 
 

@@ -17,17 +17,14 @@ class DemoRetryTests(RetryFixture):
         # app1 needs the SHA-256 of the audit key the installed Identity has.
         installed = catalog.component_paths("identity")[2]
         with installed.open("a") as stream:
-            stream.write(
-                "---\n"
-                + yaml.safe_dump(
-                    {
-                        "apiVersion": "v1",
-                        "kind": "Secret",
-                        "metadata": {"name": "identity-audit-key"},
-                        "data": {"key": base64.b64encode(b"audit").decode()},
-                    }
-                )
-            )
+            for name in ("identity-audit-key", "identity-app-env-secret"):
+                document = {
+                    "apiVersion": "v1",
+                    "kind": "Secret",
+                    "metadata": {"name": name},
+                    "data": {"key": base64.b64encode(b"audit").decode()},
+                }
+                stream.write("---\n" + yaml.safe_dump(document))
         return super().actual_app_credentials(
             source or Path(__file__).resolve().parents[2]
         )

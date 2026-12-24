@@ -172,6 +172,12 @@ def merge(environments, component, env_overrides):
                         f"(components/{component}/config.defaults.yaml) differ only "
                         "in case; use the declared spelling to replace it"
                     )
+            if digest_secret(value) or digest_secret(target.get(key, "")):
+                raise common.DeployError(
+                    f"{env_overrides.path}: overrides.{component}.ENVIRONMENT."
+                    f"{container}.{key}: a @@sha256:...@@ line belongs to the "
+                    "release; it cannot be added or changed here"
+                )
             target[key] = value
     return result
 

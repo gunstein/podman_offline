@@ -154,8 +154,6 @@ def validate_bundle(environment_name=None):
         )
         deploy.install_preconditions(documents)
         check_sources(effective, config_path, documents, imported, name)
-        deploy.check_generated_present(name, effective)
-        deploy.secret_digests(effective, known, deploy.installed_documents)
         for line in environment.summary(
             name, effective, env_overrides
         ) + mounts.summary(name, effective):

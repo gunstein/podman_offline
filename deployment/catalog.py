@@ -325,14 +325,6 @@ def environment_descriptor(descriptor, env_overrides, installed, root=None):
         result["apis"] = identity if registered else None
         if owner is not None and registered and identity not in result["requires"]:
             result["requires"][identity] = compatible_range(owner["version"])
-    lines = environment.digest_lines(root / "components" / name, env_overrides)
-    check_digest_lines(name, identity, lines)
-    if lines and identity not in result["requires"]:
-        # The release decides what a component requires, so its order is known.
-        raise common.DeployError(
-            f"{lines[0][0]}: @@sha256:...@@ needs a {name} release that requires "
-            f"{identity}; declare the line in its config.defaults.yaml"
-        )
     outside = sorted(set(result["requires"]) - set(env_overrides.selected))
     if outside:
         reason = (

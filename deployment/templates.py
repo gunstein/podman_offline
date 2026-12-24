@@ -241,6 +241,20 @@ def digests(config):
     )
 
 
+def secret_text(content, where, source):
+    """The text @@secret:...@@ inserts for a file's bytes, checked."""
+    try:
+        value = content.decode("utf-8").rstrip("\n")
+    except UnicodeError:
+        raise common.DeployError(
+            f"{where}: missing or invalid UTF-8 source {source}"
+        ) from None
+    if not value:
+        raise common.DeployError(f"{where}: empty source {source}")
+    check_text(value, where, source)
+    return value
+
+
 def validate(config, source_keys):
     """Check recipes using names and config only, never credential bytes."""
     for name, values in declarations(config).items():
@@ -296,21 +310,15 @@ def documents(config, file_documents, digest_values=None):
                 source = field if group is None else f"SECRET_FILES.{group}/{field}"
                 if group is None:
                     value = config_value(config, field, where)
-                else:
-                    try:
-                        value = (
-                            base64.b64decode(sources[group][field])
-                            .decode("utf-8")
-                            .rstrip("\n")
-                        )
-                    except (KeyError, UnicodeError, ValueError):
-                        raise common.DeployError(
-                            f"{where}: missing or invalid UTF-8 source {source}"
-                        ) from None
-                    if not value:
-                        raise common.DeployError(f"{where}: empty source {source}")
-                check_text(value, where, source)
-                return value
+                    check_text(value, where, source)
+                    return value
+                try:
+                    content = base64.b64decode(sources[group][field])
+                except (KeyError, ValueError):
+                    raise common.DeployError(
+                        f"{where}: missing or invalid UTF-8 source {source}"
+                    ) from None
+                return secret_text(content, where, source)
 
             digest = DIGEST.fullmatch(text)
             if digest:

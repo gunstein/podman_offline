@@ -9,9 +9,10 @@ import contextlib
 import copy
 import io
 import shutil
+from unittest import mock
 
 import yaml
-from deployment import catalog, common, deploy, environment, validation
+from deployment import catalog, common, deploy, validation
 
 from helpers.product_fixture import ProductFixture, pod
 
@@ -129,15 +130,14 @@ class SecretDigestTests(ProductFixture):
         self.quiet(lambda: self.install(releases["accounts"]))
         self.use_root(releases["journal"])
         self.quiet(lambda: deploy.init_config("journal"))
-        for action in (validation.validate, deploy.install):
-            with self.assertRaisesRegex(
-                common.DeployError, "first install a release of accounts that declares"
-            ):
-                self.quiet(action)
+        with self.assertRaisesRegex(
+            common.DeployError, "first install a release of accounts that declares"
+        ):
+            self.quiet(deploy.install)
         self.assertFalse(catalog.component_paths("journal")[2].exists())
         self.use_root(self.source)
         for action in (validation.validate, deploy.prepare):
-            with self.assertRaisesRegex(common.DeployError, "has no accounts-audit"):
+            with self.assertRaisesRegex(common.DeployError, "declares no such secret"):
                 self.quiet(action)
 
     def test_only_a_whole_value_naming_a_secret_of_identity(self):
@@ -164,24 +164,71 @@ class SecretDigestTests(ProductFixture):
                     self.quiet(deploy.prepare)
                 self.assertFalse((common.BUILD / "install.yaml").exists())
 
-    def test_an_environment_file_cannot_add_the_dependency(self):
-        self.write_product(self.product("journal", env=None))
-        releases = self.build_and_unpack()
-        self.quiet(lambda: self.install(releases["accounts"]))
+    def test_a_wrong_key_name_stops_dev_before_any_write(self):
+        env = {"main": {"A": LINE.replace("/key@@", "/kye@@")}}
+        self.write_product(self.product("journal", env=env))
+        for action in (validation.validate, deploy.prepare):
+            with self.assertRaisesRegex(common.DeployError, "declares no such secret"):
+                self.quiet(action)
+        self.assertFalse((common.BUILD / "dev/accounts").exists())
+
+    def environment_file(self, component, key, value):
         self.place_environment(
             "prod1",
             yaml.safe_dump(
                 {
                     "components": ["accounts", "journal"],
-                    "overrides": {
-                        "journal": {"ENVIRONMENT": {"main": {"AUDIT_KEY_SHA256": LINE}}}
-                    },
+                    "overrides": {component: {"ENVIRONMENT": {"main": {key: value}}}},
                 }
             ),
         )
+
+    def test_an_environment_file_cannot_change_a_digest_line(self):
+        for env, value in ((None, LINE), (PRODUCT["journal"]["env"], "0" * 64)):
+            with self.subTest(value=value):
+                shutil.rmtree(str(self.source), ignore_errors=True)
+                self.write_product(self.product("journal", env=env))
+                releases = self.build_and_unpack()
+                self.quiet(lambda r=releases: self.install(r["accounts"]))
+                self.environment_file("journal", "AUDIT_KEY_SHA256", value)
+                self.use_root(releases["journal"])
+                with self.assertRaisesRegex(
+                    common.DeployError, "belongs to the release"
+                ):
+                    deploy.check_environment("prod1")
+
+    def test_an_identity_that_gets_another_value_is_refused(self):
+        self.write_product(PRODUCT)
+        releases = self.build_and_unpack()
+        self.environment_file(
+            "accounts", "Audit__Key", "prefix-@@secret:accounts-audit-key/key@@"
+        )
+        self.quiet(lambda: self.install(releases["accounts"], environment_name="prod1"))
+        with self.assertRaisesRegex(common.DeployError, "secret unchanged"):
+            self.quiet(
+                lambda: self.install(releases["journal"], environment_name="prod1")
+            )
+        self.assertFalse(catalog.component_paths("journal")[2].exists())
+
+    def test_validate_reads_no_secret_of_identity(self):
+        self.write_product(PRODUCT)
+        releases = self.build_and_unpack()
+        self.quiet(lambda: self.install(releases["accounts"]))
         self.use_root(releases["journal"])
-        with self.assertRaisesRegex(
-            common.DeployError, "needs a journal release that requires accounts"
-        ):
-            deploy.check_environment("prod1")
-        self.assertTrue(environment.is_secret_line(LINE))
+        self.quiet(lambda: deploy.init_config("journal"))
+        with mock.patch.object(deploy, "installed_documents") as read:
+            self.quiet(validation.validate)
+        read.assert_not_called()
+
+    def test_dev_checks_every_delivery_before_its_first_write(self):
+        product = self.product()
+        product["accounts"]["defaults"]["SECRET_FILES"]["accounts-signing"] = [
+            {"path": "credentials/signing/a.pfx", "certificate": "signing-pfx"}
+        ]
+        product["accounts"]["manifests"] = [
+            pod("accounts-server", "localhost/accounts:1", ["secret:accounts-signing"])
+        ]
+        self.write_product(product)
+        with self.assertRaisesRegex(common.DeployError, "Missing .*pfx-password"):
+            self.quiet(deploy.prepare)
+        self.assertFalse((common.BUILD / "dev").exists())

@@ -193,7 +193,9 @@ def secret_data(documents):
 def installed_documents(name):
     """The installed YAML's documents; none for a component not installed."""
     output = catalog.component_paths(name)[2]
-    return rendering.load_yaml_all(output) if output.is_file() else []
+    if not output.is_file():
+        return []
+    return rendering.checked_yaml(rendering.load_yaml_all, output)
 
 
 def check_generated_present(name, config):
@@ -201,19 +203,36 @@ def check_generated_present(name, config):
 
     A new value would replace the installation's identity: tokens, sessions
     and the other side of a shared secret depend on it. The installed YAML and
-    the import archives name what was delivered. Read-only; runs after
+    the import archives name what was delivered; when one of them is gone too
+    (an incomplete restore), a completed install stops as well. Runs in
+    install only, because the YAML holds secret values, and after
     database_preflight, whose message about a database password is more specific.
     """
     config_path, files = catalog.component_paths(name)[:2]
     missing = rendering.missing_generated(config, config_path.parent)
-    installed = secret_data(installed_documents(name)) if missing else {}
+    if not missing:
+        return
+    documents = installed_documents(name)
+    if not documents and (common.STATE / "installed" / name).is_file():
+        raise common.DeployError(
+            f"Missing {missing[0][3]} and the installed "
+            f"{catalog.component_paths(name)[2]}, which shows whether {name} uses "
+            "it; restore both from backup and run the command again. No new one "
+            "was made"
+        )
+    installed = secret_data(documents)
+    volumes = [
+        doc["metadata"]["name"]
+        for doc in documents
+        if isinstance(doc, dict) and doc.get("kind") == "PersistentVolumeClaim"
+    ]
     for group, group_id, filename, path in missing:
         if group == common.SECRET_FILES:
             used = filename in installed.get(group_id, {})
         else:
             archive = rendering.archive_path(files, group_id)
-            used = False
-            if archive.is_file():
+            used = group_id in volumes
+            if used and archive.is_file():
                 with tarfile.open(str(archive)) as tar:
                     used = filename in tar.getnames()
         if used:
@@ -229,14 +248,36 @@ def digest_owner(secret, known):
 
 
 def check_digest_sources(config, settings, known):
-    """Dev: identity's settings declare each secret whose SHA-256 is used."""
+    """Dev: identity declares each secret and key whose SHA-256 is used."""
     for secret, key in templates.digests(config):
         owner = digest_owner(secret, known)
-        if secret not in (settings[owner].get(common.SECRET_FILES) or {}):
+        path = common.BUILD / "dev" / owner / "config.yaml"
+        keys = rendering.secret_keys(settings[owner], path, [], owner)
+        # None: a delivered source that is not there yet; its keys are unknown.
+        if secret not in keys or (keys[secret] is not None and key not in keys[secret]):
             raise common.DeployError(
-                f"@@sha256:{secret}/{key}@@: {owner} has no {secret} in "
+                f"@@sha256:{secret}/{key}@@: {owner} declares no such secret in "
                 f"{common.SECRET_FILES}"
             )
+
+
+def receives_secret(documents, secret, value):
+    """Whether a pod gets the secret unchanged: mounted, or as a whole variable."""
+    for _, spec in rendering.pod_specs(documents):
+        for volume in spec.get("volumes") or []:
+            if (volume.get("secret") or {}).get("secretName") == secret:
+                return True
+        for _, container in rendering.containers(spec):
+            for entry in container.get("env") or []:
+                source = (entry.get("valueFrom") or {}).get("secretKeyRef") or {}
+                if source.get("name") == secret:
+                    return True
+    return any(
+        base64.b64decode(text) == value
+        for name, data in secret_data(documents).items()
+        if name.endswith("-env-secret")
+        for text in data.values()
+    )
 
 
 def secret_digests(config, known, delivered):
@@ -244,21 +285,37 @@ def secret_digests(config, known, delivered):
 
     delivered(owner) returns the documents that hold the owner's Secrets: the
     installed YAML, or dev's rendering. So the digest is of the value the owner
-    really runs with. It is the lowercase hexadecimal SHA-256 of the text
-    @@secret:<id>/<key>@@ inserts for the owner: without trailing newlines.
+    really runs with, which it must receive unchanged. It is the lowercase
+    hexadecimal SHA-256 of the text @@secret:<id>/<key>@@ inserts for the
+    owner: without trailing newlines.
     """
     result = {}
     for secret, key in templates.digests(config):
-        owner = digest_owner(secret, known)
-        data = secret_data(delivered(owner)).get(secret, {})
+        owner, where = digest_owner(secret, known), f"@@sha256:{secret}/{key}@@"
+        documents = delivered(owner)
+        data = secret_data(documents).get(secret, {})
         if key not in data:
             raise common.DeployError(
-                f"@@sha256:{secret}/{key}@@: {owner} delivers no such secret; "
+                f"{where}: {owner} delivers no such secret; "
                 f"first install a release of {owner} that declares it"
             )
-        value = base64.b64decode(data[key]).rstrip(b"\n")
+        try:
+            value = base64.b64decode(data[key]).rstrip(b"\n")
+            received = receives_secret(documents, secret, value)
+        except ValueError:
+            raise common.DeployError(
+                f"{where}: the installed YAML of {owner} is damaged; install "
+                f"{owner} again"
+            ) from None
         if not value:
-            raise common.DeployError(f"@@sha256:{secret}/{key}@@: the secret is empty")
+            raise common.DeployError(f"{where}: the secret is empty")
+        if not received:
+            raise common.DeployError(
+                f"{where}: {owner} does not receive this secret unchanged, as a "
+                "whole variable or a mounted file, so the digest would not match; "
+                f"remove any change to that variable of {owner} from the "
+                f"environment file and install {owner} again"
+            )
         result[secret, key] = hashlib.sha256(value).hexdigest()
     return result
 
@@ -655,6 +712,7 @@ def prepare_components():
         check_selected_keys(
             config, state / component / "config.yaml", documents, component
         )
+        rendering.check_delivered(config, state / component)
     for name in catalog.ROLES:
         if (state / name).is_symlink():
             raise common.DeployError(

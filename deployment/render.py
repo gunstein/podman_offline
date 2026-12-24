@@ -906,6 +906,13 @@ def file_group_sources(config, group):
                 raise common.DeployError(
                     f"{where}: generate must be a list of relative file paths"
                 )
+            for value in names:
+                # One spelling: the name is also the key or archive member.
+                if value and value != str(Path(value)):
+                    raise common.DeployError(
+                        f"{where}: write the generate name {value!r} as "
+                        f"{str(Path(value))!r}"
+                    )
     return mapping
 
 
@@ -933,10 +940,28 @@ def check_certificate_source(source, group, where):
         )
 
 
+def path_below(base, relative, where):
+    """base/relative, links followed; refused when that leaves base."""
+    path = (base / relative).resolve()
+    try:
+        path.relative_to(base)
+    except ValueError:
+        raise common.DeployError(
+            f"{where}: generated path resolves outside the config directory"
+        ) from None
+    return path
+
+
 def certificate_sources(config, base_dir):
     """[(Secret ID, PFX path)] of the sources with certificate."""
+    base = base_dir.resolve()
     return [
-        (name, base_dir / source["path"])
+        (
+            name,
+            # The PFX itself may not be a link either (certificates.check_inputs).
+            path_below(base, Path(source["path"]).parent, name)
+            / Path(source["path"]).name,
+        )
         for name, sources in file_group_sources(config, common.SECRET_FILES).items()
         for source in sources
         if "certificate" in source
@@ -947,7 +972,7 @@ def generated_secret_paths(config, base_dir):
     """Resolve generation declared on delivery sources; never read or create files."""
     base = base_dir.resolve()
     paths = []
-    seen = set()
+    seen = {path for _, path in certificate_sources(config, base_dir)}
     for group in (common.SECRET_FILES, common.VOLUME_FILES):
         for name, sources in file_group_sources(config, group).items():
             for source in sources:
@@ -964,13 +989,7 @@ def generated_secret_paths(config, base_dir):
                         raise common.DeployError(
                             f"{group}.{name}: generated paths must stay under the config directory"
                         )
-                    path = (base / directory / relative).resolve()
-                    try:
-                        path.relative_to(base)
-                    except ValueError:
-                        raise common.DeployError(
-                            f"{group}.{name}: generated path resolves outside the config directory"
-                        ) from None
+                    path = path_below(base, directory / relative, f"{group}.{name}")
                     # A Secret holds files by name only; refuse before generating.
                     if group == common.SECRET_FILES and (
                         len(relative.parts) != 1
@@ -994,12 +1013,36 @@ def generated_secret_paths(config, base_dir):
     return paths
 
 
-def generate_secrets(config, base_dir):
-    """Create missing private secret files once, within the config directory.
+def check_delivered(config, base_dir):
+    """The delivered files generation and the recipes use are usable; no writes.
 
-    The certificates come first: they depend on delivered files, so a missing
-    or wrong one stops before anything is created.
+    Runs before anything is generated: a PFX made with a password that the
+    recipes then refuse could not be used with the corrected password.
     """
+    for _, pfx in certificate_sources(config, base_dir):
+        certificates.check(pfx)
+    sources = file_group_sources(config, common.SECRET_FILES)
+    for name, values in templates.declarations(config).items():
+        for key, text in values.items():
+            if templates.DIGEST.fullmatch(text):
+                continue
+            where = f"Secret {name} key {key}"
+            for _, group, field in templates.tokens(text, where):
+                for entry in sources.get(group, []):
+                    if "path" not in entry:
+                        continue
+                    path = resolve_file_source(entry, base_dir)
+                    if path.is_dir():
+                        path = path / field
+                    if path.name == field and path.is_file():
+                        templates.secret_text(
+                            path.read_bytes(), where, f"SECRET_FILES.{group}/{field}"
+                        )
+
+
+def generate_secrets(config, base_dir):
+    """Create missing private secret files once, within the config directory."""
+    check_delivered(config, base_dir)
     for name, path in certificate_sources(config, base_dir):
         made = not path.exists()
         certificates.provision(path, name)

@@ -24,13 +24,22 @@ SECRET_FILES:
   `/var/lib/<product>/state/<component>/` on a server, where the files arrive
   with the other delivered credentials.
 - A wrong password, a damaged or expired file, or half a pair stops the command
-  before anything is made. An existing PFX is never replaced.
+  before anything is made. An existing PFX is never replaced, and a PEM pair
+  beside it is ignored.
+- The password, PFX and PEM key must be files of their own, not links, that only
+  the account can read (`chmod 600`). A password used in `ENVIRONMENT`, as in the
+  demo, cannot hold `;`, quotes, `@@` or control characters, or begin or end with
+  a space; that is also checked before anything is made.
+- An expired certificate stops install, upgrades included. Keep the files and
+  ask the supplier for a new PFX; replacing one is not supported yet (backlog
+  45c).
 - No CA is involved: clients get the public key from Identity over HTTPS. A
   client that validates the certificate's issuer needs a delivered PFX.
 - If the installed release uses the PFX and the file is gone, install stops and
-  asks for the backup: a new key would make every issued token invalid. The
-  check reads the installed files, so it does not apply after an uninstall. Back
-  up `credentials/` with the other data.
+  asks for the backup: a new key would make every issued token invalid. If the
+  installed YAML is gone too, it also stops. Neither applies after an uninstall
+  that kept the credentials, or in dev, which makes a new PFX. Back up
+  `credentials/` with the other data.
 - Only the PFX reaches the container. An application that reads its password
   from a setting declares the password file as well; the demo does:
 
@@ -64,7 +73,7 @@ bash dev/generate-certificates.sh --root build/dev \
 
 This mode requires Python 3.6+ and OpenSSL. It does not create demo users, change
 an application, run Podman, or run automatically from deploy. Existing demo
-commands are unchanged; the shipped Identity continues to consume PEM.
+commands are unchanged; the demo Identity does not use this mode.
 
 ## Complete provisioning for a product with its own Identity image
 

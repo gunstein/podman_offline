@@ -138,6 +138,7 @@ REQUIRED = {
     "loginctl": "systemd",
     "firewall-cmd": "firewalld",
     "newuidmap": "shadow-utils-subid",
+    "openssl": "openssl",
     "newgidmap": "shadow-utils-subid",
     "usermod": "shadow-utils",
     "getfacl": "acl",

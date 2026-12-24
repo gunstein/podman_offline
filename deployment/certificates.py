@@ -50,26 +50,40 @@ def openssl(*arguments, **options):
             stderr=subprocess.PIPE,
             check=False,
         )
-    except OSError:
+    except FileNotFoundError:
         raise common.DeployError(
-            "Cannot run openssl, which checks and makes the signing PFX; "
-            "install the openssl package"
+            "Missing the openssl command, which checks and makes the signing PFX; "
+            "the administrator installs the OS package openssl"
+        ) from None
+    except OSError as error:
+        raise common.DeployError(
+            f"The host refused to run openssl ({error.strerror}); the security "
+            "administrator checks SELinux and fapolicyd"
         ) from None
     return result.stdout if result.returncode == 0 else None
 
 
 def check_inputs(pfx):
-    """The files that must be delivered are there; reads no contents.
+    """The delivered files are there and private; reads no contents.
 
     Returns whether a PEM pair must be exported (no PFX, but a pair).
     """
     password = pfx.parent / PASSWORD_FILE
+    key = pfx.with_suffix(".key")
+    for path in (password, pfx, key, pfx.with_suffix(".crt")):
+        if path.is_symlink():
+            raise common.DeployError(f"{path} is a link; put the file itself there")
+    for path in (password, pfx, key):
+        if path.exists() and path.stat().st_mode & 0o077:
+            raise common.DeployError(
+                f"Other accounts may read {path}; run chmod 600 {path}"
+            )
     if not password.is_file():
         raise common.DeployError(
             f"Missing {password}; deliver the password the application opens "
             f"{pfx.name} with, on one line"
         )
-    if pfx.exists() or pfx.is_symlink():
+    if pfx.exists():
         if not pfx.is_file():
             raise common.DeployError(f"{pfx} is not a regular file")
         return False
@@ -121,30 +135,48 @@ def check_pfx(pfx, password, where):
     check_certificate(content, content, where)
 
 
-def provision(pfx, name):
-    """Leave a checked PFX at pfx; name becomes the certificate's name."""
+def check(pfx):
+    """Everything delivered for pfx is usable; writes nothing. As check_inputs."""
     export = check_inputs(pfx)
     password = pfx.parent / PASSWORD_FILE
     check_password(password)
     if pfx.exists():
         check_pfx(pfx, password, str(pfx))
-        return
-    certificate, key = pfx.with_suffix(".crt"), pfx.with_suffix(".key")
-    if export:
+    elif export:
+        certificate, key = pfx.with_suffix(".crt"), pfx.with_suffix(".key")
         check_certificate(certificate.read_bytes(), key.read_bytes(), str(certificate))
+    return export
+
+
+def provision(pfx, name):
+    """Leave a checked PFX at pfx; name becomes the certificate's name."""
+    export = check(pfx)
+    if pfx.exists():
+        return
+    password = pfx.parent / PASSWORD_FILE
+    certificate, key = pfx.with_suffix(".crt"), pfx.with_suffix(".key")
+    key_password, data = "pass:", b""  # A delivered PEM key has none.
     # On the PFX's own file system (0700), so publishing is one link().
     with tempfile.TemporaryDirectory(prefix=".pfx-", dir=str(pfx.parent)) as directory:
         work = Path(directory)
         if not export:
             certificate, key = work / "new.crt", work / "new.key"
+            # Encrypted like the PFX: a killed run can leave this file behind.
+            # OpenSSL reads one file given twice as two lines, hence stdin.
+            key_password, data = "stdin", password.read_bytes()
             request = work / "request.cnf"
             request.write_text(REQUEST.format(name=name), encoding="ascii")
             # fmt: off
             made = openssl(
-                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256",
-                "-days", DAYS, "-config", request,
-                "-keyout", key, "-out", certificate,
+                "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                "-aes-256-cbc", "-pass", f"file:{password}", "-out", key,
             )
+            if made is not None:
+                made = openssl(
+                    "req", "-x509", "-new", "-sha256", "-days", DAYS,
+                    "-config", request, "-key", key, "-passin", key_password,
+                    "-out", certificate, data=data,
+                )
             # fmt: on
             if made is None:
                 raise common.DeployError(f"OpenSSL could not make a key for {pfx}")
@@ -153,8 +185,9 @@ def provision(pfx, name):
         # fmt: off
         exported = openssl(
             "pkcs12", "-export", "-in", certificate, "-inkey", key,
-            "-passin", "pass:", "-passout", f"file:{password}", "-out", new,
+            "-passin", key_password, "-passout", f"file:{password}", "-out", new,
             "-keypbe", "AES-256-CBC", "-certpbe", "AES-256-CBC", "-macalg", "sha256",
+            data=data,
         )
         # fmt: on
         if exported is None:

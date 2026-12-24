@@ -132,7 +132,7 @@ class ComponentHarnessTests(unittest.TestCase):
                 "    assert 'release-v2' in sql.read_text()\n"
                 "    text = (ROOT / 'components/app1/component.yaml').read_text()\n"
                 "    assert text.startswith('# app1\\nversion: '), text\n"
-                "    version = text.split(\"'\")[1]\n"
+                '    version = text.split("\'")[1]\n'
                 "    release = 'myproduct-app1-' + version + '-1'\n"
                 "    (STAGE / release / 'images').mkdir(parents=True)\n"
                 "    (STAGE / release / 'images/images.txt').write_text(\n"
@@ -930,7 +930,14 @@ class DatabaseHarnessTests(unittest.TestCase):
             password = home / "identity/credentials/identity-db/password"
             password.parent.mkdir(parents=True)
             password.write_text("private-password\n")
-            self.assertEqual(namespace["credentials"](home), ["private-password"])
+            for name in ("signing/pfx-password", "audit/key"):
+                path = home / "identity/credentials" / name
+                path.parent.mkdir()
+                path.write_text("private-" + path.name)
+            self.assertEqual(
+                namespace["credentials"](home),
+                ["private-password", "private-pfx-password", "private-key"],
+            )
         values = mock.Mock(return_value=["private-password"])
         namespace["credentials"] = values
         cases = (

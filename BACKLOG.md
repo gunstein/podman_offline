@@ -10707,7 +10707,12 @@ secret"; use: [signing PFX](docs/PFX-CREDENTIALS.md) and
 [SHA-256 of an Identity secret](docs/COMPONENTS.md#sha-256-of-an-identity-secret).
 
 - Syntax: `certificate: signing-pfx` beside `path`, and `@@sha256:<id>/<key>@@`
-  in `ENVIRONMENT`. No new command, setting, state record or tools RPM change.
+  in `ENVIRONMENT`. No new command, setting or state record. The tools RPM
+  (`0.3.25`) only checks that `openssl` is installed.
+- An independent review before the lab found gaps, fixed with regression tests:
+  a lost key together with a lost installed YAML, other spellings of generated
+  names, environment files that broke the digest, `validate` reading secrets,
+  linked credential directories, and deliveries checked too late.
 - A new signing certificate is self-signed and lasts 10 years: clients get the
   public key over HTTPS, and nothing renews it before 45c. An application that
   needs an issuer must be given a PFX.
@@ -10720,7 +10725,8 @@ secret"; use: [signing PFX](docs/PFX-CREDENTIALS.md) and
 
 Open: the offline product's own component IDs, paths and PFX password; that its
 Identity accepts a self-signed certificate; and whether its two local scripts
-do more. Part 2 also moves the script's CA code into `deployment/` and removes
+do more. The lab does not cover a delivered PFX or PEM pair, the password on the
+production medium, or Identity under the strict fapolicyd profile P2. Part 2 also moves the script's CA code into `deployment/` and removes
 its signing mode and the lab's renamed-product workaround.
 
 #### 45b.1 Record the inputs and choose the smallest configuration change

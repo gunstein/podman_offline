@@ -783,6 +783,7 @@ class Run:
         self.step("10-identity-e2e", lambda: self.guest("DEV", "prod-e2e"))
         self.step("10-identity-markers", lambda: self.guest("DEV", "markers-check"))
         self.step("10-identity-database", lambda: self.guest("PROD", "database-auth"))
+        self.step("10-identity-audit", lambda: self.guest("PROD", "audit-digest"))
         self.step(
             "10-identity-old-build",
             lambda: self.guest(
@@ -1082,6 +1083,7 @@ class Run:
         )
         self.step("09-offline-after-reboot", lambda: self.guest("PROD", "offline"))
         self.step("09-check-after-reboot", lambda: self.guest("PROD", "check"))
+        self.step("09-audit-digest", lambda: self.guest("PROD", "audit-digest"))
         self.step("09-e2e-after-reboot", lambda: self.guest("DEV", "prod-e2e"))
         self.step("09-database-auth", lambda: self.guest("PROD", "database-auth"))
         self.step("09-markers-after-reboot", lambda: self.guest("DEV", "markers-check"))

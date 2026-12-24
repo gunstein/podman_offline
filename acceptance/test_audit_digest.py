@@ -53,7 +53,9 @@ class AuditDigestHarnessTests(unittest.TestCase):
         ):
             with self.subTest(product=product):
                 output, run = self.run_check(
-                    "dev", product, [done(KEY + b"\n"), done(DIGEST + b"\n")]
+                    "dev",
+                    product,
+                    [done(KEY + b"\n"), done(DIGEST + b"\n"), done(b"A=" + DIGEST)],
                 )
                 self.assertEqual(
                     [call.args[0] for call in run.call_args_list],
@@ -72,6 +74,7 @@ class AuditDigestHarnessTests(unittest.TestCase):
                             "printenv",
                             "AUDIT_KEY_SHA256",
                         ],
+                        ["podman", "exec", app + "-todo-backend", "printenv"],
                     ],
                 )
                 self.assertIn("PASS: " + app + " has the SHA-256", output)
@@ -82,7 +85,9 @@ class AuditDigestHarnessTests(unittest.TestCase):
         key = b"retained-key-of-another-length"
         digest = hashlib.sha256(key).hexdigest().encode()
         output, _ = self.run_check(
-            "dev", "myproduct", [done(key + b"\n"), done(digest + b"\n")]
+            "dev",
+            "myproduct",
+            [done(key + b"\n"), done(digest + b"\n"), done(b"A=" + digest)],
         )
         self.assertIn("PASS: app1 has the SHA-256", output)
         self.assertNotIn(key.decode(), output)
@@ -94,6 +99,12 @@ class AuditDigestHarnessTests(unittest.TestCase):
                     [done(KEY + b"\n"), done(digest + b"\n")],
                     "AUDIT_KEY_SHA256 is not the lowercase SHA-256",
                 )
+
+    def test_a_consumer_that_holds_the_key_itself_is_refused(self):
+        self.refused(
+            [done(KEY + b"\n"), done(DIGEST + b"\n"), done(b"RAW=" + KEY + b"\n")],
+            "environment holds the audit key itself",
+        )
 
     def test_a_missing_or_empty_value_is_named_clearly(self):
         self.refused(
@@ -114,7 +125,7 @@ class AuditDigestHarnessTests(unittest.TestCase):
         output, _ = self.run_check(
             "prod",
             "myproduct",
-            [done(KEY + b"\n"), done(DIGEST + b"\n")],
+            [done(KEY + b"\n"), done(DIGEST + b"\n"), done(b"A=" + DIGEST)],
             installed=("identity", "app1"),
         )
         self.assertIn("PASS: app1 has the SHA-256", output)
@@ -125,6 +136,9 @@ class AuditDigestHarnessTests(unittest.TestCase):
         # DEV in normal; PROD in the fixed flow and with the renamed product.
         self.assertIn('"dev-e2e",\n                "audit-digest",', acceptance)
         self.assertEqual(acceptance.count('"07-audit-digest"'), 2)
+        # Again after the reboot and after the Identity upgrade.
+        self.assertEqual(acceptance.count('"09-audit-digest"'), 1)
+        self.assertEqual(acceptance.count('"10-identity-audit"'), 1)
 
 
 if __name__ == "__main__":

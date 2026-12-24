@@ -251,8 +251,9 @@ operator's retained config contract.
 
 A generated file, or a PFX with `certificate: signing-pfx`
 ([signing PFX](PFX-CREDENTIALS.md)), is made only while it is new. If it is
-missing and the installed release uses it, `validate` and `install` stop and ask
-for the backup. Dev makes a new one.
+missing and the installed release uses it, `install` stops and asks for the
+backup. Dev makes a new one. Write a `generate` name in its shortest form (`key`,
+not `./key`); another spelling is refused.
 
 `component_file` cannot generate credentials or supply a database password.
 Symlinks and special files throughout selected trees, absolute/traversing paths
@@ -816,10 +817,13 @@ ENVIRONMENT:
   first. Install reads the key the installed Identity runs with, delivers the
   digest in the generated Secret and stores no other copy. An Identity release
   without the key stops the install before any change.
-- An environment file may change the line, but not add one to a component whose
-  release does not require Identity.
-- If the key is replaced, install Identity, then every component with the line:
-  until then they hold the old digest.
+- Identity must receive the key unchanged: as a whole `ENVIRONMENT` value, as
+  above, or as a mounted Secret file. Otherwise the consumer's install stops,
+  because the digest would not match.
+- The line belongs to the release: an environment file can neither add nor
+  change one.
+- If the key, or how Identity receives it, changes, install Identity, then every
+  component with the line: until then they hold the old digest.
 
 ## Converting a service
 

@@ -56,7 +56,7 @@ missing and who fixes it, so you can also start and let it tell you.
   `python3`, `python3-pyyaml`, `podman`, `fapolicyd`, `rpm-plugin-fapolicyd`,
   `firewalld`, `policycoreutils`, `policycoreutils-python-utils`,
   `libselinux-utils`, `shadow-utils`, `shadow-utils-subid`, `acl`,
-  `util-linux` and `sudo`. Nothing is downloaded during installation.
+  `util-linux`, `openssl` and `sudo`. Nothing is downloaded during installation.
 - **fapolicyd setting:** `subj_cache_size = 16381` or more in
   `/etc/fapolicyd/fapolicyd.conf` (the security administrator; see "If a
   command stops"). This is the size of fapolicyd's cache of running
@@ -468,7 +468,11 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
 | `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is meant to replace it, stop and ask the supplier: replacing a credential in use is not part of this manual. |
 | `Missing ..., which the installed ... uses; restore it from backup ...` (step 7) | runtime user | Nothing was changed. A key this server made earlier is gone. Put the file back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: a new key would break what is in use. |
-| `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Ask for a delivery with the right file. |
+| `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Keep the files that are there and ask the supplier for a delivery with the right file. |
+| `Other accounts may read ...; run chmod 600 ...` (step 7) | runtime user | Nothing was changed. Run the command it names, then repeat the command. |
+| `... unsafe substituted text ...` (step 7) | supplier | Nothing was made. A delivered password has a character that cannot be used (`;`, quotes, `@@`, or a space at an end). Ask for another password. |
+| `The host refused to run openssl ...` (step 7) | security administrator | Nothing was changed. SELinux or fapolicyd stopped `openssl`; see "Asking for help". |
+| `... does not receive this secret unchanged ...` (step 7) | supplier | The component was not installed. The environment file changes a variable that Identity shares with it; ask for a corrected file. |
 | `status reports an incomplete or inactive component` (step 7) | runtime user | Run the same command again a minute later (with `--environment prod1` if you used it); a service may still be starting. If it stays, ask for help (see below). |
 | `deploy.sh ... stopped; fix what it names` (step 7) | runtime user | The `ERROR:` line above it names the cause. Repeat the same command (with `--environment prod1` if you used it); it resumes the unfinished component first. |
 | `Missing /var/lib/myproduct/state/prod1.yaml` (step 7) | runtime user | Step 6. |

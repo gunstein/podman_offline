@@ -130,6 +130,7 @@ def write_secret_fixtures(base, config, component, data=b"dummy"):
         password = Path(base) / "credentials/signing/pfx-password"
         password.parent.mkdir(parents=True, exist_ok=True)
         password.write_text("SyntheticPfxPassword")
+        password.chmod(0o600)
     keys = demo_secret_keys(component)
     for name, sources in config.get("SECRET_FILES", {}).items():
         source = sources[0]
