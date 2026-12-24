@@ -419,9 +419,10 @@ starts from app1 uninstalled with its data kept. With only the older app1
 delivered, `myproduct --environment lab app1` is refused and changes no file,
 volume or container. The newer app1 is delivered and installed again; a table is
 created in its database. After `--uninstall app1 --delete-data` and `--remove
-app1`, the older app1 is accepted. A link among its delivered files stops it right
-after `init-config`; the uninstall record then names the older delivery, and the
-repeat completes. The table is gone, and `10-older-e2e` signs in and uses both
+app1`, the older app1 is accepted. Its client certificate, which is delivered
+and not generated, was deleted with the data, so the installation stops after
+`init-config` and names it; the uninstall record then names the older delivery.
+With the certificate delivered again the repeat completes. The table is gone, and `10-older-e2e` signs in and uses both
 apps. `test_component_return.py` checks that each defect fails the step.
 
 # A new ENVIRONMENT variable on the next dev up

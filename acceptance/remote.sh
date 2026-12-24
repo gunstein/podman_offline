@@ -3878,15 +3878,14 @@ app1-older-release)
     sudo -n "$product_name-admin" --remove app1
     sudo -n "$product_name-admin" "$older_delivery" </dev/null
 
-    # Stopped right after init-config, by a link among the delivered files.
-    as_product mkdir -m 700 "$install_root/incoming/app1"
-    as_product ln -s /nonexistent "$install_root/incoming/app1/lab-link"
+    # The delivered client certificate was deleted with the data, so the
+    # installation stops after init-config until it is delivered again.
     expect_refusal as_product "$product_name" "${environment_option[@]}" app1
-    grep -Fq "lab-link is a link or special file" <<< "$refusal_output"
+    grep -Fq "Missing public client certificate $state/app1/credentials/todo/todo-client.crt" <<< "$refusal_output"
     sudo -n test -f "$state/app1/config.yaml"
     [[ $(sudo -n cat "$record") == "$old_version"$'\n'"$old_build" ]] \
         || { echo 'FAIL: the uninstall record does not name the accepted release'; exit 1; }
-    as_product rm -r -- "$install_root/incoming/app1"
+    demo_credentials app1
     runtime_completed "${environment_option[@]}" app1
     [[ $(sudo -n cat "$state/installed/app1") == "$old_version"$'\n'"$old_build" ]] \
         || { echo "FAIL: app1 $old_version build $old_build is not installed"; exit 1; }

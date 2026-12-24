@@ -31,7 +31,11 @@ APP1 = r"""
 version=0.1.1 build=1 old_version=0.1.0 old_build=1 environment_option=(--environment lab)
 installed_marker=$'0.1.1\n1'
 record=$state/uninstalled/app1
-mkdir -p "$state/installed" "$state/uninstalled" "$state/app1" "$base" "$install_root/incoming"
+mkdir -p "$state/installed" "$state/uninstalled" "$base"
+demo_credentials() {
+    mkdir -p "$state/$1/credentials/todo"; echo new > "$state/$1/credentials/todo/todo-client.crt"
+}
+demo_credentials app1
 echo config > "$state/app1/config.yaml"
 printf '0.1.1\n1\n' > "$record"
 echo app1-data > "$base/volumes"
@@ -72,8 +76,8 @@ app1_runtime() {
         [[ $BUG == keeps-record ]] || printf '0.1.0\n1\n' > "$record"
     fi
     mkdir -p "$state/app1"; echo config > "$state/app1/config.yaml"
-    if [[ -e $install_root/incoming/app1 ]]; then
-        echo "ERROR: $install_root/incoming/app1/lab-link is a link or special file; remove it"
+    if [[ ! -e $state/app1/credentials/todo/todo-client.crt ]]; then
+        echo "ERROR: Missing public client certificate $state/app1/credentials/todo/todo-client.crt (certificate in x)"
         return 1
     fi
     echo app1-data > "$base/volumes"
