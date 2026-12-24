@@ -1139,14 +1139,23 @@ The original failure is kept even if the audit collection fails. Old runs and
 separate diagnosis logs are never changed.
 
 `fapolicyd_evidence.py` records fapolicyd's state on PROD before and after each
-reboot and in every audit step, also when the audit check fails. `REPORT.md`
+reboot and at every audit check, before the check itself. `REPORT.md`
 shows it under "fapolicyd on PROD": a row per sample (boot, daemon, version,
 profile, cache size, evictions, queue depth, last PID), and each audit event
 with its journal lines, rule, unit, owner and the processes that now share its
 cache slot. A counter's change is shown only within one daemon's lifetime. What
 could not be read is "unavailable", never 0, and an owner the evidence does not
-name is "unknown". It gives no verdict: any FANOTIFY, AVC or USER_AVC event
-makes the run NOT CLEAN, whoever it hit and also when the product recovered.
+name is "unknown". Any FANOTIFY, AVC or USER_AVC event makes the run NOT CLEAN,
+whoever it hit and also when the product recovered; only `--install-probe`, which
+provokes denials on purpose, counts them itself. Missing evidence is reported but
+does not fail a run whose audit check passed.
+
+Read it with this in mind: asking the daemon for its status takes a second or
+more, gives it some work and uses PIDs. After a reboot it happens once SSH
+answers, too late to cause a denial at boot, but it can affect what follows. The
+rules are those in the files now, and the processes in the slot are those that
+run now, not at the denial. Paths outside `/usr`, unknown messages and the path in
+fapolicyd's eviction warning are withheld.
 
 `09-launch-audit-crash` and `09-launch-audit-hang` collect launcher evidence and
 check the audit immediately after their respective tests, before marker checks

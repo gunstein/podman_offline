@@ -125,8 +125,8 @@ fapolicyd_evidence_source() {
     # FAPOLICYD_EVIDENCE_BODY
     :
 }
-# Print the daemon's counters and the audit events so far. Never the verdict:
-# a failure here is reported, and audit_events decides whether the run is clean.
+# Print the daemon's counters and the audit events so far. A failure here is
+# reported and stops nothing.
 fapolicyd_evidence() {
     fapolicyd_evidence_source | sudo -n python3 -I -B - "$run_started" "$service_user" \
         || echo "FAPOLICYD_SAMPLE unavailable: the collection failed"
@@ -384,6 +384,16 @@ def collect():
 
 collect()
 AUDIT
+}
+# The evidence comes first, so it exists when the check fails, and the check
+# sees every event the evidence saw. audit_events' status is the result.
+audit_with_evidence() {
+    # Use VM local time for ausearch, derived from the recorded controller epoch.
+    start_date=$(LC_ALL=C date -d "@$run_started" +%x)
+    start_time=$(date -d "@$run_started" +%H:%M:%S)
+    if [[ $role == PROD ]]; then fapolicyd_evidence; fi
+    printf 'FANOTIFY/AVC evidence since %s %s (VM local time)\n' "$start_date" "$start_time"
+    audit_events "$1"
 }
 # Preserve safe launcher evidence before reboot discards the volatile journal.
 health_launch_diagnostics() {
@@ -2941,9 +2951,7 @@ registry-offline)
     test "$result" = registry-offline-ok
     echo 'PASS: registry name preserved by save/load; image runs offline with pull=never'
     healthy
-    start_date=$(LC_ALL=C date -d "@$run_started" +%x)
-    start_time=$(date -d "@$run_started" +%H:%M:%S)
-    audit_events check
+    audit_with_evidence check
     ;;
 install)
     prepare_release
@@ -3385,9 +3393,7 @@ if __name__ == "__main__":
     except (OSError, RuntimeError) as error:
         raise SystemExit("FAIL: " + str(error))
 LABELS
-    start_date=$(LC_ALL=C date -d "@$run_started" +%x)
-    start_time=$(date -d "@$run_started" +%H:%M:%S)
-    audit_events check
+    audit_with_evidence check
     as_product python3 - <<'CREDENTIAL_FILES'
 import os
 import hashlib
@@ -3940,17 +3946,11 @@ wait-boot-service) wait_boot_service;;
 audit|audit-check|launch-audit-check)
     diagnostic_status=0
     health_launch_diagnostics || diagnostic_status=$?
-    # Use VM local time for ausearch, derived from the recorded controller epoch.
-    start_date=$(LC_ALL=C date -d "@$run_started" +%x)
-    start_time=$(date -d "@$run_started" +%H:%M:%S)
-    printf 'FANOTIFY/AVC evidence since %s %s (VM local time)\n' "$start_date" "$start_time"
-    # A denial or a failed lookup fails the step, but only after the evidence.
     audit_status=0
     sudo -n systemctl is-active auditd || audit_status=$?
     mode=check
     if [[ $action == audit ]]; then mode=collect; fi
-    audit_events "$mode" || audit_status=$?
-    if [[ $role == PROD ]]; then fapolicyd_evidence; fi
+    audit_with_evidence "$mode" || audit_status=$?
     test "$audit_status" = 0
     test "$diagnostic_status" = 0
     ;;

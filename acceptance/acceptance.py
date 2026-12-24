@@ -1456,9 +1456,18 @@ class Run:
             json.loads(line)
             for line in (self.folder / "record.jsonl").read_text().splitlines()
         ]
+        evidence_logs = (
+            (record["step"], (self.folder / record["log"]).read_text(errors="replace"))
+            for record in records
+        )
+        fapolicyd = fapolicyd_evidence.read(evidence_logs)
+        # The install probe provokes denials on purpose and counts them per case.
+        denied = fapolicyd[1] and not self.install_probe
         verdict = (
             "CLEAN PASS"
-            if self.finished and all(r["result"] == "PASS" for r in records)
+            if self.finished
+            and all(r["result"] == "PASS" for r in records)
+            and not denied
             else "NOT CLEAN"
         )
         fence = chr(96) * 3
@@ -1496,10 +1505,7 @@ class Run:
                 + injected
                 + ". It is not restored after a failure; the next run resets the VM."
             )
-        lines += fapolicyd_evidence.report(
-            (record["step"], (self.folder / record["log"]).read_text())
-            for record in records
-        )
+        lines += fapolicyd_evidence.report(*fapolicyd)
         lines.append("")
         report = "\n".join(lines)
         (self.folder / "REPORT.md").write_text(report)
@@ -1512,7 +1518,7 @@ class Run:
                 "Log SHA256: " + hashlib.sha256(data).hexdigest(),
                 fence + "text",
                 data.decode()
-                if record["step"] == "11-prod-audit"
+                if record["step"] in ("11-prod-audit", "11-launch-audit")
                 or record["step"].startswith("09-launch-audit-")
                 else "\n".join(data.decode().splitlines()[-65:]),
                 fence,

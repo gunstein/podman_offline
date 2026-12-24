@@ -1,15 +1,17 @@
 """Fapolicyd evidence from PROD, and its summary in the run's report.
 
-main() runs on PROD as root, sent over stdin by remote.sh. It changes nothing
-and gives no verdict: audit_events decides whether a run is clean. It prints
+main() runs on PROD as root, sent over stdin by remote.sh. It writes no file,
+but asking the daemon for its status gives it a little work, takes a second or
+more and uses some PIDs. It prints
 
   FAPOLICYD_SAMPLE {...}  the daemon and its counters now
   FAPOLICYD_DENIAL {...}  one audit event since run start, with its journal lines
 
 A value that could not be read is null, and "unavailable" names why. The
 journal does not survive a reboot, so remote.sh runs this before each one.
+Text a process chose itself is not copied: see MESSAGES and system_path.
 
-report() runs on the controller and reads those lines back from the step logs.
+read() and report() run on the controller, on those lines in the step logs.
 """
 
 import json
@@ -33,21 +35,26 @@ P1_RULES = {
     "allow perm=any uid=0 trust=1 : all",
     "allow perm=any all : ftype=text/x-shellscript",
 }
+LD_SO_RULE = "deny_audit perm=any pattern=ld_so : all"  # In both profiles.
 CONTAINER_UNIT = re.compile(r"[0-9a-f]{64}(?:-[0-9a-f]+)?(?:-startup)?\.service")
-# The only journal text that is printed; other messages are counted.
+UNIT_NAME = re.compile(r"[\w@:.\\-]+\.[a-z]+")
+SYSTEM_PATH = r"/usr/(?:bin|sbin|lib|lib64|libexec)/[\w./+-]+"
+EXEC_FAILURE = re.compile(
+    r"Failed (?:at step [A-Z_]+ spawning|to execute) " + SYSTEM_PATH + ": "
+    r"(?:Operation not permitted|Permission denied|No such file or directory)"
+)
+# The only parts of a systemd message that are printed; others are counted.
 MESSAGES = re.compile(
-    r"Failed at step [A-Z_]+ spawning /\S+: [A-Z][a-z ]+"
-    r"|Failed to execute /\S+: [A-Z][a-z ]+"
-    r"|(?:Main|Control) process exited, code=\w+, status=\d+/\w+"
+    EXEC_FAILURE.pattern + r"|(?:Main|Control) process exited, code=\w+, status=\d+/\w+"
     r"|Failed with result '[a-z-]+'"
     r"|start failed with result '[a-z-]+'"
     r"|Scheduled restart job, restart counter is at \d+"
     r"|Triggering OnFailure= dependencies"
+    r"|^(?:Started|Finished|Stopped)\b"
 )
-FAPOLICYD_MESSAGES = re.compile(
-    r"Starting to listen for events|.*\bevict.*", re.IGNORECASE
-)
-MAX_DENIALS = 50
+# Journal lookups per collection. The newest events of this boot come first:
+# an earlier boot's were looked up before its reboot.
+MAX_JOURNAL = 50
 
 
 def run(arguments):
@@ -77,26 +84,27 @@ def command(arguments):
 
 def daemon():
     """The running daemon: its lifetime is boot, PID and start time together."""
+    names = ("ActiveState", "MainPID", "ExecMainStartTimestamp")
+    names += ("ExecMainStartTimestampMonotonic",)
     output = command(
-        ["systemctl", "show", "fapolicyd", "--property=ActiveState"]
-        + ["--property=MainPID", "--property=ExecMainStartTimestamp"]
+        ["systemctl", "show", "fapolicyd"] + ["--property=" + name for name in names]
     )
     values = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
     if values.get("ActiveState") != "active" or values.get("MainPID", "0") == "0":
-        raise RuntimeError("fapolicyd is " + values.get("ActiveState", "unknown"))
+        raise RuntimeError("fapolicyd is not active")
     return {
         "pid": int(values["MainPID"]),
-        "started": values.get("ExecMainStartTimestamp") or None,
+        "started": values[names[2]] or None,
+        "started_usec": int(values[names[3]]),
     }
 
 
-def counters():
-    """(the running daemon's counters, why some are missing); never 0 for missing."""
-    status = run(["fapolicyd-cli", "--check-status"])
-    output = status.stdout + status.stderr
+def counters(before):
+    """(counters of the daemon `before`, the labels it did not report)."""
+    output = command(["fapolicyd-cli", "--check-status"])
+    if daemon() != before:
+        raise RuntimeError("counters: fapolicyd was restarted while they were read")
     result, missing = {}, []
-    if status.returncode:
-        missing.append(f"fapolicyd-cli --check-status exit {status.returncode}")
     for name, label in COUNTERS.items():
         match = re.search(rf"^{re.escape(label)}:\s*(\d+)", output, re.MULTILINE)
         if match:
@@ -116,24 +124,26 @@ def active_rules():
 
 
 def profile(rules):
-    """P1 holds every rule that P2 lacks."""
+    """P1 holds every rule that P2 lacks; None for any other rules."""
     present = P1_RULES & set(rules.values())
-    if not rules or (present and present != P1_RULES):
+    if LD_SO_RULE not in rules.values() or present not in (set(), P1_RULES):
         return None
     return "P1" if present else "P2"
 
 
+SAMPLE_KEYS = ("boot", "pid", "started", "started_usec", "version", "profile")
+SAMPLE_KEYS += (*COUNTERS, "last_pid")  # last_pid: the newest PID, not a maximum.
+
+
 def sample(rules):
     """One FAPOLICYD_SAMPLE; each part that fails leaves null and a reason."""
-    result = dict.fromkeys(
-        ["boot", "pid", "started", "version", "profile", *COUNTERS, "last_pid"]
-    )
+    result = dict.fromkeys(SAMPLE_KEYS)
     unavailable = []
 
     def part(read):
         try:
             result.update(read())
-        except (RuntimeError, OSError, ValueError, IndexError) as error:
+        except (RuntimeError, OSError, ValueError, KeyError) as error:
             unavailable.append(str(error))
 
     part(lambda: {"boot": boot_id()})
@@ -152,7 +162,8 @@ def sample(rules):
     if result["pid"] is not None:
 
         def read_counters():
-            values, missing = counters()
+            names = ("pid", "started", "started_usec")
+            values, missing = counters({name: result[name] for name in names})
             unavailable.extend(missing)
             return values
 
@@ -191,14 +202,24 @@ def audit_events(output):
         match = re.search(r"\bfan_info=([0-9A-Fa-f]+)\b", raw)
         if kind == "FANOTIFY" and match:
             event["rule"] = int(match[1], 16)  # The kernel prints it as hexadecimal.
+    for event in events.values():
+        event["exe"] = system_path(event["exe"])
     return sorted(events.values(), key=lambda event: event["time"])
+
+
+def system_path(path):
+    """A program of the operating system by name; any other path is withheld."""
+    if path is None or re.fullmatch(SYSTEM_PATH, path):
+        return path
+    return "withheld: not a system program"
 
 
 def journal(event):
     """(units, lines, withheld count) systemd and fapolicyd logged about the event.
 
-    systemd's own lines about a unit say which unit the denied process was
-    starting: the child logs its failed exec under the PID in the audit event.
+    The process systemd starts for a unit logs its own failed exec, under the
+    PID and UID in the audit event, before it is replaced by the program. Only
+    such a line names the unit: a PID alone can have been used again.
     """
     output = command(
         ["journalctl", "--output=json", "--all", "--no-pager"]
@@ -209,34 +230,43 @@ def journal(event):
 
     def unit(row):
         for key, manager in (("USER_UNIT", "user"), ("UNIT", "system")):
-            if isinstance(row.get(key), str):
-                return manager, row[key]
+            name = row.get(key)
+            if isinstance(name, str) and UNIT_NAME.fullmatch(name):
+                return manager, name
         return None
+
+    def names_the_unit(row):
+        moment = int(row["__REALTIME_TIMESTAMP"]) / 1e6
+        return (
+            unit(row)
+            and EXEC_FAILURE.search(row["MESSAGE"])
+            and row.get("_PID") == str(event["pid"])
+            and row.get("_UID") == str(event["uid"])
+            and row.get("_COMM", event["comm"]) == event["comm"]
+            and abs(moment - event["time"]) < 2
+        )
 
     def keep(row, message):
         return {
             "time": int(row["__REALTIME_TIMESTAMP"]) / 1e6,
             "pid": row.get("_PID"),
-            "comm": row.get("_COMM"),
-            "exe": row.get("_EXE"),
             "message": message,
         }
 
-    units = {
-        unit(row)
-        for row in rows
-        if row.get("_PID") == str(event["pid"])
-        and unit(row)
-        and abs(int(row["__REALTIME_TIMESTAMP"]) / 1e6 - event["time"]) < 2
-    }
+    units = {unit(row) for row in rows if names_the_unit(row)}
     lines, withheld = [], 0
     for row in rows:
+        text = row["MESSAGE"]
         if row.get("_SYSTEMD_UNIT") == "fapolicyd.service":
-            match = FAPOLICYD_MESSAGES.search(row["MESSAGE"])
-            if match:
-                lines.append(keep(row, match[0]))
+            if "Starting to listen for events" in text:
+                lines.append(keep(row, "fapolicyd: Starting to listen for events"))
+            elif re.search(r"\bevict", text, re.IGNORECASE):
+                # The warning also holds a path, which is left out.
+                numbers = re.findall(r"\b(pid|state)\b\W{0,3}(\d+)", text)
+                shown = "".join(f" {name} {number}" for name, number in numbers)
+                lines.append(keep(row, "fapolicyd: eviction warning" + shown))
         elif unit(row) in units:
-            match = MESSAGES.search(row["MESSAGE"])
+            match = MESSAGES.search(text)
             if match:
                 lines.append(keep(row, match[0]))
             else:
@@ -248,7 +278,8 @@ def owner(event, units, account, uids):
     """Whose activity was denied; "unknown" unless the evidence names it.
 
     account is (name, UID) of the runtime account, or None before it exists.
-    uids are the host's accounts: a container's UID is not among them.
+    uids are the host's accounts: a container's UID is not among them. Without
+    a SYSCALL record the UID can be of the process that reported the event.
     """
     if account is not None and len(units) == 1:
         manager, name = units[0]
@@ -263,6 +294,8 @@ def owner(event, units, account, uids):
             if CONTAINER_UNIT.fullmatch(name):
                 return "product process"
             return "user unit of the runtime account"
+    if "SYSCALL" not in event["types"]:
+        return "unknown"
     if event["uid"] in uids - {0} and (account is None or event["uid"] != account[1]):
         return "other host activity"
     return "unknown"
@@ -296,7 +329,8 @@ def denials(since, rules, size, account, uids):
         found = run(arguments)
     except RuntimeError as error:
         return [], str(error)
-    if found.returncode == 1 and found.stderr.strip() == "<no matches>":
+    # No matches: with --raw both streams are empty, unlike with -i.
+    if found.returncode == 1 and not found.stdout.strip() and not found.stderr.strip():
         return [], None
     events = audit_events(found.stdout)
     if found.returncode or not events:
@@ -306,12 +340,19 @@ def denials(since, rules, size, account, uids):
         for line in Path("/proc/stat").read_text().splitlines()
         if line.startswith("btime ")
     )
+    this_boot = [event["id"] for event in events if event["time"] >= boot]
+    looked_up = set(this_boot[-MAX_JOURNAL:])
     result = []
-    for event in events[:MAX_DENIALS]:
+    for event in events:
         entry = dict(event, units=[], journal=[], unavailable=[])
+        entry["owner"] = owner(event, [], account, uids)
         entry["rule_text"] = rules.get(event["rule"])
         if event["time"] < boot:
             entry["unavailable"].append("journal and processes: an earlier boot")
+        elif event["id"] not in looked_up:
+            entry["unavailable"].append(
+                f"journal and processes: only looked up for the newest {MAX_JOURNAL}"
+            )
         else:
             try:
                 units, lines, withheld = journal(event)
@@ -319,16 +360,16 @@ def denials(since, rules, size, account, uids):
                     units=[f"{manager} {name}" for manager, name in units],
                     journal=lines,
                     withheld=withheld,
+                    owner=owner(event, units, account, uids),
                 )
-                entry["owner"] = owner(event, units, account, uids)
             except (RuntimeError, ValueError, KeyError) as error:
-                entry["unavailable"].append(f"journal: {error}")
+                known = isinstance(error, RuntimeError)
+                reason = str(error) if known else type(error).__name__
+                entry["unavailable"].append("journal: " + reason)
             if size and event["pid"] is not None:
                 entry["same_slot_now"] = same_slot(event["pid"], size)
-        entry.setdefault("owner", owner(event, [], account, uids))
         result.append(entry)
-    left = len(events) - len(result)
-    return result, f"{left} more events are not listed" if left else None
+    return result, None
 
 
 def main():
@@ -350,34 +391,86 @@ def main():
         print("FAPOLICYD_DENIALS unavailable: " + reason)
 
 
-def lifetime(entry):
-    """The daemon a sample's counters belong to; None when it is not known."""
-    values = (entry["boot"], entry["pid"], entry["started"])
-    return None if None in values else values
+def valid(word, entry):
+    """Whether report() can use a line that was read back from a log."""
+
+    def number(value):
+        return value is None or isinstance(value, int)
+
+    if not isinstance(entry, dict) or not isinstance(entry.get("unavailable"), list):
+        return False
+    if word == "FAPOLICYD_SAMPLE":
+        return set(SAMPLE_KEYS) <= set(entry) and all(
+            number(entry[name]) for name in COUNTERS
+        )
+    return (
+        {"pid", "id", "owner"} <= set(entry)
+        and isinstance(entry.get("time"), float)
+        and isinstance(entry.get("journal"), list)
+        and isinstance(entry.get("units"), list)
+        and all(isinstance(unit, str) for unit in entry["units"])
+    )
 
 
-def report(logs):
-    """Report lines from [(step name, log text)], in the order of the run."""
-    samples, found, unavailable, incomplete = [], {}, [], ""
+def read(logs):
+    """(samples, events, unavailable) from [(step name, log text)] in run order.
+
+    A line cut short or redacted is reported as unreadable, without its text;
+    every other line still counts.
+    """
+    samples, found, unavailable = [], {}, []
+
+    def informative(entry):
+        return len(entry["units"]), len(entry["journal"])
+
     for step, text in logs:
         for line in text.splitlines():
             word, _, content = line.partition(" ")
-            if word == "FAPOLICYD_SAMPLE" and content.startswith("{"):
-                samples.append((step, json.loads(content)))
-            elif word == "FAPOLICYD_DENIAL" and content.startswith("{"):
+            if not word.startswith("FAPOLICYD_"):
+                continue
+            if content.startswith("unavailable: "):
+                unavailable.append(f"{step}: {line}")
+                continue
+            try:
                 entry = json.loads(content)
-                # Listed again by later steps; the first with journal lines is kept.
+            except ValueError:
+                entry = None
+            if not valid(word, entry):
+                unavailable.append(f"{step}: an unreadable evidence line")
+                if word == "FAPOLICYD_DENIAL":  # Still an event that was seen.
+                    name = f"unreadable {len(unavailable)}"
+                    found[name] = {
+                        "id": name,
+                        "time": 0.0,
+                        "pid": None,
+                        "owner": "unknown",
+                        "units": [],
+                        "journal": [],
+                        "step": step,
+                    }
+            elif word == "FAPOLICYD_SAMPLE":
+                samples.append((step, entry))
+                unavailable += [f"{step}: {reason}" for reason in entry["unavailable"]]
+            else:
+                # Later steps list it again, perhaps after the journal was lost.
                 old = found.get(entry["id"])
-                if old is None or (entry["journal"] and not old["journal"]):
+                if old is None or informative(entry) > informative(old):
                     found[entry["id"]] = dict(entry, step=step)
-            elif word in ("FAPOLICYD_SAMPLE", "FAPOLICYD_DENIALS"):
-                unavailable.append(f"- {step}: {line}")
-                incomplete = " (incomplete, see below)"
-    if not samples and not unavailable:
+    events = sorted(found.values(), key=lambda entry: entry["time"])
+    return samples, events, unavailable
+
+
+def report(samples, events, unavailable):
+    """The report section for what read() found; empty when it found nothing."""
+    if not (samples or events or unavailable):
         return []
 
     def show(value):
         return "unavailable" if value is None else str(value)
+
+    def lifetime(entry):
+        values = (entry["boot"], entry["pid"], entry["started_usec"])
+        return None if None in values else values
 
     lines = [
         "",
@@ -395,7 +488,8 @@ def report(logs):
         def counter(name, entry=entry, before=before if same else None):
             text = show(entry[name])
             if before and None not in (entry[name], before[name]):
-                text += f" (+{entry[name] - before[name]})"
+                change = entry[name] - before[name]
+                text += f" (+{change})" if change >= 0 else " (lower than before)"
             return text
 
         cells = [
@@ -409,17 +503,13 @@ def report(logs):
             show(entry["last_pid"]),
         ]
         lines.append("| " + " | ".join(cells) + " |")
-        unavailable += [f"- {step}: {reason}" for reason in entry["unavailable"]]
         before = entry
+    incomplete = " The evidence is incomplete, see below." if unavailable else ""
     lines += [
         "",
-        f"Audit events (FANOTIFY, AVC, USER_AVC) listed: {len(found)}{incomplete}.",
+        f"Audit events (FANOTIFY, AVC, USER_AVC) listed: {len(events)}.{incomplete}",
     ]
-    if found:
-        lines.append(
-            "Each one makes the run NOT CLEAN, also when the product recovered."
-        )
-    for entry in sorted(found.values(), key=lambda entry: entry["time"]):
+    for entry in events:
         fence = chr(96) * 3
         units = ", ".join(entry["units"]) or "unit unknown"
         lines += [
@@ -431,7 +521,8 @@ def report(logs):
             fence,
         ]
     if unavailable:
-        lines += ["", "Not available:", "", *unavailable]
+        lines += ["", "Not available:", ""]
+        lines += ["- " + reason for reason in unavailable]
     return lines
 
 

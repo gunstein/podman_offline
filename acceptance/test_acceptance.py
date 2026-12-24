@@ -1100,7 +1100,7 @@ done
         self.assertNotIn("podman load -i", block)
         self.assertIn('as_product podman image exists "$image"', block)
         self.assertIn('podman run --rm --pull=never --network=none "$image"', block)
-        self.assertIn("audit_events check", block)
+        self.assertIn("audit_with_evidence check", block)
         self.assertNotIn("podman pull", block)
 
     def test_registry_images_are_loaded_only_after_their_checksums(self):
@@ -1135,7 +1135,7 @@ done
 base=$1
 run_started=0
 healthy() { :; }
-audit_events() { :; }
+audit_with_evidence() { :; }
 as_product() {
     printf '%s\\n' "$*" >> "$base/podman-calls"
     if [[ $2 == load ]]; then cat > "$base/loaded"; fi
@@ -1804,7 +1804,7 @@ class LauncherDiagnosticsTests(unittest.TestCase):
             "set -euo pipefail\nproduct_name=myproduct\nrun_started=123\naction=launch-audit-check\nrole=DEV\n"
             "health_launch_diagnostics() { echo diagnostic-failed; return 7; }\n"
             "sudo() { return 0; }\n"
-            "audit_events() { echo audit-mode=$1; }\n" + block
+            "audit_with_evidence() { echo audit-mode=$1; }\n" + block
         )
         result = subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, check=False
