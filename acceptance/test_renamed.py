@@ -627,7 +627,7 @@ class RemoteActionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue((state / "PKI/private/ca.crt").is_file())
             self.assertTrue(
-                (state / "identity/credentials/identity/identity.crt").is_file()
+                (state / "identity/credentials/signing/pfx-password").is_file()
             )
             # gateway reuses the platform recipe, then the result is moved.
             self.assertTrue((state / "gateway/credentials/web/web.crt").is_file())

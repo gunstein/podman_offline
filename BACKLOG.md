@@ -10692,6 +10692,37 @@ Proceed with the independent certificate, packaging and
 installation work even if the offline audit contract is still unavailable.
 Keep renewal, expiry reporting and deliberate rotation in 45c.
 
+**Decided by the product owner, 2026-12-24**
+
+- 45b is built in two parts. Part 1 is the signing PFX and the audit key;
+  part 2 is the locally issued HTTPS certificate, only after an explicit yes.
+- Identity owns the audit key. The consumer gets only the SHA-256 of exactly
+  the same bytes, as an environment variable in lowercase hexadecimal.
+- The supplier delivers the PFX password in
+  `<identity>/credentials/signing/pfx-password`; it is not made on the server.
+
+**Part 1: built 2026-12-24, not lab-verified.** Contracts: the review guide's
+rows "Signing PFX in install", "Lost generated files" and "Digest of an Identity
+secret"; use: [signing PFX](docs/PFX-CREDENTIALS.md) and
+[SHA-256 of an Identity secret](docs/COMPONENTS.md#sha-256-of-an-identity-secret).
+
+- Syntax: `certificate: signing-pfx` beside `path`, and `@@sha256:<id>/<key>@@`
+  in `ENVIRONMENT`. No new command, setting, state record or tools RPM change.
+- A new signing certificate is self-signed and lasts 10 years: clients get the
+  public key over HTTPS, and nothing renews it before 45c. An application that
+  needs an issuer must be given a PFX.
+- The digest is read from the installed Identity, so no digest file can
+  disagree with the key.
+- The demo uses both, and the audit check is part of the standard lab runs.
+- An existing `config.yaml` keeps its own `SECRET_FILES` entry for an ID it
+  already has, so a server that was set up before must be given the new
+  declaration by hand. There is no customer installation.
+
+Open: the offline product's own component IDs, paths and PFX password; that its
+Identity accepts a self-signed certificate; and whether its two local scripts
+do more. Part 2 also moves the script's CA code into `deployment/` and removes
+its signing mode and the lab's renamed-product workaround.
+
 #### 45b.1 Record the inputs and choose the smallest configuration change
 
 The offline copy has two local scripts outside this repository.

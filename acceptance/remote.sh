@@ -690,8 +690,7 @@ CONFIG_LAYERS
 # running app1 backend's AUDIT_KEY_SHA256 is the SHA-256 of exactly those
 # bytes, as 64 lowercase hexadecimal characters. Reads what the containers got
 # at their ordinary start (podman exec printenv), prints only a verdict, never
-# a value. Separate action (audit-digest), not yet part of the standard run:
-# the component declarations that deliver both variables are not on main.
+# a value.
 audit_digest() {
     local mode=$1
     local -a run_python=(python3)
@@ -2643,7 +2642,7 @@ def command(arguments):
 def observe():
     root = Path(os.environ["PRODUCT_STATE"]) / "identity"
     paths = [root / "config.yaml"] + [path for path in (root / "credentials").rglob("*") if path.is_file()]
-    required = ("identity-db/password", "identity/identity.key", "identity/identity.crt")
+    required = ("identity-db/password", "signing/signing-cert.pfx", "audit/key")
     if any(not (root / "credentials" / name).is_file() for name in required):
         raise RuntimeError("Missing Identity credential evidence")
     files = {str(path.relative_to(root)): {"hash": hashlib.sha256(path.read_bytes()).hexdigest(), "mode": path.stat().st_mode & 0o777} for path in paths}
@@ -3066,7 +3065,7 @@ DATABASE_JOURNAL
     ;;
 health) healthy;;
 audit-digest)
-    # Separate check (see audit_digest); the role picks dev or prod.
+    # See audit_digest; the role picks dev or prod.
     audit_digest "${role,,}"
     ;;
 whoami-chain-mounts)

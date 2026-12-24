@@ -111,7 +111,9 @@ class DemoComponentTests(ComponentFixture):
                         if "component_file" in source:
                             continue
                         entry = source["path"]
-                        if ".." not in Path(entry).parts:
+                        if ".." not in Path(entry).parts and not entry.startswith(
+                            "credentials/signing/"
+                        ):
                             self.write(
                                 "build/dev/" + component + "/" + entry + "/dummy",
                                 b"dummy",

@@ -1,7 +1,7 @@
 # Identity's version and own image, the image overridable alone with
 # IDENTITY_IMAGE_OVERRIDE. The manifest gives the
 # registry; the tag follows the version.
-version: '0.4.15'
+version: '0.4.16'
 
 images:
   IDENTITY_IMAGE: demo-identity:@@COMPONENT_VERSION@@

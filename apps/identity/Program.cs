@@ -54,8 +54,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(options => {
     options.KnownNetworks.Clear();
     options.KnownProxies.Clear();
 });
-var signing = X509Certificate2.CreateFromPemFile(
-    "/run/secrets/signing/identity.crt", "/run/secrets/signing/identity.key");
+var signing = new X509Certificate2(
+    "/run/secrets/signing/signing-cert.pfx", Required("Signing:PfxPassword"));
 // Client registrations contain only public certificates; new imports take effect on restart.
 var registrations = JsonSerializer.Deserialize<string[]>(File.ReadAllText("/clients/installed.json"))
     ?? throw new InvalidOperationException("Missing client index");

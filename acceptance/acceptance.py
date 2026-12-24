@@ -952,6 +952,7 @@ class Run:
                 "dev-up",
                 "venv",
                 "dev-e2e",
+                "audit-digest",
                 # The explicit dev seeding command.
                 "dev-seed",
                 # Refusals of an inconsistent dev state.
@@ -1040,6 +1041,7 @@ class Run:
         self.step("07-registry-offline", lambda: self.guest("PROD", "registry-offline"))
         self.step("07-check", lambda: self.guest("PROD", "check"))
         self.step("07-database-auth", lambda: self.guest("PROD", "database-auth"))
+        self.step("07-audit-digest", lambda: self.guest("PROD", "audit-digest"))
         if not self.help_only:
             # app2's database password is a MOUNTS secret file.
             self.step(
@@ -1147,6 +1149,7 @@ class Run:
         )
         self.step("07-healthy-host-repeat", lambda: self.guest("PROD", "health"))
         self.step("07-init-check", lambda: self.guest("PROD", "renamed-init-check"))
+        self.step("07-audit-digest", lambda: self.guest("PROD", "audit-digest"))
         if self.status_retry:
             self.step(
                 "07-status-retry",

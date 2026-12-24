@@ -103,7 +103,13 @@ def secret_ids(text):
 
 
 def rename_secrets(text):
-    """Rename the component prefix of every real @@secret:<id>/<key>@@ reference."""
+    """Rename the component prefix of every real @@secret:<id>/<key>@@ reference.
+
+    A whole @@sha256:<id>/<key>@@ value names a secret the same way.
+    """
+    digest = templates.DIGEST.fullmatch(text)
+    if digest:
+        return f"@@sha256:{rename(digest[1])}/{digest[2]}@@"
 
     def replacement(match):
         reference = (

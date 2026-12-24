@@ -5,7 +5,14 @@ DB_USER: identity
 DB_NAME: identity
 SECRET_FILES:
   identity-signing:
-  - path: credentials/identity
+  - path: credentials/signing/signing-cert.pfx
+    certificate: signing-pfx
+  identity-signing-password:
+  - path: credentials/signing/pfx-password
+  identity-audit-key:
+  - path: credentials/audit
+    generate:
+    - key
   identity-database-password:
   - path: credentials/identity-db
     generate:
@@ -20,6 +27,9 @@ ENVIRONMENT:
     PUBLIC_ORIGIN: '@@PUBLIC_ORIGIN@@'
     HTTPS_PORT: '@@HTTPS_PORT@@'
     ConnectionStrings__Default: 'Host=@@DB_HOST@@;Port=@@DB_PORT@@;Database=@@DB_NAME@@;Username=@@DB_USER@@;Password=@@secret:identity-database-password/password@@;Timeout=5;Include Error Detail=false'
+    Signing__PfxPassword: '@@secret:identity-signing-password/pfx-password@@'
+    # The demo reads neither audit value; app1 gets only the key's SHA-256.
+    Audit__Key: '@@secret:identity-audit-key/key@@'
     # app3 is an optional API: its ApiResources__0__* lines are in
     # the environments that include app3 (config/whoami.yaml) and, for dev, in
     # config/dev.yaml's overrides (config/dev.yaml.example).

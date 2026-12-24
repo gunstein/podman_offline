@@ -48,6 +48,8 @@ class DemoRenderTests(DeployFixture):
                     for source in paths:
                         if "component_file" in source:
                             continue
+                        if source["path"].startswith("credentials/signing/"):
+                            continue
                         target = base / source["path"]
                         target.mkdir(parents=True, exist_ok=True)
                         (target / "dummy").write_bytes(b"dummy")
@@ -84,8 +86,9 @@ class DemoRenderTests(DeployFixture):
         self.assertEqual(kinds.count("Pod"), 9)
         # app3's API secret and recipe and app1's report password with the
         # MOUNTS file Secret built from it. Identity's API registration Secret
-        # exists only in environments with app3's lines.
-        self.assertEqual(kinds.count("Secret"), 15)
+        # exists only in environments with app3's lines. Identity's PFX and
+        # its password are two Secrets; app1's audit digest is a third.
+        self.assertEqual(kinds.count("Secret"), 18)
         sql = next(
             doc for doc in docs if doc["metadata"]["name"] == "app1-seed-database-files"
         )
@@ -102,4 +105,4 @@ class DemoRenderTests(DeployFixture):
         )
         self.assertEqual(len(rendering.find_images(docs)), 8)
         rendering.check_links(docs, {})
-        self.process.assert_not_called()
+        self.assert_only_pod_listing(prepares=0)

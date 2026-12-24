@@ -123,11 +123,18 @@ def write_secret_fixtures(base, config, component, data=b"dummy"):
     """Write one file per selected key into each Secret's first source directory.
 
     Generated keys are left to generation. Synthetic bytes only; tests that need
-    a real certificate overwrite that file afterwards.
+    a real certificate overwrite that file afterwards. Identity gets only its
+    PFX password: rendering makes the PFX with the real OpenSSL.
     """
+    if component == "identity":
+        password = Path(base) / "credentials/signing/pfx-password"
+        password.parent.mkdir(parents=True, exist_ok=True)
+        password.write_text("SyntheticPfxPassword")
     keys = demo_secret_keys(component)
     for name, sources in config.get("SECRET_FILES", {}).items():
         source = sources[0]
+        if source["path"].startswith("credentials/signing/"):
+            continue
         target = Path(base) / source["path"]
         target.mkdir(parents=True, exist_ok=True)
         for key in sorted(keys.get(name, ())):

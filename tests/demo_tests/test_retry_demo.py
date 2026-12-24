@@ -14,6 +14,20 @@ from helpers.version_fixture import write_version
 
 class DemoRetryTests(RetryFixture):
     def actual_app_credentials(self, source=None):
+        # app1 needs the SHA-256 of the audit key the installed Identity has.
+        installed = catalog.component_paths("identity")[2]
+        with installed.open("a") as stream:
+            stream.write(
+                "---\n"
+                + yaml.safe_dump(
+                    {
+                        "apiVersion": "v1",
+                        "kind": "Secret",
+                        "metadata": {"name": "identity-audit-key"},
+                        "data": {"key": base64.b64encode(b"audit").decode()},
+                    }
+                )
+            )
         return super().actual_app_credentials(
             source or Path(__file__).resolve().parents[2]
         )

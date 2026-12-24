@@ -29,6 +29,7 @@ ENVIRONMENT:
     PUBLIC_ORIGIN: '@@PUBLIC_ORIGIN@@'
     HTTPS_PORT: '@@HTTPS_PORT@@'
     DEMO_CONFIG_LAYER: '@@DEMO_CONFIG_LAYER@@'
+    AUDIT_KEY_SHA256: '@@sha256:identity-audit-key/key@@'
 
 # Files mounted into each container. They come with the release; @@...@@ is
 # filled in at install. Never copied to config.yaml.

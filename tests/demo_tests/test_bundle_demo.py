@@ -58,6 +58,15 @@ class DemoBundleTests(BundleFixture):
         copy_image_variables(self.root)
         for name in ("route.conf", "client.yaml"):
             (self.root / "components/app1" / name).unlink()
+        # Without Identity in the catalog, app1 cannot name its audit key.
+        defaults = self.root / "components/app1/config.defaults.yaml"
+        defaults.write_text(
+            "".join(
+                line
+                for line in defaults.read_text().splitlines(True)
+                if "@@sha256:" not in line
+            )
+        )
         write_version(self.root / "components/app1", "1.2.3")
         bundle.build(build=1, git_hash="abc1234")
         image = "localhost/demo-todo-backend:0.2.2"
@@ -107,7 +116,7 @@ class ReleaseDocumentTests(BundleFixture):
 # The demo's expected ranges and images, written out by hand from a known
 # build, never computed with the resolver under test.
 PLATFORM_RANGE = {"min": "0.4.14", "before": "0.5.0"}
-IDENTITY_RANGE = {"min": "0.4.15", "before": "0.5.0"}
+IDENTITY_RANGE = {"min": "0.4.16", "before": "0.5.0"}
 TODO_IMAGES = [
     "localhost/demo-postgres:17.11",
     "localhost/demo-todo-backend:0.2.2",
@@ -116,9 +125,9 @@ TODO_IMAGES = [
 DEMO_RELEASES = {
     "platform": ("0.4.14", {}, ["docker.io/library/nginx:1.28-alpine"]),
     "identity": (
-        "0.4.15",
+        "0.4.16",
         {"platform": PLATFORM_RANGE},
-        ["localhost/demo-identity:0.4.15", "localhost/demo-postgres:17.11"],
+        ["localhost/demo-identity:0.4.16", "localhost/demo-postgres:17.11"],
     ),
     "app1": (
         "0.4.13",

@@ -40,7 +40,7 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--platform-help-only` | `platform-help-fadec15-20261223-2147` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-fadec15-20261223-2147` | 56 | CLEAN PASS |
 
-Branch `claude/determined-bell-pzwy3p`, not merged to `main`, tools `0.3.24`
+Branch `claude/determined-bell-pzwy3p`, since merged to `main`, tools `0.3.24`
 (backlog 107 and 111), 2026-12-23 and 2026-12-24, clean detached checkouts, one
 run after the other, each after the harness's reset. `255796f` differs from
 `fadec15` only in the acceptance harness, so all runs verify the same product

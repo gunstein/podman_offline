@@ -1,4 +1,58 @@
-# Optional signing PFX provisioning (backlog 44)
+# Signing PFX
+
+An Identity image that signs tokens with a PFX declares that file, and the
+password is delivered. `./dev/dev.sh up` and `myproduct` then do the rest; no
+certificate command is run.
+
+```yaml
+# components/my-identity/config.defaults.yaml
+SECRET_FILES:
+  my-identity-signing:
+  - path: credentials/signing/signing-cert.pfx
+    certificate: signing-pfx
+```
+
+| Files delivered in `<component>/credentials/signing/` | What happens |
+| --- | --- |
+| `pfx-password` only | A new key with a self-signed certificate, valid for 10 years, is written as `signing-cert.pfx`. |
+| `pfx-password` and `signing-cert.pfx` | The PFX is checked and kept byte for byte. |
+| `pfx-password`, `signing-cert.crt` and `signing-cert.key` | The pair is checked and exported as `signing-cert.pfx`. |
+
+- `pfx-password` is always needed: the password the application opens the PFX
+  with, on one line. Use the one the application already expects. The component
+  directory is `build/dev/<component>/` in dev and
+  `/var/lib/<product>/state/<component>/` on a server, where the files arrive
+  with the other delivered credentials.
+- A wrong password, a damaged or expired file, or half a pair stops the command
+  before anything is made. An existing PFX is never replaced.
+- No CA is involved: clients get the public key from Identity over HTTPS. A
+  client that validates the certificate's issuer needs a delivered PFX.
+- If the installed release uses the PFX and the file is gone, install stops and
+  asks for the backup: a new key would make every issued token invalid. The
+  check reads the installed files, so it does not apply after an uninstall. Back
+  up `credentials/` with the other data.
+- Only the PFX reaches the container. An application that reads its password
+  from a setting declares the password file as well; the demo does:
+
+  ```yaml
+  SECRET_FILES:
+    identity-signing-password:
+    - path: credentials/signing/pfx-password
+  ENVIRONMENT:
+    app:
+      Signing__PfxPassword: '@@secret:identity-signing-password/pfx-password@@'
+  ```
+
+The mount is described under [Deliver only the PFX](#deliver-only-the-pfx).
+Nothing renews the certificate (backlog 45c). The host needs the `openssl`
+command.
+
+# The certificate script
+
+The rest of this document describes `dev/generate-certificates.sh`. It is still
+needed for a locally issued HTTPS certificate. Its signing mode makes the same
+`signing-cert.pfx`, issued by the script's CA; a PFX it made is kept as a
+delivered one. New components use the declaration above instead.
 
 The certificate helper has an explicit signing mode, independent of application
 source and demo component names:

@@ -291,10 +291,9 @@ SMOKE_RESTART_COMMAND='dev/dev.sh restart app3-whoami' .venv-app/bin/python dev/
 ./dev/dev.sh down
 ```
 
-For an external image that requires a signing PFX, use the explicit component
-mode documented in [PFX provisioning](docs/PFX-CREDENTIALS.md). It preserves
-external/retained credentials and uses the same relative paths in dev and
-production; it does not require an `apps/` directory or demo user generation.
+An Identity image that requires a signing PFX declares it, and it is made at the
+first install when it is not delivered: see
+[signing PFX](docs/PFX-CREDENTIALS.md).
 
 `dev/demo-credentials.sh` creates missing demo credentials under `build/dev/`
 and reuses them on later runs; it is demo provisioning, not part of the generic
@@ -785,7 +784,8 @@ and colliding Secret/PVC/ConfigMap names are rejected. Whole `@@NAME@@` values
 preserve int/string types; ConfigMap data becomes text.
 
 `SECRET_FILES` maps resource IDs to lists of source mappings, each with exactly one
-of `path` or `component_file`; only `path` permits optional `generate`.
+of `path` or `component_file`; only `path` permits optional `generate` or
+`certificate` ([signing PFX](docs/PFX-CREDENTIALS.md)).
 It encodes file contents into Secrets (about 375 kB per id).
 Directories expand one level; nested directories are not allowed for Secrets.
 A Secret's keys are its file names (and `generate` names); every key a pod
@@ -886,7 +886,7 @@ indexes are used at runtime: Podman imports do not delete removed files, so stal
 files left in volumes must not keep an uninstalled route/client active.
 
 The certificate script creates the shared demo CA and platform web TLS pair once.
-Identity owns its signing pair and demo-user passwords. Deploy generates database passwords separately. Each app gets
+Identity owns its signing PFX and demo-user passwords. Deploy makes the PFX and generates database passwords separately. Each app gets
 its own client private key/certificate and database password. Database passwords,
 session keys use source-level `generate`. Identity receives only public client
 certificates. Its signing key and each Todo's private signing/session material
@@ -1191,24 +1191,25 @@ a shared demo CA under `PKI/private/` and missing component certificate/key pair
 Run credential provisioning explicitly before `dev/dev.sh up`; the generic dev
 launcher does not issue certificates. Production can deliver external files or
 invoke the explicit signing helper with its own persistent root/CA. Supported
-production PKI configuration and tool delivery remain backlog 45a/45b. Deploy
-loads the prepared files; it does not issue certificates.
+delivery of the HTTPS certificate step remains backlog 45b. Deploy loads the
+prepared files; the only certificate it makes is the signing PFX.
 
 The demo recipes write separate PEM files: `.crt` contains the public certificate
-and `.key` contains the private key. Optional named-component PFX export, password
+and `.key` contains the private key. The signing PFX, its password
 provisioning and external-file precedence are documented in
 [PFX credentials](docs/PFX-CREDENTIALS.md); its
 [complete provisioning](docs/PFX-CREDENTIALS.md#complete-provisioning-for-a-product-with-its-own-identity-image)
 section gives the full order (password file, proxy TLS with CA settings, signing
-PFX) for dev and production. Existing nonempty pairs are retained,
+PFX) with the script. Existing nonempty pairs are retained,
 incomplete pairs cause an error, and rerunning does not automatically renew
-certificates. The following diagram shows the demo PEM flow.
+certificates. The following diagram shows the demo flow.
 
 ```mermaid
 flowchart TD
     ISSUE["`Prepare certificates and private keys
     Demo: OpenSSL and a shared demo CA
     dev/generate-certificates.sh: issue_component()
+    Token signing: made by install with OpenSSL
     Production: prepare externally issued certificates`"]
 
     TLSFILES["`Platform: persistent HTTPS files
@@ -1217,7 +1218,7 @@ flowchart TD
     Private key belongs to the proxy`"]
 
     SIGNFILES["`Identity: persistent token-signing files
-    credentials/identity/identity.crt and identity.key
+    credentials/signing/signing-cert.pfx and pfx-password
     Public certificate and private signing key
     Separate purpose from HTTPS and client authentication`"]
 

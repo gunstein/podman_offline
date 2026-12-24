@@ -249,6 +249,11 @@ deliver changed bytes without config edits. Missing files fail; no source, sibli
 or old-release fallback exists. Stable reference names remain part of the
 operator's retained config contract.
 
+A generated file, or a PFX with `certificate: signing-pfx`
+([signing PFX](PFX-CREDENTIALS.md)), is made only while it is new. If it is
+missing and the installed release uses it, `validate` and `install` stop and ask
+for the backup. Dev makes a new one.
+
 `component_file` cannot generate credentials or supply a database password.
 Symlinks and special files throughout selected trees, absolute/traversing paths
 and missing component context are refused before writes. Delivery remains the
@@ -781,6 +786,40 @@ every install renders again. Uninstalling the API, or
 installing an API release built while identity had no line for it, removes
 its value from `<identity>-apis`; identity's name and scopes for it stay and
 the resource is inactive.
+
+### SHA-256 of an Identity secret
+
+A component that must recognise a key of Identity's without holding it gets the
+key's SHA-256:
+
+```yaml
+# components/identity/config.defaults.yaml: the owner
+SECRET_FILES:
+  identity-audit-key:
+  - path: credentials/audit
+    generate: [key]
+ENVIRONMENT:
+  app:
+    Audit__Key: '@@secret:identity-audit-key/key@@'
+
+# components/app1/config.defaults.yaml: gets only the digest
+ENVIRONMENT:
+  backend:
+    AUDIT_KEY_SHA256: '@@sha256:identity-audit-key/key@@'
+```
+
+- The value is 64 lowercase hexadecimal characters: the SHA-256 of exactly the
+  text `@@secret:...@@` gives Identity, so without final newlines. It is a whole
+  `ENVIRONMENT` value and may name only a secret of `identity:` in
+  `bundles.yaml`.
+- The component requires Identity because of the line, so Identity is installed
+  first. Install reads the key the installed Identity runs with, delivers the
+  digest in the generated Secret and stores no other copy. An Identity release
+  without the key stops the install before any change.
+- An environment file may change the line, but not add one to a component whose
+  release does not require Identity.
+- If the key is replaced, install Identity, then every component with the line:
+  until then they hold the old digest.
 
 ## Converting a service
 

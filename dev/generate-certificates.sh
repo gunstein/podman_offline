@@ -496,8 +496,8 @@ if [[ ${1:-} == platform || ${1:-} == identity || ${1:-} == app1 || ${1:-} == ap
             issue_component web platform/credentials/web "$(printf 'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:%s,DNS:localhost,IP:127.0.0.1' "$hostname")"
             ;;
         identity)
-            issue_component identity identity/credentials/identity ''
-            for entry in users/alice-password users/bob-password; do
+            # The password only: install makes the signing PFX it opens.
+            for entry in signing/pfx-password users/alice-password users/bob-password; do
                 component_password "identity/credentials/$entry"
             done
             ;;

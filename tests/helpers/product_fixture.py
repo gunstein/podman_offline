@@ -23,7 +23,7 @@ import bundle
 import yaml
 from deployment import common, deploy
 
-from helpers.deploy_fixture import DeployFixture
+from helpers.deploy_fixture import REAL_RUN, DeployFixture
 from helpers.version_fixture import write_version
 
 REPO = Path(__file__).resolve().parents[2]
@@ -295,6 +295,8 @@ class ProductFixture(DeployFixture):
     def host_command(self, arguments, **kwargs):
         """Record Podman/systemd; save writes an archive, volumes and pods come from self."""
         args = list(map(str, arguments))
+        if args[0] == "openssl":  # Reads and writes only the fixture's files.
+            return REAL_RUN(arguments, **kwargs)
         status = 0
         if args[:2] == ["podman", "save"]:
             images = args[args.index("-o") + 2 :]

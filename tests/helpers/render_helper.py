@@ -4,10 +4,11 @@ Product code calls the steps separately (deploy.validate_component,
 deploy.database_preflight, deploy.check_selected_keys, then render.materialize)
 so the database preflight runs between validation and generation. Tests that
 only exercise rendering use this shortcut, without the database preflight.
+Without an installed owner, each @@sha256:...@@ gets a synthetic digest.
 """
 
 import yaml
-from deployment import common, deploy
+from deployment import common, deploy, templates
 from deployment.render import (
     effective_config,
     effective_documents,
@@ -53,6 +54,7 @@ def materialize_and_render(
         extra_volumes,
         component,
         extra_secrets,
+        {name: "0" * 64 for name in templates.digests(config)},
     )
     if write_archives:
         write_file_archives(volumes, files_dir)

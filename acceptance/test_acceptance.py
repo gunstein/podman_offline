@@ -384,8 +384,8 @@ installed_components() { echo platform; }
             "identity/files/identity-clients.tar",
             "platform/credentials/client/todo-client.crt",
             "identity/credentials/identity-db/password",
-            "identity/credentials/identity/identity.crt",
-            "identity/credentials/identity/identity.key",
+            "identity/credentials/audit/key",
+            "identity/credentials/signing/signing-cert.pfx",
             "app1/credentials/database/password",
             "app1/credentials/todo/ca.crt",
             "app1/credentials/todo/session-key",
@@ -793,6 +793,7 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
             "database-runtime",
             "dev-up",
             "dev-e2e",
+            "audit-digest",
             "dev-seed",
             "dev-state",
         }

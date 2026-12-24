@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 from deployment import render as rendering
 
-from demo_tests.demo_fixture import DEMO_PUBLIC
+from demo_tests.demo_fixture import DEMO_PUBLIC, write_secret_fixtures
 from helpers.deploy_fixture import DeployFixture
 from helpers.render_helper import materialize_and_render
 
@@ -142,13 +142,20 @@ class CredentialDeliveryTests(DeployFixture):
                 str(path.relative_to(self.root))
                 for path in rendering.generated_secret_paths(config, self.root)
             ],
-            ["credentials/identity-db/password"],
+            ["credentials/audit/key", "credentials/identity-db/password"],
         )
         self.assertEqual(
             set(config["SECRET_FILES"]),
-            {"identity-signing", "identity-database-password", "identity-demo-users"},
+            {
+                "identity-signing",
+                "identity-signing-password",
+                "identity-audit-key",
+                "identity-database-password",
+                "identity-demo-users",
+            },
         )
         path = self.write("home/identity/config.yaml", yaml.safe_dump(config), 0o600)
+        write_secret_fixtures(path.parent, config, "identity")
         rendering.generate_secrets(config, path.parent)
         self.assertFalse((path.parent / "credentials/app").exists())
         manifest = rendering.load_yaml_all(

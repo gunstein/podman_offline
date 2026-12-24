@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import common, environment, mounts, templates
+from . import certificates, common, environment, mounts, templates
 from .output import log
 
 
@@ -882,9 +882,10 @@ def file_group_sources(config, group):
                 "path",
                 "component_file",
                 "generate",
+                "certificate",
             }:
                 raise common.DeployError(
-                    f"{where}: each source must contain exactly one of path or component_file, and optional generate for path"
+                    f"{where}: each source must contain exactly one of path or component_file, and optional generate or certificate for path"
                 )
             if ("path" in source) == ("component_file" in source):
                 raise common.DeployError(
@@ -896,6 +897,8 @@ def file_group_sources(config, group):
             path = source[kind]
             if not isinstance(path, str) or not path or "\x00" in path:
                 raise common.DeployError(f"{where}: {kind} must be nonempty text")
+            if "certificate" in source:
+                check_certificate_source(source, group, where)
             names = source.get("generate", [])
             if not isinstance(names, list) or any(
                 not isinstance(value, str) or "\x00" in value for value in names
@@ -904,6 +907,40 @@ def file_group_sources(config, group):
                     f"{where}: generate must be a list of relative file paths"
                 )
     return mapping
+
+
+def check_certificate_source(source, group, where):
+    """certificate: signing-pfx on one .pfx file under the config directory."""
+    if source["certificate"] != certificates.SIGNING_PFX:
+        raise common.DeployError(
+            f"{where}: certificate must be {certificates.SIGNING_PFX}"
+        )
+    if group != common.SECRET_FILES or set(source) != {"path", "certificate"}:
+        raise common.DeployError(
+            f"{where}: certificate needs a path in {common.SECRET_FILES}, without "
+            "generate"
+        )
+    path = Path(source["path"])
+    if (
+        path.is_absolute()
+        or source["path"].startswith("~")
+        or ".." in path.parts
+        or path.suffix != ".pfx"
+    ):
+        raise common.DeployError(
+            f"{where}: a certificate path must name one .pfx file under the config "
+            "directory, for example credentials/signing/signing-cert.pfx"
+        )
+
+
+def certificate_sources(config, base_dir):
+    """[(Secret ID, PFX path)] of the sources with certificate."""
+    return [
+        (name, base_dir / source["path"])
+        for name, sources in file_group_sources(config, common.SECRET_FILES).items()
+        for source in sources
+        if "certificate" in source
+    ]
 
 
 def generated_secret_paths(config, base_dir):
@@ -958,7 +995,16 @@ def generated_secret_paths(config, base_dir):
 
 
 def generate_secrets(config, base_dir):
-    """Create missing private secret files once, within the config directory."""
+    """Create missing private secret files once, within the config directory.
+
+    The certificates come first: they depend on delivered files, so a missing
+    or wrong one stops before anything is created.
+    """
+    for name, path in certificate_sources(config, base_dir):
+        made = not path.exists()
+        certificates.provision(path, name)
+        if made:
+            log.info(f"[OK] Made signing certificate {path}")
     for path in generated_secret_paths(config, base_dir):
         if path.exists():
             if not path.is_file() or path.stat().st_size == 0:
@@ -1141,10 +1187,13 @@ def load_file_group(config, group, base_dir=None, component=None):
 def check_file_sources(config, path, imported=(), component=None):
     """Check that declared file sources exist with the right type; read no contents.
 
-    A source with generate may still be missing: generation creates it. Imported
+    A source with generate or certificate may still be missing: generation
+    creates it, a certificate from its delivered inputs. Imported
     registration volumes replace a same-named VOLUME_FILES entry and are skipped.
     Only names and types are inspected, so this is safe for private files.
     """
+    for _, pfx in certificate_sources(config, path.parent):
+        certificates.check_inputs(pfx)
     imported = set(imported)
     for group in (common.SECRET_FILES, common.VOLUME_FILES):
         present = {}
@@ -1154,7 +1203,7 @@ def check_file_sources(config, path, imported=(), component=None):
             kept = [
                 entry
                 for entry in entries
-                if "generate" not in entry
+                if not ("generate" in entry or "certificate" in entry)
                 or resolve_file_source(entry, path.parent, component).exists()
             ]
             if kept:
@@ -1179,7 +1228,7 @@ def secret_keys(config, path, documents, component=None):
             found.update(entry.get("generate", []))
             if source.is_dir():
                 found.update(item.name for item in source.iterdir())
-            elif source.exists():
+            elif source.exists() or "certificate" in entry:
                 found.add(source.name)
             elif "generate" not in entry:
                 found = None
@@ -1280,6 +1329,21 @@ def normalize(info):
     info.mtime = 0
     info.mode = 0o755 if info.isdir() or info.mode & 0o111 else 0o644
     return info
+
+
+def missing_generated(config, base_dir):
+    """[(group, ID, name in it, path)] of the files generate_secrets would make."""
+    found = [
+        (common.SECRET_FILES, name, path.name, path)
+        for name, path in certificate_sources(config, base_dir)
+    ] + [
+        (group, name, filename, base_dir / source["path"] / filename)
+        for group in (common.SECRET_FILES, common.VOLUME_FILES)
+        for name, sources in file_group_sources(config, group).items()
+        for source in sources
+        for filename in source.get("generate", [])
+    ]
+    return [entry for entry in found if not entry[3].exists()]
 
 
 def archive_path(files_dir, volume_id):
@@ -1806,6 +1870,7 @@ def materialize(
     extra_volumes=None,
     component=None,
     extra_secrets=(),
+    digests=None,
 ):
     """Create allowed missing secrets; return the install documents and import volumes.
 
@@ -1817,7 +1882,8 @@ def materialize(
     it, and a selected file can be removed). Checks that need the files
     themselves (missing, empty or oversized sources) necessarily run here,
     after generation. extra_secrets are the registration Secret documents the
-    component accepts. The caller serializes the documents; they hold
+    component accepts; digests is deploy.secret_digests() for this config.
+    The caller serializes the documents; they hold
     generated Secret values.
     """
     check_component_file_sources(config, component)
@@ -1838,7 +1904,7 @@ def materialize(
     file_secrets = secret_documents(secrets)
     docs = (
         file_secrets
-        + templates.documents(config, file_secrets)
+        + templates.documents(config, file_secrets, digests)
         + list(extra_secrets)
         + volume_claims(volumes, files_dir)
         + documents

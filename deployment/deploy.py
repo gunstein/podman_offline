@@ -3,12 +3,15 @@
 Registrations and the pending-operation record live in registrations.py.
 """
 
+import base64
+import hashlib
 import json
 import os
 import re
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -176,6 +179,88 @@ def database_preflight(config, config_path, documents):
             continue
         check_database_volume_absent(claim, password)
         check_password_provided(config, config_path, password)
+
+
+def secret_data(documents):
+    """{Secret name: its base64 data} of rendered or installed documents."""
+    return {
+        doc["metadata"]["name"]: doc.get("data") or {}
+        for doc in documents
+        if isinstance(doc, dict) and doc.get("kind") == "Secret"
+    }
+
+
+def installed_documents(name):
+    """The installed YAML's documents; none for a component not installed."""
+    output = catalog.component_paths(name)[2]
+    return rendering.load_yaml_all(output) if output.is_file() else []
+
+
+def check_generated_present(name, config):
+    """A generated file the installed release uses must not be made anew.
+
+    A new value would replace the installation's identity: tokens, sessions
+    and the other side of a shared secret depend on it. The installed YAML and
+    the import archives name what was delivered. Read-only; runs after
+    database_preflight, whose message about a database password is more specific.
+    """
+    config_path, files = catalog.component_paths(name)[:2]
+    missing = rendering.missing_generated(config, config_path.parent)
+    installed = secret_data(installed_documents(name)) if missing else {}
+    for group, group_id, filename, path in missing:
+        if group == common.SECRET_FILES:
+            used = filename in installed.get(group_id, {})
+        else:
+            archive = rendering.archive_path(files, group_id)
+            used = False
+            if archive.is_file():
+                with tarfile.open(str(archive)) as tar:
+                    used = filename in tar.getnames()
+        if used:
+            raise common.DeployError(
+                f"Missing {path}, which the installed {name} uses; restore it from "
+                "backup and run the command again. No new one was made"
+            )
+
+
+def digest_owner(secret, known):
+    """The component whose ID begins the Secret ID (catalog.check_digest_lines)."""
+    return next(name for name in known if secret.startswith(name + "-"))
+
+
+def check_digest_sources(config, settings, known):
+    """Dev: identity's settings declare each secret whose SHA-256 is used."""
+    for secret, key in templates.digests(config):
+        owner = digest_owner(secret, known)
+        if secret not in (settings[owner].get(common.SECRET_FILES) or {}):
+            raise common.DeployError(
+                f"@@sha256:{secret}/{key}@@: {owner} has no {secret} in "
+                f"{common.SECRET_FILES}"
+            )
+
+
+def secret_digests(config, known, delivered):
+    """{(Secret ID, key): SHA-256} for the config's @@sha256:<id>/<key>@@ lines.
+
+    delivered(owner) returns the documents that hold the owner's Secrets: the
+    installed YAML, or dev's rendering. So the digest is of the value the owner
+    really runs with. It is the lowercase hexadecimal SHA-256 of the text
+    @@secret:<id>/<key>@@ inserts for the owner: without trailing newlines.
+    """
+    result = {}
+    for secret, key in templates.digests(config):
+        owner = digest_owner(secret, known)
+        data = secret_data(delivered(owner)).get(secret, {})
+        if key not in data:
+            raise common.DeployError(
+                f"@@sha256:{secret}/{key}@@: {owner} delivers no such secret; "
+                f"first install a release of {owner} that declares it"
+            )
+        value = base64.b64decode(data[key]).rstrip(b"\n")
+        if not value:
+            raise common.DeployError(f"@@sha256:{secret}/{key}@@: the secret is empty")
+        result[secret, key] = hashlib.sha256(value).hexdigest()
+    return result
 
 
 def database_bindings(config, config_path, documents):
@@ -524,6 +609,7 @@ def check_dev_declarations(known, settings, env_overrides):
             catalog.imported_secrets(known[component]),
             env_overrides,
         )
+        check_digest_sources(config, settings, known)
         checked[component] = config, documents
     return checked
 
@@ -606,7 +692,7 @@ def prepare_components():
                 },
             )
         )
-        documents, archives = [], []
+        documents, archives, delivered = [], [], {}
         for component, (config, component_documents) in checked.items():
             files = state / component / "files"
             rendered, volumes = rendering.materialize(
@@ -617,7 +703,10 @@ def prepare_components():
                 registrations.component_imports(component, imports, known),
                 component=component,
                 extra_secrets=registrations.owner_secrets(component, imports, known),
+                # Dependency order: identity is rendered before its consumers.
+                digests=secret_digests(config, known, delivered.get),
             )
+            delivered[component] = rendered
             documents.extend(rendered)
             archives.append((volumes, files))
         rendering.check_links(documents, {})
@@ -849,7 +938,7 @@ def check_shared_network():
     return network, network_text
 
 
-def materialize_component_manifests(name, config, documents, imports, known):
+def materialize_component_manifests(name, config, documents, imports, known, digests):
     """Render the validated component; missing secrets may be created here.
 
     Returns (install YAML, import volumes); nothing else is written. The YAML
@@ -866,6 +955,7 @@ def materialize_component_manifests(name, config, documents, imports, known):
         registrations.component_imports(name, imports, known),
         component=name,
         extra_secrets=registrations.owner_secrets(name, imports, known),
+        digests=digests,
     )
     return yaml.safe_dump_all(rendered, sort_keys=False), volumes
 
@@ -1085,6 +1175,7 @@ def apply_component_install(
     imports,
     updates,
     removals,
+    digests,
     env_overrides=None,
     environment_name=None,
 ):
@@ -1104,7 +1195,7 @@ def apply_component_install(
         ".kube", catalog.product_name(common.ROOT), catalog.unit_name(name)
     )
     text, volumes = materialize_component_manifests(
-        name, config, documents, imports, known
+        name, config, documents, imports, known, digests
     )
     updates = dict(updates)
     updates.update(
@@ -1233,6 +1324,8 @@ def install_components(environment_name=None):
         )
         database_preflight(effective, config_path, documents)
         check_selected_keys(effective, config_path, documents, name)
+        check_generated_present(name, effective)
+        digests = secret_digests(effective, known, installed_documents)
         apply_component_install(
             descriptor,
             effective,
@@ -1241,6 +1334,7 @@ def install_components(environment_name=None):
             imports,
             updates,
             removals,
+            digests,
             env_overrides,
             environment_name,
         )

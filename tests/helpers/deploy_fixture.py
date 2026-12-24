@@ -25,8 +25,16 @@ def document(kind, name, **values):
 POD_LISTING = ["podman", "pod", "ps", "--format", "json"]
 
 
+REAL_RUN = subprocess.run
+
+
 def no_pods(arguments, **kwargs):
-    """An empty `podman pod ps --format json`; mock.DEFAULT for anything else."""
+    """An empty `podman pod ps --format json`; mock.DEFAULT for anything else.
+
+    openssl really runs: it only reads and writes the fixture's own files.
+    """
+    if arguments[0] == "openssl":
+        return REAL_RUN(arguments, **kwargs)
     if list(map(str, arguments)) == POD_LISTING:
         return subprocess.CompletedProcess(arguments, 0, b"[]\n", b"")
     return mock.DEFAULT
@@ -174,6 +182,7 @@ class DeployFixture(unittest.TestCase):
     def assert_only_pod_listing(self, prepares=1):
         """The host commands were one read-only pod listing per dev prepare."""
         calls = [list(map(str, call[0][0])) for call in self.process.call_args_list]
+        calls = [call for call in calls if call[0] != "openssl"]
         self.assertEqual(calls, [POD_LISTING] * prepares)
 
     def mode(self, path):

@@ -85,6 +85,8 @@ missing and who fixes it, so you can also start and let it tell you.
     `platform/credentials/web/web.crt` and `platform/credentials/web/web.key`.
     The supplier tells you which files each component needs; you do not
     rename or move them.
+    Some keys are not delivered: step 7 makes them on this server the first
+    time and keeps them from then on.
 
   A delivery of **credentials only** holds only those credential folders. It
   is for components whose RPM files step 3 has already installed on this
@@ -465,6 +467,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
 | `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is meant to replace it, stop and ask the supplier: replacing a credential in use is not part of this manual. |
+| `Missing ..., which the installed ... uses; restore it from backup ...` (step 7) | runtime user | Nothing was changed. A key this server made earlier is gone. Put the file back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: a new key would break what is in use. |
+| `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Ask for a delivery with the right file. |
 | `status reports an incomplete or inactive component` (step 7) | runtime user | Run the same command again a minute later (with `--environment prod1` if you used it); a service may still be starting. If it stays, ask for help (see below). |
 | `deploy.sh ... stopped; fix what it names` (step 7) | runtime user | The `ERROR:` line above it names the cause. Repeat the same command (with `--environment prod1` if you used it); it resumes the unfinished component first. |
 | `Missing /var/lib/myproduct/state/prod1.yaml` (step 7) | runtime user | Step 6. |

@@ -130,6 +130,12 @@ def secret_ids(value):
     return ids
 
 
+def digest_secret(value):
+    """The SECRET_FILES ID in a whole @@sha256:<id>/<key>@@ value, else None."""
+    match = templates.DIGEST.fullmatch(value)
+    return match[1] if match else None
+
+
 def foreign_secrets(component, value):
     """Secret IDs in value that belong to another component."""
     return [name for name in secret_ids(value) if not name.startswith(component + "-")]
@@ -405,6 +411,8 @@ def check_values(values, where):
             raise common.DeployError(
                 f"{where}: {key}: malformed placeholder (an @@ without its closing @@)"
             )
+        if digest_secret(value):
+            continue
         for match in templates.placeholders(value):
             if match[1].startswith("$"):
                 # Resolved when the line is rendered.
@@ -417,7 +425,8 @@ def check_values(values, where):
                 raise common.DeployError(
                     f"{where}: {key}: unknown or nested placeholder; use "
                     "@@NAME@@ for a setting, @@$NAME@@ for an environment variable "
-                    "or @@secret:<id>/<key>@@ for a secret"
+                    "or @@secret:<id>/<key>@@ for a secret (@@sha256:<id>/<key>@@ "
+                    "only as the whole value)"
                 )
     return values
 
@@ -446,8 +455,26 @@ def foreign_lines(directory, env_overrides=None):
     ]
 
 
+def digest_lines(directory, env_overrides=None):
+    """[(place, Secret ID)] for the merged @@sha256:<id>/<key>@@ lines."""
+    component = directory.name
+    environments = merge(
+        read_defaults(directory / "config.defaults.yaml"), component, env_overrides
+    )
+    return [
+        (
+            f"{where(component, container, env_overrides, key)}.{key}",
+            digest_secret(value),
+        )
+        for container, values in environments.items()
+        for key, value in values.items()
+        if digest_secret(value)
+    ]
+
+
 def is_secret_line(value):
-    return bool(secret_ids(value))
+    """Whether the value is rendered into a Secret: it uses one, or its SHA-256."""
+    return bool(secret_ids(value) or digest_secret(value))
 
 
 def with_recipes(config, component, env_overrides=None):
@@ -640,7 +667,12 @@ def summary(component, config, env_overrides=None):
             )
         if secret:
             used = sorted(
-                {group for text in secret.values() for group in secret_ids(text)}
+                {
+                    group
+                    for text in secret.values()
+                    for group in secret_ids(text)
+                    + ["SHA-256 of " + name for name in [digest_secret(text)] if name]
+                }
             )
             parts.append(f"{len(secret)} secret (Secret {name}: {', '.join(used)})")
         if received:

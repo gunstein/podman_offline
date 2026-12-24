@@ -119,12 +119,12 @@ class AuditDigestHarnessTests(unittest.TestCase):
         )
         self.assertIn("PASS: app1 has the SHA-256", output)
 
-    def test_it_is_a_separate_action_not_part_of_the_standard_run(self):
-        """main does not deliver the variables yet, so no scenario calls it."""
-        self.assertIn("audit-digest)\n    # Separate check", REMOTE)
+    def test_every_standard_run_calls_it(self):
         self.assertEqual(REMOTE.count("    audit_digest "), 1)  # only in its action
         acceptance = (Path(__file__).with_name("acceptance.py")).read_text()
-        self.assertNotIn("audit-digest", acceptance)
+        # DEV in normal; PROD in the fixed flow and with the renamed product.
+        self.assertIn('"dev-e2e",\n                "audit-digest",', acceptance)
+        self.assertEqual(acceptance.count('"07-audit-digest"'), 2)
 
 
 if __name__ == "__main__":

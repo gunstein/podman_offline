@@ -325,6 +325,14 @@ def environment_descriptor(descriptor, env_overrides, installed, root=None):
         result["apis"] = identity if registered else None
         if owner is not None and registered and identity not in result["requires"]:
             result["requires"][identity] = compatible_range(owner["version"])
+    lines = environment.digest_lines(root / "components" / name, env_overrides)
+    check_digest_lines(name, identity, lines)
+    if lines and identity not in result["requires"]:
+        # The release decides what a component requires, so its order is known.
+        raise common.DeployError(
+            f"{lines[0][0]}: @@sha256:...@@ needs a {name} release that requires "
+            f"{identity}; declare the line in its config.defaults.yaml"
+        )
     outside = sorted(set(result["requires"]) - set(env_overrides.selected))
     if outside:
         reason = (
@@ -350,7 +358,27 @@ def registration_files(directory, env_overrides=None):
         "route": (directory / ROLE_FILES["routes"]).is_file(),
         "client": (directory / ROLE_FILES["clients"]).is_file(),
         "foreign": environment.foreign_lines(directory, env_overrides),
+        "digests": environment.digest_lines(directory, env_overrides),
     }
+
+
+def check_digest_lines(name, identity, lines):
+    """@@sha256:<id>/<key>@@ may name only a secret of identity.
+
+    Every component that uses one requires identity (derive_entries), so
+    identity is installed first and its secret is there to read.
+    """
+    for place, secret in lines:
+        if identity is None or name == identity:
+            raise common.DeployError(
+                f"{place}: @@sha256:...@@ is for a component that needs the SHA-256 "
+                "of a secret identity: in bundles.yaml delivers"
+            )
+        if not secret.startswith(identity + "-"):
+            raise common.DeployError(
+                f"{place}: {secret} is not a secret of {identity}; @@sha256:...@@ "
+                f"may name only its secrets (IDs starting with {identity}-)"
+            )
 
 
 def api_secret_mapping(identity, files):
@@ -442,6 +470,7 @@ def derive_entries(path, document, files):
     for name in components:
         found = files[name]
         directory = f"components/{name}"
+        check_digest_lines(name, identity, found["digests"])
         entry = {
             "requires": [],
             "public_from": None,
@@ -493,6 +522,8 @@ def derive_entries(path, document, files):
                 entry["accepts"]["apis"] = environment.owner_secret_name(name)
                 entry["api_secrets"] = mapping
         derived = [entry["public_from"], entry["clients"], entry["apis"]]
+        if found["digests"]:
+            derived.append(identity)
         entry["requires"] = [
             dependency
             for dependency in (gateway, identity)

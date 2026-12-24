@@ -8,7 +8,8 @@ Every template is read once, left to right, by one pattern (PART): at each
 @@ an escape @@@@ is tried before a placeholder @@...@@, so @@@@NAME@@@@ is
 the text @@NAME@@, never a placeholder. The result is output: nothing parses
 it again, and an inserted value (a setting, a variable, a secret) is never
-template source.
+template source. @@sha256:<id>/<key>@@ (DIGEST) is no placeholder in a text:
+it is allowed only as a whole ENVIRONMENT value.
 
 The recipes (config["SECRET_TEMPLATES"], Secret name -> key -> text) come only
 from ENVIRONMENT and MOUNTS (environment.with_recipes, mounts.with_recipes) in
@@ -30,6 +31,8 @@ ESCAPE = "@@@@"
 PART = re.compile(r"@@@@|@@(.*?)@@", re.DOTALL)
 CONFIG_NAME = re.compile(r"[A-Z0-9_]+\Z")
 SECRET_REF = re.compile(r"secret:([a-z0-9-]+)/([-._a-zA-Z0-9]+)\Z")
+# A whole ENVIRONMENT value: the SHA-256 of a secret identity delivers.
+DIGEST = re.compile(r"@@sha256:([a-z0-9-]+)/([-._a-zA-Z0-9]+)@@\Z")
 # @@$NAME@@: a variable of the process environment.
 ENVIRONMENT_NAME = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\Z")
 
@@ -226,10 +229,24 @@ def check_text(value, where, source):
         raise common.DeployError(f"{where}: unsafe substituted text from {source}")
 
 
+def digests(config):
+    """The (Secret ID, key) pairs whose SHA-256 the recipes use, sorted."""
+    return sorted(
+        {
+            DIGEST.fullmatch(text).groups()
+            for values in declarations(config).values()
+            for text in values.values()
+            if DIGEST.fullmatch(text)
+        }
+    )
+
+
 def validate(config, source_keys):
     """Check recipes using names and config only, never credential bytes."""
     for name, values in declarations(config).items():
         for key, text in values.items():
+            if DIGEST.fullmatch(text):
+                continue  # Another component's secret: deploy.secret_digests.
             where = f"Secret {name} key {key}"
 
             def resolve(group, field, where=where):
@@ -257,13 +274,17 @@ def references(config):
         ("Secret", group)
         for name, values in declarations(config).items()
         for key, text in values.items()
+        if not DIGEST.fullmatch(text)
         for _, group, _ in tokens(text, f"Secret {name} key {key}")
         if group is not None
     }
 
 
-def documents(config, file_documents):
-    """Compose Opaque Secrets from already loaded file bytes, with no writes/logs."""
+def documents(config, file_documents, digest_values=None):
+    """Compose Opaque Secrets from already loaded file bytes, with no writes/logs.
+
+    digest_values holds the text of each digests(config) pair.
+    """
     sources = {doc["metadata"]["name"]: doc["data"] for doc in file_documents}
     result = []
     for name, values in declarations(config).items():
@@ -291,7 +312,11 @@ def documents(config, file_documents):
                 check_text(value, where, source)
                 return value
 
-            value = substitute(text, resolve, where)
+            digest = DIGEST.fullmatch(text)
+            if digest:
+                value = digest_values[digest.groups()]
+            else:
+                value = substitute(text, resolve, where)
             data[key] = base64.b64encode(value.encode("utf-8")).decode("ascii")
         doc = {
             "apiVersion": "v1",

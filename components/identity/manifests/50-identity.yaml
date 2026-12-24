@@ -39,10 +39,8 @@ spec:
       secretName: identity-signing
       defaultMode: 256
       items:
-      - key: identity.crt
-        path: identity.crt
-      - key: identity.key
-        path: identity.key
+      - key: signing-cert.pfx
+        path: signing-cert.pfx
   - name: clients
     persistentVolumeClaim:
       claimName: identity-clients
