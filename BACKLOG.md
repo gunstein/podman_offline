@@ -6,8 +6,15 @@ review, evidence levels and the required understandability check. Follow
 
 Planned work, not implemented behavior. Each item requires separate implementation
 and verification. Item numbers are stable references, not execution priority.
-The recommended implementation sequence through item 1 is complete. Remaining
-items retain their individual scopes below; agree the next priority separately.
+
+## Next priorities (2026-12-24)
+
+1. [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab) so failures leave enough evidence for both investigations.
+2. [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
+3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions.
+4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
+
+The following delivery and rollout priorities still apply.
 
 **High priority** — [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
 Start with a Skopeo trial against a private registry. Verify the resulting
@@ -66,6 +73,39 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 112. Collect fapolicyd evidence in the acceptance lab
+
+**Planned (2026-12-24).** Lab only. Use the existing step logs and
+`EVIDENCE.md`. No new operator steps, product settings or policy changes.
+
+In `acceptance/remote.sh`, a failed `audit_events check` exits the shell
+before `fapolicyd-cli --check-status` runs. This was reproduced with simulated
+audit results. Also, the final counters belong to the current daemon. They
+cannot tell us whether a process was evicted before a reboot.
+
+### Acceptance criteria
+
+- Collect diagnostics even if the audit check fails or the lookup errors.
+  Preserve the original failure and the audit output. Report unavailable
+  statistics explicitly. Missing data must never appear as zero.
+- Record status before and after each PROD reboot and at the existing audit
+  steps. Associate each sample with its step, boot ID, daemon PID and start
+  time, fapolicyd version, profile, effective cache size, total and early
+  subject evictions and maximum queue depth. Compare counters only within
+  the same daemon lifetime.
+- For each denial, retain the audit event and relevant journal lines with
+  timestamps, PID, executable, rule and unit where available. Distinguish a
+  product process, a systemd unit for the runtime account and other host
+  activity. A root process can start a unit for another UID. Mark uncertain
+  attribution as unknown. Keep credentials and unrelated output out of logs.
+- Test clean results, denials, lookup errors, unavailable status and a reboot
+  that resets counters. Include a second, unrelated denial alongside a
+  recovered start. Verify both remain visible and the run stays NOT CLEAN.
+  Confirm on a lab reboot that evidence from both boots survives in the report.
+
+Keep the existing FANOTIFY, AVC and USER_AVC checks. No account, rule or
+successful recovery exempts an event from the acceptance gate.
 
 ## 111. fapolicyd can deny a user manager at boot
 
@@ -146,8 +186,9 @@ listen, and the runtime account's manager ran without a restart
 (`NRestarts=0`, `11-empty-journal`). So the repair of a real denial is still not
 seen. fapolicyd was reported started 0.63 s before it listened.
 
-Frequency: in the three P2 `--rpm-manual` runs of 2026-12-23 three of six boots
-had a denial; in the two P1 runs none of four. Too few to compare on their own.
+In the initial sample before the remedy, three of six P2 boots and none of
+four P1 boots had a denial. Later runs are listed under Verification below.
+These small samples do not establish a production failure rate.
 
 ### Vendor fix
 
@@ -175,9 +216,10 @@ The product owner decided the same day to build the remedy below.
 the runtime account's two units, the same on every server:
 
 1. `After=fapolicyd.service` on `user-runtime-dir@<uid>.service`, which
-   `user@<uid>.service` follows. Where fapolicyd is built with `Type=notify`, as
-   Oracle's 2.0.1, it prevents the denial; with 1.4.5
-   it is harmless but not enough.
+   `user@<uid>.service` follows. When both starts are queued and fapolicyd
+   signals readiness after setting its watches, this should prevent the
+   suspected timing overlap for that account. Verify this with Oracle's
+   2.0.1 package. On 1.4.5 the ordering alone is insufficient.
 2. A new start after a denial, for 1.4.5: `OnFailure=user@<uid>.service` on
    `user-runtime-dir@<uid>.service`, and `Restart=on-failure` on
    `user@<uid>.service`, whose own program can be denied too, also with the
@@ -213,9 +255,8 @@ limit in the journal and an HTTP success. The upgrade from real `0.3.21` tools
 has a product test on the file's text only: the lab builds its older tools from
 the same code.
 
-### To decide
-
-- How the lab judges a run where a denial was repaired. Today it is NOT CLEAN.
+Report product recovery separately from the audit verdict. A recovered
+denial still makes the run NOT CLEAN.
 
 ### Verification
 
@@ -225,17 +266,33 @@ the same code.
   failure that comes quickly ends. These steps passed on P1 and P2 on `49e739f`
   and `fadec15` ([results](acceptance/RESULTS.md)). None of the six boots on
   `49e739f` had a denial; on `fadec15` one of P2's three had.
-- With fapolicyd 2.0.1 on the lab: P1, P2, item 96's early evictions, and the
-  ordering with a delayed fapolicyd. Needs a changed PROD snapshot.
-- Any FANOTIFY denial stays NOT CLEAN, also when the product recovers.
 
-Constraints: as item 96: no weaker rules and nothing that hides the denial. A
-passing rerun is no evidence that it is gone.
+### Remaining work
+
+Use the evidence collected in [112](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
+
+1. Compare P1 and P2 on separate OL9 snapshots with 1.4.5 and 2.0.1. Record
+   the effective service type and ordering. Delay fapolicyd initialization
+   in the lab and check when the watches become active relative to the
+   runtime account's start. The listening message alone cannot time a watch.
+2. Establish why the lab administrator's unit starts at boot. Check linger
+   and compare normal SSH polling with a boot observed from the VM console
+   before the first SSH login. Keep product settings scoped to the runtime UID.
+3. With the product installed, exercise each runtime unit separately.
+   Distinguish a simulated pre-start failure, an actual `203/EXEC` and an
+   audit-confirmed fapolicyd denial. Only the last can demonstrate recovery
+   from a real denial. Correlate the failed unit, automatic retry and HTTPS
+   response before any runtime login. Compare with a disposable control
+   without the retry settings. If no real denial occurs, record that gap.
+
+Keep support for 1.4.5. Preserve fapolicyd rules, SELinux and the audit gate.
+A passing rerun is no evidence that the fault is gone.
 
 ## 110. Independent product quality and robustness review
 
-Status: **planned**, requested by the product owner on 2026-12-23. Existing
-priorities are unchanged. Reuse the upgrade and recovery scenarios from
+Status: **planned**, requested by the product owner on 2026-12-23. Follow
+the [priority order](#next-priorities-2026-12-24) above. Reuse the upgrade
+and recovery scenarios from
 [item 108](#108-test-upgrades-and-recovery-on-existing-installations).
 
 Find failures that can lose data, expose credentials, leave a server down or
@@ -4574,25 +4631,26 @@ least exposed case: services start while PIDs are low.
 
 ### Task
 
-1. Before the next lab run, keep the evidence of `normal-fcd1680` and read on
-   PROD (same `boot_id`): `Early subject cache evictions` and queue depth from
-   `11-prod-audit`, `rpm -q fapolicyd`, rule 5 (`fapolicyd-cli --list`), the
-   effective `subj_cache_size`, fapolicyd's journal warning "evicted from the
-   subject cache before pattern detection completes", the process with PID
-   607 and the container with ID `cb0402…`. Zero early evictions rejects the
-   analysis above.
-2. Compare the highest PROD PID at step 09 in earlier runs (`ExecMainPID` in
-   `09-launch-audit-*` logs) with 16381.
-3. If the evidence is not conclusive, reproduce on the lab PROD VM: a process
-   with a low PID P opening files continuously, and a loop starting a dynamic
-   binary at PID P + `subj_cache_size` (set with `ns_last_pid`). Expect
-   `pattern=ld_so` denials and rising early evictions; the same loop at a
-   non-colliding PID is the control.
-4. Decide from that evidence: whether Oracle ships the upstream fix (or a
-   backport), what README and the operator guide say about the risk and the
-   recovery, how the lab gate handles such a denial while fapolicyd 1.4.x is
-   in use, and the README statement from item 29 that the cache size avoids
-   the denial.
+After [112](#112-collect-fapolicyd-evidence-in-the-acceptance-lab) and
+[111](#111-fapolicyd-can-deny-a-user-manager-at-boot), investigate this
+separately from boot timing.
+
+1. Recover what remains of `normal-fcd1680` and earlier `09-launch-audit-*`
+   logs. Check the active rule, PID 607, container `cb0402…`, the eviction
+   warning, early evictions and queue depth in the affected daemon lifetime.
+   Record missing evidence. A zero after reboot cannot rule out a collision.
+2. Run the same Podman healthcheck and restart workload on OL9 with 1.4.5
+   and 2.0.1, holding the policy, cache size (16381) and workload constant.
+   Record the PIDs and counter changes during step 09, before reboot.
+3. On a disposable VM, compare overlapping starts that share a cache slot
+   with otherwise identical starts in different slots. For 1.4.5 the candidate
+   PIDs are P and P + `subj_cache_size`. Verify the slot mapping on each
+   version. Show whether a process was still being classified when displaced.
+   Record early evictions, any deferred events, denials and missed healthchecks
+   separately. A high PID or an eviction alone does not prove the cause.
+4. Report whether the evidence supports or contradicts the collision hypothesis
+   or remains inconclusive for each version. Use the results to update the
+   README and operator recovery guidance, including residual risk at 16381.
 
 Constraints: do not weaken fapolicyd rules, SELinux or the acceptance gate;
 no retry, sleep or other mechanism that hides the denial; do not raise the
