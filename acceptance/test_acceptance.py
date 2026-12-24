@@ -1160,6 +1160,16 @@ as_product() {
                         (base / "loaded").read_bytes(), files["images.tar"]
                     )
 
+    def test_a_reboot_records_fapolicyd_again_in_the_new_boot(self):
+        self.harness.guest = mock.Mock(side_effect=["1" * 8, "", ""])
+        self.harness.boot_id = mock.Mock(side_effect=lambda output: output)
+        self.harness.wait_ssh = mock.Mock(return_value="new")
+        self.harness.reboot()
+        self.assertEqual(
+            [call.args for call in self.harness.guest.call_args_list],
+            [("PROD", "boot"), ("PROD", "reboot"), ("PROD", "fapolicyd-evidence")],
+        )
+
     def test_launcher_denial_stops_before_markers_hang_or_reboot(self):
         """Stop immediately at the first pre-reboot launcher audit failure."""
         self.harness.meta["version"] = "0.1.0"
@@ -1801,23 +1811,6 @@ class LauncherDiagnosticsTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("audit-mode=check", result.stdout)
-
-    def test_clean_prod_audit_check_reports_fapolicyd_cache(self):
-        """A clean run uses audit-check, so it must also log the fapolicyd cache figures."""
-        block = shell_code(self.remote, action="audit|audit-check|launch-audit-check")
-        script = (
-            "set -euo pipefail\nproduct_name=myproduct\nrun_started=123\naction=audit-check\nrole=PROD\n"
-            "health_launch_diagnostics() { return 0; }\n"
-            "sudo() { if [[ $* == *check-status* ]]; then"
-            " printf 'Subject cache size: 16381\\nEarly subject cache evictions: 0\\nother: 1\\n'; fi; }\n"
-            "audit_events() { echo audit-mode=$1; }\n" + block
-        )
-        result = subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, check=False
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Early subject cache evictions: 0", result.stdout)
-        self.assertNotIn("other: 1", result.stdout)
 
 
 class DeliveredSecretTests(unittest.TestCase):

@@ -120,6 +120,17 @@ status_retry_source() {
     # STATUS_RETRY_BODY
     :
 }
+# Controller-supplied source, as above: acceptance/fapolicyd_evidence.py.
+fapolicyd_evidence_source() {
+    # FAPOLICYD_EVIDENCE_BODY
+    :
+}
+# Print the daemon's counters and the audit events so far. Never the verdict:
+# a failure here is reported, and audit_events decides whether the run is clean.
+fapolicyd_evidence() {
+    fapolicyd_evidence_source | sudo -n python3 -I -B - "$run_started" "$service_user" \
+        || echo "FAPOLICYD_SAMPLE unavailable: the collection failed"
+}
 # Query the actual CLI after install; expected version comes from transferred release.
 status_release() {
     as_product python3 - "$product" "$product_name" "$bundle" "$version" "$build" <<'STATUS_REPORT'
@@ -3919,9 +3930,12 @@ uninstall)
     ;;
 reboot)
     cat /proc/sys/kernel/random/boot_id
+    # The counters and the volatile journal end with this boot.
+    fapolicyd_evidence
     sudo -n systemd-run --on-active=3 /usr/bin/systemctl reboot
     ;;
 boot) cat /proc/sys/kernel/random/boot_id;;
+fapolicyd-evidence) fapolicyd_evidence;;
 wait-boot-service) wait_boot_service;;
 audit|audit-check|launch-audit-check)
     diagnostic_status=0
@@ -3930,16 +3944,14 @@ audit|audit-check|launch-audit-check)
     start_date=$(LC_ALL=C date -d "@$run_started" +%x)
     start_time=$(date -d "@$run_started" +%H:%M:%S)
     printf 'FANOTIFY/AVC evidence since %s %s (VM local time)\n' "$start_date" "$start_time"
-    sudo -n systemctl is-active auditd
-    if [[ $action == audit ]]; then audit_events collect; else audit_events check; fi
-    if [[ $role == PROD ]]; then
-        # Early subject cache evictions can trigger fapolicyd ld.so pattern denials.
-        # Every audit action reports them; a clean run uses audit-check, not audit.
-        # stdin is this script (bash -se), so keep the CLI away from it.
-        fapolicyd_status=$(sudo -n fapolicyd-cli --check-status </dev/null 2>&1) || true
-        grep -E '^(q_size|Inter-thread max queue depth|Subject cache size|Subject slots in use|Subject evictions|Early subject cache evictions):' <<< "$fapolicyd_status" \
-            || echo "FAPOLICYD_STATUS unavailable: ${fapolicyd_status:0:200}"
-    fi
+    # A denial or a failed lookup fails the step, but only after the evidence.
+    audit_status=0
+    sudo -n systemctl is-active auditd || audit_status=$?
+    mode=check
+    if [[ $action == audit ]]; then mode=collect; fi
+    audit_events "$mode" || audit_status=$?
+    if [[ $role == PROD ]]; then fapolicyd_evidence; fi
+    test "$audit_status" = 0
     test "$diagnostic_status" = 0
     ;;
 rpms)

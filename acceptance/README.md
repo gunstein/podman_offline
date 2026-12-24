@@ -1138,6 +1138,16 @@ product step. No matches is valid; an unavailable audit gives NOT CLEAN.
 The original failure is kept even if the audit collection fails. Old runs and
 separate diagnosis logs are never changed.
 
+`fapolicyd_evidence.py` records fapolicyd's state on PROD before and after each
+reboot and in every audit step, also when the audit check fails. `REPORT.md`
+shows it under "fapolicyd on PROD": a row per sample (boot, daemon, version,
+profile, cache size, evictions, queue depth, last PID), and each audit event
+with its journal lines, rule, unit, owner and the processes that now share its
+cache slot. A counter's change is shown only within one daemon's lifetime. What
+could not be read is "unavailable", never 0, and an owner the evidence does not
+name is "unknown". It gives no verdict: any FANOTIFY, AVC or USER_AVC event
+makes the run NOT CLEAN, whoever it hit and also when the product recovered.
+
 `09-launch-audit-crash` and `09-launch-audit-hang` collect launcher evidence and
 check the audit immediately after their respective tests, before marker checks
 and reboot. Any denial stops the run at that point. This preserves evidence

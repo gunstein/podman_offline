@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import fapolicyd_evidence
 import install_probe
 import manual_run
 from manual_run import COMPONENT_VERSION
@@ -265,6 +266,11 @@ class Run:
             "# STATUS_RETRY_BODY",
             "printf '%s\\n' "
             + shlex.quote((ROOT / "acceptance/status_retry_test.py").read_text()),
+        )
+        script = script.replace(
+            "# FAPOLICYD_EVIDENCE_BODY",
+            "printf '%s\\n' "
+            + shlex.quote((ROOT / "acceptance/fapolicyd_evidence.py").read_text()),
         )
         prefix = "set -- " + " ".join(map(shlex.quote, args)) + "\n"
         return self.ssh(role, prefix + script, log_stdout=log_stdout)
@@ -917,11 +923,16 @@ class Run:
             print(str(error), file=sys.stderr)
 
     def reboot(self):
-        """Schedule a prod reboot and record that SSH returns with a new boot ID."""
+        """Schedule a prod reboot and record that SSH returns with a new boot ID.
+
+        fapolicyd's evidence is recorded on both sides: its counters and the
+        journal do not survive the reboot.
+        """
         old = self.boot_id(self.guest("PROD", "boot"))
         self.meta["prod_boot_before_reboot"] = old
         self.guest("PROD", "reboot")
         self.meta["prod_boot_after_reboot"] = self.wait_ssh("PROD", old)
+        self.guest("PROD", "fapolicyd-evidence")
 
     def dev_actions(self):
         """The DEV steps before the bundle in the fixed flow.
@@ -1485,6 +1496,10 @@ class Run:
                 + injected
                 + ". It is not restored after a failure; the next run resets the VM."
             )
+        lines += fapolicyd_evidence.report(
+            (record["step"], (self.folder / record["log"]).read_text())
+            for record in records
+        )
         lines.append("")
         report = "\n".join(lines)
         (self.folder / "REPORT.md").write_text(report)

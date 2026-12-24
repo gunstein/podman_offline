@@ -1,0 +1,367 @@
+"""The fapolicyd evidence of a run: collected on PROD, summarised in the report."""
+
+import collections
+import contextlib
+import io
+import json
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fapolicyd_evidence as evidence
+from test_acceptance import shell_code
+
+REMOTE = Path(__file__).with_name("remote.sh").read_text()
+CONTAINER = "07f0" * 16 + "-30147515b1bfdb7.service"
+STATUS = (
+    "q_size: 800\nInter-thread max queue depth: 13\nSubject cache size: 16381\n"
+    "Subject evictions: 2108 (3%)\nEarly subject cache evictions: 1\n"
+)
+RULES = (
+    "1. allow perm=any uid=0 : dir=/var/tmp/\n"
+    "2. allow perm=any uid=0 trust=1 : all\n"
+    "5. deny_audit perm=any pattern=ld_so : all\n"
+    "9. allow perm=any all : ftype=text/x-shellscript\n"
+)
+SHOW = (
+    "ActiveState=active\nMainPID=901\n"
+    "ExecMainStartTimestamp=Thu 2026-12-24 08:20:00 CET\n"
+)
+HEALTHCHECK = (
+    "----\n"
+    "type=PROCTITLE msg=audit(2000.397:3918): proctitle=2870\n"
+    "type=SYSCALL msg=audit(2000.397:3918): syscall=59 ppid=2929 pid=16988 auid=1001"
+    ' uid=1001 comm="(podman)" exe="/usr/lib/systemd/systemd"\x1dUID="shop-ops"\n'
+    "type=FANOTIFY msg=audit(2000.397:3918): resp=2 fan_type=1 fan_info=5 subj_trust=2\n"
+)
+MANAGER = HEALTHCHECK.replace("2000.397:3918", "2100.500:44")
+MANAGER = MANAGER.replace("pid=16988", "pid=788").replace(" uid=1001", " uid=0")
+
+
+def done(stdout="", returncode=0, stderr=""):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+def row(message, pid, moment=2000.4, **fields):
+    return json.dumps(
+        dict(
+            {
+                "MESSAGE": message,
+                "_PID": str(pid),
+                "_COMM": "(podman)",
+                "__REALTIME_TIMESTAMP": str(int(moment * 1e6)),
+            },
+            **fields,
+        )
+    )
+
+
+class CollectionTests(unittest.TestCase):
+    def collect(self, audit, journal=(), btime=1000, account="shop-ops", **changed):
+        """main() against a synthetic host; returns (output, {word: [entries]})."""
+        answers = {
+            "systemctl": done(SHOW),
+            "fapolicyd-cli --check-status": done(STATUS),
+            "fapolicyd-cli --list": done(RULES),
+            "rpm": done("1.4.5-1.1.el9_8"),
+            "ausearch": audit,
+            "journalctl": done("\n".join(journal)),
+        } | changed.pop("answers", {})
+
+        def run(arguments, **options):
+            self.assertEqual(options["stdin"], subprocess.DEVNULL)
+            answer = answers.get(" ".join(arguments[:2])) or answers[arguments[0]]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        files = {
+            "/proc/sys/kernel/random/boot_id": "boot-one\n",
+            "/proc/loadavg": "0.1 0.2 0.3 1/200 17001\n",
+            "/proc/stat": f"cpu 1\nbtime {btime}\n",
+        }
+        user = collections.namedtuple("user", "pw_name pw_uid")
+        users = [user("root", 0), user("admin", 1000), user("shop-ops", 1001)]
+        output = io.StringIO()
+        with (
+            mock.patch.object(evidence.subprocess, "run", run),
+            mock.patch.object(evidence.pwd, "getpwall", return_value=users),
+            mock.patch.object(
+                evidence.Path, "read_text", lambda path: files[str(path)]
+            ),
+            mock.patch.object(evidence, "same_slot", return_value=[{"pid": 607}]),
+            mock.patch.object(evidence.sys, "argv", ["-", "1500", account]),
+            contextlib.redirect_stdout(output),
+        ):
+            evidence.main()
+        entries = collections.defaultdict(list)
+        for line in output.getvalue().splitlines():
+            word, content = line.split(" ", 1)
+            entries[word].append(
+                json.loads(content) if content.startswith("{") else content
+            )
+        return output.getvalue(), entries
+
+    def test_a_clean_run_has_a_complete_sample_and_no_denial(self):
+        _, entries = self.collect(done(returncode=1, stderr="<no matches>\n"))
+        self.assertEqual(
+            entries["FAPOLICYD_SAMPLE"],
+            [
+                {
+                    "boot": "boot-one",
+                    "pid": 901,
+                    "started": "Thu 2026-12-24 08:20:00 CET",
+                    "version": "1.4.5-1.1.el9_8",
+                    "profile": "P1",
+                    "cache_size": 16381,
+                    "evictions": 2108,
+                    "early_evictions": 1,
+                    "max_queue": 13,
+                    "last_pid": 17001,
+                    "unavailable": [],
+                }
+            ],
+        )
+        self.assertEqual(list(entries), ["FAPOLICYD_SAMPLE"])
+
+    def test_a_denied_healthcheck_is_a_product_process(self):
+        output, entries = self.collect(
+            done(HEALTHCHECK),
+            [
+                row(
+                    "x.service: Failed at step EXEC spawning /usr/bin/podman: "
+                    "Operation not permitted",
+                    16988,
+                    USER_UNIT=CONTAINER,
+                ),
+                row("Started private-argument", 2929, USER_UNIT=CONTAINER),
+                row("private application text", 5000),
+                row(
+                    "Early eviction of subject",
+                    901,
+                    _SYSTEMD_UNIT="fapolicyd.service",
+                ),
+            ],
+        )
+        (entry,) = entries["FAPOLICYD_DENIAL"]
+        self.assertEqual(entry["owner"], "product process")
+        self.assertEqual(entry["units"], ["user " + CONTAINER])
+        self.assertEqual(
+            (entry["pid"], entry["ppid"], entry["uid"]), (16988, 2929, 1001)
+        )
+        self.assertEqual(entry["exe"], "/usr/lib/systemd/systemd")
+        self.assertEqual(entry["rule_text"], "deny_audit perm=any pattern=ld_so : all")
+        self.assertEqual(
+            [line["message"] for line in entry["journal"]],
+            [
+                "Failed at step EXEC spawning /usr/bin/podman: Operation not permitted",
+                "Early eviction of subject",
+            ],
+        )
+        self.assertEqual(entry["withheld"], 1)
+        self.assertEqual(entry["same_slot_now"], [{"pid": 607}])
+        self.assertNotIn("private", output)
+
+    def test_root_starting_a_unit_is_attributed_by_the_unit(self):
+        message = "Failed at step EXEC spawning /usr/lib/x: Operation not permitted"
+        cases = (
+            ("user-runtime-dir@1001.service", "systemd unit for the runtime account"),
+            ("user-runtime-dir@1000.service", "other host activity"),
+            (None, "unknown"),
+        )
+        for unit, owner in cases:
+            with self.subTest(unit=unit):
+                fields = {"UNIT": unit} if unit else {}
+                _, entries = self.collect(
+                    done(MANAGER), [row(message, 788, 2100.5, **fields)]
+                )
+                self.assertEqual(entries["FAPOLICYD_DENIAL"][0]["owner"], owner)
+
+    def test_an_unrelated_denial_stays_beside_a_recovered_start(self):
+        """The runtime account's start was repaired; another account's was not."""
+        journal = [
+            row("Failed at step EXEC spawning /usr/lib/x: Operation not permitted",
+                788, 2100.5, UNIT="user-runtime-dir@1001.service"),
+            row("Triggering OnFailure= dependencies.",
+                1, 2100.6, UNIT="user-runtime-dir@1001.service"),
+            row("Failed at step EXEC spawning /usr/lib/x: Operation not permitted",
+                790, 2100.5, UNIT="user-runtime-dir@1000.service"),
+        ]  # fmt: skip
+        other = MANAGER.replace(":44", ":45").replace("pid=788", "pid=790")
+        output, entries = self.collect(done(MANAGER + other), journal)
+        self.assertEqual(
+            [entry["owner"] for entry in entries["FAPOLICYD_DENIAL"]],
+            ["systemd unit for the runtime account", "other host activity"],
+        )
+        text = "\n".join(evidence.report([("11-prod-audit", output)]))
+        self.assertIn("listed: 2.", text)
+        self.assertIn("NOT CLEAN, also when the product recovered", text)
+        self.assertIn("Triggering OnFailure= dependencies", text)
+        self.assertIn("system user-runtime-dir@1000.service", text)
+
+    def test_what_cannot_be_read_is_named_and_never_zero(self):
+        _, entries = self.collect(
+            done(returncode=1, stderr="Error opening log\n"),
+            answers={
+                "fapolicyd-cli --check-status": done(
+                    "Subject evictions: 7\n", returncode=3
+                ),
+                "fapolicyd-cli --list": subprocess.TimeoutExpired("x", 30),
+                "rpm": FileNotFoundError(),
+            },
+        )
+        (entry,) = entries["FAPOLICYD_SAMPLE"]
+        self.assertEqual(entry["evictions"], 7)
+        for name in (
+            "cache_size",
+            "early_evictions",
+            "max_queue",
+            "version",
+            "profile",
+        ):
+            self.assertIsNone(entry[name], name)
+        for reason in ("exit 3", "Early subject cache evictions", "rpm: FileNotFound"):
+            self.assertIn(reason, str(entry["unavailable"]))
+        self.assertIn("ausearch exit 1", entries["FAPOLICYD_DENIALS"][0])
+
+        _, entries = self.collect(
+            done(HEALTHCHECK),
+            answers={
+                "systemctl": done("ActiveState=failed\nMainPID=0\n"),
+                "journalctl": done(returncode=1),
+            },
+        )
+        (entry,) = entries["FAPOLICYD_SAMPLE"]
+        self.assertIsNone(entry["evictions"])
+        self.assertIn("fapolicyd is failed", entry["unavailable"])
+        (denial,) = entries["FAPOLICYD_DENIAL"]
+        self.assertEqual(denial["owner"], "unknown")
+        self.assertIn("journal: journalctl exit 1", denial["unavailable"])
+
+    def test_an_event_of_an_earlier_boot_says_its_journal_is_gone(self):
+        _, entries = self.collect(done(HEALTHCHECK), btime=2050)
+        (entry,) = entries["FAPOLICYD_DENIAL"]
+        self.assertEqual(
+            entry["unavailable"], ["journal and processes: an earlier boot"]
+        )
+        self.assertNotIn("same_slot_now", entry)
+
+    def test_processes_in_the_same_slot_are_found_by_pid_modulo_size(self):
+        size = 10**7
+        found = evidence.same_slot(os.getpid() + size, size)
+        self.assertEqual([entry["pid"] for entry in found], [os.getpid()])
+
+    def test_the_profile_is_the_rules_in_effect(self):
+        rules = {n: rule for n, rule in enumerate(sorted(evidence.P1_RULES))}
+        self.assertEqual(evidence.profile(rules), "P1")
+        self.assertEqual(evidence.profile({5: "deny_audit all : all"}), "P2")
+        del rules[0]
+        self.assertIsNone(evidence.profile(rules))
+        self.assertIsNone(evidence.profile({}))
+
+
+class ReportTests(unittest.TestCase):
+    def line(self, **changed):
+        entry = dict.fromkeys(["boot", "pid", "started", "version", "profile"], "a")
+        entry.update(cache_size=16381, evictions=5, early_evictions=0, max_queue=4)
+        entry.update({"last_pid": 9, "unavailable": []} | changed)
+        return "FAPOLICYD_SAMPLE " + json.dumps(entry)
+
+    def test_changes_are_shown_within_one_daemon_only(self):
+        both = "\n".join(
+            [
+                self.line(evictions=9, early_evictions=2),
+                self.line(boot="b", evictions=1, early_evictions=None,
+                          unavailable=["not reported: x"]),
+            ]
+        )  # fmt: skip
+        rows = [
+            line
+            for line in evidence.report(
+                [("09-launch-audit-hang", self.line()), ("09-reboot", both)]
+            )
+            if line.startswith(("| 09", "- "))
+        ]
+        self.assertIn("| 5 | 0 | 4 |", rows[0])
+        self.assertIn("| 9 (+4) | 2 (+2) |", rows[1])
+        self.assertIn("| 1 | unavailable |", rows[2])
+        self.assertEqual(rows[3], "- 09-reboot: not reported: x")
+
+    def test_the_listing_with_the_journal_survives_a_later_one(self):
+        def denial(journal):
+            return "FAPOLICYD_DENIAL " + json.dumps(
+                {"id": "1.0:2", "time": 1.0, "pid": 7, "owner": "unknown",
+                 "units": [], "journal": journal}
+            )  # fmt: skip
+
+        text = "\n".join(
+            evidence.report(
+                [
+                    ("09-reboot", denial([{"message": "kept line"}])),
+                    ("11-prod-audit", self.line() + "\n" + denial([])),
+                ]
+            )
+        )
+        self.assertIn("kept line", text)
+        self.assertEqual(text.count("### unknown: PID 7, unit unknown"), 1)
+
+    def test_a_failed_collection_is_visible_and_other_runs_get_no_section(self):
+        self.assertEqual(evidence.report([("01-x", "FAPOLICYD other\n")]), [])
+        text = "\n".join(
+            evidence.report([("11-x", "FAPOLICYD_SAMPLE unavailable: failed")])
+        )
+        self.assertIn("- 11-x: FAPOLICYD_SAMPLE unavailable: failed", text)
+        self.assertIn("(incomplete, see below)", text)
+
+
+class RemoteStepTests(unittest.TestCase):
+    def audit_step(
+        self, audit, collected="echo SAMPLE", auditd="return 0", role="PROD"
+    ):
+        block = shell_code(REMOTE, action="audit|audit-check|launch-audit-check")
+        script = (
+            "set -euo pipefail\nrun_started=123\naction=audit-check\n"
+            f"role={role}\nservice_user=x\n"
+            "health_launch_diagnostics() { :; }\n"
+            f"sudo() {{ {auditd}; }}\n"
+            f"audit_events() {{ echo mode=$1; {audit}; }}\n"
+            f"fapolicyd_evidence() {{ {collected}; }}\n" + block
+        )
+        return subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, check=False
+        )
+
+    def test_a_failed_check_keeps_its_failure_and_still_collects(self):
+        for case in (
+            {"audit": "echo 'FAIL: events' >&2; return 1"},
+            {"audit": "return 0", "auditd": "return 3"},
+        ):
+            with self.subTest(case=case):
+                result = self.audit_step(**case)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("mode=check\nSAMPLE", result.stdout)
+        self.assertEqual(self.audit_step("return 0").returncode, 0)
+        self.assertNotIn("SAMPLE", self.audit_step("return 0", role="DEV").stdout)
+
+    def test_a_broken_collection_is_reported_without_a_verdict(self):
+        function = shell_code(REMOTE, function="fapolicyd_evidence")
+        result = subprocess.run(
+            ["bash", "-c", "set -euo pipefail\nrun_started=1\nservice_user=x\n"
+             "fapolicyd_evidence_source() { echo x; }\nsudo() { cat >/dev/null; return 1; }\n"
+             + function + "\nfapolicyd_evidence"],
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("FAPOLICYD_SAMPLE unavailable", result.stdout)
+
+    def test_the_reboot_step_collects_before_it_schedules_the_reboot(self):
+        block = shell_code(REMOTE, action="reboot")
+        self.assertLess(
+            block.index("    fapolicyd_evidence\n"), block.index("systemctl reboot")
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

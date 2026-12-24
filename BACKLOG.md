@@ -76,13 +76,18 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 112. Collect fapolicyd evidence in the acceptance lab
 
-**Planned (2026-12-24).** Lab only. Use the existing step logs and
-`EVIDENCE.md`. No new operator steps, product settings or policy changes.
+**Built 2026-12-24, not lab-verified.** Lab only: no new operator steps, product
+settings or policy changes. `acceptance/fapolicyd_evidence.py` runs on PROD before
+and after each reboot and in every audit step, also after a failed check, and
+`REPORT.md` summarises it ([README](acceptance/README.md)). Beyond the criteria
+it records the last PID and which processes share a denied PID's cache slot
+(PID modulo cache size), which [96](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size)
+needs. A process that ended before the collection is not seen, and its field
+names are those of 1.4.5; another name in 2.0.1 shows as unavailable.
 
-In `acceptance/remote.sh`, a failed `audit_events check` exits the shell
-before `fapolicyd-cli --check-status` runs. This was reproduced with simulated
-audit results. Also, the final counters belong to the current daemon. They
-cannot tell us whether a process was evicted before a reboot.
+Before, a failed `audit_events check` exited the shell before the counters were
+read, and the final counters belong to the current daemon. They cannot tell us
+whether a process was evicted before a reboot.
 
 ### Acceptance criteria
 
