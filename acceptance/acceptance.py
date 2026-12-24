@@ -910,8 +910,8 @@ class Run:
         """Collect read-only prod audit and clean up secrets, also after the first failure."""
         if self.prod_ready:
             try:
-                # The install probe provokes denials on purpose and counts
-                # them per case, so it collects the audit without the check.
+                # The install probe tries commands that may be denied and records
+                # that per case, so it collects the audit without the check.
                 checked = self.finished and not self.install_probe
                 action = "audit-check" if checked else "audit"
                 self.step("11-prod-audit", lambda: self.guest("PROD", action))
@@ -1461,7 +1461,7 @@ class Run:
             for record in records
         )
         fapolicyd = fapolicyd_evidence.read(evidence_logs)
-        # The install probe provokes denials on purpose and counts them per case.
+        # The install probe tries commands that may be denied; it records them itself.
         denied = fapolicyd[1] and not self.install_probe
         verdict = (
             "CLEAN PASS"

@@ -76,7 +76,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 112. Collect fapolicyd evidence in the acceptance lab
 
-**Built 2026-12-24, not lab-verified.** Lab only: no new operator steps, product
+**Built 2026-12-24. Lab on `8285da8`: five runs CLEAN PASS, with samples from both
+sides of all seven reboots ([results](acceptance/RESULTS.md#fapolicyd-in-the-runs-on-8285da8-backlog-96-111-and-112)).
+Open: no run had a denial, so how a real one is recorded is not verified.** Lab only: no new operator steps, product
 settings or policy changes. `acceptance/fapolicyd_evidence.py` runs on PROD before
 and after each reboot and at every audit check, before the check, and
 `REPORT.md` summarises it ([README](acceptance/README.md)). Beyond the criteria
@@ -274,7 +276,8 @@ denial still makes the run NOT CLEAN.
   product answers over HTTPS without a login as the account, a stop holds, a
   failure that comes quickly ends. These steps passed on P1 and P2 on `49e739f`
   and `fadec15` ([results](acceptance/RESULTS.md)). None of the six boots on
-  `49e739f` had a denial; on `fadec15` one of P2's three had.
+  `49e739f` had a denial; on `fadec15` one of P2's three had. None of the six on
+  `8285da8` had one.
 
 ### Remaining work
 
@@ -4580,7 +4583,7 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   AVC event): `11-prod-audit` showed early subject cache evictions in
   `normal-2a87271-r3` (3), `status-retry-2a87271-r3` (2) and
   `app2-2a87271-r3` (1), the three runs with the full step 09, and 0 in the
-  other seven ([RESULTS](acceptance/RESULTS.md#fapolicyd-subject-cache-in-these-runs-backlog-96)).
+  other seven (`acceptance/RESULTS.md` in the git history).
   Fact: early evictions happen in ordinary lab runs with the cache at
   16381, and an early eviction does not always end in a denial. Unconfirmed
   hypothesis: whether the reappearing process is denied depends on how far
@@ -4591,7 +4594,7 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
 - Matrix on `9a8d241` (2026-12-16, all ten CLEAN PASS, no FANOTIFY or AVC
   event): early evictions in `normal-9a8d241` (2), `identity-9a8d241` (1)
   and `status-retry-9a8d241` (1), and 0 in the other seven, `app2` included
-  ([RESULTS](acceptance/RESULTS.md#fapolicyd-subject-cache-in-these-runs-backlog-96)).
+  (`acceptance/RESULTS.md` in the git history).
   Fact: `--identity-only` has no step 09, so early evictions are not limited
   to the runs with the full step 09, and which runs have them varies between
   matrices. The PIDs were again not recorded; these runs neither confirm nor
@@ -4605,6 +4608,14 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   timing fault poorly. It is not proof: PID 607 was not identified, and
   `11-prod-audit` stopped before it recorded the evictions
   ([112](#112-collect-fapolicyd-evidence-in-the-acceptance-lab)).
+
+- Runs on `8285da8` (2026-12-24, the first with evidence per step, all CLEAN
+  PASS): early evictions occurred only in the three boots whose last PID was above
+  16381 (12, 1 and 1), never in the nine below it. The 12 came within
+  `09-markers-crash` and `09-hang`, at PIDs 18558 to 21180. This fits the
+  collision analysis, and shows again that an early eviction does not always end
+  in a denial. In a later boot of PROD nothing had PID 607; the boot that had the
+  denial was gone.
 
 - A denial by the same rule at boot (2026-12-23) has another cause and its own
   item, [111](#111-fapolicyd-can-deny-a-user-manager-at-boot). "A reboot is the
@@ -10780,7 +10791,8 @@ Keep renewal, expiry reporting and deliberate rotation in 45c.
 **Part 1: built 2026-12-24.** Lab on `0582238`: normal, `--identity-only` and
 `--whoami` CLEAN PASS. `--renamed-product` is NOT CLEAN: its product steps passed,
 but fapolicyd denied one healthcheck ([96](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size),
-[results](acceptance/RESULTS.md)). Contracts: the review guide's
+[results](acceptance/RESULTS.md)). On `8285da8`, the same product code, it and both
+`--rpm-manual` profiles were CLEAN PASS. Contracts: the review guide's
 rows "Signing PFX in install", "Lost generated files" and "Digest of an Identity
 secret"; use: [signing PFX](docs/PFX-CREDENTIALS.md) and
 [SHA-256 of an Identity secret](docs/COMPONENTS.md#sha-256-of-an-identity-secret).

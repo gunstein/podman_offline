@@ -1147,7 +1147,7 @@ cache slot. A counter's change is shown only within one daemon's lifetime. What
 could not be read is "unavailable", never 0, and an owner the evidence does not
 name is "unknown". Any FANOTIFY, AVC or USER_AVC event makes the run NOT CLEAN,
 whoever it hit and also when the product recovered; only `--install-probe`, which
-provokes denials on purpose, counts them itself. Missing evidence is reported but
+tries commands that may be denied, records them itself. Missing evidence is reported but
 does not fail a run whose audit check passed.
 
 Read it with this in mind: asking the daemon for its status takes a second or

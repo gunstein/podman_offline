@@ -34,11 +34,18 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-0582238-20261224-0734` | 60 | CLEAN PASS |
 | `--whoami` | `whoami-0582238-20261224-0734` | 64 | CLEAN PASS |
-| normal | `normal-0582238-20261224-0734` | 141 | CLEAN PASS |
+| normal | `normal-8285da8-20261224-0940` | 141 | CLEAN PASS |
 | `--first-app app2` | `app2-255796f-20261224-0415` | 120 | CLEAN PASS |
 | `--help-only` | `help-fadec15-20261223-2147` | 46 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-fadec15-20261223-2147` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-0582238-20261224-0734` | 57 | **NOT CLEAN**: a fapolicyd denial of a healthcheck |
+| `--renamed-product` | `renamed-8285da8-20261224-0940` | 57 | CLEAN PASS |
+
+The runs on `8285da8` (2026-12-24, tools `0.3.25`, clean detached checkout, one
+after the other) are `normal` and `renamed` here and three below. `8285da8`
+differs from `0582238` only in the acceptance harness and documentation, so both
+verify the same product code. Their fapolicyd samples are
+[below](#fapolicyd-in-the-runs-on-8285da8-backlog-96-111-and-112). Collected: the
+verdicts, step counts and those samples.
 
 The four runs on `0582238` (now merged to `main`, tools
 `0.3.25`, backlog 45b part 1, 2026-12-24) came from a clean detached checkout,
@@ -51,7 +58,8 @@ are older code and do not verify it.
   the renamed product `07-audit-digest` passed too.
 - Identity signed with the PFX made at install, so every login check in these
   runs used it. The leak checks cover the PFX password and the audit key.
-- `renamed` failed only in `11-prod-audit`; its other 56 steps passed. The only
+- `renamed-0582238-20261224-0734` was NOT CLEAN, only in `11-prod-audit`; its
+  other 56 steps passed. That `renamed` passed on `8285da8` does not explain it. The only
   FANOTIFY/AVC event of the run was fapolicyd refusing one Podman healthcheck
   (PID 16988, `203/EXEC`), as in
   [backlog 96](../BACKLOG.md#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size).
@@ -114,16 +122,18 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-255796f-20261224-0415` | 121 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-fadec15-20261223-2147` | 130 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-fadec15-20261223-2147` | 131 | **NOT CLEAN**: a fapolicyd denial at boot |
-| `--install-probe` (fapolicyd P1) | `install-probe-p1-ff657e3-20261221-2027` | 41 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-8285da8-20261224-0940` | 130 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-8285da8-20261224-0940` | 131 | CLEAN PASS |
+| `--install-probe` (fapolicyd P1) | `install-probe-8285da8-20261224-0940` | 40 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
 `--status-retry` is on `255796f`, in the batch above. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
-Both `--rpm-manual` runs are on `fadec15`, in the batch above. P2 is
-`strict_fapolicyd: true`. Collected: P1's verdict and step count only; of P2 also
+The three runs on `8285da8` are in the batch above; both `--rpm-manual` runs also
+passed the preflight that now requires `openssl`. The rest of this section
+describes the earlier `--rpm-manual` runs on `fadec15`, whose step logs it quotes;
+their P2 run was NOT CLEAN. P2 is `strict_fapolicyd: true`. Collected: P1's verdict and step count only; of P2 also
 the logs of the start and journal steps and of `11-prod-audit`. What is said about
 the other steps is what each asserts (it fails otherwise). The steps up to `10-*`
 run the manual as [README.md](README.md) describes.
@@ -195,24 +205,28 @@ line as documented installs. An earlier P1 attempt on `3c4d260` stopped
 at the newer-installed case, which then required the newer version to
 stay; the probe now records that case.
 
-## fapolicyd subject cache in these runs (backlog 96)
+## fapolicyd in the runs on `8285da8` (backlog 96, 111 and 112)
 
-`11-prod-audit` prints `fapolicyd-cli --check-status` lines on PROD at the
-end of each run. These are the three runs on `255796f`, all on P1 with a subject
-cache of 16381 and no FANOTIFY or AVC event. The lines of the runs on `fadec15`
-were not collected; the five others of the fixed matrix and `--rpm-manual` on P1
-passed the same audit step.
+From "fapolicyd on PROD" in each `REPORT.md`: fapolicyd `1.4.5-1.1.el9_8`, no
+FANOTIFY, AVC or USER_AVC event in any of the five runs, and nothing unavailable.
+The cache holds 16381 subjects (4099, the default, in `--install-probe`, which
+does not install the product). One row per boot, with the last sample of it:
 
-| Run | Subject evictions | Early subject cache evictions | Max queue depth |
-| --- | ---: | ---: | ---: |
-| `normal-255796f-20261224-0415` | 2108 | 0 | 13 |
-| `app2-255796f-20261224-0415` | 2062 | 0 | 15 |
-| `status-retry-255796f-20261224-0415` | 2066 | 0 | 14 |
+| Run, boot | Profile | Evictions | Early | Max queue | Last PID |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `install-probe` | P1 | 89 | 0 | 14 | 2265 |
+| `normal`, before the reboot | P1 | 1065 | 12 | 15 | 21280 |
+| `normal`, after it | P1 | 2078 | 1 | 15 | 25806 |
+| `renamed` | P1 | 1055 | 1 | 14 | 19475 |
+| `rpm-manual`, four boots | P1 | 710, 178, 77, 201 | 0 | 14, 13, 4, 14 | 9559, 3524, 2049, 2863 |
+| `rpm-manual-p2`, four boots | P2 | 715, 178, 77, 201 | 0 | 16, 14, 5, 16 | 9663, 3595, 2046, 2865 |
 
-The evictions rose from about 1300 with the new steps. The PIDs reached
-are not recorded; the `q_size` and slot lines are in the step logs but were
-not collected for this file. What this means for item 96 is in its backlog
-entry; it does not show that the denial in `normal-fcd1680` cannot recur.
+- Samples from both sides of all seven reboots are in the reports, and the counters
+  start again with each new daemon.
+- Early evictions occurred only in boots whose PIDs had passed the cache size.
+  The 12 in `normal` all came between `09-launch-audit-crash` (PID 18558) and
+  `09-launch-audit-hang` (PID 21180), without a denial.
+- Not seen: how a real denial is recorded, because there was none.
 
 ## Backlog 100 in `normal-3af785a`
 
