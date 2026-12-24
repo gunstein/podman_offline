@@ -4588,6 +4588,15 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   matrices. The PIDs were again not recorded; these runs neither confirm nor
   reject the analysis below.
 
+- Seen again in `renamed-0582238-20261224-0734` (2026-12-24, 08:34:07.397 VM
+  time): the only FANOTIFY/AVC event of the run, a Podman healthcheck, the same
+  audit fields and again **PID 16988**. Fact: both denials recorded for this item
+  hit the same PID, in different scenarios on different code. That fits a fixed
+  long-lived process in slot 607 on the lab's snapshot, and fits a random
+  timing fault poorly. It is not proof: PID 607 was not identified, and
+  `11-prod-audit` stopped before it recorded the evictions
+  ([112](#112-collect-fapolicyd-evidence-in-the-acceptance-lab)).
+
 - A denial by the same rule at boot (2026-12-23) has another cause and its own
   item, [111](#111-fapolicyd-can-deny-a-user-manager-at-boot). "A reboot is the
   least exposed case" below holds for slot collisions only.
@@ -10759,7 +10768,10 @@ Keep renewal, expiry reporting and deliberate rotation in 45c.
 - The supplier delivers the PFX password in
   `<identity>/credentials/signing/pfx-password`; it is not made on the server.
 
-**Part 1: built 2026-12-24, not lab-verified.** Contracts: the review guide's
+**Part 1: built 2026-12-24.** Lab on `0582238`: normal, `--identity-only` and
+`--whoami` CLEAN PASS. `--renamed-product` is NOT CLEAN: its product steps passed,
+but fapolicyd denied one healthcheck ([96](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size),
+[results](acceptance/RESULTS.md)). Contracts: the review guide's
 rows "Signing PFX in install", "Lost generated files" and "Digest of an Identity
 secret"; use: [signing PFX](docs/PFX-CREDENTIALS.md) and
 [SHA-256 of an Identity secret](docs/COMPONENTS.md#sha-256-of-an-identity-secret).
@@ -10784,8 +10796,9 @@ secret"; use: [signing PFX](docs/PFX-CREDENTIALS.md) and
 Open: the offline product's own component IDs, paths and PFX password; that its
 Identity accepts a self-signed certificate; and whether its two local scripts
 do more. The lab does not cover a delivered PFX or PEM pair, the password on the
-production medium, or Identity under the strict fapolicyd profile P2. Part 2 also moves the script's CA code into `deployment/` and removes
-its signing mode and the lab's renamed-product workaround.
+production medium, or Identity under the strict fapolicyd profile P2. Part 2
+also moves the script's CA code into `deployment/` and removes its signing mode
+and the lab's renamed-product workaround.
 
 #### 45b.1 Record the inputs and choose the smallest configuration change
 

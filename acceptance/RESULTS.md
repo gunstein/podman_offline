@@ -32,15 +32,34 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--identity-only` | `identity-fadec15-20261223-2147` | 58 | CLEAN PASS |
-| `--whoami` | `whoami-fadec15-20261223-2147` | 64 | CLEAN PASS |
-| normal | `normal-255796f-20261224-0415` | 137 | CLEAN PASS |
+| `--identity-only` | `identity-0582238-20261224-0734` | 60 | CLEAN PASS |
+| `--whoami` | `whoami-0582238-20261224-0734` | 64 | CLEAN PASS |
+| normal | `normal-0582238-20261224-0734` | 141 | CLEAN PASS |
 | `--first-app app2` | `app2-255796f-20261224-0415` | 120 | CLEAN PASS |
 | `--help-only` | `help-fadec15-20261223-2147` | 46 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-fadec15-20261223-2147` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-fadec15-20261223-2147` | 56 | CLEAN PASS |
+| `--renamed-product` | `renamed-0582238-20261224-0734` | 57 | **NOT CLEAN**: a fapolicyd denial of a healthcheck |
 
-Branch `claude/determined-bell-pzwy3p`, since merged to `main`, tools `0.3.24`
+The four runs on `0582238` (branch `claude/determined-bell-pzwy3p`, tools
+`0.3.25`, backlog 45b part 1, 2026-12-24) came from a clean detached checkout,
+one after the other. The other scenarios were not run on this code; their rows
+are older code and do not verify it.
+
+- The consumer had the SHA-256 of Identity's audit key and not the key itself:
+  in dev and on PROD (`03-`, `07-audit-digest`), after the reboot
+  (`09-audit-digest`) and after the Identity upgrade (`10-identity-audit`). With
+  the renamed product `07-audit-digest` passed too.
+- Identity signed with the PFX made at install, so every login check in these
+  runs used it. The leak checks cover the PFX password and the audit key.
+- `renamed` failed only in `11-prod-audit`; its other 56 steps passed. The only
+  FANOTIFY/AVC event of the run was fapolicyd refusing one Podman healthcheck
+  (PID 16988, `203/EXEC`), as in
+  [backlog 96](../BACKLOG.md#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size).
+
+Collected: the verdicts, step counts, audit digest lines and `renamed`'s
+`11-prod-audit`; not the OS, Podman and fapolicyd versions or other step logs.
+
+The runs on `255796f` and `fadec15`: the same branch, tools `0.3.24`
 (backlog 107 and 111), 2026-12-23 and 2026-12-24, clean detached checkouts, one
 run after the other, each after the harness's reset. `255796f` differs from
 `fadec15` only in the acceptance harness, so all runs verify the same product
