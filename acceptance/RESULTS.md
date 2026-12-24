@@ -226,7 +226,14 @@ does not install the product). One row per boot, with the last sample of it:
 - Early evictions occurred only in boots whose PIDs had passed the cache size.
   The 12 in `normal` all came between `09-launch-audit-crash` (PID 18558) and
   `09-launch-audit-hang` (PID 21180), without a denial.
-- Not seen: how a real denial is recorded, because there was none.
+- No run had a denial, so two were provoked by hand on PROD as the P2 run left it:
+  a copy of `/usr/bin/true` that the RPM database does not know, started with
+  `systemd-run` as the runtime account and as root. `fapolicyd_evidence.py` from
+  `8285da8` listed both with PID, rule 10 (`deny_audit perm=execute all : all`),
+  unit and `Failed at step EXEC`, owned by "user unit of the runtime account" and
+  "other host activity". The kernel's hexadecimal rule number was read right.
+- Only tested locally: that an event in the evidence makes the verdict NOT CLEAN,
+  a denied healthcheck ("product process"), and processes sharing a cache slot.
 
 ## Backlog 100 in `normal-3af785a`
 

@@ -9,7 +9,7 @@ and verification. Item numbers are stable references, not execution priority.
 
 ## Next priorities (2026-12-24)
 
-1. [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab) so failures leave enough evidence for both investigations.
+1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
 2. [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
 3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions.
 4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
@@ -78,8 +78,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 **Built 2026-12-24. Lab on `8285da8`: five runs CLEAN PASS, with samples from both
 sides of all seven reboots ([results](acceptance/RESULTS.md#fapolicyd-in-the-runs-on-8285da8-backlog-96-111-and-112)).
-Open: no run had a denial, so how a real one is recorded is not verified.** Lab only: no new operator steps, product
-settings or policy changes. `acceptance/fapolicyd_evidence.py` runs on PROD before
+Two provoked denials on PROD were recorded with the right rule, unit and owner.**
+Lab only: no new operator steps, product settings or policy changes. `acceptance/fapolicyd_evidence.py` runs on PROD before
 and after each reboot and at every audit check, before the check, and
 `REPORT.md` summarises it ([README](acceptance/README.md)). Beyond the criteria
 it records the last PID and which processes share a denied PID's cache slot
