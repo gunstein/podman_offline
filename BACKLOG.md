@@ -10,7 +10,7 @@ and verification. Item numbers are stable references, not execution priority.
 ## Next priorities (2026-12-24)
 
 1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
-2. [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
+2. [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 2.0.1; 1.4.5 is done.
 3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions.
 4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
 
@@ -125,9 +125,9 @@ of `main` use that number.
 
 Status: **remedy implemented and lab-verified with a provoked failure on P1 and P2
 (tools `0.3.24`, `fadec15`, 2026-12-23), which includes the changes after its
-review. That P2 run is NOT CLEAN: a real denial hit another account. The repair
-of a real denial has not been seen, and fapolicyd 2.0.1 is not tested. The exact cause is
-inferred.** Found in
+review. Recovery from a real, provoked denial was verified by hand on 1.4.5 with P2
+on 2026-12-24, also that it fails without the remedy. fapolicyd 2.0.1 is not
+tested, and the exact cause is inferred.** Found in
 `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
 107, and no process of the product was denied. The product owner decided on
 2026-12-23 to keep it a separate item: it does not hold back item 107. An
@@ -194,8 +194,8 @@ at the last of its three reboots (22:57:59.500, PID 788) the denial hit
 the product's settings; it came back 1.2 s later, most likely through the next
 SSH login. `user-runtime-dir@1001` started 1 ms after fapolicyd began to
 listen, and the runtime account's manager ran without a restart
-(`NRestarts=0`, `11-empty-journal`). So the repair of a real denial is still not
-seen. fapolicyd was reported started 0.63 s before it listened.
+(`NRestarts=0`, `11-empty-journal`), so that boot did not show the repair of a
+real denial. fapolicyd was reported started 0.63 s before it listened.
 
 In the initial sample before the remedy, three of six P2 boots and none of
 four P1 boots had a denial. Later runs are listed under Verification below.
@@ -279,23 +279,28 @@ denial still makes the run NOT CLEAN.
   `49e739f` had a denial; on `fadec15` one of P2's three had. None of the six on
   `8285da8` had one.
 
+- By hand on 1.4.5 with P2, 2026-12-24
+  ([results](acceptance/RESULTS.md#recovery-from-a-real-denial-backlog-111)): after a
+  real fapolicyd denial in either unit, systemd started the manager again by that
+  unit's own setting and the product answered over HTTPS without a login. Without
+  the setting it stayed down in both cases. So both settings are needed.
+- The lab administrator's unit starts at boot because the lab setup enables linger
+  for that account ([README](acceptance/README.md)). That is not a product matter.
+
+Not shown: recovery from a real denial during a boot (only from a simulated
+failure), and the original `pattern=ld_so` denial, which has not been reproduced.
+
 ### Remaining work
 
-Use the evidence collected in [112](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
+Run `--rpm-manual` on P1 and P2 with fapolicyd 2.0.1, on one additional PROD
+snapshot selected with `--config`. Record the effective service type (`Type=notify`
+is expected), the start order and any denial. First check what
+`fapolicyd-cli` 2.0.1 prints: `acceptance/fapolicyd_evidence.py` reads the format
+of 1.4.5 and may need an adjustment.
 
-1. Compare P1 and P2 on separate OL9 snapshots with 1.4.5 and 2.0.1. Record
-   the effective service type and ordering. Delay fapolicyd initialization
-   in the lab and check when the watches become active relative to the
-   runtime account's start. The listening message alone cannot time a watch.
-2. Establish why the lab administrator's unit starts at boot. Check linger
-   and compare normal SSH polling with a boot observed from the VM console
-   before the first SSH login. Keep product settings scoped to the runtime UID.
-3. With the product installed, exercise each runtime unit separately.
-   Distinguish a simulated pre-start failure, an actual `203/EXEC` and an
-   audit-confirmed fapolicyd denial. Only the last can demonstrate recovery
-   from a real denial. Correlate the failed unit, automatic retry and HTTPS
-   response before any runtime login. Compare with a disposable control
-   without the retry settings. If no real denial occurs, record that gap.
+Not planned: delaying fapolicyd to reproduce the timing, and many reboots to
+measure a rate. Neither would change the remedy. Reconsider if 2.0.1 has the same
+denial or a recovery fails.
 
 Keep support for 1.4.5. Preserve fapolicyd rules, SELinux and the audit gate.
 A passing rerun is no evidence that the fault is gone.

@@ -143,7 +143,7 @@ three reboots fapolicyd denied `systemd-user-runtime-dir` for UID 1000, the lab'
 administrator, 15 ms before fapolicyd logged that it listened. The runtime
 account's (UID 1001) start began 1 ms after that line and succeeded at the first
 attempt. The remedy of backlog 111 was therefore not used, and the repair of a
-real denial has not been seen
+real denial was not seen in that run
 ([backlog 111](../BACKLOG.md#111-fapolicyd-can-deny-a-user-manager-at-boot)).
 
 For backlog 111, on both profiles: at one boot each of the runtime account's two
@@ -234,6 +234,32 @@ does not install the product). One row per boot, with the last sample of it:
   "other host activity". The kernel's hexadecimal rule number was read right.
 - Only tested locally: that an event in the evidence makes the verdict NOT CLEAN,
   a denied healthcheck ("product process"), and processes sharing a cache slot.
+
+## Recovery from a real denial (backlog 111)
+
+Run by hand on 2026-12-24 on PROD as `rpm-manual-p2` on `8285da8` left it (P2,
+fapolicyd `1.4.5-1.1.el9_8`, the replacement platform running). Not a harness run
+and no reboot: the runtime account's manager was stopped and started. Before each
+start both units were inactive and HTTPS refused connections. An `ExecStartPre=`
+that fapolicyd denies was added to one unit: a copy of `/usr/bin/true` that the RPM
+database does not know. After the denial `ExecStopPost=` replaced it with a link to
+the real program, so that the next start was allowed.
+
+| Denied in | Product setting | Afterwards | Started again by |
+| --- | --- | --- | --- |
+| `user-runtime-dir@1001` | in effect | manager active, HTTPS 204 | `Triggering OnFailure= dependencies` |
+| `user@1001` | in effect | manager active, HTTPS 204 | `Scheduled restart job` |
+| `user-runtime-dir@1001` | `OnFailure=` absent | inactive, HTTPS refused for 3 minutes | nothing |
+| `user@1001` | `Restart=no` | failed, HTTPS refused for 3 minutes | nothing |
+
+- Each case had exactly one denial, by rule 10 (`deny_audit perm=execute all : all`,
+  `resp=2`), with the PID of the unit's `Failed at step EXEC` (203/EXEC). There was
+  no login as the account. With the settings the manager ran within 0.3 s.
+- `fapolicyd_evidence.py` listed the four denials with the right unit, owned by
+  "systemd unit for the runtime account", and nothing unavailable.
+- Not shown: a denial during a boot, a denial of the units' own programs, and the
+  original `pattern=ld_so` denial.
+- The lab administrator (UID 1000) has linger, as the lab setup prescribes.
 
 ## Backlog 100 in `normal-3af785a`
 
