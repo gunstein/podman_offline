@@ -846,6 +846,13 @@ Python standard library. VM-1 uses a separate venv for the HTTP tests.
    product uses `myproduct-proxy`, which Podman DNS also resolves internally.
    The external HTTP test uses `CONNECT_IP` and needs no change to `/etc/hosts`.
 
+To test with fapolicyd 2.0.1 as well, roll PROD back to `clean-agent`, run
+`sudo dnf upgrade fapolicyd-2.0.1-1.el9`, check that only fapolicyd,
+`fapolicyd-selinux` and `lmdb-libs` change, reboot, shut down and take the snapshot
+`clean-agent-fap201`. Copy `lab.env` to `lab-fap201.env` with
+`PROD_SNAPSHOT=clean-agent-fap201`, and select it with
+`--config ~/.config/podman-offline-acceptance/lab-fap201.env`.
+
 ## Create the developer profile once
 
 After filling in the configuration file above, run on the controller:

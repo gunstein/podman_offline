@@ -294,9 +294,15 @@ failure), and the original `pattern=ld_so` denial, which has not been reproduced
 
 Run `--rpm-manual` on P1 and P2 with fapolicyd 2.0.1, on one additional PROD
 snapshot selected with `--config`. Record the effective service type (`Type=notify`
-is expected), the start order and any denial. First check what
-`fapolicyd-cli` 2.0.1 prints: `acceptance/fapolicyd_evidence.py` reads the format
-of 1.4.5 and may need an adjustment.
+is expected), the start order and any denial.
+
+Prepared 2026-12-24: the upgrade on PROD changed only `fapolicyd`,
+`fapolicyd-selinux` and `lmdb-libs`. In the boot after it, without the product, the
+unit was `Type=notify`, systemd reported it started 0.2 ms after it began to
+listen, and there was no denial. The lab administrator's `user-runtime-dir@1000`,
+which has no `After=`, was still being started while fapolicyd initialized.
+The evidence reader now also reads the counters of 2.0.1 (`--check-metrics`). That
+a process's cache slot is its PID modulo the cache size is only known for 1.4.5.
 
 Not planned: delaying fapolicyd to reproduce the timing, and many reboots to
 measure a rate. Neither would change the remedy. Reconsider if 2.0.1 has the same

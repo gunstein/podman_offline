@@ -102,11 +102,16 @@ def daemon():
 def counters(before):
     """(counters of the daemon `before`, the labels it did not report)."""
     output = command(["fapolicyd-cli", "--check-status"])
+    if COUNTERS["evictions"] not in output:
+        # fapolicyd 2.0 reports the cache size there and the activity here.
+        output += "\n" + command(["fapolicyd-cli", "--check-metrics"])
     if daemon() != before:
         raise RuntimeError("counters: fapolicyd was restarted while they were read")
     result, missing = {}, []
     for name, label in COUNTERS.items():
-        match = re.search(rf"^{re.escape(label)}:\s*(\d+)", output, re.MULTILINE)
+        # Totals only: a single worker's counters are indented.
+        pattern = rf"^(?:Per worker )?{re.escape(label)}:\s*(\d+)"
+        match = re.search(pattern, output, re.MULTILINE)
         if match:
             result[name] = int(match[1])
         else:

@@ -4338,6 +4338,8 @@ rpm-boot-journal)
     sudo -n journalctl -b -o short-precise --no-pager -t systemd -t fapolicyd \
         | grep -E "File Access Policy|Starting to listen|user(-runtime-dir)?@[0-9]+\.service|User Runtime Directory|User Manager" \
         || { echo "FAIL: the journal says nothing about the start"; exit 1; }
+    # Type=notify: systemd knows when fapolicyd watches, so After= can wait for it.
+    systemctl show -p Type fapolicyd.service
     settings=$(systemctl show -p After,OnFailure "user-runtime-dir@$uid.service"
         systemctl show -p Restart,NRestarts,ActiveState "user@$uid.service")
     printf '%s\n' "$settings"

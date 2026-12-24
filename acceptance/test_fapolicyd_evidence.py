@@ -21,6 +21,18 @@ STATUS = (
     "q_size: 800\nInter-thread max queue depth: 13\nSubject cache size: 16381\n"
     "Subject evictions: 2108 (3%)\nEarly subject cache evictions: 1\n"
 )
+# fapolicyd 2.0.1 on OL9, shortened: two commands, and counters per worker.
+STATUS_2 = (
+    "Headline activity:\nAllowed accesses: 4119\nPer worker q_size: 800\n"
+    "Per worker Subject defer array size: 256\nPer worker Subject cache size: 4099\n"
+    "Per worker Object cache size: 8191\n  Decision worker 0 max queue depth: 3\n"
+    "Early subject cache evictions: 0\n"
+)
+METRICS_2 = (
+    "Inter-thread current queue depth: 0\nInter-thread max queue depth: 3\n"
+    "  Decision worker 0 max queue depth: 2\nSubject evictions: 28 (0%)\n"
+    "Early subject cache evictions: 0\n  Decision worker 0 Subject evictions: 27 (0%)\n"
+)
 RULES = (
     "1. allow perm=any uid=0 : dir=/var/tmp/\n"
     "2. allow perm=any uid=0 trust=1 : all\n"
@@ -302,6 +314,21 @@ class CollectionTests(unittest.TestCase):
                 (entry,) = entries["FAPOLICYD_SAMPLE"]
                 self.assertIsNone(entry["evictions"])
                 self.assertIn("restarted", entry["unavailable"][0])
+
+    def test_version_2_reports_its_counters_with_two_commands(self):
+        answers = {
+            "fapolicyd-cli --check-status": done(STATUS_2),
+            "fapolicyd-cli --check-metrics": done(METRICS_2),
+        }
+        _, found = self.collect(done(returncode=1), answers=answers)
+        sample = found["FAPOLICYD_SAMPLE"][0]
+        self.assertEqual([sample[name] for name in evidence.COUNTERS], [4099, 28, 0, 3])
+        self.assertEqual(sample["unavailable"], [])
+        answers["fapolicyd-cli --check-metrics"] = done(returncode=1)
+        _, found = self.collect(done(returncode=1), answers=answers)
+        sample = found["FAPOLICYD_SAMPLE"][0]
+        self.assertIsNone(sample["evictions"])
+        self.assertEqual(sample["unavailable"], ["fapolicyd-cli exit 1"])
 
     def test_a_failed_status_command_gives_no_counters(self):
         status = done("", 6, "Subject evictions: 0\n")
