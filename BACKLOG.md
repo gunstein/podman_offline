@@ -140,6 +140,16 @@ someone logs in as the runtime account or starts `user@<uid>.service`. (That
 boot had no component installed; the lab has not seen an installed product stay
 down.)
 
+*Third run, the first with a denial after the remedy*
+(`rpm-manual-p2-fadec15-20261223-2147`, tools `0.3.24`, NOT CLEAN for this alone):
+at the last of its three reboots (22:57:59.500, PID 788) the denial hit
+`user-runtime-dir@1000`, the lab's administrator again. That account has none of
+the product's settings; it came back 1.2 s later, most likely through the next
+SSH login. `user-runtime-dir@1001` started 1 ms after fapolicyd began to
+listen, and the runtime account's manager ran without a restart
+(`NRestarts=0`, `11-empty-journal`). So the repair of a real denial is still not
+seen. fapolicyd was reported started 0.63 s before it listened.
+
 Frequency: in the three P2 `--rpm-manual` runs of 2026-12-23 three of six boots
 had a denial; in the two P1 runs none of four. Too few to compare on their own.
 
