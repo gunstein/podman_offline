@@ -305,16 +305,20 @@ process's slot (PID modulo 4099) or 2049 slots away.
 | `2.0.1-1.el9` | same | 3000 | 0 | 0 | 3000 |
 | `2.0.1-1.el9` | other, again | 3000 | 0 | 0 | 0 |
 
-- 1.4.5: the case ended at its tenth denial. All ten PIDs are in the audit log,
-  denied by `pattern=ld_so` with `subj_trust=2` (unknown) and `execve` failing with
-  EPERM, as for the two health checks. fapolicyd logged "is being evicted from the
-  subject cache before pattern detection completes" for the first five only, so a
-  missing warning proves nothing.
-- 2.0.1: no fallback and no FANOTIFY event. The slot is PID modulo the cache size
-  there too, with one decision thread.
-- Not shown: how often this happens in ordinary operation (the neighbour was
-  busier than any ordinary process), 2.0.1 with more decision threads or under the
-  product's load, and which process was in slot 607 in the two product runs.
+- 1.4.5: the case ended at its tenth denial, as planned. All ten starts returned
+  EPERM, and their PIDs are in FANOTIFY denials by `pattern=ld_so`. The one event
+  printed in full has `subj_trust=2` (unknown) and a failed `execve`, as the two
+  health checks had. fapolicyd logged "is being evicted from the subject cache
+  before pattern detection completes" for the first five PIDs only; it stops after
+  five, so a missing warning proves nothing.
+- 2.0.1: all 3000 starts in the same slot succeeded. The total of deferred events
+  rose by 3000, and by none in the two other cases, which had 2999 and 3002
+  ordinary cache collisions. No fallback. The audit query returned no FANOTIFY
+  event, but the probe did not check that command's exit status.
+- The slot is PID modulo the cache size on 2.0.1 too, with one decision thread.
+- Not shown: how often this happens in ordinary operation (the load was artificial,
+  with one neighbour and one slot per version), 2.0.1 with more decision threads or
+  under the product's load, and which process was in slot 607 in the two product runs.
 
 ## Backlog 100 in `normal-3af785a`
 

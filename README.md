@@ -1546,17 +1546,20 @@ fapolicyd 1.4.x remembers each process in the cache slot PID modulo
 `subj_cache_size`. If another active process has the same slot, a process can be
 evicted while it starts, and rule `deny_audit perm=any pattern=ld_so : all` then
 denies it, for example systemd's launch of Podman (`203/EXEC`,
-`subj_trust=unknown`). A larger cache makes that rarer but does not exclude it once
-PIDs exceed the cache size, as on any server that has run for a while. fapolicyd
-2.0.1 lets the other process wait instead and had no such denial in the lab
+`subj_trust=unknown`). A larger cache can make that rarer but does not exclude it
+once PIDs exceed the cache size, as they can on a server that has run for a while.
+fapolicyd 2.0.1 normally lets the other process wait instead and had no such denial
+in the same test
 ([results](acceptance/RESULTS.md#subject-cache-collisions-backlog-96)); it is not
 required. Set `subj_cache_size = 16381` in
 `/etc/fapolicyd/fapolicyd.conf` and `systemctl restart fapolicyd` before
 installing; `prepare-host.sh` warns when it is smaller. This tunes the cache
 only and does not change any rule. With 4099 the lab showed six early
-evictions per acceptance run (`fapolicyd-cli --check-status`). A denied health
-check is missed once and the next one runs. If an installation or a restart
-fails this way, run the same command again.
+evictions per acceptance run (`fapolicyd-cli --check-status`). In the two
+denials of a health check in the lab, one check was missed and a later one ran. A
+denial during an installation, an upgrade or a recovery can leave a service down;
+that was not tested. Keep the audit and journal evidence and follow "If a command
+stops" in the [operator manual](docs/PRODUCTION-INSTALL.md#if-a-command-stops).
 
 Rootless is the only production mode. On the OL9.8 lab, rootful crun fails with
 fapolicyd rule 5 while loading libraries after its detached-mount clone; see

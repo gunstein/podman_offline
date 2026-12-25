@@ -4565,8 +4565,9 @@ one offline.
 
 ## 96. fapolicyd ld_so denials from subject cache slot collisions above PID `subj_cache_size`
 
-Status: **mechanism confirmed on PROD with 1.4.5; 2.0.1 does not have it
-(2026-12-25). Open: the product owner accepts the remaining risk with 1.4.5.** Found in the
+Status: **mechanism confirmed on PROD with 1.4.5; in the same test 2.0.1 deferred
+the competing events and denied nothing (2026-12-25). The product owner's decision
+on the remaining risk with 1.4.5 is pending.** Found in the
 backlog 95 lab run `normal-fcd1680` (revision `fcd1680`, 2026-12-14). Not
 caused by backlog 95: nothing in 95 changes process launches or healthchecks.
 
@@ -4643,8 +4644,9 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
 
 [Results](acceptance/RESULTS.md#subject-cache-collisions-backlog-96). With 1.4.5
 every start in the slot of an active process was denied (10 of 10), and none of
-6000 in another slot under the same load. With 2.0.1 none of 3000 colliding starts
-was denied; one event per start was deferred. The signature is that of the two
+6000 in another slot under the same load, with a cache of 4099. With 2.0.1 all 3000
+starts in the neighbour's slot succeeded; fapolicyd counted 3000 deferred events in
+that case and none in the others. The signature is that of the two
 denied health checks. That those two were such a collision is therefore very
 likely, not proven: the process in slot 607 is unknown.
 
@@ -4659,8 +4661,10 @@ Facts from the fapolicyd source (upstream v1.4.5):
   counted as an early eviction, and when the process reappears the dynamic
   loader looks like a standalone execution: rule `pattern=ld_so` denies it
   (`subject_evict_warn` documents this).
-- Upstream fixed this in fapolicyd 2.0 (commit `ef93474`, "Defer subject cache
-  collisions while building"): such events wait instead of evicting.
+- Upstream added protection in fapolicyd 2.0 (commit `ef93474`, "Defer subject
+  cache collisions while building"): a competing event normally waits. According to
+  the review of the source, a full defer array falls back to eviction, and a traced
+  or stale subject can still be evicted.
 
 Most likely cause of the two denials (high confidence): a slot collision. PID 16988
 shares slot 607 with PID 607. Below PID `subj_cache_size` every PID has its own
@@ -4676,32 +4680,37 @@ same way).
 
 ### Production risk
 
-On a host with normal uptime, PIDs are far above 16381 (`pid_max` 4194304),
-so collisions are always possible while fapolicyd 1.4.x runs. The product's
-healthchecks (about one Podman launch per second with ten containers) make a
-product launch the most likely victim. A denied healthcheck loses one check.
-A denied service start during install, upgrade or restart fails with
-`203/EXEC`. The product's services have `Restart=on-failure`, and the same
-command can be run again; neither was tested with this denial.
-Crash recovery being denied is an unconfirmed hypothesis. A reboot is the
+On a host that has run for a while, PIDs can exceed 16381 (`pid_max` 4194304), so
+active processes can share a slot. With ten containers the product's health checks
+are about one Podman launch per second, so there are many opportunities. How often
+one is denied in production is not known.
+
+Observed: one missed health check in each of two runs. A denied Podman start during
+an installation, an upgrade or crash recovery fails with `203/EXEC` and could leave
+a service down. The product's services have `Restart=on-failure`, and an interrupted
+installation can be resumed; neither was tested with this denial. A reboot is the
 least exposed case: services start while PIDs are low.
 
-How often it happens is not known. A collision needs another process in the same
-slot that is active within the moment the start takes. With the cache at 16381
-the lab has recorded two denials.
+A denial needs another process in the same slot that is active within the moment
+the start takes. Both recorded denials hit the same PID, so the host's own processes
+may matter more than chance.
 
 ### Remaining work
 
-Decision for the product owner: accept the remaining risk with 1.4.5. Proposed,
-because the product cannot require 2.0.1 and must not weaken the rules, and
-because a larger cache only makes a collision rarer. The README and the operator
-manual now say so and name 2.0.1 as the version without the fault.
+**Pending decision for the product owner:** accept the remaining risk with 1.4.5?
+Recommended, also by the independent review: the product cannot require 2.0.1 and
+must not weaken the rules. A larger cache may reduce the exposure, but its effect is
+not measured and it cannot exclude a collision. The README and the operator manual
+describe the risk and the protection seen with 2.0.1.
+
+At the next change of `tools/admin.py`: its preflight message says that a smaller
+cache "denies Podman at start"; it *can* deny it.
 
 Not planned: more counters in the acceptance evidence, `normal` on both versions,
 and a search for PID 607. None would change the choice.
 
-Reopen if a denial interrupts an installation, an upgrade or crash recovery, or
-if 2.0.1 has the same denial.
+Reopen if a denial interrupts an installation, an upgrade or crash recovery, if
+health checks are missed repeatedly, or if 2.0.1 has the same denial.
 
 Constraints: do not weaken fapolicyd rules, SELinux or the acceptance gate;
 no retry, sleep or other mechanism that hides the denial; do not raise the

@@ -1091,8 +1091,8 @@ wait_backend() {
     return 1
 }
 # Every DEV build after the source clone signs its bundles with the lab key.
-# The documented host baseline (README, fapolicyd): a subject cache large
-# enough that starting processes are not evicted, and an existing
+# The documented host baseline (README, fapolicyd): the smallest supported
+# subject cache, which makes evictions of starting processes rarer, and an existing
 # ordinary login account (home under /home, bash), created here only because
 # the lab VM is disposable; production uses an existing one.
 lab_host_baseline() {

@@ -60,9 +60,9 @@ missing and who fixes it, so you can also start and let it tell you.
 - **fapolicyd setting:** `subj_cache_size = 16381` or more in
   `/etc/fapolicyd/fapolicyd.conf` (the security administrator; see "If a
   command stops"). This is the size of fapolicyd's cache of running
-  processes; with a smaller cache fapolicyd denies Podman more often when a
-  service starts. It changes no rule. fapolicyd before 2.0 can still do so
-  occasionally; version 2.0.1 avoids it and may be used, but is not required.
+  processes; if it is too small, fapolicyd can deny Podman when a service
+  starts. It changes no rule. fapolicyd 1.4.5 can still do so at this size.
+  Version 2.0.1 has added protection; it may be used but is not required.
 - **Runtime user:** an ordinary login account (UID 1000 or higher, a login
   shell), with no `sudo` rights and not a member of `wheel`, `adm` or
   `systemd-journal`. Create it with your organisation's normal procedure; its
@@ -473,6 +473,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Other accounts may read ...; run chmod 600 ...` (step 7) | runtime user | Nothing was changed. Run the command it names, then repeat the command. |
 | `... unsafe substituted text ...` (step 7) | supplier | Nothing was made. A delivered password has a character that cannot be used (`;`, quotes, `@@`, or a space at an end). Ask for another password. |
 | `The host refused to run openssl ...` (step 7) | security administrator | Nothing was changed. SELinux or fapolicyd stopped `openssl`; see "Asking for help". |
+| `Failed at step EXEC spawning /usr/bin/podman: Operation not permitted` (in the journal, after a service did not start) | security administrator | fapolicyd or SELinux stopped Podman. Save the denial from the audit log before fapolicyd or the server is restarted. Do not change the security rules. Check `subj_cache_size` as above. If it happens again, ask the supplier. |
 | `... does not receive this secret unchanged ...` (step 7) | supplier | The component was not installed. The environment file changes a variable that Identity shares with it; ask for a corrected file. |
 | `status reports an incomplete or inactive component` (step 7) | runtime user | Run the same command again a minute later (with `--environment prod1` if you used it); a service may still be starting. If it stays, ask for help (see below). |
 | `deploy.sh ... stopped; fix what it names` (step 7) | runtime user | The `ERROR:` line above it names the cause. Repeat the same command (with `--environment prod1` if you used it); it resumes the unfinished component first. |
