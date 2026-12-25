@@ -11,7 +11,7 @@ and verification. Item numbers are stable references, not execution priority.
 
 1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
 2. Done: [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
-3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions: confirmed; the remaining risk awaits a decision.
+3. Done: [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions; the remaining risk with 1.4.5 is accepted.
 4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
 
 The following delivery and rollout priorities still apply.
@@ -4566,8 +4566,8 @@ one offline.
 ## 96. fapolicyd ld_so denials from subject cache slot collisions above PID `subj_cache_size`
 
 Status: **mechanism confirmed on PROD with 1.4.5; in the same test 2.0.1 deferred
-the competing events and denied nothing (2026-12-25). The product owner's decision
-on the remaining risk with 1.4.5 is pending.** Found in the
+the competing events and denied nothing. Closed 2026-12-25: the product owner
+accepts the remaining risk with 1.4.5.** Found in the
 backlog 95 lab run `normal-fcd1680` (revision `fcd1680`, 2026-12-14). Not
 caused by backlog 95: nothing in 95 changes process launches or healthchecks.
 
@@ -4695,10 +4695,11 @@ A denial needs another process in the same slot that is active within the moment
 the start takes. Both recorded denials hit the same PID, so the host's own processes
 may matter more than chance.
 
-### Remaining work
+### Decision
 
-**Pending decision for the product owner:** accept the remaining risk with 1.4.5?
-Recommended, also by the independent review: the product cannot require 2.0.1 and
+The product owner accepted the remaining risk with 1.4.5 on 2026-12-25; the
+supported minimum stays 16381. How often a denial happens in production, and its
+effect on an installation, an upgrade or crash recovery, remain unknown. Reasons: the product cannot require 2.0.1 and
 must not weaken the rules. A larger cache may reduce the exposure, but its effect is
 not measured and it cannot exclude a collision. The README and the operator manual
 describe the risk and the protection seen with 2.0.1.
