@@ -60,8 +60,9 @@ missing and who fixes it, so you can also start and let it tell you.
 - **fapolicyd setting:** `subj_cache_size = 16381` or more in
   `/etc/fapolicyd/fapolicyd.conf` (the security administrator; see "If a
   command stops"). This is the size of fapolicyd's cache of running
-  processes; with a smaller cache fapolicyd can deny Podman when a service
-  starts. It changes no rule.
+  processes; with a smaller cache fapolicyd denies Podman more often when a
+  service starts. It changes no rule. fapolicyd before 2.0 can still do so
+  occasionally; version 2.0.1 avoids it and may be used, but is not required.
 - **Runtime user:** an ordinary login account (UID 1000 or higher, a login
   shell), with no `sudo` rights and not a member of `wheel`, `adm` or
   `systemd-journal`. Create it with your organisation's normal procedure; its

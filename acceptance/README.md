@@ -851,7 +851,9 @@ To test with fapolicyd 2.0.1 as well, roll PROD back to `clean-agent`, run
 `fapolicyd-selinux` and `lmdb-libs` change, reboot, shut down and take the snapshot
 `clean-agent-fap201`. Copy `lab.env` to `lab-fap201.env` with
 `PROD_SNAPSHOT=clean-agent-fap201`, and select it with
-`--config ~/.config/podman-offline-acceptance/lab-fap201.env`.
+`--config ~/.config/podman-offline-acceptance/lab-fap201.env`. If Proxmox can roll
+back only to the newest snapshot, as on ZFS storage, delete `clean-agent-fap201`
+afterwards: every ordinary run rolls PROD back to `clean-agent`.
 
 ## Create the developer profile once
 

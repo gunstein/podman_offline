@@ -11,7 +11,7 @@ and verification. Item numbers are stable references, not execution priority.
 
 1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
 2. Done: [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
-3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions.
+3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions: confirmed; the remaining risk awaits a decision.
 4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
 
 The following delivery and rollout priorities still apply.
@@ -4565,12 +4565,13 @@ one offline.
 
 ## 96. fapolicyd ld_so denials from subject cache slot collisions above PID `subj_cache_size`
 
-Status: **open; root cause analysed, not yet confirmed on PROD.** Found in the
+Status: **mechanism confirmed on PROD with 1.4.5; 2.0.1 does not have it
+(2026-12-25). Open: the product owner accepts the remaining risk with 1.4.5.** Found in the
 backlog 95 lab run `normal-fcd1680` (revision `fcd1680`, 2026-12-14). Not
 caused by backlog 95: nothing in 95 changes process launches or healthchecks.
 
 Oracle's `fapolicyd-2.0.1-1.el9` has the upstream change named below (package and
-source read 2026-12-23, not tested); see [111](#111-fapolicyd-can-deny-a-user-manager-at-boot).
+source read 2026-12-23, tested 2026-12-25); see [111](#111-fapolicyd-can-deny-a-user-manager-at-boot).
 
 ### Observation
 
@@ -4634,6 +4635,19 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
   item, [111](#111-fapolicyd-can-deny-a-user-manager-at-boot). "A reboot is the
   least exposed case" below holds for slot collisions only.
 
+- The logs of `normal-fcd1680` (read 2026-12-25): fapolicyd counted exactly one
+  early eviction, and the run had exactly one denial. `normal-fcd1680-r2` counted
+  five without a denial in the logs searched. No warning names PID 16988.
+
+### Confirmation
+
+[Results](acceptance/RESULTS.md#subject-cache-collisions-backlog-96). With 1.4.5
+every start in the slot of an active process was denied (10 of 10), and none of
+6000 in another slot under the same load. With 2.0.1 none of 3000 colliding starts
+was denied; one event per start was deferred. The signature is that of the two
+denied health checks. That those two were such a collision is therefore very
+likely, not proven: the process in slot 607 is unknown.
+
 ### Analysis
 
 Facts from the fapolicyd source (upstream v1.4.5):
@@ -4648,7 +4662,7 @@ Facts from the fapolicyd source (upstream v1.4.5):
 - Upstream fixed this in fapolicyd 2.0 (commit `ef93474`, "Defer subject cache
   collisions while building"): such events wait instead of evicting.
 
-Most likely cause (medium to high confidence): a slot collision. PID 16988
+Most likely cause of the two denials (high confidence): a slot collision. PID 16988
 shares slot 607 with PID 607. Below PID `subj_cache_size` every PID has its own
 slot, so collisions are impossible; the lab starts PROD from a snapshot with
 low PIDs. Item 29's verification run probably stayed below 16381, so it could
@@ -4667,32 +4681,27 @@ so collisions are always possible while fapolicyd 1.4.x runs. The product's
 healthchecks (about one Podman launch per second with ten containers) make a
 product launch the most likely victim. A denied healthcheck loses one check.
 A denied service start during install, upgrade or restart fails with
-`203/EXEC`; rerunning `./deploy.sh install` completes the pending work.
+`203/EXEC`. The product's services have `Restart=on-failure`, and the same
+command can be run again; neither was tested with this denial.
 Crash recovery being denied is an unconfirmed hypothesis. A reboot is the
 least exposed case: services start while PIDs are low.
 
-### Task
+How often it happens is not known. A collision needs another process in the same
+slot that is active within the moment the start takes. With the cache at 16381
+the lab has recorded two denials.
 
-After [112](#112-collect-fapolicyd-evidence-in-the-acceptance-lab) and
-[111](#111-fapolicyd-can-deny-a-user-manager-at-boot), investigate this
-separately from boot timing.
+### Remaining work
 
-1. Recover what remains of `normal-fcd1680` and earlier `09-launch-audit-*`
-   logs. Check the active rule, PID 607, container `cb0402…`, the eviction
-   warning, early evictions and queue depth in the affected daemon lifetime.
-   Record missing evidence. A zero after reboot cannot rule out a collision.
-2. Run the same Podman healthcheck and restart workload on OL9 with 1.4.5
-   and 2.0.1, holding the policy, cache size (16381) and workload constant.
-   Record the PIDs and counter changes during step 09, before reboot.
-3. On a disposable VM, compare overlapping starts that share a cache slot
-   with otherwise identical starts in different slots. For 1.4.5 the candidate
-   PIDs are P and P + `subj_cache_size`. Verify the slot mapping on each
-   version. Show whether a process was still being classified when displaced.
-   Record early evictions, any deferred events, denials and missed healthchecks
-   separately. A high PID or an eviction alone does not prove the cause.
-4. Report whether the evidence supports or contradicts the collision hypothesis
-   or remains inconclusive for each version. Use the results to update the
-   README and operator recovery guidance, including residual risk at 16381.
+Decision for the product owner: accept the remaining risk with 1.4.5. Proposed,
+because the product cannot require 2.0.1 and must not weaken the rules, and
+because a larger cache only makes a collision rarer. The README and the operator
+manual now say so and name 2.0.1 as the version without the fault.
+
+Not planned: more counters in the acceptance evidence, `normal` on both versions,
+and a search for PID 607. None would change the choice.
+
+Reopen if a denial interrupts an installation, an upgrade or crash recovery, or
+if 2.0.1 has the same denial.
 
 Constraints: do not weaken fapolicyd rules, SELinux or the acceptance gate;
 no retry, sleep or other mechanism that hides the denial; do not raise the

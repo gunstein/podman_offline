@@ -1542,16 +1542,21 @@ storage fcontext equivalence with
 itself is the organisation's and is kept. These are destructive operator
 choices, not bundle install steps.
 
-fapolicyd's subject cache must be large enough that processes are not evicted
-while they start: an early eviction can make rule `deny_audit perm=any
-pattern=ld_so : all` deny systemd's launch of Podman (`203/EXEC`,
-`subj_trust=unknown`). Set `subj_cache_size = 16381` in
+fapolicyd 1.4.x remembers each process in the cache slot PID modulo
+`subj_cache_size`. If another active process has the same slot, a process can be
+evicted while it starts, and rule `deny_audit perm=any pattern=ld_so : all` then
+denies it, for example systemd's launch of Podman (`203/EXEC`,
+`subj_trust=unknown`). A larger cache makes that rarer but does not exclude it once
+PIDs exceed the cache size, as on any server that has run for a while. fapolicyd
+2.0.1 lets the other process wait instead and had no such denial in the lab
+([results](acceptance/RESULTS.md#subject-cache-collisions-backlog-96)); it is not
+required. Set `subj_cache_size = 16381` in
 `/etc/fapolicyd/fapolicyd.conf` and `systemctl restart fapolicyd` before
 installing; `prepare-host.sh` warns when it is smaller. This tunes the cache
 only and does not change any rule. With 4099 the lab showed six early
-evictions per acceptance run (`fapolicyd-cli --check-status`). If a restart
-still fails this way, rerunning `./deploy.sh install` completes the pending
-owner work.
+evictions per acceptance run (`fapolicyd-cli --check-status`). A denied health
+check is missed once and the next one runs. If an installation or a restart
+fails this way, run the same command again.
 
 Rootless is the only production mode. On the OL9.8 lab, rootful crun fails with
 fapolicyd rule 5 while loading libraries after its detached-mount clone; see

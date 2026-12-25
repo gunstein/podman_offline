@@ -288,6 +288,34 @@ journal steps and P2's `11-prod-audit`.
 - No early eviction. The last PIDs were below 9700, so this says nothing about
   backlog 96.
 
+## Subject cache collisions (backlog 96)
+
+Run by hand on 2026-12-25 on PROD, freshly rolled back to each snapshot (P1, 4099
+slots, one decision thread on 2.0.1, no product installed). Not a harness run. One
+process without root rights opened a file without pause. Meanwhile `/usr/bin/true`
+was started as the same user with chosen PIDs (`ns_last_pid`), either in that
+process's slot (PID modulo 4099) or 2049 slots away.
+
+| fapolicyd | Slot | Starts | Denied | Early evictions | Deferred events |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `1.4.5-1.1.el9_8` | other | 3000 | 0 | 0 | not reported |
+| `1.4.5-1.1.el9_8` | same | 10 | 10 | 10 | not reported |
+| `1.4.5-1.1.el9_8` | other, again | 3000 | 0 | 0 | not reported |
+| `2.0.1-1.el9` | other | 3000 | 0 | 0 | 0 |
+| `2.0.1-1.el9` | same | 3000 | 0 | 0 | 3000 |
+| `2.0.1-1.el9` | other, again | 3000 | 0 | 0 | 0 |
+
+- 1.4.5: the case ended at its tenth denial. All ten PIDs are in the audit log,
+  denied by `pattern=ld_so` with `subj_trust=2` (unknown) and `execve` failing with
+  EPERM, as for the two health checks. fapolicyd logged "is being evicted from the
+  subject cache before pattern detection completes" for the first five only, so a
+  missing warning proves nothing.
+- 2.0.1: no fallback and no FANOTIFY event. The slot is PID modulo the cache size
+  there too, with one decision thread.
+- Not shown: how often this happens in ordinary operation (the neighbour was
+  busier than any ordinary process), 2.0.1 with more decision threads or under the
+  product's load, and which process was in slot 607 in the two product runs.
+
 ## Backlog 100 in `normal-3af785a`
 
 The dev state check runs in every dev `prepare` of the normal, renamed and
