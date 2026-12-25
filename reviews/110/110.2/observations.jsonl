@@ -1,0 +1,28 @@
+{"case": "dropin-manager", "exit": 1, "stdout": false, "stderr": true, "file_unchanged": true, "manager_file": true, "actions": false, "journal": false, "audit_lines": 2}
+{"case": "dropin-runtime", "exit": 1, "stdout": false, "stderr": true, "file_unchanged": true, "manager_file": true, "actions": false, "journal": false, "audit_lines": 2}
+{"case": "dropin", "result": "FAIL", "record.jsonl": false, "EVIDENCE.md": true, "REPORT.md": false, "dropin.log": true}
+{"case": "known-value", "result": "FAIL", "record.jsonl": false, "EVIDENCE.md": false, "REPORT.md": false, "known-value.log": false}
+{"case": "journal-ok", "result": "PASS", "record.jsonl": false, "EVIDENCE.md": false, "REPORT.md": false, "journal-ok.log": false}
+{"case": "journal-unknown", "result": "FAIL", "record.jsonl": false, "EVIDENCE.md": true, "REPORT.md": false, "journal-unknown.log": true}
+{"case": "journal-shaped", "result": "PASS", "record.jsonl": false, "EVIDENCE.md": true, "REPORT.md": false, "journal-shaped.log": true}
+{"case": "acl-clean", "exit": 0, "changes": true, "acl_error": false}
+{"case": "acl-acl", "exit": 1, "changes": false, "acl_error": true}
+{"case": "acl-error", "exit": 0, "changes": true, "acl_error": false}
+{"case": "test_lifecycle_actions_are_audited_without_secret_values", "success": true, "errors": 0, "failures": 0}
+{"case": "test_ctrl_c_is_a_short_error_and_a_failed_journal_line", "success": true, "errors": 0, "failures": 0}
+{"case": "test_uninstall_records_the_removed_installed_version", "success": true, "errors": 0, "failures": 0}
+{"case": "deliver", "exit": 0, "stdout": false, "stderr": false, "journal": false, "records": 2, "pass_line": true, "target_exists": true, "identical": true, "mode": "0o600"}
+{"case": "repeat", "exit": 0, "stdout": false, "stderr": false, "journal": false, "records": 2, "pass_line": true, "target_exists": true, "identical": true, "mode": "0o600"}
+{"case": "conflict", "exit": 1, "stdout": false, "stderr": false, "journal": false, "records": 2, "pass_line": false, "target_exists": true, "identical": true, "mode": "0o600"}
+{"case": "incoming-suffix", "exit": 0, "stdout": false, "stderr": false, "journal": false, "records": 2, "pass_line": true, "target_exists": true, "identical": true, "mode": "0o600"}
+{"case": "suffix-consume", "status": "interrupted"}
+{"case": "repeat-suffix", "exit": 0, "stdout": false, "stderr": false, "journal": false, "records": 2, "pass_line": true, "target_exists": true, "identical": true, "mode": "0o600"}
+{"case": "suffix-retry", "status": "interrupted"}
+{"case": "consume", "status": "completed", "source_removed": true, "stored": true}
+{"case": "set-db_password", "status": 2, "stdout": false, "stderr": true, "audit": false, "records": 0}
+{"case": "set-DB_PASSWORD", "status": 1, "stdout": false, "stderr": false, "audit": false, "records": 2}
+{"case": "ordinary", "status": 0, "source_left": false, "reached_install": true, "in_alt": false, "target_present": true, "moved_to_other": false, "output": false}
+{"case": "source-link", "status": 1, "source_left": true, "reached_install": false, "in_alt": true, "target_present": false, "moved_to_other": false, "output": false}
+{"case": "target-file-link", "status": 1, "source_left": true, "reached_install": false, "in_alt": false, "target_present": false, "moved_to_other": false, "output": false}
+{"case": "target-parent-link", "status": 0, "source_left": false, "reached_install": true, "in_alt": true, "target_present": true, "moved_to_other": true, "output": false}
+{"case": "source-component-link", "status": 0, "source_left": true, "reached_install": true, "in_alt": false, "target_present": false, "moved_to_other": false, "output": false}

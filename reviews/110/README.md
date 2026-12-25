@@ -1,0 +1,29 @@
+# Backlog 110 review archive
+
+[Reviewed source](https://github.com/gunstein/podman_offline/commit/1393db291407bc39750364a06b6dba5caa33107a) · tools 0.3.25 · 25 December 2026 · [Scope and next steps](../../BACKLOG.md#1101-establish-the-static-analysis-baseline)
+
+**Start with the three high-severity findings.** Host preparation prints private settings on refusal. An interrupted write can publish a short secret or leave the shared network file unusable. None of these findings has been fixed in this archive.
+
+| Review | High | Medium | Low | Evidence |
+| --- | ---: | ---: | ---: | --- |
+| [110.1 Static analysis](110.1/README.md) | 0 | 2 | 1 | [1,155 diagnostics](110.1/diagnostics.csv), two offline probes |
+| [110.2 Privileged operations and secrets](110.2/README.md) | 1 | 4 | 1 | [28 synthetic observations](110.2/observations.jsonl), host and runtime probes |
+| [110.3 Interruption and recovery](110.3/README.md) | 2 | 1 | 0 | [67 interruption points](110.3/interruptions.csv), fault injection and historical RPM replay |
+
+Finding IDs are local to each review. A separate documented limitation in 110.3 concerns the first install with an environment. The repeated acceptance suite and overlapping product suites must not be added together. No live host, customer data or production credentials were used. Lab and human verification remain open.
+
+## How to use this branch
+
+Read the English reports below this directory for the triggers, observed behavior, source locations, proposed changes and regression cases. Run the probes only against the reviewed revision in a disposable checkout, as an ordinary user. They reproduce the observed behavior, including defects. A successful replay means the observations matched. It does not certify a release. Only the two optimization comparisons in 110.1 should use optimized Python.
+
+For checks that enumerate tracked files, use a clean checkout of the reviewed commit. This branch adds review files that would change the scan population. Scripts use the repository root as their working directory. Test results are local to each report. Raw logs, generated secrets, temporary trees and RPM binaries are excluded.
+
+## Remaining reviews
+
+| Item | Status | Planned evidence |
+| --- | --- | --- |
+| 110.4 | Pending | Challenge the tests, including false success and evidence handling |
+| 110.5 | Pending | Identify specific opportunities to simplify operation and maintenance |
+| 110.6 | Pending | Consolidate findings, cross-references and priorities for 110.7 |
+
+Append each review under its own numbered directory on this branch. Record the exact source revision, test scope and verification gaps. Keep fixes separate from this evidence.

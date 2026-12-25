@@ -1,0 +1,1156 @@
+Tool,Rule,File,Line,Diagnostic
+Bandit,B404,acceptance/acceptance.py,14,blacklist
+Bandit,B603,acceptance/acceptance.py,194,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/acceptance.py,194,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/acceptance.py,388,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/acceptance.py,388,`subprocess` call: check for execution of untrusted input
+Bandit,B101,acceptance/acceptance.py,858,assert_used
+Ruff S,S101,acceptance/acceptance.py,858,Use of `assert` detected
+Bandit,B603,acceptance/acceptance.py,884,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/acceptance.py,884,`subprocess` call: check for execution of untrusted input
+Bandit,B101,acceptance/acceptance.py,1259,assert_used
+Ruff S,S101,acceptance/acceptance.py,1259,Use of `assert` detected
+Bandit,B404,acceptance/database_test.py,7,blacklist
+Bandit,B603,acceptance/database_test.py,25,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/database_test.py,25,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/database_test.py,202,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/database_test.py,202,start_process_with_partial_path
+Ruff S,S603,acceptance/database_test.py,202,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/database_test.py,203,Starting a process with a partial executable path
+Bandit,B603,acceptance/database_test.py,249,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/database_test.py,249,start_process_with_partial_path
+Ruff S,S603,acceptance/database_test.py,249,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/database_test.py,250,Starting a process with a partial executable path
+Bandit,B603,acceptance/database_test.py,439,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/database_test.py,439,start_process_with_partial_path
+Ruff S,S603,acceptance/database_test.py,439,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/database_test.py,440,Starting a process with a partial executable path
+Bandit,B603,acceptance/database_test.py,602,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/database_test.py,602,start_process_with_partial_path
+Ruff S,S603,acceptance/database_test.py,602,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/database_test.py,603,Starting a process with a partial executable path
+Bandit,B603,acceptance/database_test.py,611,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/database_test.py,611,start_process_with_partial_path
+Ruff S,S603,acceptance/database_test.py,611,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/database_test.py,612,Starting a process with a partial executable path
+Bandit,B404,acceptance/environment_update_test.py,15,blacklist
+Bandit,B404,acceptance/fapolicyd_evidence.py,21,blacklist
+Bandit,B603,acceptance/fapolicyd_evidence.py,63,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/fapolicyd_evidence.py,63,`subprocess` call: check for execution of untrusted input
+Pyright,reportArgumentType,acceptance/fapolicyd_evidence.py,279,"Argument of type ""set[tuple[str, str] | None]"" cannot be assigned to parameter ""iterable"" of type ""Iterable[SupportsRichComparisonT@sorted]"" in function ""sorted"""
+Pyright,reportArgumentType,acceptance/fapolicyd_evidence.py,353,"Argument of type ""Literal['systemd unit for the runtime account', 'other host activity', 'product process', 'user unit of the runtime account', 'unknown']"" cannot be assigned to parameter ""value"" of type ""list[Unknown]"" in function ""__setitem__"""
+Pyright,reportArgumentType,acceptance/fapolicyd_evidence.py,367,"Argument of type ""int"" cannot be assigned to parameter ""withheld"" of type ""list[Unknown]"" in function ""update"""
+Pyright,reportArgumentType,acceptance/fapolicyd_evidence.py,368,"Argument of type ""Literal['systemd unit for the runtime account', 'other host activity', 'product process', 'user unit of the runtime account', 'unknown']"" cannot be assigned to parameter ""owner"" of type ""list[Unknown]"" in function ""update"""
+Pyright,reportOptionalSubscript,acceptance/fapolicyd_evidence.py,458,"Object of type ""None"" is not subscriptable"
+Pyright,reportOptionalSubscript,acceptance/fapolicyd_evidence.py,461,"Object of type ""None"" is not subscriptable"
+Pyright,reportArgumentType,acceptance/fapolicyd_evidence.py,463,"Argument of type ""Any | None"" cannot be assigned to parameter ""iterable"" of type ""Iterable[tuple[str, _VT@dict]]"" in function ""__init__"""
+Pyright,reportCallIssue,acceptance/fapolicyd_evidence.py,463,"No overloads for ""__init__"" match the provided arguments"
+Pyright,reportOptionalSubscript,acceptance/fapolicyd_evidence.py,463,"Object of type ""None"" is not subscriptable"
+Ruff,EXE001,acceptance/init_secret_test.py,1,Shebang is present but file is not executable
+Bandit,B404,acceptance/init_secret_test.py,13,blacklist
+Bandit,B603,acceptance/init_secret_test.py,31,subprocess_without_shell_equals_true
+Ruff,UP022,acceptance/init_secret_test.py,31,Prefer `capture_output` over sending `stdout` and `stderr` to `PIPE`
+Ruff S,S603,acceptance/init_secret_test.py,31,`subprocess` call: check for execution of untrusted input
+Ruff,UP021,acceptance/init_secret_test.py,35,"`universal_newlines` is deprecated, use `text`"
+Ruff,BLE001,acceptance/init_secret_test.py,51,Do not catch blind exception: `Exception`
+Bandit,B603,acceptance/init_secret_test.py,236,subprocess_without_shell_equals_true
+Ruff,PLW1510,acceptance/init_secret_test.py,236,`subprocess.run` without explicit `check` argument
+Ruff,UP022,acceptance/init_secret_test.py,236,Prefer `capture_output` over sending `stdout` and `stderr` to `PIPE`
+Ruff S,S603,acceptance/init_secret_test.py,236,`subprocess` call: check for execution of untrusted input
+Bandit,B404,acceptance/manual_run.py,19,blacklist
+Bandit,B603,acceptance/manual_run.py,268,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/manual_run.py,268,`subprocess` call: check for execution of untrusted input
+Ruff format,format,acceptance/manual_run.py,1059,First formatting difference
+Bandit,B101,acceptance/markers.py,11,assert_used
+Ruff S,S101,acceptance/markers.py,11,Use of `assert` detected
+Bandit,B101,acceptance/markers.py,41,assert_used
+Ruff S,S101,acceptance/markers.py,41,Use of `assert` detected
+Bandit,B101,acceptance/markers.py,46,assert_used
+Ruff S,S101,acceptance/markers.py,46,Use of `assert` detected
+Bandit,B404,acceptance/prepare_dev_snapshot.py,10,blacklist
+Bandit,B603,acceptance/prepare_dev_snapshot.py,30,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/prepare_dev_snapshot.py,30,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/prepare_dev_snapshot.py,45,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/prepare_dev_snapshot.py,45,`subprocess` call: check for execution of untrusted input
+Bandit,B404,acceptance/prepare_host_test.py,15,blacklist
+Bandit,B603,acceptance/prepare_host_test.py,101,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/prepare_host_test.py,101,`subprocess` call: check for execution of untrusted input
+Ruff,FURB167,acceptance/prepare_host_test.py,131,Use of regular expression alias `re.M`
+Ruff format,format,acceptance/prepare_host_test.py,131,First formatting difference
+Bandit,B404,acceptance/registry_test.py,10,blacklist
+Bandit,B603,acceptance/registry_test.py,45,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/registry_test.py,45,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/registry_test.py,67,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/registry_test.py,67,start_process_with_partial_path
+Ruff S,S603,acceptance/registry_test.py,67,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/registry_test.py,68,Starting a process with a partial executable path
+Bandit,B603,acceptance/registry_test.py,151,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/registry_test.py,151,start_process_with_partial_path
+Ruff S,S603,acceptance/registry_test.py,151,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/registry_test.py,152,Starting a process with a partial executable path
+Bandit,B603,acceptance/registry_test.py,298,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/registry_test.py,298,start_process_with_partial_path
+Ruff S,S603,acceptance/registry_test.py,298,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/registry_test.py,299,Starting a process with a partial executable path
+ShellCheck,SC2001,acceptance/remote.sh,1329,See if you can use ${variable//search/replace} instead.
+ShellCheck,SC2016,acceptance/remote.sh,1465,"Expressions don't expand in single quotes, use double quotes for that."
+ShellCheck,SC2337,acceptance/remote.sh,1475,"In pipefail mode, the exit code of grep -q/-m/-L is subject to a race. Use a non-pipe input like '< <(cmd)' or '<<<' instead."
+ShellCheck,SC2337,acceptance/remote.sh,1477,"In pipefail mode, the exit code of grep -q/-m/-L is subject to a race. Use a non-pipe input like '< <(cmd)' or '<<<' instead."
+ShellCheck,SC2337,acceptance/remote.sh,1495,"In pipefail mode, the exit code of grep -q/-m/-L is subject to a race. Use a non-pipe input like '< <(cmd)' or '<<<' instead."
+ShellCheck,SC2016,acceptance/remote.sh,2125,"Expressions don't expand in single quotes, use double quotes for that."
+ShellCheck,SC2012,acceptance/remote.sh,3970,Use find instead of ls to better handle non-alphanumeric filenames.
+ShellCheck,SC2178,acceptance/remote.sh,4009,Variable was used as an array but is now assigned a string.
+ShellCheck,SC2128,acceptance/remote.sh,4010,Expanding an array without an index only gives the first element.
+ShellCheck,SC2128,acceptance/remote.sh,4013,Expanding an array without an index only gives the first element.
+ShellCheck,SC2086,acceptance/remote.sh,4122,Double quote to prevent globbing and word splitting.
+Bandit,B404,acceptance/removal_probe.py,15,blacklist
+Bandit,B603,acceptance/removal_probe.py,40,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/removal_probe.py,40,start_process_with_partial_path
+Ruff S,S603,acceptance/removal_probe.py,40,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/removal_probe.py,41,Starting a process with a partial executable path
+Bandit,B603,acceptance/removal_probe.py,50,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/removal_probe.py,50,start_process_with_partial_path
+Ruff S,S603,acceptance/removal_probe.py,50,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/removal_probe.py,51,Starting a process with a partial executable path
+Pyright,reportMissingImports,acceptance/removal_probe.py,74,"Import ""admin"" could not be resolved"
+Bandit,B404,acceptance/renamed_product.py,24,blacklist
+Bandit,B603,acceptance/renamed_product.py,188,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/renamed_product.py,188,start_process_with_partial_path
+Ruff S,S603,acceptance/renamed_product.py,188,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/renamed_product.py,189,Starting a process with a partial executable path
+Bandit,B603,acceptance/renamed_product.py,329,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/renamed_product.py,329,start_process_with_partial_path
+Ruff S,S603,acceptance/renamed_product.py,329,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/renamed_product.py,330,Starting a process with a partial executable path
+Bandit,B404,acceptance/secret_templates_test.py,14,blacklist
+Bandit,B603,acceptance/secret_templates_test.py,31,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/secret_templates_test.py,31,`subprocess` call: check for execution of untrusted input
+Bandit,B404,acceptance/seed_upgrade.py,10,blacklist
+Bandit,B603,acceptance/seed_upgrade.py,24,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/seed_upgrade.py,24,start_process_with_partial_path
+Ruff S,S603,acceptance/seed_upgrade.py,24,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/seed_upgrade.py,25,Starting a process with a partial executable path
+Bandit,B603,acceptance/seed_upgrade.py,28,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/seed_upgrade.py,28,start_process_with_partial_path
+Ruff S,S603,acceptance/seed_upgrade.py,28,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/seed_upgrade.py,29,Starting a process with a partial executable path
+Bandit,B603,acceptance/seed_upgrade.py,49,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/seed_upgrade.py,49,start_process_with_partial_path
+Ruff S,S603,acceptance/seed_upgrade.py,49,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/seed_upgrade.py,49,Starting a process with a partial executable path
+Bandit,B101,acceptance/shared_login.py,11,assert_used
+Ruff S,S101,acceptance/shared_login.py,11,Use of `assert` detected
+Bandit,B404,acceptance/status_retry_test.py,12,blacklist
+Bandit,B603,acceptance/status_retry_test.py,56,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/status_retry_test.py,56,`subprocess` call: check for execution of untrusted input
+Bandit,B404,acceptance/test_acceptance.py,13,blacklist
+Bandit,B101,acceptance/test_acceptance.py,25,assert_used
+Ruff S,S101,acceptance/test_acceptance.py,25,Use of `assert` detected
+Bandit,B603,acceptance/test_acceptance.py,294,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,294,start_process_with_partial_path
+Ruff S,S607,acceptance/test_acceptance.py,295,Starting a process with a partial executable path
+Bandit,B102,acceptance/test_acceptance.py,359,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,359,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,362,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,362,Detected the use of exec()
+Bandit,B603,acceptance/test_acceptance.py,599,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,599,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,599,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,600,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,641,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,641,start_process_with_partial_path
+Ruff S,S607,acceptance/test_acceptance.py,642,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1020,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1020,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1020,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1021,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1080,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1080,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1080,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1081,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1145,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1145,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1145,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1146,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1217,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1217,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1217,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1218,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1303,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1303,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1303,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1304,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1334,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1334,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1334,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1335,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1378,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1378,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1378,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1379,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_acceptance.py,1397,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_acceptance.py,1397,`subprocess` call: check for execution of untrusted input
+Bandit,B102,acceptance/test_acceptance.py,1421,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1421,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,1574,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1574,Detected the use of exec()
+Bandit,B603,acceptance/test_acceptance.py,1809,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,1809,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,1809,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,1810,Starting a process with a partial executable path
+Bandit,B102,acceptance/test_acceptance.py,1822,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1822,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,1844,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1844,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,1858,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1858,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,1864,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1864,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,1872,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1872,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,1964,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,1964,Detected the use of exec()
+Bandit,B102,acceptance/test_acceptance.py,2144,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,2144,Detected the use of exec()
+Bandit,B603,acceptance/test_acceptance.py,2311,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,2311,start_process_with_partial_path
+Ruff S,S607,acceptance/test_acceptance.py,2312,Starting a process with a partial executable path
+Bandit,B102,acceptance/test_acceptance.py,2337,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,2337,Detected the use of exec()
+Bandit,B108,acceptance/test_acceptance.py,2505,hardcoded_tmp_directory
+Ruff S,S108,acceptance/test_acceptance.py,2505,"Probable insecure usage of temporary file or directory: ""/tmp/overlay/"""
+Bandit,B102,acceptance/test_acceptance.py,2572,exec_used
+Semgrep,exec-detected,acceptance/test_acceptance.py,2572,Detected the use of exec()
+Bandit,B101,acceptance/test_acceptance.py,2638,assert_used
+Ruff S,S101,acceptance/test_acceptance.py,2638,Use of `assert` detected
+Bandit,B603,acceptance/test_acceptance.py,2725,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_acceptance.py,2725,start_process_with_partial_path
+Ruff S,S603,acceptance/test_acceptance.py,2725,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_acceptance.py,2726,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_audit_digest.py,7,blacklist
+Bandit,B404,acceptance/test_component_dev.py,5,blacklist
+Bandit,B404,acceptance/test_component_files.py,7,blacklist
+Bandit,B603,acceptance/test_component_files.py,140,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_component_files.py,140,start_process_with_partial_path
+Ruff S,S603,acceptance/test_component_files.py,140,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_component_files.py,141,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_component_return.py,9,blacklist
+Bandit,B603,acceptance/test_component_return.py,149,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_component_return.py,149,start_process_with_partial_path
+Ruff S,S603,acceptance/test_component_return.py,149,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_component_return.py,150,Starting a process with a partial executable path
+Bandit,B105,acceptance/test_component_return.py,159,hardcoded_password_string
+Bandit,B404,acceptance/test_components.py,9,blacklist
+Bandit,B102,acceptance/test_components.py,30,exec_used
+Semgrep,exec-detected,acceptance/test_components.py,30,Detected the use of exec()
+Bandit,B603,acceptance/test_components.py,159,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,159,start_process_with_partial_path
+Ruff S,S603,acceptance/test_components.py,159,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_components.py,159,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_components.py,160,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,160,start_process_with_partial_path
+Ruff S,S603,acceptance/test_components.py,160,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_components.py,160,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_components.py,161,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,161,start_process_with_partial_path
+Ruff S,S603,acceptance/test_components.py,161,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_components.py,162,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_components.py,177,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,177,start_process_with_partial_path
+Ruff S,S603,acceptance/test_components.py,177,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_components.py,177,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_components.py,186,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,186,start_process_with_partial_path
+Ruff S,S607,acceptance/test_components.py,187,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_components.py,205,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,205,start_process_with_partial_path
+Ruff S,S603,acceptance/test_components.py,205,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_components.py,206,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_components.py,813,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_components.py,813,start_process_with_partial_path
+Ruff S,S603,acceptance/test_components.py,813,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_components.py,814,Starting a process with a partial executable path
+Bandit,B105,acceptance/test_components.py,832,hardcoded_password_string
+Ruff S,S105,acceptance/test_components.py,832,"Possible hardcoded password assigned to: ""secret"""
+Bandit,B404,acceptance/test_dev_seed.py,11,blacklist
+Bandit,B603,acceptance/test_dev_seed.py,121,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_dev_seed.py,121,start_process_with_partial_path
+Ruff S,S603,acceptance/test_dev_seed.py,121,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_dev_seed.py,122,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_dev_state.py,11,blacklist
+Bandit,B603,acceptance/test_dev_state.py,141,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_dev_state.py,141,start_process_with_partial_path
+Ruff S,S603,acceptance/test_dev_state.py,141,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_dev_state.py,142,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_environment_update.py,90,blacklist
+Bandit,B603,acceptance/test_environment_update.py,113,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_environment_update.py,113,`subprocess` call: check for execution of untrusted input
+Bandit,B404,acceptance/test_fapolicyd_evidence.py,8,blacklist
+Bandit,B101,acceptance/test_fapolicyd_evidence.py,88,assert_used
+Ruff S,S101,acceptance/test_fapolicyd_evidence.py,88,Use of `assert` detected
+Bandit,B108,acceptance/test_fapolicyd_evidence.py,283,hardcoded_tmp_directory
+Ruff S,S108,acceptance/test_fapolicyd_evidence.py,283,"Probable insecure usage of temporary file or directory: ""/tmp/private-exe"""
+Pyright,reportArgumentType,acceptance/test_fapolicyd_evidence.py,408,"Argument of type ""Literal[3]"" cannot be assigned to parameter ""started_usec"" of type ""str"" in function ""update"""
+Pyright,reportArgumentType,acceptance/test_fapolicyd_evidence.py,409,"Argument of type ""Literal[16381]"" cannot be assigned to parameter ""cache_size"" of type ""str"" in function ""update"""
+Pyright,reportArgumentType,acceptance/test_fapolicyd_evidence.py,409,"Argument of type ""Literal[5]"" cannot be assigned to parameter ""evictions"" of type ""str"" in function ""update"""
+Pyright,reportArgumentType,acceptance/test_fapolicyd_evidence.py,409,"Argument of type ""Literal[0]"" cannot be assigned to parameter ""early_evictions"" of type ""str"" in function ""update"""
+Pyright,reportArgumentType,acceptance/test_fapolicyd_evidence.py,409,"Argument of type ""Literal[4]"" cannot be assigned to parameter ""max_queue"" of type ""str"" in function ""update"""
+Bandit,B603,acceptance/test_fapolicyd_evidence.py,506,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_fapolicyd_evidence.py,506,start_process_with_partial_path
+Ruff S,S603,acceptance/test_fapolicyd_evidence.py,506,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_fapolicyd_evidence.py,507,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_fapolicyd_evidence.py,534,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_fapolicyd_evidence.py,534,start_process_with_partial_path
+Ruff S,S603,acceptance/test_fapolicyd_evidence.py,534,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_fapolicyd_evidence.py,535,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_identity.py,7,blacklist
+Bandit,B603,acceptance/test_identity.py,260,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_identity.py,260,start_process_with_partial_path
+Ruff S,S603,acceptance/test_identity.py,260,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_identity.py,261,Starting a process with a partial executable path
+Ruff format,format,acceptance/test_identity.py,345,First formatting difference
+Bandit,B603,acceptance/test_identity.py,396,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_identity.py,396,start_process_with_partial_path
+Ruff S,S603,acceptance/test_identity.py,396,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_identity.py,397,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_identity.py,473,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_identity.py,473,`subprocess` call: check for execution of untrusted input
+Bandit,B102,acceptance/test_init_secret.py,39,exec_used
+Semgrep,exec-detected,acceptance/test_init_secret.py,39,Detected the use of exec()
+Ruff,SIM117,acceptance/test_init_secret.py,359,Use a single `with` statement with multiple contexts instead of nested `with` statements
+Ruff,SIM117,acceptance/test_init_secret.py,392,Use a single `with` statement with multiple contexts instead of nested `with` statements
+Ruff,SIM117,acceptance/test_init_secret.py,416,Use a single `with` statement with multiple contexts instead of nested `with` statements
+Bandit,B404,acceptance/test_install_probe.py,13,blacklist
+Bandit,B603,acceptance/test_install_probe.py,131,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,131,start_process_with_partial_path
+Ruff S,S603,acceptance/test_install_probe.py,131,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_install_probe.py,133,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_install_probe.py,289,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,289,start_process_with_partial_path
+Ruff S,S603,acceptance/test_install_probe.py,289,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_install_probe.py,289,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_install_probe.py,334,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,334,start_process_with_partial_path
+Ruff S,S603,acceptance/test_install_probe.py,334,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_install_probe.py,334,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_install_probe.py,353,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,353,start_process_with_partial_path
+Ruff S,S603,acceptance/test_install_probe.py,353,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_install_probe.py,354,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_install_probe.py,391,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,391,start_process_with_partial_path
+Ruff S,S607,acceptance/test_install_probe.py,392,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_install_probe.py,420,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,420,start_process_with_partial_path
+Ruff S,S607,acceptance/test_install_probe.py,421,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_install_probe.py,691,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_install_probe.py,691,start_process_with_partial_path
+Ruff S,S607,acceptance/test_install_probe.py,692,Starting a process with a partial executable path
+Bandit,B101,acceptance/test_install_probe.py,722,assert_used
+Ruff S,S101,acceptance/test_install_probe.py,722,Use of `assert` detected
+Bandit,B404,acceptance/test_local_podman.py,12,blacklist
+Bandit,B603,acceptance/test_local_podman.py,22,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_local_podman.py,22,start_process_with_partial_path
+Ruff S,S603,acceptance/test_local_podman.py,22,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_local_podman.py,23,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_manual_run.py,13,blacklist
+Bandit,B603,acceptance/test_manual_run.py,123,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,123,start_process_with_partial_path
+Ruff S,S603,acceptance/test_manual_run.py,123,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,124,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_manual_run.py,561,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,561,start_process_with_partial_path
+Ruff S,S603,acceptance/test_manual_run.py,561,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,561,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_manual_run.py,589,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,589,start_process_with_partial_path
+Ruff S,S603,acceptance/test_manual_run.py,589,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,589,Starting a process with a partial executable path
+Ruff format,format,acceptance/test_manual_run.py,879,First formatting difference
+Pyright,reportArgumentType,acceptance/test_manual_run.py,928,"Argument of type ""bool | str | None"" cannot be assigned to parameter ""answer"" of type ""str"" in function ""probe"""
+Pyright,reportArgumentType,acceptance/test_manual_run.py,928,"Argument of type ""bool | str | None"" cannot be assigned to parameter ""seen"" of type ""str"" in function ""probe"""
+Pyright,reportArgumentType,acceptance/test_manual_run.py,928,"Argument of type ""bool | str | None"" cannot be assigned to parameter ""timed"" of type ""bool"" in function ""probe"""
+Pyright,reportArgumentType,acceptance/test_manual_run.py,928,"Argument of type ""bool | str | None"" cannot be assigned to parameter ""unit"" of type ""bool"" in function ""probe"""
+Pyright,reportArgumentType,acceptance/test_manual_run.py,928,"Argument of type ""bool | str | None"" cannot be assigned to parameter ""stays"" of type ""bool"" in function ""probe"""
+Bandit,B603,acceptance/test_manual_run.py,944,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_manual_run.py,944,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/test_manual_run.py,958,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,958,start_process_with_partial_path
+Ruff S,S603,acceptance/test_manual_run.py,958,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,959,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_manual_run.py,1024,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,1024,start_process_with_partial_path
+Ruff S,S603,acceptance/test_manual_run.py,1024,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,1025,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_manual_run.py,1303,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,1303,start_process_with_partial_path
+Pyright,reportOptionalSubscript,acceptance/test_manual_run.py,1303,"Object of type ""None"" is not subscriptable"
+Ruff S,S603,acceptance/test_manual_run.py,1303,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,1303,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_manual_run.py,1449,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_manual_run.py,1449,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/test_manual_run.py,1502,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_manual_run.py,1502,start_process_with_partial_path
+Ruff S,S603,acceptance/test_manual_run.py,1502,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_manual_run.py,1503,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_prepare_host.py,6,blacklist
+Bandit,B108,acceptance/test_prepare_host.py,127,hardcoded_tmp_directory
+Ruff S,S108,acceptance/test_prepare_host.py,127,"Probable insecure usage of temporary file or directory: ""/var/tmp/fixture/home/.config"""
+Bandit,B108,acceptance/test_prepare_host.py,134,hardcoded_tmp_directory
+Ruff S,S108,acceptance/test_prepare_host.py,134,"Probable insecure usage of temporary file or directory: ""/var/tmp/fixture/home"""
+Bandit,B603,acceptance/test_prepare_host.py,204,subprocess_without_shell_equals_true
+Bandit,B603,acceptance/test_prepare_host.py,214,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_prepare_host.py,214,`subprocess` call: check for execution of untrusted input
+Bandit,B102,acceptance/test_prepare_host.py,335,exec_used
+Semgrep,exec-detected,acceptance/test_prepare_host.py,335,Detected the use of exec()
+Bandit,B404,acceptance/test_registry.py,7,blacklist
+Bandit,B101,acceptance/test_registry.py,20,assert_used
+Ruff S,S101,acceptance/test_registry.py,20,Use of `assert` detected
+Bandit,B101,acceptance/test_registry.py,315,assert_used
+Ruff S,S101,acceptance/test_registry.py,315,Use of `assert` detected
+Bandit,B101,acceptance/test_registry.py,346,assert_used
+Ruff S,S101,acceptance/test_registry.py,346,Use of `assert` detected
+Bandit,B101,acceptance/test_registry.py,349,assert_used
+Ruff S,S101,acceptance/test_registry.py,349,Use of `assert` detected
+Bandit,B101,acceptance/test_registry.py,352,assert_used
+Ruff S,S101,acceptance/test_registry.py,352,Use of `assert` detected
+Bandit,B603,acceptance/test_registry.py,413,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_registry.py,413,start_process_with_partial_path
+Ruff S,S607,acceptance/test_registry.py,414,Starting a process with a partial executable path
+Pyright,reportArgumentType,acceptance/test_registry.py,436,"Argument of type ""str | None"" cannot be assigned to parameter ""args"" of type ""StrPath"" in function ""__new__"""
+Pyright,reportArgumentType,acceptance/test_registry.py,436,"Argument of type ""str | None"" cannot be assigned to parameter ""args"" of type ""StrPath"" in function ""__init__"""
+Bandit,B404,acceptance/test_release_builders.py,17,blacklist
+Bandit,B101,acceptance/test_release_builders.py,113,assert_used
+Ruff S,S101,acceptance/test_release_builders.py,113,Use of `assert` detected
+Bandit,B102,acceptance/test_release_builders.py,138,exec_used
+Semgrep,exec-detected,acceptance/test_release_builders.py,138,Detected the use of exec()
+Bandit,B603,acceptance/test_release_builders.py,241,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_release_builders.py,241,start_process_with_partial_path
+Ruff S,S603,acceptance/test_release_builders.py,241,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_release_builders.py,242,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_release_builders.py,299,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_release_builders.py,299,start_process_with_partial_path
+Ruff S,S603,acceptance/test_release_builders.py,299,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_release_builders.py,300,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_renamed.py,12,blacklist
+Bandit,B603,acceptance/test_renamed.py,193,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_renamed.py,193,`subprocess` call: check for execution of untrusted input
+Pyright,reportArgumentType,acceptance/test_renamed.py,209,"Argument of type ""dict[str, str]"" cannot be assigned to parameter ""components"" of type ""str"" in function ""images"""
+Bandit,B603,acceptance/test_renamed.py,273,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,273,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,273,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,273,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_renamed.py,274,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,274,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,274,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,274,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_renamed.py,287,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_renamed.py,287,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/test_renamed.py,327,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,327,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,327,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,328,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_renamed.py,369,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,369,start_process_with_partial_path
+Ruff S,S607,acceptance/test_renamed.py,370,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_renamed.py,434,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,434,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,434,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,435,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_renamed.py,476,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,476,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,476,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,477,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_renamed.py,528,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_renamed.py,528,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/test_renamed.py,620,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,620,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,620,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,621,Starting a process with a partial executable path
+Bandit,B101,acceptance/test_renamed.py,894,assert_used
+Ruff S,S101,acceptance/test_renamed.py,894,Use of `assert` detected
+Bandit,B603,acceptance/test_renamed.py,895,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_renamed.py,895,start_process_with_partial_path
+Ruff S,S603,acceptance/test_renamed.py,895,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_renamed.py,896,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_secret_templates.py,8,blacklist
+Bandit,B102,acceptance/test_secret_templates.py,192,exec_used
+Semgrep,exec-detected,acceptance/test_secret_templates.py,192,Detected the use of exec()
+Bandit,B404,acceptance/test_status.py,7,blacklist
+Bandit,B102,acceptance/test_status.py,57,exec_used
+Semgrep,exec-detected,acceptance/test_status.py,57,Detected the use of exec()
+Bandit,B603,acceptance/test_status.py,129,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_status.py,129,start_process_with_partial_path
+Ruff S,S603,acceptance/test_status.py,129,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_status.py,130,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_status_retry.py,7,blacklist
+Bandit,B101,acceptance/test_status_retry.py,118,assert_used
+Ruff S,S101,acceptance/test_status_retry.py,118,Use of `assert` detected
+Bandit,B603,acceptance/test_status_retry.py,205,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_status_retry.py,205,start_process_with_partial_path
+Ruff S,S607,acceptance/test_status_retry.py,206,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_status_retry.py,211,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_status_retry.py,211,start_process_with_partial_path
+Ruff S,S607,acceptance/test_status_retry.py,212,Starting a process with a partial executable path
+Bandit,B102,acceptance/test_status_retry.py,239,exec_used
+Semgrep,exec-detected,acceptance/test_status_retry.py,239,Detected the use of exec()
+Bandit,B603,acceptance/test_status_retry.py,343,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_status_retry.py,343,start_process_with_partial_path
+Ruff S,S607,acceptance/test_status_retry.py,344,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_validate_release.py,3,blacklist
+Bandit,B603,acceptance/test_validate_release.py,14,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_validate_release.py,14,start_process_with_partial_path
+Ruff S,S603,acceptance/test_validate_release.py,14,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_validate_release.py,15,Starting a process with a partial executable path
+Bandit,B404,acceptance/test_versionless.py,16,blacklist
+Bandit,B101,acceptance/test_versionless.py,31,assert_used
+Ruff S,S101,acceptance/test_versionless.py,31,Use of `assert` detected
+Bandit,B603,acceptance/test_versionless.py,60,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_versionless.py,60,start_process_with_partial_path
+Ruff S,S603,acceptance/test_versionless.py,60,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_versionless.py,61,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_versionless.py,124,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_versionless.py,124,start_process_with_partial_path
+Ruff S,S603,acceptance/test_versionless.py,124,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_versionless.py,125,Starting a process with a partial executable path
+Ruff format,format,acceptance/test_versionless.py,148,First formatting difference
+Bandit,B603,acceptance/test_versionless.py,158,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_versionless.py,158,start_process_with_partial_path
+Ruff S,S603,acceptance/test_versionless.py,158,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_versionless.py,159,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_versionless.py,199,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_versionless.py,199,start_process_with_partial_path
+Ruff S,S603,acceptance/test_versionless.py,199,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_versionless.py,200,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_versionless.py,222,subprocess_without_shell_equals_true
+Bandit,B603,acceptance/test_versionless.py,257,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_versionless.py,257,start_process_with_partial_path
+Ruff S,S603,acceptance/test_versionless.py,257,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_versionless.py,258,Starting a process with a partial executable path
+Bandit,B603,acceptance/test_versionless.py,313,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_versionless.py,313,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/test_versionless.py,348,subprocess_without_shell_equals_true
+Bandit,B603,acceptance/test_versionless.py,393,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_versionless.py,393,`subprocess` call: check for execution of untrusted input
+Bandit,B404,acceptance/test_whoami.py,11,blacklist
+Pyright,reportOptionalMemberAccess,acceptance/test_whoami.py,31,"""group"" is not a known attribute of ""None"""
+Pyright,reportOptionalSubscript,acceptance/test_whoami.py,49,"Object of type ""None"" is not subscriptable"
+Pyright,reportOptionalSubscript,acceptance/test_whoami.py,61,"Object of type ""None"" is not subscriptable"
+Bandit,B603,acceptance/test_whoami.py,220,subprocess_without_shell_equals_true
+Ruff S,S603,acceptance/test_whoami.py,220,`subprocess` call: check for execution of untrusted input
+Bandit,B603,acceptance/test_whoami.py,239,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_whoami.py,239,start_process_with_partial_path
+Ruff S,S603,acceptance/test_whoami.py,239,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_whoami.py,240,Starting a process with a partial executable path
+Bandit,B101,acceptance/test_whoami.py,308,assert_used
+Ruff S,S101,acceptance/test_whoami.py,308,Use of `assert` detected
+Bandit,B105,acceptance/test_whoami.py,372,hardcoded_password_string
+Bandit,B603,acceptance/test_whoami.py,483,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_whoami.py,483,start_process_with_partial_path
+Ruff S,S603,acceptance/test_whoami.py,483,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_whoami.py,484,Starting a process with a partial executable path
+Pyright,reportOptionalSubscript,acceptance/test_whoami.py,574,"Object of type ""None"" is not subscriptable"
+Bandit,B603,acceptance/test_whoami.py,610,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_whoami.py,610,start_process_with_partial_path
+Ruff S,S603,acceptance/test_whoami.py,610,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_whoami.py,611,Starting a process with a partial executable path
+Pyright,reportArgumentType,acceptance/test_whoami.py,779,"Argument of type ""ModuleSpec | None"" cannot be assigned to parameter ""spec"" of type ""ModuleSpec"" in function ""module_from_spec"""
+Pyright,reportOptionalMemberAccess,acceptance/test_whoami.py,780,"""loader"" is not a known attribute of ""None"""
+Pyright,reportOptionalMemberAccess,acceptance/test_whoami.py,780,"""exec_module"" is not a known attribute of ""None"""
+Bandit,B603,acceptance/test_whoami.py,893,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_whoami.py,893,start_process_with_partial_path
+Ruff S,S603,acceptance/test_whoami.py,893,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_whoami.py,894,Starting a process with a partial executable path
+Bandit,B105,acceptance/test_whoami.py,939,hardcoded_password_string
+Bandit,B603,acceptance/test_whoami.py,1018,subprocess_without_shell_equals_true
+Bandit,B607,acceptance/test_whoami.py,1018,start_process_with_partial_path
+Ruff S,S603,acceptance/test_whoami.py,1018,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,acceptance/test_whoami.py,1019,Starting a process with a partial executable path
+Pyright,reportArgumentType,acceptance/whoami_session.py,27,"Argument of type ""ModuleSpec | None"" cannot be assigned to parameter ""spec"" of type ""ModuleSpec"" in function ""module_from_spec"""
+Pyright,reportOptionalMemberAccess,acceptance/whoami_session.py,28,"""loader"" is not a known attribute of ""None"""
+Pyright,reportOptionalMemberAccess,acceptance/whoami_session.py,28,"""exec_module"" is not a known attribute of ""None"""
+Bandit,B101,acceptance/whoami_session.py,76,assert_used
+Ruff S,S101,acceptance/whoami_session.py,76,Use of `assert` detected
+Bandit,B101,acceptance/whoami_session.py,95,assert_used
+Ruff S,S101,acceptance/whoami_session.py,95,Use of `assert` detected
+Bandit,B101,acceptance/whoami_session.py,96,assert_used
+Ruff S,S101,acceptance/whoami_session.py,96,Use of `assert` detected
+Bandit,B105,apps/todo-backend/app.py,43,hardcoded_password_string
+Bandit,B404,bundle.py,16,blacklist
+Bandit,B603,bundle.py,47,subprocess_without_shell_equals_true
+Ruff S,S603,bundle.py,47,`subprocess` call: check for execution of untrusted input
+Bandit,B603,bundle.py,118,subprocess_without_shell_equals_true
+Ruff S,S603,bundle.py,118,`subprocess` call: check for execution of untrusted input
+Bandit,B603,bundle.py,316,subprocess_without_shell_equals_true
+Bandit,B607,bundle.py,316,start_process_with_partial_path
+Ruff S,S603,bundle.py,316,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,bundle.py,317,Starting a process with a partial executable path
+Semgrep,dynamic-proxy-host,components/app1/route.conf,4,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app1/route.conf,4,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app1/route.conf,11,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app1/route.conf,11,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app1/route.conf,18,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app1/route.conf,18,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app2/route.conf,4,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app2/route.conf,4,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app2/route.conf,11,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app2/route.conf,11,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app2/route.conf,18,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app2/route.conf,18,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app3/route.conf,4,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app3/route.conf,4,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app3/route.conf,11,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app3/route.conf,11,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/app3/route.conf,18,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/app3/route.conf,18,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/help/route.conf,5,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/help/route.conf,5,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,components/identity/route.conf,3,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,components/identity/route.conf,3,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Bandit,B404,deployment/certificates.py,19,blacklist
+Bandit,B105,deployment/certificates.py,26,hardcoded_password_string
+Ruff S,S105,deployment/certificates.py,26,"Possible hardcoded password assigned to: ""PASSWORD_FILE"""
+Bandit,B603,deployment/certificates.py,46,subprocess_without_shell_equals_true
+Ruff S,S603,deployment/certificates.py,46,`subprocess` call: check for execution of untrusted input
+Bandit,B404,deployment/cli.py,15,blacklist
+Bandit,B105,deployment/common.py,32,hardcoded_password_string
+Ruff S,S105,deployment/common.py,32,"Possible hardcoded password assigned to: ""SECRET_FILES"""
+Bandit,B105,deployment/common.py,33,hardcoded_password_string
+Ruff S,S105,deployment/common.py,33,"Possible hardcoded password assigned to: ""SECRET_TEMPLATES"""
+Bandit,B404,deployment/deploy.py,13,blacklist
+Bandit,B603,deployment/deploy.py,517,subprocess_without_shell_equals_true
+Bandit,B607,deployment/deploy.py,517,start_process_with_partial_path
+Ruff S,S603,deployment/deploy.py,517,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,deployment/deploy.py,518,Starting a process with a partial executable path
+Bandit,B603,deployment/deploy.py,797,subprocess_without_shell_equals_true
+Ruff S,S603,deployment/deploy.py,797,`subprocess` call: check for execution of untrusted input
+Bandit,B603,deployment/deploy.py,1791,subprocess_without_shell_equals_true
+Bandit,B607,deployment/deploy.py,1791,start_process_with_partial_path
+Ruff S,S603,deployment/deploy.py,1791,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,deployment/deploy.py,1792,Starting a process with a partial executable path
+Bandit,B404,deployment/dev_state.py,25,blacklist
+Bandit,B603,deployment/dev_state.py,107,subprocess_without_shell_equals_true
+Ruff S,S603,deployment/dev_state.py,107,`subprocess` call: check for execution of untrusted input
+Bandit,B506,deployment/environment.py,357,yaml_load
+Ruff S,S506,deployment/environment.py,357,Probable use of unsafe loader `loader` with `yaml.load`. Allows instantiation of arbitrary objects. Consider `yaml.safe_load`.
+Bandit,B404,deployment/health.py,10,blacklist
+Bandit,B603,deployment/health.py,37,subprocess_without_shell_equals_true
+Bandit,B607,deployment/health.py,37,start_process_with_partial_path
+Ruff S,S603,deployment/health.py,37,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,deployment/health.py,38,Starting a process with a partial executable path
+Bandit,B404,deployment/layout.py,23,blacklist
+Bandit,B603,deployment/layout.py,322,subprocess_without_shell_equals_true
+Bandit,B607,deployment/layout.py,322,start_process_with_partial_path
+Ruff S,S607,deployment/layout.py,323,Starting a process with a partial executable path
+Bandit,B506,deployment/render.py,487,yaml_load
+Ruff S,S506,deployment/render.py,487,Probable use of unsafe loader `UniqueKeyLoader` with `yaml.load`. Allows instantiation of arbitrary objects. Consider `yaml.safe_load`.
+Bandit,B404,deployment/status.py,4,blacklist
+Bandit,B603,deployment/status.py,25,subprocess_without_shell_equals_true
+Bandit,B607,deployment/status.py,25,start_process_with_partial_path
+Ruff S,S603,deployment/status.py,25,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,deployment/status.py,26,Starting a process with a partial executable path
+Pyright,reportOptionalMemberAccess,deployment/templates.py,236,"""groups"" is not a known attribute of ""None"""
+Pyright,reportOptionalSubscript,deployment/templates.py,325,"Object of type ""None"" is not subscriptable"
+ShellCheck,SC2337,dev/generate-certificates.sh,492,"In pipefail mode, the exit code of grep -q/-m/-L is subject to a race. Use a non-pipe input like '< <(cmd)' or '<<<' instead."
+Bandit,B404,dev/seed_db.py,18,blacklist
+Bandit,B603,dev/seed_db.py,211,subprocess_without_shell_equals_true
+Bandit,B607,dev/seed_db.py,211,start_process_with_partial_path
+Ruff S,S603,dev/seed_db.py,211,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,dev/seed_db.py,212,Starting a process with a partial executable path
+Bandit,B101,dev/smoke-test.py,76,assert_used
+Ruff S,S101,dev/smoke-test.py,76,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,79,assert_used
+Ruff S,S101,dev/smoke-test.py,79,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,80,assert_used
+Ruff S,S101,dev/smoke-test.py,80,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,83,assert_used
+Ruff S,S101,dev/smoke-test.py,83,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,84,assert_used
+Ruff S,S101,dev/smoke-test.py,84,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,88,assert_used
+Ruff S,S101,dev/smoke-test.py,88,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,89,assert_used
+Ruff S,S101,dev/smoke-test.py,89,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,91,assert_used
+Ruff S,S101,dev/smoke-test.py,91,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,92,assert_used
+Ruff S,S101,dev/smoke-test.py,92,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,94,assert_used
+Ruff S,S101,dev/smoke-test.py,94,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,95,assert_used
+Ruff S,S101,dev/smoke-test.py,95,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,96,assert_used
+Ruff S,S101,dev/smoke-test.py,96,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,139,assert_used
+Ruff S,S101,dev/smoke-test.py,139,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,156,assert_used
+Ruff S,S101,dev/smoke-test.py,156,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,160,assert_used
+Ruff S,S101,dev/smoke-test.py,160,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,178,assert_used
+Ruff S,S101,dev/smoke-test.py,178,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,181,assert_used
+Ruff S,S101,dev/smoke-test.py,181,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,182,assert_used
+Ruff S,S101,dev/smoke-test.py,182,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,185,assert_used
+Ruff S,S101,dev/smoke-test.py,185,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,186,assert_used
+Ruff S,S101,dev/smoke-test.py,186,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,199,assert_used
+Ruff S,S101,dev/smoke-test.py,199,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,203,assert_used
+Ruff S,S101,dev/smoke-test.py,203,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,204,assert_used
+Ruff S,S101,dev/smoke-test.py,204,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,205,assert_used
+Ruff S,S101,dev/smoke-test.py,205,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,208,assert_used
+Ruff S,S101,dev/smoke-test.py,208,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,215,assert_used
+Ruff S,S101,dev/smoke-test.py,215,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,216,assert_used
+Ruff S,S101,dev/smoke-test.py,216,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,223,assert_used
+Ruff S,S101,dev/smoke-test.py,223,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,226,assert_used
+Ruff S,S101,dev/smoke-test.py,226,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,227,assert_used
+Ruff S,S101,dev/smoke-test.py,227,Use of `assert` detected
+Bandit,B101,dev/smoke-test.py,228,assert_used
+Ruff S,S101,dev/smoke-test.py,228,Use of `assert` detected
+Bandit,B404,dev/whoami-smoke-test.py,16,blacklist
+Bandit,B101,dev/whoami-smoke-test.py,102,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,102,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,104,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,104,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,105,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,105,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,107,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,107,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,108,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,108,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,109,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,109,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,130,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,130,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,131,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,131,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,139,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,139,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,162,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,162,Use of `assert` detected
+Pyright,reportArgumentType,dev/whoami-smoke-test.py,163,"Argument of type ""str | None"" cannot be assigned to parameter ""url"" of type ""UriType"" in function ""post"""
+Bandit,B101,dev/whoami-smoke-test.py,165,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,165,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,167,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,167,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,185,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,185,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,186,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,186,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,188,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,188,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,190,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,190,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,197,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,197,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,201,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,201,Use of `assert` detected
+Bandit,B603,dev/whoami-smoke-test.py,205,subprocess_without_shell_equals_true
+Ruff S,S603,dev/whoami-smoke-test.py,205,`subprocess` call: check for execution of untrusted input
+Semgrep,dangerous-subprocess-use-tainted-env-args,dev/whoami-smoke-test.py,205,Detected subprocess function 'run' with user controlled data
+Bandit,B101,dev/whoami-smoke-test.py,208,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,208,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,209,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,209,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,217,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,217,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,219,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,219,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,221,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,221,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,223,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,223,Use of `assert` detected
+Bandit,B101,dev/whoami-smoke-test.py,224,assert_used
+Ruff S,S101,dev/whoami-smoke-test.py,224,Use of `assert` detected
+Bandit,B404,rpms.py,45,blacklist
+Bandit,B603,rpms.py,207,subprocess_without_shell_equals_true
+Bandit,B607,rpms.py,207,start_process_with_partial_path
+Ruff S,S603,rpms.py,207,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,rpms.py,208,Starting a process with a partial executable path
+Bandit,B101,tests/demo_tests/test_bundle_demo.py,43,assert_used
+Ruff S,S101,tests/demo_tests/test_bundle_demo.py,43,Use of `assert` detected
+Bandit,B101,tests/demo_tests/test_bundle_demo.py,76,assert_used
+Ruff S,S101,tests/demo_tests/test_bundle_demo.py,76,Use of `assert` detected
+Bandit,B101,tests/demo_tests/test_bundle_demo.py,84,assert_used
+Ruff S,S101,tests/demo_tests/test_bundle_demo.py,84,Use of `assert` detected
+Bandit,B404,tests/demo_tests/test_certificates_demo.py,5,blacklist
+Bandit,B603,tests/demo_tests/test_certificates_demo.py,27,subprocess_without_shell_equals_true
+Bandit,B607,tests/demo_tests/test_certificates_demo.py,27,start_process_with_partial_path
+Ruff S,S603,tests/demo_tests/test_certificates_demo.py,27,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/demo_tests/test_certificates_demo.py,28,Starting a process with a partial executable path
+Bandit,B603,tests/demo_tests/test_certificates_demo.py,117,subprocess_without_shell_equals_true
+Bandit,B607,tests/demo_tests/test_certificates_demo.py,117,start_process_with_partial_path
+Ruff S,S603,tests/demo_tests/test_certificates_demo.py,117,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/demo_tests/test_certificates_demo.py,118,Starting a process with a partial executable path
+Bandit,B404,tests/demo_tests/test_components_demo.py,4,blacklist
+Bandit,B102,tests/demo_tests/test_components_demo.py,39,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_components_demo.py,39,Detected the use of exec()
+Bandit,B102,tests/demo_tests/test_components_demo.py,70,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_components_demo.py,70,Detected the use of exec()
+Bandit,B102,tests/demo_tests/test_components_demo.py,83,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_components_demo.py,83,Detected the use of exec()
+Bandit,B404,tests/demo_tests/test_database.py,7,blacklist
+Bandit,B101,tests/demo_tests/test_database.py,410,assert_used
+Ruff S,S101,tests/demo_tests/test_database.py,410,Use of `assert` detected
+Bandit,B105,tests/demo_tests/test_database.py,426,hardcoded_password_string
+Ruff S,S105,tests/demo_tests/test_database.py,426,"Possible hardcoded password assigned to: ""password"""
+Bandit,B307,tests/demo_tests/test_health.py,89,blacklist
+Ruff S,S307,tests/demo_tests/test_health.py,89,Use of possibly insecure function; consider using `ast.literal_eval`
+Semgrep,eval-detected,tests/demo_tests/test_health.py,89,Detected the use of eval()
+Bandit,B307,tests/demo_tests/test_health.py,110,blacklist
+Ruff S,S307,tests/demo_tests/test_health.py,110,Use of possibly insecure function; consider using `ast.literal_eval`
+Semgrep,eval-detected,tests/demo_tests/test_health.py,110,Detected the use of eval()
+Bandit,B102,tests/demo_tests/test_health.py,147,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_health.py,147,Detected the use of exec()
+Bandit,B404,tests/demo_tests/test_init_database.py,9,blacklist
+Bandit,B101,tests/demo_tests/test_init_database.py,49,assert_used
+Ruff S,S101,tests/demo_tests/test_init_database.py,49,Use of `assert` detected
+Bandit,B603,tests/demo_tests/test_init_database.py,180,subprocess_without_shell_equals_true
+Bandit,B607,tests/demo_tests/test_init_database.py,180,start_process_with_partial_path
+Ruff S,S603,tests/demo_tests/test_init_database.py,180,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/demo_tests/test_init_database.py,181,Starting a process with a partial executable path
+Bandit,B603,tests/demo_tests/test_init_database.py,197,subprocess_without_shell_equals_true
+Bandit,B607,tests/demo_tests/test_init_database.py,197,start_process_with_partial_path
+Ruff S,S603,tests/demo_tests/test_init_database.py,197,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/demo_tests/test_init_database.py,198,Starting a process with a partial executable path
+Bandit,B102,tests/demo_tests/test_init_database.py,237,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_init_database.py,237,Detected the use of exec()
+Bandit,B102,tests/demo_tests/test_init_database.py,250,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_init_database.py,250,Detected the use of exec()
+Bandit,B603,tests/demo_tests/test_init_database.py,390,subprocess_without_shell_equals_true
+Ruff S,S603,tests/demo_tests/test_init_database.py,390,`subprocess` call: check for execution of untrusted input
+Bandit,B404,tests/demo_tests/test_proxy.py,7,blacklist
+Bandit,B603,tests/demo_tests/test_proxy.py,154,subprocess_without_shell_equals_true
+Ruff S,S603,tests/demo_tests/test_proxy.py,154,`subprocess` call: check for execution of untrusted input
+Bandit,B105,tests/demo_tests/test_render_demo.py,104,hardcoded_password_string
+Bandit,B102,tests/demo_tests/test_smoke.py,52,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_smoke.py,52,Detected the use of exec()
+Bandit,B102,tests/demo_tests/test_smoke.py,87,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_smoke.py,87,Detected the use of exec()
+Bandit,B102,tests/demo_tests/test_smoke.py,162,exec_used
+Semgrep,exec-detected,tests/demo_tests/test_smoke.py,162,Detected the use of exec()
+Bandit,B404,tests/demo_tests/test_whoami_demo.py,7,blacklist
+Bandit,B603,tests/demo_tests/test_whoami_demo.py,25,subprocess_without_shell_equals_true
+Ruff S,S603,tests/demo_tests/test_whoami_demo.py,25,`subprocess` call: check for execution of untrusted input
+Bandit,B603,tests/demo_tests/test_whoami_demo.py,83,subprocess_without_shell_equals_true
+Bandit,B607,tests/demo_tests/test_whoami_demo.py,83,start_process_with_partial_path
+Ruff S,S603,tests/demo_tests/test_whoami_demo.py,83,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/demo_tests/test_whoami_demo.py,84,Starting a process with a partial executable path
+Bandit,B603,tests/demo_tests/test_whoami_demo.py,122,subprocess_without_shell_equals_true
+Bandit,B607,tests/demo_tests/test_whoami_demo.py,122,start_process_with_partial_path
+Ruff S,S603,tests/demo_tests/test_whoami_demo.py,122,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/demo_tests/test_whoami_demo.py,123,Starting a process with a partial executable path
+Bandit,B105,tests/demo_tests/test_whoami_demo.py,253,hardcoded_password_string
+Semgrep,dynamic-proxy-host,tests/fixtures/catalog/components/app1/route.conf,3,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,tests/fixtures/catalog/components/app1/route.conf,3,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,tests/fixtures/catalog/components/app2/route.conf,3,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,tests/fixtures/catalog/components/app2/route.conf,3,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,tests/fixtures/catalog/components/help/route.conf,3,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,tests/fixtures/catalog/components/help/route.conf,3,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Semgrep,dynamic-proxy-host,tests/fixtures/catalog/components/identity/route.conf,3,The host for this proxy URL is dynamically determined
+Semgrep,missing-internal,tests/fixtures/catalog/components/identity/route.conf,3,This location block contains a 'proxy_pass' directive but does not contain the 'internal' directive
+Bandit,B404,tests/helpers/bundle_fixture.py,6,blacklist
+Bandit,B101,tests/helpers/bundle_fixture.py,104,assert_used
+Ruff S,S101,tests/helpers/bundle_fixture.py,104,Use of `assert` detected
+Bandit,B404,tests/helpers/certificate_fixture.py,6,blacklist
+Bandit,B603,tests/helpers/certificate_fixture.py,44,subprocess_without_shell_equals_true
+Ruff S,S603,tests/helpers/certificate_fixture.py,44,`subprocess` call: check for execution of untrusted input
+Semgrep,hardcoded-password-default-argument,tests/helpers/certificate_fixture.py,61,Hardcoded password is used as a default argument to 'signing_setup'
+Bandit,B603,tests/helpers/certificate_fixture.py,89,subprocess_without_shell_equals_true
+Ruff S,S603,tests/helpers/certificate_fixture.py,89,`subprocess` call: check for execution of untrusted input
+Bandit,B603,tests/helpers/certificate_fixture.py,101,subprocess_without_shell_equals_true
+Bandit,B607,tests/helpers/certificate_fixture.py,101,start_process_with_partial_path
+Ruff S,S603,tests/helpers/certificate_fixture.py,101,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/helpers/certificate_fixture.py,102,Starting a process with a partial executable path
+Bandit,B404,tests/helpers/deploy_fixture.py,7,blacklist
+Bandit,B101,tests/helpers/deploy_fixture.py,133,assert_used
+Ruff S,S101,tests/helpers/deploy_fixture.py,133,Use of `assert` detected
+Bandit,B404,tests/helpers/image_fixture.py,7,blacklist
+Bandit,B603,tests/helpers/image_fixture.py,90,subprocess_without_shell_equals_true
+Bandit,B607,tests/helpers/image_fixture.py,90,start_process_with_partial_path
+Ruff S,S603,tests/helpers/image_fixture.py,90,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/helpers/image_fixture.py,91,Starting a process with a partial executable path
+Bandit,B404,tests/helpers/product_fixture.py,15,blacklist
+Bandit,B101,tests/helpers/product_fixture.py,249,assert_used
+Ruff S,S101,tests/helpers/product_fixture.py,249,Use of `assert` detected
+Pyright,reportArgumentType,tests/helpers/product_fixture.py,372,"Argument of type ""list[Unknown]"" cannot be assigned to parameter ""value"" of type ""str"" in function ""__setitem__"""
+Bandit,B202,tests/helpers/product_fixture.py,438,tarfile_unsafe_members
+Ruff S,S202,tests/helpers/product_fixture.py,438,Uses of `tarfile.extractall()`
+Bandit,B404,tests/helpers/renamed_fixture.py,5,blacklist
+Bandit,B404,tests/helpers/retry_driver.py,8,blacklist
+Bandit,B404,tests/helpers/retry_fixture.py,1,blacklist
+Bandit,B404,tests/helpers/retry_lifecycle.py,6,blacklist
+Bandit,B101,tests/helpers/retry_lifecycle.py,169,assert_used
+Ruff S,S101,tests/helpers/retry_lifecycle.py,169,Use of `assert` detected
+Bandit,B404,tests/platform_tests/test_admin.py,22,blacklist
+Bandit,B101,tests/platform_tests/test_admin.py,209,assert_used
+Ruff S,S101,tests/platform_tests/test_admin.py,209,Use of `assert` detected
+Bandit,B603,tests/platform_tests/test_admin.py,1288,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_admin.py,1288,start_process_with_partial_path
+Ruff S,S607,tests/platform_tests/test_admin.py,1288,Starting a process with a partial executable path
+Bandit,B404,tests/platform_tests/test_api_registrations.py,18,blacklist
+Bandit,B105,tests/platform_tests/test_api_registrations.py,361,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_api_registrations.py,362,hardcoded_password_string
+Bandit,B107,tests/platform_tests/test_api_registrations.py,546,hardcoded_password_default
+Ruff S,S107,tests/platform_tests/test_api_registrations.py,546,"Possible hardcoded password assigned to function default: ""secret"""
+Bandit,B106,tests/platform_tests/test_api_registrations.py,561,hardcoded_password_funcarg
+Ruff S,S106,tests/platform_tests/test_api_registrations.py,561,"Possible hardcoded password assigned to argument: ""secret"""
+Bandit,B106,tests/platform_tests/test_api_registrations.py,591,hardcoded_password_funcarg
+Ruff S,S106,tests/platform_tests/test_api_registrations.py,591,"Possible hardcoded password assigned to argument: ""secret"""
+Bandit,B404,tests/platform_tests/test_bundle.py,7,blacklist
+Bandit,B101,tests/platform_tests/test_bundle.py,27,assert_used
+Ruff S,S101,tests/platform_tests/test_bundle.py,27,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_bundle.py,747,assert_used
+Ruff S,S101,tests/platform_tests/test_bundle.py,747,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_bundle.py,776,assert_used
+Ruff S,S101,tests/platform_tests/test_bundle.py,776,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_bundle.py,782,assert_used
+Ruff S,S101,tests/platform_tests/test_bundle.py,782,Use of `assert` detected
+Pyright,reportArgumentType,tests/platform_tests/test_catalog.py,31,"Argument of type ""list[Unknown]"" cannot be assigned to parameter ""value"" of type ""str"" in function ""__setitem__"""
+Bandit,B404,tests/platform_tests/test_certificates.py,6,blacklist
+Bandit,B603,tests/platform_tests/test_certificates.py,58,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_certificates.py,58,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_certificates.py,58,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_certificates.py,59,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_certificates.py,160,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_certificates.py,160,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_certificates.py,160,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_certificates.py,161,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_certificates.py,301,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_certificates.py,301,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_certificates.py,301,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_certificates.py,302,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_certificates.py,419,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_certificates.py,419,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_certificates.py,419,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_certificates.py,420,Starting a process with a partial executable path
+Bandit,B404,tests/platform_tests/test_cli_output.py,8,blacklist
+Bandit,B603,tests/platform_tests/test_cli_output.py,388,subprocess_without_shell_equals_true
+Ruff S,S603,tests/platform_tests/test_cli_output.py,388,`subprocess` call: check for execution of untrusted input
+Bandit,B101,tests/platform_tests/test_component_dev.py,122,assert_used
+Ruff S,S101,tests/platform_tests/test_component_dev.py,122,Use of `assert` detected
+Pyright,reportArgumentType,tests/platform_tests/test_component_dev.py,187,"Argument of type ""dict[str, str]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Bandit,B101,tests/platform_tests/test_component_files.py,184,assert_used
+Ruff S,S101,tests/platform_tests/test_component_files.py,184,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_component_files.py,277,assert_used
+Ruff S,S101,tests/platform_tests/test_component_files.py,277,Use of `assert` detected
+Bandit,B404,tests/platform_tests/test_components.py,6,blacklist
+Bandit,B105,tests/platform_tests/test_components.py,325,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_components.py,325,"Possible hardcoded password assigned to: ""secret"""
+Bandit,B404,tests/platform_tests/test_database_preflight.py,10,blacklist
+Bandit,B105,tests/platform_tests/test_database_preflight.py,25,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_database_preflight.py,26,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_database_preflight.py,370,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_database_preflight.py,370,"Possible hardcoded password assigned to: ""DB_PASSWORD_FILE"""
+Bandit,B105,tests/platform_tests/test_database_preflight.py,371,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_database_preflight.py,371,"Possible hardcoded password assigned to: ""POSTGRES_PASSWORD_FILE"""
+Bandit,B106,tests/platform_tests/test_database_preflight.py,381,hardcoded_password_funcarg
+Ruff S,S106,tests/platform_tests/test_database_preflight.py,381,"Possible hardcoded password assigned to argument: ""DB_PASSWORD_FILE"""
+Bandit,B105,tests/platform_tests/test_database_preflight.py,397,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_database_preflight.py,398,"Possible hardcoded password assigned to: ""POSTGRES_PASSWORD_FILE"""
+Bandit,B105,tests/platform_tests/test_database_preflight.py,403,hardcoded_password_string
+Bandit,B106,tests/platform_tests/test_database_preflight.py,409,hardcoded_password_funcarg
+Ruff S,S106,tests/platform_tests/test_database_preflight.py,409,"Possible hardcoded password assigned to argument: ""POSTGRES_PASSWORD_FILE"""
+Bandit,B101,tests/platform_tests/test_deploy.py,305,assert_used
+Ruff S,S101,tests/platform_tests/test_deploy.py,305,Use of `assert` detected
+Bandit,B105,tests/platform_tests/test_deploy.py,426,hardcoded_password_string
+Bandit,B101,tests/platform_tests/test_deploy.py,853,assert_used
+Ruff S,S101,tests/platform_tests/test_deploy.py,853,Use of `assert` detected
+Bandit,B404,tests/platform_tests/test_dev_state.py,13,blacklist
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,43,"Cannot assign to attribute ""install"" for class ""DevStateTests*"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,85,"Cannot access attribute ""read_text"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,116,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,125,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,143,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,146,"Cannot access attribute ""is_file"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,168,"Cannot access attribute ""write_bytes"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,184,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,185,"Cannot access attribute ""symlink_to"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,191,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,192,"Cannot access attribute ""mkdir"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,194,"Cannot access attribute ""rmdir"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,197,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,391,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,404,"Cannot access attribute ""exists"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,410,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_dev_state.py,450,"Cannot access attribute ""unlink"" for class ""MethodType"""
+Bandit,B404,tests/platform_tests/test_dev_versions.py,13,blacklist
+Bandit,B101,tests/platform_tests/test_dev_versions.py,250,assert_used
+Ruff S,S101,tests/platform_tests/test_dev_versions.py,250,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_dev_versions.py,428,assert_used
+Ruff S,S101,tests/platform_tests/test_dev_versions.py,428,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_dev_versions.py,459,assert_used
+Ruff S,S101,tests/platform_tests/test_dev_versions.py,459,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_dev_versions.py,468,assert_used
+Ruff S,S101,tests/platform_tests/test_dev_versions.py,468,Use of `assert` detected
+Bandit,B106,tests/platform_tests/test_environment.py,182,hardcoded_password_funcarg
+Ruff S,S106,tests/platform_tests/test_environment.py,182,"Possible hardcoded password assigned to argument: ""POSTGRES_PASSWORD_FILE"""
+Bandit,B404,tests/platform_tests/test_environment_components.py,17,blacklist
+Bandit,B105,tests/platform_tests/test_environment_components.py,159,hardcoded_password_string
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_environment_components.py,202,"Cannot access attribute ""releases_built"" for class ""RuntimeFixture*"""
+Bandit,B105,tests/platform_tests/test_environment_components.py,337,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_environment_components.py,462,hardcoded_password_string
+Bandit,B404,tests/platform_tests/test_environment_overrides.py,14,blacklist
+Bandit,B105,tests/platform_tests/test_environment_overrides.py,553,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_environment_overrides.py,639,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_environment_overrides.py,639,"Possible hardcoded password assigned to: ""PASSWORD_LINE"""
+Bandit,B101,tests/platform_tests/test_file_sources.py,55,assert_used
+Ruff S,S101,tests/platform_tests/test_file_sources.py,55,Use of `assert` detected
+Bandit,B404,tests/platform_tests/test_health_wait.py,5,blacklist
+Bandit,B404,tests/platform_tests/test_identity.py,4,blacklist
+Bandit,B404,tests/platform_tests/test_install_environment.py,6,blacklist
+Bandit,B404,tests/platform_tests/test_install_failures.py,3,blacklist
+Bandit,B404,tests/platform_tests/test_layout.py,5,blacklist
+Bandit,B103,tests/platform_tests/test_layout.py,41,set_bad_file_permissions
+Ruff S,S103,tests/platform_tests/test_layout.py,41,`os.chmod` setting a permissive mask `0o755` on file or directory
+Semgrep,insecure-file-permissions,tests/platform_tests/test_layout.py,41,These permissions `0o755` are widely permissive and grant access to more people than may be necessary
+Bandit,B603,tests/platform_tests/test_layout.py,288,subprocess_without_shell_equals_true
+Ruff S,S603,tests/platform_tests/test_layout.py,288,`subprocess` call: check for execution of untrusted input
+Bandit,B603,tests/platform_tests/test_layout.py,297,subprocess_without_shell_equals_true
+Ruff S,S603,tests/platform_tests/test_layout.py,297,`subprocess` call: check for execution of untrusted input
+Bandit,B404,tests/platform_tests/test_platform.py,5,blacklist
+Bandit,B404,tests/platform_tests/test_prepare_home.py,5,blacklist
+Bandit,B102,tests/platform_tests/test_prepare_home.py,26,exec_used
+Semgrep,exec-detected,tests/platform_tests/test_prepare_home.py,26,Detected the use of exec()
+Bandit,B603,tests/platform_tests/test_prepare_home.py,198,subprocess_without_shell_equals_true
+Bandit,B603,tests/platform_tests/test_prepare_home.py,239,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_home.py,239,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_home.py,239,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_home.py,240,Starting a process with a partial executable path
+Bandit,B404,tests/platform_tests/test_prepare_host.py,5,blacklist
+Bandit,B603,tests/platform_tests/test_prepare_host.py,42,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,42,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,42,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,43,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_prepare_host.py,90,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,90,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,90,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,91,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_prepare_host.py,167,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,167,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,167,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,168,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_prepare_host.py,290,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,290,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,290,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,291,Starting a process with a partial executable path
+Bandit,B101,tests/platform_tests/test_prepare_host.py,329,assert_used
+Ruff S,S101,tests/platform_tests/test_prepare_host.py,329,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_prepare_host.py,335,assert_used
+Ruff S,S101,tests/platform_tests/test_prepare_host.py,335,Use of `assert` detected
+Bandit,B101,tests/platform_tests/test_prepare_host.py,376,assert_used
+Ruff S,S101,tests/platform_tests/test_prepare_host.py,376,Use of `assert` detected
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_prepare_host.py,429,"Cannot assign to attribute ""victim"" for class ""HostUserManagerTests*"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_prepare_host.py,433,"Cannot access attribute ""victim"" for class ""HostUserManagerTests*"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_prepare_host.py,434,"Cannot access attribute ""victim"" for class ""HostUserManagerTests*"""
+Bandit,B603,tests/platform_tests/test_prepare_host.py,486,subprocess_without_shell_equals_true
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,486,`subprocess` call: check for execution of untrusted input
+Bandit,B603,tests/platform_tests/test_prepare_host.py,575,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,575,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,575,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,576,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_prepare_host.py,603,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,603,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,603,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,604,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_prepare_host.py,648,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_prepare_host.py,648,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,648,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_prepare_host.py,649,Starting a process with a partial executable path
+Bandit,B603,tests/platform_tests/test_prepare_host.py,675,subprocess_without_shell_equals_true
+Pyright,reportCallIssue,tests/platform_tests/test_prepare_host.py,675,"No overloads for ""run"" match the provided arguments"
+Ruff S,S603,tests/platform_tests/test_prepare_host.py,675,`subprocess` call: check for execution of untrusted input
+Pyright,reportArgumentType,tests/platform_tests/test_prepare_host.py,677,"Argument of type ""list[str | None]"" cannot be assigned to parameter ""args"" of type ""_CMD"" in function ""run"""
+Bandit,B105,tests/platform_tests/test_process_environment.py,148,hardcoded_password_string
+Bandit,B404,tests/platform_tests/test_public_origin_hosts.py,16,blacklist
+Bandit,B101,tests/platform_tests/test_registration_removal.py,67,assert_used
+Ruff S,S101,tests/platform_tests/test_registration_removal.py,67,Use of `assert` detected
+Bandit,B404,tests/platform_tests/test_retry.py,5,blacklist
+Bandit,B404,tests/platform_tests/test_rpms.py,10,blacklist
+CPython 3.6.15,TypeError,tests/platform_tests/test_rpms.py,30,capture_output
+Vermin,3.7,tests/platform_tests/test_rpms.py,30,capture_output and text
+Bandit,B603,tests/platform_tests/test_rpms.py,179,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_rpms.py,179,start_process_with_partial_path
+Ruff S,S607,tests/platform_tests/test_rpms.py,179,Starting a process with a partial executable path
+Bandit,B404,tests/platform_tests/test_runtime.py,16,blacklist
+CPython 3.6.15,TypeError,tests/platform_tests/test_runtime.py,113,missing_ok
+Bandit,B101,tests/platform_tests/test_runtime.py,147,assert_used
+Ruff S,S101,tests/platform_tests/test_runtime.py,147,Use of `assert` detected
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_runtime.py,625,"Cannot assign to attribute ""query_fails"" for class ""FakeReleases"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_runtime.py,871,"Cannot assign to attribute ""query_fails"" for class ""FakeReleases"""
+Pyright,reportAttributeAccessIssue,tests/platform_tests/test_runtime.py,951,"Cannot assign to attribute ""query_fails"" for class ""FakeReleases"""
+Bandit,B105,tests/platform_tests/test_runtime.py,1241,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_secret_keys.py,96,hardcoded_password_string
+Bandit,B404,tests/platform_tests/test_secret_templates.py,10,blacklist
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,290,"Argument of type ""dict[str, dict[str, list[dict[str, str]]]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,349,"Argument of type ""dict[str, dict[str, list[dict[str, str]]]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,352,"Argument of type ""dict[str, dict[str, str]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,423,"Argument of type ""Literal['SECRET_FILES']"" cannot be assigned to parameter ""key"" of type ""SupportsIndex"" in function ""__setitem__"""
+Pyright,reportCallIssue,tests/platform_tests/test_secret_templates.py,423,"No overloads for ""__setitem__"" match the provided arguments"
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,449,"Argument of type ""dict[str, str | dict[str, list[dict[str, Unknown]]]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,457,"Argument of type ""dict[str, dict[str, str]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,650,"Argument of type ""dict[str, str | int]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,688,"Argument of type ""Literal['API_PORT']"" cannot be assigned to parameter ""key"" of type ""SupportsIndex | slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None]"" in function ""__delitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,709,"Argument of type ""dict[str, str | dict[str, list[dict[str, str]]]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Pyright,reportArgumentType,tests/platform_tests/test_secret_templates.py,713,"Argument of type ""dict[str, dict[str, str]]"" cannot be assigned to parameter ""value"" of type ""list[dict[str, Unknown]]"" in function ""__setitem__"""
+Bandit,B404,tests/platform_tests/test_seed_db.py,16,blacklist
+Pyright,reportArgumentType,tests/platform_tests/test_seed_db.py,31,"Argument of type ""ModuleSpec | None"" cannot be assigned to parameter ""spec"" of type ""ModuleSpec"" in function ""module_from_spec"""
+Pyright,reportOptionalMemberAccess,tests/platform_tests/test_seed_db.py,32,"""loader"" is not a known attribute of ""None"""
+Pyright,reportOptionalMemberAccess,tests/platform_tests/test_seed_db.py,32,"""exec_module"" is not a known attribute of ""None"""
+Bandit,B105,tests/platform_tests/test_seed_db.py,57,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_seed_db.py,57,"Possible hardcoded password assigned to: ""PASSWORD"""
+Pyright,reportIncompatibleMethodOverride,tests/platform_tests/test_seed_db.py,83,"Method ""manifest"" overrides class ""DeployFixture"" in an incompatible manner"
+Bandit,B105,tests/platform_tests/test_seed_db.py,122,hardcoded_password_string
+Bandit,B105,tests/platform_tests/test_seed_db.py,356,hardcoded_password_string
+Bandit,B404,tests/platform_tests/test_signing_certificate.py,8,blacklist
+Bandit,B105,tests/platform_tests/test_signing_certificate.py,20,hardcoded_password_string
+Ruff S,S105,tests/platform_tests/test_signing_certificate.py,20,"Possible hardcoded password assigned to: ""PASSWORD"""
+Bandit,B603,tests/platform_tests/test_signing_certificate.py,24,subprocess_without_shell_equals_true
+Ruff S,S603,tests/platform_tests/test_signing_certificate.py,24,`subprocess` call: check for execution of untrusted input
+CPython 3.6.15,TypeError,tests/platform_tests/test_signing_certificate.py,25,capture_output
+Vermin,3.7,tests/platform_tests/test_signing_certificate.py,25,capture_output
+Bandit,B404,tests/platform_tests/test_status.py,6,blacklist
+Bandit,B101,tests/platform_tests/test_suite_layout.py,14,assert_used
+Ruff S,S101,tests/platform_tests/test_suite_layout.py,14,Use of `assert` detected
+Bandit,B404,tests/platform_tests/test_version_discovery.py,14,blacklist
+Bandit,B404,tests/platform_tests/test_versions.py,10,blacklist
+Bandit,B603,tests/platform_tests/test_versions.py,99,subprocess_without_shell_equals_true
+Bandit,B607,tests/platform_tests/test_versions.py,99,start_process_with_partial_path
+Ruff S,S603,tests/platform_tests/test_versions.py,99,`subprocess` call: check for execution of untrusted input
+Ruff S,S607,tests/platform_tests/test_versions.py,100,Starting a process with a partial executable path
+Bandit,B404,tests/platform_tests/test_wrappers.py,6,blacklist
+Bandit,B103,tests/platform_tests/test_wrappers.py,121,set_bad_file_permissions
+Ruff S,S103,tests/platform_tests/test_wrappers.py,121,`os.chmod` setting a permissive mask `0o755` on file or directory
+Semgrep,insecure-file-permissions,tests/platform_tests/test_wrappers.py,121,These permissions `0o755` are widely permissive and grant access to more people than may be necessary
+Bandit,B603,tests/platform_tests/test_wrappers.py,223,subprocess_without_shell_equals_true
+Ruff S,S603,tests/platform_tests/test_wrappers.py,223,`subprocess` call: check for execution of untrusted input
+Bandit,B202,tests/platform_tests/test_wrappers.py,277,tarfile_unsafe_members
+Ruff S,S202,tests/platform_tests/test_wrappers.py,277,Uses of `tarfile.extractall()`
+unittest,XDG,tests/platform_tests/test_wrappers.py,389,Depends on the XDG environment inherited by the fixture
+Bandit,B404,tests/run.py,6,blacklist
+Bandit,B603,tests/run.py,126,subprocess_without_shell_equals_true
+Ruff S,S603,tests/run.py,126,`subprocess` call: check for execution of untrusted input
+Bandit,B404,tools/admin.py,68,blacklist
+Bandit,B603,tools/admin.py,194,subprocess_without_shell_equals_true
+Ruff S,S603,tools/admin.py,194,`subprocess` call: check for execution of untrusted input
+Bandit,B101,tools/admin.py,203,assert_used
+Ruff S,S101,tools/admin.py,203,Use of `assert` detected
+Bandit,B606,tools/admin.py,566,start_process_with_no_shell
+Ruff S,S606,tools/admin.py,566,Starting a process without a shell
+Bandit,B404,tools/host.py,14,blacklist
+Bandit,B603,tools/host.py,60,subprocess_without_shell_equals_true
+Ruff S,S603,tools/host.py,60,`subprocess` call: check for execution of untrusted input
+Bandit,B506,tools/runtime.py,640,yaml_load
+Ruff S,S506,tools/runtime.py,640,Probable use of unsafe loader `BaseLoader` with `yaml.load`. Allows instantiation of arbitrary objects. Consider `yaml.safe_load`.

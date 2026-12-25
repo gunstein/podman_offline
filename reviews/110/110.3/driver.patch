@@ -1,0 +1,120 @@
+--- retry_driver.py
++++ driver.py
+@@ -93 +93,2 @@
+-        return archives(groups, directory)
++        archives(groups, directory)
++        mark("archives", directory)
+@@ -109 +110,2 @@
+-        return private(path, text)
++        private(path, text)
++        mark("write", path)
+@@ -129 +131,2 @@
+-        return replace(source, destination)
++        replace(source, destination)
++        mark("replace", destination)
+@@ -158,0 +162,96 @@
++    original_unlink = os.unlink
++
++    def mark(what, path):
++        dest = relative(path)
++        if not dest:
++            return
++        record_event(["boundary", what, dest])
++        if sum(e[0] == "boundary" for e in events) == parameters.get("cut") or [
++            what,
++            dest,
++        ] == parameters.get("stop_at"):
++            os._exit(99)
++
++    def unlink(path, *args, **kwargs):
++        result = original_unlink(path, *args, **kwargs)
++        mark("unlink", path)
++        return result
++
++    os.unlink = unlink
++    orig_fsync = os.fsync
++
++    def sync(fd):
++        if parameters.get("full") and parameters["full"] in os.readlink(
++            "/proc/self/fd/" + str(fd)
++        ):
++            raise OSError(28, "No space left on device")
++        return orig_fsync(fd)
++
++    os.fsync = sync
++    record_event(["start"])
++    real_fdopen = os.fdopen
++
++    def short(fd, *args, **kwargs):
++        stream = real_fdopen(fd, *args, **kwargs)
++        if parameters.get("short") is not None and os.readlink(
++            "/proc/self/fd/" + str(fd)
++        ).endswith("/credentials/api-secret/value"):
++
++            class Writer:
++                def __enter__(self):
++                    return self
++
++                def __exit__(self, *exc):
++                    stream.close()
++
++                def write(self, data):
++                    stream.write(data[: parameters["short"]])
++                    stream.flush()
++                    raise OSError(28, "No space left on device")
++
++            return Writer()
++        return stream
++
++    os.fdopen = short
++    real_open = Path.open
++
++    def open_path(path, mode="r", *args, **kwargs):
++        f = real_open(path, mode, *args, **kwargs)
++        if mode == "w" and path.name == "myproduct.network" and parameters.get("net"):
++            if parameters["net"] == "kill":
++                os._exit(99)
++            f.write("[Net")
++            f.close()
++            raise OSError(28, "No space left on device")
++        return f
++
++    Path.open = open_path
++    link = os.link
++
++    def publish(a, b, *args, **kwargs):
++        link(a, b, *args, **kwargs)
++        mark("link", b)
++
++    os.link = publish
++    orig_text = Path.write_text
++
++    def write_text(path, *args, **kwargs):
++        result = orig_text(path, *args, **kwargs)
++        if parameters.get("environment") and path.suffix in [".kube", ".network"]:
++            mark("unit", path)
++        return result
++
++    Path.write_text = write_text
++    if parameters.get("die_secret"):
++        original_open = os.open
++
++        def die_create(path, flags, *args, **kwargs):
++            fd = original_open(path, flags, *args, **kwargs)
++            if (
++                str(path).endswith("/credentials/api-secret/value")
++                and flags & os.O_CREAT
++            ):
++                os._exit(99)
++            return fd
++
++        os.open = die_create
+@@ -161 +260 @@
+-            state["install"]()
++            state["install"](parameters.get("environment"))
+@@ -163 +262,4 @@
+-            state["init_config"](state["bundle_descriptor"]()["name"])
++            state["init_config"](
++                state["bundle_descriptor"]()["name"],
++                environment_name=parameters.get("environment"),
++            )
