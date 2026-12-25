@@ -261,6 +261,33 @@ the real program, so that the next start was allowed.
   original `pattern=ld_so` denial.
 - The lab administrator (UID 1000) has linger, as the lab setup prescribes.
 
+## fapolicyd 2.0.1 (backlog 111)
+
+`--rpm-manual` on the PROD snapshot `clean-agent-fap201` (fapolicyd `2.0.1-1.el9`,
+otherwise the packages of `clean-agent`), 2026-12-24, on `bdde79d`, whose product
+code is that of `8285da8`. Collected: the verdicts, step counts, samples, the three
+journal steps and P2's `11-prod-audit`.
+
+| Run | Steps | Result |
+| --- | ---: | --- |
+| `fap201-p1-bdde79d-20261224-2224` | 130 | CLEAN PASS |
+| `fap201-p2-bdde79d-20261224-2224` | 131 | NOT CLEAN, only in `11-prod-audit` |
+
+- P2's one denial was the original one: `pattern=ld_so` (rule 3), PID 793, for
+  `user-runtime-dir@1000`, the lab administrator's. Not the runtime account and no
+  process of the product. That manager came up 1.3 s later.
+- In that boot (VM time, 22:47:42): .544 the unit starts, .547 the denial, .5506
+  fapolicyd logs that it listens, .5515 systemd reports it started, .5646
+  `user-runtime-dir@1001` starts, and succeeds. So fapolicyd denied before it
+  reported that it was ready, and the unit without `After=fapolicyd.service` was hit.
+- In all six reboots fapolicyd was `Type=notify` and the runtime account's unit
+  started 5 to 13 ms after systemd reported fapolicyd started. The units of
+  UID 1000 started before that report in all six.
+- The simulated failures were repaired on both profiles, as with 1.4.5
+  (`11-faults-journal`, `11-start-recovered`, `11-start-limits`).
+- No early eviction. The last PIDs were below 9700, so this says nothing about
+  backlog 96.
+
 ## Backlog 100 in `normal-3af785a`
 
 The dev state check runs in every dev `prepare` of the normal, renamed and

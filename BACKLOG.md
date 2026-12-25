@@ -10,7 +10,7 @@ and verification. Item numbers are stable references, not execution priority.
 ## Next priorities (2026-12-24)
 
 1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
-2. [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 2.0.1; 1.4.5 is done.
+2. Done: [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
 3. [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions.
 4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
 
@@ -126,8 +126,9 @@ of `main` use that number.
 Status: **remedy implemented and lab-verified with a provoked failure on P1 and P2
 (tools `0.3.24`, `fadec15`, 2026-12-23), which includes the changes after its
 review. Recovery from a real, provoked denial was verified by hand on 1.4.5 with P2
-on 2026-12-24, also that it fails without the remedy. fapolicyd 2.0.1 is not
-tested, and the exact cause is inferred.** Found in
+on 2026-12-24, also that it fails without the remedy. fapolicyd 2.0.1 was tested the
+same day: it has the denial too, but the runtime account's units start after it is
+ready. The planned work is done; the exact cause is inferred.** Found in
 `rpm-manual-p2-533a4d6-20261223-1352` (P2, `11-prod-audit`). Not caused by item
 107, and no process of the product was denied. The product owner decided on
 2026-12-23 to keep it a separate item: it does not hold back item 107. An
@@ -204,7 +205,8 @@ These small samples do not establish a production failure rate.
 ### Vendor fix
 
 Oracle's OL9 appstream has `fapolicyd-2.0.1-1.el9` (built 2026-09-03; read
-2026-12-23). The unpacked package, not installed or run:
+2026-12-23). Read from the unpacked package; the lab has since run it (see
+Verification), and it does not remove the denial for units without `After=`:
 
 - its unit is `Type=notify`; 1.4.5's is `Type=forking`. The source (v2.0) sends
   `READY=1` after `init_fanotify`, so systemd reports it started only when it
@@ -287,26 +289,26 @@ denial still makes the run NOT CLEAN.
 - The lab administrator's unit starts at boot because the lab setup enables linger
   for that account ([README](acceptance/README.md)). That is not a product matter.
 
-Not shown: recovery from a real denial during a boot (only from a simulated
-failure), and the original `pattern=ld_so` denial, which has not been reproduced.
+- `--rpm-manual` with fapolicyd 2.0.1 on `bdde79d`, 2026-12-24
+  ([results](acceptance/RESULTS.md#fapolicyd-201-backlog-111)): P1 CLEAN PASS, P2
+  NOT CLEAN. **2.0.1 has the denial too**, here for the lab administrator's unit,
+  which has no `After=`. The runtime account's unit started after fapolicyd was
+  ready in all six reboots. So with 2.0.1 `After=` keeps that account out of the
+  interval; with 1.4.5, which reports itself ready too early, the new start repairs it.
 
-### Remaining work
+### What remains open
 
-Run `--rpm-manual` on P1 and P2 with fapolicyd 2.0.1, on one additional PROD
-snapshot selected with `--config`. Record the effective service type (`Type=notify`
-is expected), the start order and any denial.
+No planned work. Not shown: recovery of the runtime account from a real denial
+during a boot; it was shown for a simulated failure at boot and for a real denial
+outside one. The interval between the watch and the kernel's two openings is
+still inferred, though the denial before the ready message on 2.0.1 supports it.
 
-Prepared 2026-12-24: the upgrade on PROD changed only `fapolicyd`,
-`fapolicyd-selinux` and `lmdb-libs`. In the boot after it, without the product, the
-unit was `Type=notify`, systemd reported it started 0.2 ms after it began to
-listen, and there was no denial. The lab administrator's `user-runtime-dir@1000`,
-which has no `After=`, was still being started while fapolicyd initialized.
-The evidence reader now also reads the counters of 2.0.1 (`--check-metrics`). That
-a process's cache slot is its PID modulo the cache size is only known for 1.4.5.
+Any other account with linger on a customer's server can be hit in the same way,
+on both versions. The product does not change other accounts. In the lab this means
+that a P2 run can be NOT CLEAN because of the lab administrator alone. Read the
+owner in `REPORT.md`; the gate stays as it is.
 
-Not planned: delaying fapolicyd to reproduce the timing, and many reboots to
-measure a rate. Neither would change the remedy. Reconsider if 2.0.1 has the same
-denial or a recovery fails.
+Reopen if the runtime account is hit with 2.0.1 or a recovery fails.
 
 Keep support for 1.4.5. Preserve fapolicyd rules, SELinux and the audit gate.
 A passing rerun is no evidence that the fault is gone.
