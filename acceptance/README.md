@@ -322,7 +322,8 @@ and a fresh login completes it, platform keeps running, and the next admin run
 removes the older release while a plain `rpm -e` stays refused. Last, with a
 tools module removed, the admin command fails with the documented symptom,
 `rpm -q` names the delivered version, the documented reinstall repairs it,
-and the journal lines for sharing are checked; the last `umount` removes
+and the journal lines for sharing are checked (only the known commands and
+results are saved, never another line of the journal); the last `umount` removes
 the medium. The audit check requires no
 FANOTIFY/AVC denial. Local checks: `acceptance/test_manual_run.py`.
 The interruption comes before the install records its pending attempt (it

@@ -232,6 +232,9 @@ def run_step(
     `myproduct <component>` form of a runtime step for that component. fill
     replaces the block's own placeholders the manual tells the operator to
     replace (step 9: <component>); each must be in the block.
+
+    The journal can hold text nobody expects, so of the help-journal step only
+    the recognized entries are saved; the complete output is returned.
     """
     line = command(step, values)
     if component is not None:
@@ -273,13 +276,36 @@ def run_step(
         check=False,
         timeout=3700,
     )
-    run.log_streams(result.stdout, result.stderr)
+    if step == "help-journal":
+        shown = terminal_text(result.stdout)
+        run.log_streams(
+            recognized(lines(shown), lambda line: journal_entry(line, values)),
+            recognized(
+                lines(result.stderr),
+                lambda line: line if re.fullmatch(UMASK_LINE, line) else None,
+            ),
+        )
+    else:
+        run.log_streams(result.stdout, result.stderr)
     run.write(f"exit={result.returncode}\n")
     if result.returncode != expect:
         raise RuntimeError(
             f"Manual step {step} exited {result.returncode}, expected {expect}"
         )
     return terminal_text(result.stdout)
+
+
+# What run_step's own script prints on stderr.
+UMASK_LINE = r"umask: (login|sudo) [0-7]{4}"
+
+
+def recognized(printed, entry):
+    """What entry makes of each line, and how many lines it did not recognize."""
+    known = [text for text in map(entry, printed) if text is not None]
+    unknown = len([line for line in printed if line]) - len(known)
+    if unknown:
+        known.append(f"[{unknown} other line(s), not shown]")
+    return "\n".join(known) + "\n"
 
 
 # CSI sequences: in a terminal, journalctl prints notice-level lines (logger's
@@ -503,27 +529,48 @@ def check_tools_version(output, values, version):
     )
 
 
+def journal_entry(line, values):
+    """"<subject>: <result>" of one journal line, or None when it is not known.
+
+    The subjects are the commands of the tools, prepare-host.sh and deploy.sh
+    with this scenario's own values, and the results the ones they write. The
+    rest of the line (time, host, process) is left out.
+    """
+    product, component = re.escape(values["product"]), "(platform|help)"
+    delivery = r"[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)? build [0-9]+"
+    # The mounted medium, or the lab's directory with another credential.
+    lab = r"/[A-Za-z0-9/._-]+/podman-offline-acceptance/[A-Za-z0-9._-]+/other-medium"
+    directory = f"({re.escape(values['delivery'])}|{lab})"
+    environment = "( --environment prod1)?"
+    options = rf"( \(bundle {delivery}\))?( --delete-data)?{environment}"
+    subject = "|".join((
+        f"{product}-admin ({directory}|--remove {component})",
+        f"{product}{environment}( {component})?( --uninstall {component})?( --delete-data)?",
+        f"prepare-host --user {re.escape(values['account'])} --port {values['port']}",
+        f"(init-layout|init-config|install|uninstall)( {component})?{options}",
+    ))  # fmt: skip
+    result = (
+        f"started|completed(; removed installed {delivery})?"
+        r"|failed( \(exit [0-9]+\))?|interrupted"
+    )
+    match = re.fullmatch(
+        rf"[A-Z][a-z]{{2}} [ 0-9][0-9] [0-9:]{{8}} [A-Za-z0-9.-]+ {product}(\[[0-9]+\])?: "
+        rf"(?P<entry>({subject}): ({result}))",
+        line,
+    )
+    return match.group("entry") if match else None
+
+
 def check_journal(output, values):
     """The shareable journal lines: only start and result records, the admin's both.
 
-    Every entry under the product's tag must be "<subject>: started",
-    "...: completed[; note]", "...: failed" (the tools) or "...: failed
-    (exit N)" (deploy.sh, prepare-host.sh); anything else fails
-    without being shown.
+    Anything else under the product's tag fails without being shown.
     """
-    product = re.escape(values["product"])
-    record = re.compile(
-        rf"^.* {product}(\[[0-9]+\])?: (?P<subject>.+): "
-        r"(?P<result>started|completed(; [^:]*)?|failed( \(exit [0-9]+\))?)$"
-    )
-    entries = [line for line in lines(output) if line and not line.startswith("-- ")]
-    matches = [m for m in (record.match(line) for line in entries) if m]
-    require(
-        entries and len(matches) == len(entries),
-        "unexpected journal content (not shown)",
-    )
-    admin = [m.group("result") for m in matches if m.group("subject").startswith(
-        values["product"] + "-admin ")]  # fmt: skip
+    printed = [line for line in lines(output) if line and not line.startswith("-- ")]
+    entries = [journal_entry(line, values) for line in printed]
+    require(entries and None not in entries, "unexpected journal content (not shown)")
+    admin = [entry.rsplit(": ", 1)[1] for entry in entries
+             if entry.startswith(values["product"] + "-admin ")]  # fmt: skip
     require("started" in admin, "no start record of the admin command")
     require("completed" in admin, "no result record of the admin command")
 

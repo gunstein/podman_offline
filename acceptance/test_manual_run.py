@@ -24,6 +24,8 @@ import manual_run
 import removal_probe
 import yaml
 
+import acceptance as runner
+
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 ROOT = Path(__file__).resolve().parents[1]
 VALUES = {
@@ -426,18 +428,18 @@ class OutputCheckTests(unittest.TestCase):
             "-- Logs begin --\n"
             "Nov 07 20:25:04 prod myproduct[812]: myproduct-admin /srv/delivery: started\n"
             "Nov 07 20:25:09 prod myproduct[812]: myproduct-admin /srv/delivery: completed\n"
-            "Nov 07 20:26:00 prod myproduct[901]: install help (bundle 0.4.14): failed (exit 1)\n"
+            "Nov 07 20:26:00 prod myproduct[901]: install help (bundle 0.4.14 build 1): failed (exit 1)\n"
             # The tools write a bare "failed" (tools/admin.py, tools/runtime.py);
             # prepare-host.sh's logger may write no PID.
             "Nov 07 20:26:30 prod myproduct[950]: myproduct: failed\n"
-            "Nov 07 20:26:40 prod myproduct: prepare-host --user myproduct-ops --port 8443: started\n"
+            "Nov 07 20:26:40 prod myproduct: prepare-host --user myproduct-ops --port 9443: started\n"
         )
         manual_run.check_journal(journal, VALUES)
         # journalctl in a terminal prints logger's notice-level lines in bold;
         # run_step removes that before the checks.
         bold = journal.replace(
-            "myproduct: prepare-host --user myproduct-ops --port 8443: started",
-            "myproduct: \x1b[0;1;39mprepare-host --user myproduct-ops --port 8443: started\x1b[0m",
+            "myproduct: prepare-host --user myproduct-ops --port 9443: started",
+            "myproduct: \x1b[0;1;39mprepare-host --user myproduct-ops --port 9443: started\x1b[0m",
         )
         self.assertNotEqual(bold, journal)
         self.assertIn(
@@ -454,11 +456,93 @@ class OutputCheckTests(unittest.TestCase):
             (journal.replace(completed + "\n", ""), "no result record"),
             (journal + "Nov 07 20:27:00 prod myproduct[9]: password=hunter2\n",
              "unexpected journal content"),
+            # A record's ending after a subject no command of the product writes.
+            (journal + "Nov 07 20:27:00 prod myproduct[9]: password=hunter2: started\n",
+             "unexpected journal content"),
+            (journal + "Nov 07 20:27:00 prod other[9]: myproduct: hunter2: started\n",
+             "unexpected journal content"),
         ):  # fmt: skip
             with self.subTest(cause=cause):
                 failed = self.fails(manual_run.check_journal, output, VALUES)
                 self.assertIn(cause, failed)
                 self.assertNotIn("hunter2", failed)
+
+
+class JournalEvidenceTests(unittest.TestCase):
+    """The help-journal step through a real Run, to every file it leaves."""
+
+    MARKER = "synthetic-marker-91ab"  # never registered for masking
+    GOOD = (
+        "Nov 07 20:25:04 prod myproduct[812]: myproduct-admin /srv/delivery: started\n"
+        "Nov 07 20:25:09 prod myproduct[812]: myproduct-admin /srv/delivery: completed\n"
+        "Nov 07 20:26:00 prod myproduct[901]: install help (bundle 0.4.14 build 1): completed\n"
+    )
+
+    def evidence(self, stdout, stderr="", status=0):
+        """(step passed, {file: text} of the run folder, printed text)."""
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(runner, "RUNS", Path(directory)):
+                run = runner.Run("journal-1", Path(directory) / "lab.env")
+            run.cfg = {"SSH_USER": "lab", "PROD_IP": "192.0.2.77"}
+            _, actions, _ = ScenarioTests().scenario(strict=False, run=run)
+            answer = subprocess.CompletedProcess([], status, stdout, stderr)
+            printed = io.StringIO()
+            with (
+                mock.patch.object(manual_run.subprocess, "run", return_value=answer),
+                contextlib.redirect_stdout(printed),
+                contextlib.redirect_stderr(printed),
+            ):
+                try:
+                    runner.Run.step(run, "help-journal", actions["10-manual-help-journal"])
+                    passed = True
+                except RuntimeError:
+                    passed = False
+                run.finished = passed
+                run.report()
+            files = {
+                str(path.relative_to(run.folder)): path.read_text()
+                for path in run.folder.rglob("*")
+                if path.is_file()
+            }
+            return passed, files, printed.getvalue()
+
+    def test_only_known_actions_and_results_are_saved(self):
+        login = "umask: login 0077\numask: sudo 0077\n"
+        entry = "Nov 07 20:27:00 prod myproduct[9]: "
+        values = ScenarioTests.VALUES
+        good = self.GOOD.replace("/srv/delivery", manual_run.MOUNT)
+        self.assertEqual(values["PROD_HOST"], "prod.lab.test")
+        for name, stdout, stderr, status, passes in (
+            ("good", good, login, 0, True),
+            ("unknown line", good + entry + self.MARKER + "\n", login, 0, False),
+            ("unknown subject", good + entry + self.MARKER + ": started\n", login, 0, False),
+            ("unknown note", good + entry + f"myproduct: completed; {self.MARKER}\n", login, 0, False),
+            ("no result", good.split("completed")[0] + self.MARKER + "\n", login, 0, False),
+            ("another sender", good + f"Nov 07 20:27:00 prod {self.MARKER}[9]: "
+             "myproduct: started\n", login, 0, False),
+            ("standard error", good, login + f"WARNING: {self.MARKER}\n", 0, True),
+            ("failed command", good + self.MARKER + "\n", self.MARKER + "\n", 5, False),
+        ):  # fmt: skip
+            with self.subTest(case=name):
+                passed, files, printed = self.evidence(stdout, stderr, status)
+                self.assertEqual(passed, passes)
+                self.assertEqual(
+                    set(files),
+                    {"logs/help-journal.log", "record.jsonl", "REPORT.md", "EVIDENCE.md"},
+                )
+                for path, text in [*files.items(), ("terminal", printed)]:
+                    self.assertNotIn(self.MARKER, text, path)
+                log = files["logs/help-journal.log"]
+                self.assertIn(f"exit={status}\n", log)
+                self.assertIn(f"myproduct-admin {manual_run.MOUNT}: started\n", log)
+                self.assertIn('"result": "' + ("PASS" if passes else "FAIL"),
+                              files["record.jsonl"])  # fmt: skip
+                if status:
+                    self.assertIn("exited 5, expected 0", log)
+                elif not passes:
+                    self.assertIn("unexpected journal content", log)
+                if stderr != login or not passes:
+                    self.assertIn("not shown", log)
 
 
 class MediumTests(unittest.TestCase):
@@ -605,23 +689,27 @@ class MediumTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
-    def scenario(self, strict):
+    VALUES: typing.ClassVar = {
+        "PROD_HOST": "prod.lab.test",
+        "PROD_IP": "192.0.2.77",
+        "HTTPS_PORT": "8443",
+    }
+
+    def scenario(self, strict, run=None):
         """(step names, step actions, the run) of execute, nothing run."""
-        run = mock.Mock()
-        run.id, run.product = "rpm-manual-1", "myproduct"
-        run.cfg = {
-            "PROD_HOST": "prod.lab.test",
-            "PROD_IP": "192.0.2.77",
-            "HTTPS_PORT": "8443",
-        }
+        if run is None:
+            run = mock.Mock()
+            run.id, run.product = "rpm-manual-1", "myproduct"
+            run.cfg = {}
+        run.cfg.update(self.VALUES)
         names, actions = [], {}
 
         def step(name, action):
             names.append(name)
             actions[name] = action
 
-        run.step.side_effect = step
-        manual_run.execute(run, strict=strict)
+        with mock.patch.object(run, "step", step):
+            manual_run.execute(run, strict=strict)
         return names, actions, run
 
     def image_sources(self, actions, run, step):
