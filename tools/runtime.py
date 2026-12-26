@@ -13,9 +13,10 @@ in dependency order, each through its own deploy.sh (no code is shared
 across releases):
 
 1. deploy.sh status --json: what is installed and what is pending; every
-   refusal comes before the first change, also the port from
+   refusal comes before anything is installed, also the port from
    /etc/<product>/host.conf (read once here, refused when it is a link or
-   not root's).
+   not root's). Only an earlier --delete-data that never began is forgotten
+   first.
 2. deploy.sh init-layout: the account's bootstrap file.
 3. A pending install is finished first and the status read again; then each
    component not installed in its release's version and build, in order; a completed
@@ -260,14 +261,14 @@ def check_not_older(product, package):
     if removed is None:
         raise ToolError(
             f"The version of {package.component} uninstalled here is unknown and "
-            f"its data was kept ({', '.join(kept)}); nothing was changed. Ask for "
-            "help"
+            f"its data was kept ({', '.join(kept)}); no component was "
+            "installed. Ask for help"
         )
     needed = f"{removed[0]} build {removed[1]}"
     raise ToolError(
         f"{package.component} {host.delivery(package)} is older than {needed}, which "
         f"was uninstalled here, and its data is still here ({', '.join(kept)}); "
-        f"nothing was changed. The administrator delivers {package.component} "
+        f"no component was installed. The administrator delivers {package.component} "
         f"{needed} or newer"
     )
 
@@ -416,7 +417,7 @@ def environment_installs(state):
         return {}
     except (OSError, ValueError):
         raise ToolError(
-            f"Invalid environment records {directory}; nothing was changed"
+            f"Invalid environment records {directory}; no component was installed"
         ) from None
     result = {}
     for entry in entries:
@@ -440,7 +441,7 @@ def environment_installs(state):
                 raise ValueError("fields")
         except (OSError, UnicodeError, ValueError):
             raise ToolError(
-                f"Invalid environment record {record}; nothing was changed"
+                f"Invalid environment record {record}; no component was installed"
             ) from None
         applied = data["overrides"] or data["api_secret"]
         result[name] = data["environment"] if applied else None
@@ -843,18 +844,19 @@ def install(product, args):
             ):
                 raise ToolError(
                     f"{name} is installed, but {state}/environment/{name}.json is "
-                    "missing, so what an environment gave it is unknown; nothing was "
-                    "changed. If it was installed with --environment, run "
+                    "missing, so what an environment gave it is unknown; no component "
+                    "was installed. If it was installed with --environment, run "
                     f"{product} --environment <name>{named}. Otherwise restore the "
                     "file from the same backup as the rest of the state, or ask for help"
                 )
             if recorded.get(name):
                 raise ToolError(
                     f"{name} was installed with --environment {recorded[name]}, which "
-                    "gave it overrides or an API secret line; nothing was changed. "
+                    "gave it overrides or an API secret line; no component was "
+                    "installed. "
                     f"Run {product} --environment {recorded[name]}{named}"
                 )
-    # host.conf is read now, before the first change, also when no new
+    # host.conf is read now, before init-layout, also when no new
     # gateway config needs the port: a missing, linked or invalid file
     # stops here.
     port = host.configured_port(product)

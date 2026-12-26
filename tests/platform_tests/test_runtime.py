@@ -1461,7 +1461,8 @@ class EnvironmentTests(RuntimeTests):
                 self.assertEqual(self.run_command(*arguments), 1)
                 self.assertIn(
                     "worker was installed with --environment prod1, which gave it "
-                    "overrides or an API secret line; nothing was changed. " + command,
+                    "overrides or an API secret line; no component was installed. "
+                    + command,
                     self.stderr.getvalue(),
                 )
                 self.assertNotIn("install", self.releases.commands())
@@ -1481,6 +1482,38 @@ class EnvironmentTests(RuntimeTests):
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
         self.assertEqual(self.releases.installed["worker"], ("1.1.0", 1))
 
+    def test_a_refusal_after_dropping_an_old_deletion_claims_only_what_is_true(self):
+        """The deletion that never began is forgotten; nothing is installed."""
+        self.place("prod1", "components: [web, api, worker]\n")
+        self.releases.overrides["worker"] = {"main": {"MODE": "fast"}}
+        self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
+        self.releases.volumes = ["worker-data"]
+        self.releases.fail.add("worker")
+        self.assertEqual(self.run_command("--uninstall", "worker", "--delete-data"), 1)
+        self.releases.fail.clear()
+        marker = self.lib / "cedar/state" / runtime.DELETION
+        config = self.lib / "cedar/state/worker/config.yaml"
+        kept = config.read_bytes()
+        self.assertTrue(marker.is_file())
+        self.assertEqual(self.run_command("worker"), 1)
+        error = self.stderr.getvalue()
+        self.assertFalse(marker.exists())
+        self.assertIn("its remaining data is kept", error)
+        self.assertIn(
+            "overrides or an API secret line; no component was installed. "
+            "Run cedar --environment prod1 worker",
+            error,
+        )
+        self.assertNotIn("nothing was changed", error)
+        self.assertEqual(self.releases.commands(), ["status --json"])
+        self.assertEqual(config.read_bytes(), kept)
+        self.assertEqual(self.releases.volumes, ["worker-data"])
+        # The command it names continues; the dropped choice deletes nothing.
+        self.releases.changed.add("worker")
+        self.assertEqual(self.environment_run("worker"), 0, self.stderr.getvalue())
+        self.assertIn("worker 1.0.0 build 1 installed", self.stdout.getvalue())
+        self.assertEqual(self.releases.volumes, ["worker-data"])
+
     def test_a_lost_environment_record_stops_an_install_without_environment(self):
         """A record always exists beside the marker; without it nothing is assumed."""
         self.place("prod1", "components: [web, api, worker]\n")
@@ -1499,7 +1532,7 @@ class EnvironmentTests(RuntimeTests):
                 self.assertEqual(self.run_command("worker"), 1)
                 error = self.stderr.getvalue()
                 self.assertIn(f"worker is installed, but {record} is missing", error)
-                self.assertIn("nothing was changed", error)
+                self.assertIn("no component was installed", error)
                 self.assertIn("run cedar --environment <name> worker", error)
                 self.assertIn("same backup", error)
                 self.assertEqual(self.releases.commands(), ["status --json"])

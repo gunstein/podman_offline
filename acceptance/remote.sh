@@ -1959,7 +1959,7 @@ whoami-environment-plain)
     expect_refusal as_product bash -c 'cd "$1" && exec bash ./deploy.sh install' bash "$product"
     grep -Fq "app3 was installed with --environment whoami, which gave it overrides or an API secret line; an install without it would remove them. Run $product_name --environment whoami app3" <<< "$refusal_output"
     expect_refusal as_product "$product_name" app3
-    grep -Fq "app3 was installed with --environment whoami, which gave it overrides or an API secret line; nothing was changed. Run $product_name --environment whoami app3" <<< "$refusal_output"
+    grep -Fq "app3 was installed with --environment whoami, which gave it overrides or an API secret line; no component was installed. Run $product_name --environment whoami app3" <<< "$refusal_output"
     [[ $(environment_fingerprint) == "$before" ]] || { echo 'FAIL: a refused install changed state or restarted a container'; exit 1; }
     echo 'PASS: an install without the environment is refused; state and containers unchanged'
     ;;
@@ -1975,7 +1975,7 @@ whoami-environment-records)
         else
             as_product sh -c 'umask 077 && cat > "$1"' - "$damaged" <<< "$kept"
         fi
-        message="Invalid environment record $damaged; nothing was changed"
+        message="Invalid environment record $damaged; no component was installed"
         expect_refusal as_product "$product_name" --environment whoami
         grep -Fq "$message" <<< "$refusal_output"
         expect_refusal as_product bash -c 'cd "$1" && exec bash ./deploy.sh install' bash "$product"

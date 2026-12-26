@@ -260,7 +260,7 @@ class EnvironmentStepTests(unittest.TestCase):
         )
         runtime = (
             "ERROR: app3 was installed with --environment whoami, which gave it "
-            "overrides or an API secret line; nothing was changed. Run myproduct "
+            "overrides or an API secret line; no component was installed. Run myproduct "
             "--environment whoami app3"
         )
         result = self.run_plain(deploy, runtime)

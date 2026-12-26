@@ -548,19 +548,19 @@ class TargetEffectTests(RuntimeFixture):
                     for environment_name in (None, "prod1"):
                         with self.assertRaisesRegex(
                             common.DeployError,
-                            f"Invalid environment record {record}; nothing was changed",
+                            f"Invalid environment record {record}; no component was installed",
                         ):
                             deploy.install(environment_name)
                     # check-environment too: an invalid record is never "applied".
                     for json_output in (False, True):
                         with self.assertRaisesRegex(
                             common.DeployError,
-                            f"Invalid environment record {record}; nothing was changed",
+                            f"Invalid environment record {record}; no component was installed",
                         ):
                             deploy.check_environment("prod1", json_output)
                     with self.assertRaisesRegex(
                         runtime.ToolError,
-                        f"Invalid environment record {record}; nothing was changed",
+                        f"Invalid environment record {record}; no component was installed",
                     ):
                         runtime.environment_installs(common.STATE)
                     after = sorted(
@@ -593,18 +593,17 @@ class TargetEffectTests(RuntimeFixture):
                     for environment_name in (None, "prod1"):
                         with self.assertRaisesRegex(
                             common.DeployError,
-                            f"Invalid environment records {directory}; nothing was "
-                            "changed",
+                            f"Invalid environment records {directory}; no component was installed",
                         ):
                             deploy.install(environment_name)
                     with self.assertRaisesRegex(
                         common.DeployError,
-                        f"Invalid environment records {directory}; nothing was changed",
+                        f"Invalid environment records {directory}; no component was installed",
                     ):
                         deploy.check_environment("prod1", True)
                     with self.assertRaisesRegex(
                         runtime.ToolError,
-                        f"Invalid environment records {directory}; nothing was changed",
+                        f"Invalid environment records {directory}; no component was installed",
                     ):
                         runtime.environment_installs(common.STATE)
                     after = sorted(
@@ -621,7 +620,7 @@ class TargetEffectTests(RuntimeFixture):
                     stray = directory / entry
                     stray.write_text(valid)
                     self.assert_refused_by_both(
-                        f"Invalid environment record {stray}; nothing was changed"
+                        f"Invalid environment record {stray}; no component was installed"
                     )
                     stray.unlink()
             # A directory that cannot be searched is not a missing one.
@@ -635,15 +634,14 @@ class TargetEffectTests(RuntimeFixture):
             with self.subTest("permission denied"):
                 with mock.patch.object(os, "lstat", denied):
                     self.assert_refused_by_both(
-                        f"Invalid environment records {directory}; nothing was changed"
+                        f"Invalid environment records {directory}; no component was installed"
                     )
             if os.getuid() != 0:  # Real file modes do not stop root.
                 with self.subTest("mode 000"):
                     directory.chmod(0)
                     try:
                         self.assert_refused_by_both(
-                            f"Invalid environment records {directory}; nothing "
-                            "was changed"
+                            f"Invalid environment records {directory}; no component was installed"
                         )
                     finally:
                         directory.chmod(0o700)

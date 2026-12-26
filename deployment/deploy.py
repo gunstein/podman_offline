@@ -1453,7 +1453,7 @@ def environment_records():
         return {}
     except (OSError, ValueError):
         raise common.DeployError(
-            f"Invalid environment records {directory}; nothing was changed"
+            f"Invalid environment records {directory}; no component was installed"
         ) from None
     records = {}
     for entry in entries:
@@ -1477,7 +1477,7 @@ def environment_records():
                 raise ValueError("fields")
         except (OSError, UnicodeError, ValueError):
             raise common.DeployError(
-                f"Invalid environment record {record}; nothing was changed"
+                f"Invalid environment record {record}; no component was installed"
             ) from None
         records[name] = data
     return records
