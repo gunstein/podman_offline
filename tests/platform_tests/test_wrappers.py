@@ -91,6 +91,15 @@ class WrapperTests(unittest.TestCase):
     """Build/extract a real bundle and run each root command via its absolute path."""
 
     def test_source_and_release_commands_ignore_callers_directory(self):
+        self.run_source_and_release_commands({})
+
+    def test_a_build_keeps_its_users_storage_and_production_never_uses_it(self):
+        self.run_source_and_release_commands(
+            {"XDG_DATA_HOME": "/builder/share", "XDG_CONFIG_HOME": "/builder/config"}
+        )
+
+    def run_source_and_release_commands(self, build_paths):
+        """build_paths: the XDG variables of the caller, both absent when empty."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, caller, home, shim = [
@@ -213,7 +222,14 @@ class WrapperTests(unittest.TestCase):
                 FIXTURE_COMMANDS=str(commands),
                 XDG_RUNTIME_DIR=str(root / "runtime"),
             )
-            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            # The variables of the desktop or login that runs the tests stay out.
+            for name in (
+                "PYTHONDONTWRITEBYTECODE",
+                "XDG_DATA_HOME",
+                "XDG_CONFIG_HOME",
+            ):
+                env.pop(name, None)
+            env.update(build_paths)
             # A tempting, invalid caller config must never be read or overwritten.
             (caller / "config.yaml").write_text("invalid: [\n")
             before = (caller / "config.yaml").read_bytes()
@@ -372,7 +388,7 @@ class WrapperTests(unittest.TestCase):
                 json.loads(line)
                 for line in (root / "commands.jsonl.storage").read_text().splitlines()
             ]
-            # Bundle building never inherits production storage; every
+            # Bundle building keeps the storage of the user who builds; every
             # production Podman command uses the installation storage.
             self.assertIn(
                 [
@@ -382,11 +398,15 @@ class WrapperTests(unittest.TestCase):
                 ],
                 storage,
             )
+            built_with = tuple(
+                build_paths.get(name) for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME")
+            )
+            self.assertIn("save", [args[1] for args, _, _ in storage])
             for args, data, config_home in storage:
                 if args[0] != "podman":
                     continue
                 if args[1] in ("save", "pull"):
-                    self.assertEqual((data, config_home), (None, None), args)
+                    self.assertEqual((data, config_home), built_with, args)
                 else:
                     self.assertEqual(
                         (data, config_home),
