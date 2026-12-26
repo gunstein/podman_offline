@@ -42,7 +42,10 @@ def setting(value):
     """KEY=VALUE for init-config --set; the release decides which keys exist."""
     key, separator, text = value.partition("=")
     if not separator or not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
-        raise argparse.ArgumentTypeError(f"expected KEY=VALUE, got {value!r}")
+        # The value may be confidential, so the message does not repeat it.
+        raise argparse.ArgumentTypeError(
+            "expected KEY=VALUE, with KEY in capital letters, digits and underscores"
+        )
     return key, text
 
 

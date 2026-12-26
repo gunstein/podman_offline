@@ -103,6 +103,26 @@ class ParserTests(DeployFixture):
                 self.assertIn("ERROR: ", self.stderr.getvalue())
         self.process.assert_not_called()
 
+    def test_a_refused_setting_is_never_repeated(self):
+        """The message shows the form, not the value the operator typed."""
+        for value in (
+            "lower=SYNTHETIC-MARKER",
+            "SYNTHETIC-MARKER",
+            "=SYNTHETIC-MARKER",
+        ):
+            with self.subTest(value=value):
+                self.stderr.seek(0)
+                self.stderr.truncate()
+                self.assertEqual(cli.main(["init-config", "app1", "--set", value]), 2)
+                self.assertIn(
+                    "ERROR: argument --set: expected KEY=VALUE, with KEY in capital "
+                    "letters, digits and underscores",
+                    self.stderr.getvalue(),
+                )
+                for stream in (self.stdout, self.stderr):
+                    self.assertNotIn("SYNTHETIC", stream.getvalue())
+                    self.assertNotIn("lower", stream.getvalue())
+
     def test_help_per_command_exits_zero_on_stdout(self):
         for command, usage in (
             (None, cli.USAGE),
