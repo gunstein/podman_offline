@@ -10,6 +10,7 @@
 | [110.2 Privileged operations and secrets](110.2/README.md) | 1 | 4 | 1 | [28 synthetic observations](110.2/observations.jsonl), host and runtime probes |
 | [110.3 Interruption and recovery](110.3/README.md) | 2 | 1 | 0 | [67 interruption points](110.3/interruptions.csv), fault injection and historical RPM replay |
 | [110.4 Challenge the tests](110.4/README.md) | 1 | 2 | 3 | [18 changes](110.4/matrix.csv), [54 local observations](110.4/observations.csv) and [10 lab runs](110.4/lab.md) |
+| [110.5 Simplification](110.5/README.md) | 0 | 1 | 2 | [Reader, writer and retry probes](110.5/probes.py), operator and developer walkthroughs |
 
 **Lab results on 1393db2.** Nine scenarios received CLEAN PASS. The strict RPM run received NOT CLEAN after a boot-time denial surfaced in the final audit. See the [lab report](110.4/lab.md) for the connection to backlog 111 and the limits of this evidence.
 
@@ -25,7 +26,6 @@ For checks that enumerate tracked files, use a clean checkout of the reviewed co
 
 | Item | Status | Planned evidence |
 | --- | --- | --- |
-| 110.5 | Pending | Identify specific opportunities to simplify operation and maintenance |
 | 110.6 | Pending | Consolidate findings, cross-references and priorities for 110.7 |
 
 Append each review under its own numbered directory on this branch. Record the exact source revision, test scope and verification gaps. Keep fixes separate from this evidence.
