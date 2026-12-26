@@ -9,9 +9,11 @@
 | [110.1 Static analysis](110.1/README.md) | 0 | 2 | 1 | [1,155 diagnostics](110.1/diagnostics.csv), two offline probes |
 | [110.2 Privileged operations and secrets](110.2/README.md) | 1 | 4 | 1 | [28 synthetic observations](110.2/observations.jsonl), host and runtime probes |
 | [110.3 Interruption and recovery](110.3/README.md) | 2 | 1 | 0 | [67 interruption points](110.3/interruptions.csv), fault injection and historical RPM replay |
-| [110.4 Challenge the tests](110.4/README.md) | 1 | 2 | 3 | [18 changes](110.4/matrix.csv) and [54 local observations](110.4/observations.csv) |
+| [110.4 Challenge the tests](110.4/README.md) | 1 | 2 | 3 | [18 changes](110.4/matrix.csv), [54 local observations](110.4/observations.csv) and [10 lab runs](110.4/lab.md) |
 
-Finding IDs are local to each review. A separate documented limitation in 110.3 concerns the first install with an environment. The repeated acceptance suite and overlapping product suites must not be added together. No live host, customer data or production credentials were used. Lab and human verification remain open.
+**Lab results on 1393db2.** Nine scenarios received CLEAN PASS. The strict RPM run received NOT CLEAN after a boot-time denial surfaced in the final audit. See the [lab report](110.4/lab.md) for the connection to backlog 111 and the limits of this evidence.
+
+Finding IDs are local to each review. A separate documented limitation in 110.3 concerns the first install with an environment. The repeated acceptance suite and overlapping product suites must not be added together. The original probes ran locally. The separate VM runs exercised the unmodified source. Targeted verification of the findings and an unassisted human trial remain open.
 
 ## How to use this branch
 
