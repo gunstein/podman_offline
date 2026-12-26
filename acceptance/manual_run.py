@@ -568,7 +568,9 @@ def check_journal(output, values):
     Anything else under the product's tag fails without being shown.
     """
     printed = [line for line in lines(output) if line and not line.startswith("-- ")]
-    entries = [entry for entry in (journal_entry(line, values) for line in printed) if entry]
+    entries = [
+        entry for entry in (journal_entry(line, values) for line in printed) if entry
+    ]
     require(
         entries and len(entries) == len(printed),
         "unexpected journal content (not shown)",

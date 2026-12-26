@@ -36,9 +36,8 @@ from deployment import catalog
 sys.path.insert(0, str(ROOT / "tests"))  # product_fixture imports helpers.*
 from tests.helpers.product_fixture import stand_in_rpmbuild, write_image_archive
 
-HELP_BUILD = base.shell_code(
-    Path(__file__).with_name("remote.sh").read_text(), heredoc="HELP_BUILD"
-)
+REMOTE = Path(__file__).with_name("remote.sh").read_text()
+HELP_BUILD = base.shell_code(REMOTE, heredoc="HELP_BUILD")
 
 
 class ReleaseBuilderTests(unittest.TestCase):
@@ -152,6 +151,31 @@ class ReleaseBuilderTests(unittest.TestCase):
         )
         self.assertFalse(any("@@" in image for image in images))
         return images
+
+    def test_the_requested_delivery_is_the_one_the_builder_is_given(self):
+        action = base.shell_code(REMOTE, action="help-upgrade-bundle")
+        stub = (
+            "python3() { cat > /dev/null; "
+            'echo "$RELEASE_KIND $HELP_RELEASE_VERSION $RELEASE_BUILD"; exit; }\n'
+        )
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", stub + action],
+            env=dict(
+                os.environ,
+                src=str(self.directory),
+                action="help-upgrade-bundle",
+                bundle="help",
+                requested_version="9.9.9",
+                build="7",
+                old_version="1.2.3",
+                revision="f" * 40,
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "help 9.9.9 7\n")
 
     def test_a_stamp_of_another_commit_stops_the_build(self):
         with self.assertRaisesRegex(

@@ -277,13 +277,6 @@ class ComponentHarnessTests(unittest.TestCase):
         self.assertLess(actions.index("markers-check"), actions.index("help-retire"))
         self.assertEqual(actions[-1], "help-siblings-after")
         self.harness.persistent_state.assert_called_once_with("after")
-        build = base.shell_code(REMOTE, action="help-upgrade-bundle")
-        # The ordinary component-only build.
-        self.assertIn(
-            "bundle.build([kind], build=build, versions={kind: version})", build
-        )
-        self.assertIn('"localhost/demo-help:" + version', build)
-        self.assertIn('"<p>help-release-" + version', build)
 
     def test_platform_upgrade_checks_siblings_e2e_and_downgrade_before_retirement(self):
         """New platform changes deliberately while siblings remain; old platform refuses before writes."""

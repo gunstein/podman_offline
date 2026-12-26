@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUN = "20260102-030405-abcd"
 
-SITE = r'''
+SITE = r"""
 import json, os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -106,7 +106,7 @@ class Session:
         if path == BASE + "/":
             return Response(url, text=links)
         return Response(url, 404)
-'''
+"""
 
 # One function of a shared module, for the checks a short stand-in can answer.
 CALL = """
