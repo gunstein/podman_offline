@@ -1300,6 +1300,28 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(target.read_text(), "synthetic\n")
                 self.assertFalse((product / "incoming/worker").exists())
 
+    def test_a_delivered_directory_that_disappears_never_leads_to_another_file(self):
+        """Another process may finish the same move first."""
+        source = self.deliver("worker", "credentials/token/value", "synthetic")
+        (self.lib / "cedar/state/worker").mkdir()
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "value").write_text("unrelated")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(str(elsewhere))
+        replace = os.replace
+
+        def finished_by_another(*args, **options):
+            replace(*args, **options)
+            shutil.rmtree(str(source.parent))
+
+        with mock.patch.object(os, "replace", finished_by_another):
+            runtime.move_credentials("cedar", "worker")
+        self.assertEqual((elsewhere / "value").read_text(), "unrelated")
+        target = self.lib / "cedar/state/worker/credentials/token/value"
+        self.assertEqual(target.read_text(), "synthetic")
+        self.assertFalse((self.lib / "cedar/incoming/worker").exists())
+
     def test_an_interrupted_move_is_completed_by_a_new_process(self):
         """Stopped before or after the copy gets its name, with the source kept."""
         code = (

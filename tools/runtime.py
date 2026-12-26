@@ -561,6 +561,8 @@ def open_directory(top, *parts, create=False):
             try:
                 child = os.open(part, DIRECTORY, dir_fd=held)
             except FileNotFoundError:
+                if create:
+                    raise
                 yield None
                 return
             except NotADirectoryError:
@@ -691,7 +693,9 @@ def move_credentials(product, component):
                         "command again"
                     )
             with open_directory(top, "incoming", component, *parents) as directory:
-                os.unlink(name, dir_fd=directory)
+                # Without a directory the name would mean the caller's own.
+                if directory is not None:
+                    os.unlink(name, dir_fd=directory)
         for _, names, _, held in os.fwalk(".", topdown=False, dir_fd=source):
             for name in names:
                 os.rmdir(name, dir_fd=held)
