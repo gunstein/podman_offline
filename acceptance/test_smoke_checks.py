@@ -214,6 +214,39 @@ class SmokeCheckTests(unittest.TestCase):
                     )[0]
                 )
 
+    def test_an_incomplete_marker_file_is_refused_before_any_request(self):
+        """The check never decides by itself which users to look at."""
+        self.assertEqual(self.marker_check("create")[0].returncode, 0)
+        saved = json.loads(self.markers.read_text())
+        wrong_title = dict(saved, bob=dict(saved["bob"], title="Another todo"))
+        for name, content in (
+            ("nobody", {}),
+            ("alice only", {"alice": saved["alice"]}),
+            ("a third user", dict(saved, carol=saved["bob"])),
+            ("another title", wrong_title),
+            ("no id", dict(saved, bob={"title": saved["bob"]["title"]})),
+        ):
+            with self.subTest(name):
+                self.markers.write_text(json.dumps(content))
+                result, requests = self.marker_check()
+                self.assert_refused(result)
+                self.assertEqual(requests, [])
+        self.markers.write_text(json.dumps(saved))
+        with self.subTest("another run"):
+            self.assert_refused(self.marker_check(run="another-run")[0])
+        with self.subTest("another app"):
+            self.assert_refused(self.marker_check(base_path="/app2")[0])
+        result, requests = self.marker_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(requests.count("GET /app1/api/todos"), 2)
+
+    def test_a_marker_missing_for_the_last_user_only_fails(self):
+        self.assertEqual(self.marker_check("create")[0].returncode, 0)
+        result, requests = self.marker_check(fault="no-rows-bob")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("marker bob", result.stdout)
+        self.assertEqual(requests.count("GET /app1/api/todos"), 2)
+
     def test_optimized_python_is_refused_before_any_request(self):
         """Optimized Python drops assert statements, so a check would do nothing."""
         self.assertEqual(self.marker_check("create")[0].returncode, 0)
