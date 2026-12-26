@@ -245,8 +245,9 @@ if [[ ! -e $install_root && ! -L $install_root ]]; then
 fi
 [[ ! -L $install_root && -d $install_root && $(stat -c %u "$install_root") == 0 && $(stat -c %a "$install_root") == 755 ]] \
     || die "$install_root must be a root-owned directory with mode 0755; inspect it (an old service-home installation is not migrated)"
-[[ -z $(getfacl --absolute-names --skip-base -- "$install_root" 2>/dev/null) ]] \
-    || die "Remove the ACL on $install_root"
+acl=$(getfacl --absolute-names --skip-base -- "$install_root") \
+    || die "Cannot read the ACL on $install_root; fix the cause above, then run the same command again"
+[[ -z $acl ]] || die "Remove the ACL on $install_root"
 # One account per product and one product per account; never take over another's state.
 for name in state incoming config storage; do
     path=$install_root/$name

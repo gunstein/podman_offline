@@ -172,8 +172,11 @@ echo later-host-actions
                 self.assertIn("inspect /var/lib/orders", result.stdout)
                 self.assertNotIn("later-host-actions", result.stdout)
 
-    def run_root_block(self, prepare):
-        """Run the root/account-directory checks against a disposable anchor."""
+    def run_root_block(self, prepare, getfacl=":"):
+        """Run the root/account-directory checks against a disposable anchor.
+
+        getfacl is the shell command that answers for the host's getfacl.
+        """
         script = (
             Path(__file__).resolve().parents[2] / "scripts/prepare-host.sh"
         ).read_text()
@@ -196,7 +199,9 @@ echo later-host-actions
                     "install_root=$1\nservice_uid=$2\nservice_gid=$2\nuser=operator1\nproduct=orders\n"
                     'die() { echo "ERROR: $*"; exit 1; }\n'
                     'stat() { if [[ $1 == -c && $2 == %u && $3 == "$install_root" ]]; then echo 0; else command stat "$@"; fi; }\n'
-                    'getfacl() { :; }\nchown() { echo "chown $*"; }\nchmod() { echo "chmod $*"; }\n'
+                    "getfacl() { "
+                    + getfacl
+                    + '; }\nchown() { echo "chown $*"; }\nchmod() { echo "chmod $*"; }\n'
                     + block.replace("/etc/systemd/system", str(base / "etc")),
                     "probe",
                     str(root),
@@ -228,6 +233,29 @@ echo later-host-actions
                 self.assertNotIn("chown", result.stdout)
                 self.assertNotIn("chmod", result.stdout)
                 self.assertEqual(outside, [])
+
+    def test_an_acl_or_a_failed_acl_check_stops_before_changes(self):
+        """No output means no ACL only when getfacl itself succeeded."""
+
+        def existing(root, outside):
+            root.mkdir(mode=0o755)
+            (root / "state").mkdir(mode=0o755)
+
+        result, _ = self.run_root_block(existing)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("chmod 0700 ", result.stdout)
+        for getfacl, message in (
+            ("echo user:1234:rwx", "Remove the ACL on "),
+            ("return 1", "Cannot read the ACL on "),
+            ("echo user:1234:rwx; return 1", "Cannot read the ACL on "),
+        ):
+            with self.subTest(getfacl=getfacl):
+                result, _ = self.run_root_block(existing, getfacl)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ERROR: " + message, result.stdout)
+                self.assertIn("/orders", result.stdout)
+                self.assertNotIn("chown", result.stdout)
+                self.assertNotIn("chmod", result.stdout)
 
     def test_fresh_root_creates_only_the_four_account_directories(self):
         def fresh(root, outside):
