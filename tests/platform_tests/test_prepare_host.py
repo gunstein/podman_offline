@@ -172,10 +172,11 @@ echo later-host-actions
                 self.assertIn("inspect /var/lib/orders", result.stdout)
                 self.assertNotIn("later-host-actions", result.stdout)
 
-    def run_root_block(self, prepare, getfacl=":"):
+    def run_root_block(self, prepare, getfacl=":", foreign=""):
         """Run the root/account-directory checks against a disposable anchor.
 
         getfacl is the shell command that answers for the host's getfacl.
+        foreign names the directory whose owner is reported as another account.
         """
         script = (
             Path(__file__).resolve().parents[2] / "scripts/prepare-host.sh"
@@ -196,9 +197,9 @@ echo later-host-actions
                     "bash",
                     "-eu",
                     "-c",
-                    "install_root=$1\nservice_uid=$2\nservice_gid=$2\nuser=operator1\nproduct=orders\n"
+                    "install_root=$1\nservice_uid=$2\nservice_gid=$2\nforeign=$3\nuser=operator1\nproduct=orders\n"
                     'die() { echo "ERROR: $*"; exit 1; }\n'
-                    'stat() { if [[ $1 == -c && $2 == %u && $3 == "$install_root" ]]; then echo 0; else command stat "$@"; fi; }\n'
+                    'stat() { if [[ $1 == -c && $2 == %u && $3 == "$install_root" ]]; then echo 0; elif [[ $1 == -c && $2 == %u && $3 == "$install_root/$foreign" ]]; then echo $((service_uid + 1)); else command stat "$@"; fi; }\n'
                     "getfacl() { "
                     + getfacl
                     + '; }\nchown() { echo "chown $*"; }\nchmod() { echo "chmod $*"; }\n'
@@ -206,6 +207,7 @@ echo later-host-actions
                     "probe",
                     str(root),
                     str(os.geteuid()),
+                    foreign,
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -214,17 +216,17 @@ echo later-host-actions
             )
             return result, sorted(path.name for path in outside.iterdir())
 
-    def test_root_link_or_foreign_state_is_refused_before_changes(self):
+    def test_a_linked_root_or_state_is_refused_before_changes(self):
         def link(root, outside):
             root.symlink_to(outside)
 
-        def foreign(root, outside):
+        def linked_state(root, outside):
             root.mkdir(mode=0o755)
             (root / "state").symlink_to(outside)
 
         for prepare, message in (
             (link, "must be a root-owned directory"),
-            (foreign, "belongs to another account"),
+            (linked_state, "belongs to another account"),
         ):
             with self.subTest(case=prepare.__name__):
                 result, outside = self.run_root_block(prepare)
@@ -233,6 +235,28 @@ echo later-host-actions
                 self.assertNotIn("chown", result.stdout)
                 self.assertNotIn("chmod", result.stdout)
                 self.assertEqual(outside, [])
+
+    def test_a_directory_of_another_account_is_refused_before_changes(self):
+        names = ("state", "incoming", "config", "storage")
+
+        def existing(root, outside):
+            root.mkdir(mode=0o755)
+            for name in names:
+                (root / name).mkdir(mode=0o755)
+
+        # The account's own directories are accepted.
+        result, _ = self.run_root_block(existing)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.count("chmod 0700 "), len(names))
+        for name in names:
+            with self.subTest(name):
+                result, _ = self.run_root_block(existing, foreign=name)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(
+                    f"/orders/{name} belongs to another account", result.stdout
+                )
+                self.assertNotIn("chown", result.stdout)
+                self.assertNotIn("chmod", result.stdout)
 
     def test_an_acl_or_a_failed_acl_check_stops_before_changes(self):
         """No output means no ACL only when getfacl itself succeeded."""
