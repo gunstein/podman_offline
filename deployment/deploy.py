@@ -1499,14 +1499,31 @@ def recorded_environment(name):
 
 
 def check_installed_without_environment(product, name):
-    """Refuse to drop an environment silently.
+    """Refuse to drop an environment silently, also when its record is lost.
 
     An install without --environment of a component whose last install got
     overrides or an API secret line from an environment would remove them
     (an API would lose its registration with Identity). Refused before any
     change, naming the command to use.
+
+    write_installed_marker writes the record before the marker and uninstall
+    removes it after, so a marker without a record is a damaged or partly
+    restored state: what the environment gave the component is unknown. An
+    unfinished uninstall is left to its own message (check_pending).
     """
     environment_name = recorded_environment(name)
+    record = catalog.environment_record_path(common.STATE, name)
+    if not record.exists() and catalog.installed_delivery(common.STATE, name):
+        pending = registrations.load_pending()
+        if not pending or pending["operation"] != "uninstall":
+            raise common.DeployError(
+                f"{name} is installed, but {record} is missing, so what an "
+                "environment gave it is unknown; nothing was changed. If it was "
+                f"installed with --environment, run {product} --environment <name> "
+                f"{name} (or ./deploy.sh install --environment <name>). Otherwise "
+                "restore the file from the same backup as the rest of the state, or "
+                "ask for help"
+            )
     if environment_name:
         raise common.DeployError(
             f"{name} was installed with --environment {environment_name}, which "

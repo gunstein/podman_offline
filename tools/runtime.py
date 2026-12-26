@@ -392,12 +392,12 @@ def deletion_message(product, component):
 
 
 def environment_installs(state):
-    """{component: environment} for each component its environment changed.
+    """{component: environment} of every record; None when it changed nothing.
 
     Read from state/environment/<id>.json, which deploy.sh install writes
     with the environment's name and what it applied, as uninstalled() reads
-    state/uninstalled/: a component whose last install got overrides or an
-    API secret line from an environment. The same contract as
+    state/uninstalled/. The environment is named for a component whose last
+    install got overrides or an API secret line from it. The same contract as
     deployment/deploy.py environment_records: only a missing directory
     means no records; one that is not a directory, a link, or cannot be
     read is refused; every name but a dot file is <component>.json, a
@@ -440,8 +440,8 @@ def environment_installs(state):
             raise ToolError(
                 f"Invalid environment record {record}; nothing was changed"
             ) from None
-        if data["environment"] and (data["overrides"] or data["api_secret"]):
-            result[name] = data["environment"]
+        applied = data["overrides"] or data["api_secret"]
+        result[name] = data["environment"] if applied else None
     return result
 
 
@@ -749,17 +749,29 @@ def install(product, args):
     if not args.environment:
         # An install without the environment would
         # drop what it gave a component; stop before the first change.
-        recorded = environment_installs(host.LIB / product / "state")
+        state = host.LIB / product / "state"
+        recorded = environment_installs(state)
         planned = selected(
             report, order, packages, args.component, product, removed, say=False
         )
         for name in planned:
-            if name in recorded:
+            named = f" {name}" if args.component else ""
+            # Every completed install has a record, also without an environment.
+            if name not in recorded and os.path.lexists(
+                str(state / "installed" / name)
+            ):
+                raise ToolError(
+                    f"{name} is installed, but {state}/environment/{name}.json is "
+                    "missing, so what an environment gave it is unknown; nothing was "
+                    "changed. If it was installed with --environment, run "
+                    f"{product} --environment <name>{named}. Otherwise restore the "
+                    "file from the same backup as the rest of the state, or ask for help"
+                )
+            if recorded.get(name):
                 raise ToolError(
                     f"{name} was installed with --environment {recorded[name]}, which "
                     "gave it overrides or an API secret line; nothing was changed. "
-                    f"Run {product} --environment {recorded[name]}"
-                    + (f" {name}" if args.component else "")
+                    f"Run {product} --environment {recorded[name]}{named}"
                 )
     # host.conf is read now, before the first change, also when no new
     # gateway config needs the port: a missing, linked or invalid file

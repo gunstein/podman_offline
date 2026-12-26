@@ -22,7 +22,15 @@ from unittest import mock
 import bundle
 import rpms
 import yaml
-from deployment import catalog, cli, common, deploy, layout, status
+from deployment import (
+    catalog,
+    cli,
+    common,
+    deploy,
+    layout,
+    registrations,
+    status,
+)
 
 from helpers.product_fixture import RENAMED, ProductFixture
 
@@ -413,6 +421,63 @@ class TargetEffectTests(RuntimeFixture):
             self.place_environment("plain", environment_file(["reports"]))
             self.install(releases["reports"], environment_name="plain")
             self.install(releases["reports"])
+
+    def test_a_lost_environment_record_is_never_taken_as_no_environment(self):
+        """The marker says the install completed, so its record must exist."""
+        release = self.releases_built["accounts"]
+        self.place_environment(
+            "prod1", environment_file(["accounts"], {"Logging__Level": "Debug"})
+        )
+        with self.environment():
+            self.install(release, environment_name="prod1")
+            record = catalog.environment_record_path(common.STATE, "accounts")
+            valid = record.read_text()
+            output = catalog.component_paths("accounts")[2]
+            for label, damage in (
+                ("file", record.unlink),
+                ("directory", lambda: shutil.rmtree(str(record.parent))),
+            ):
+                with self.subTest(label):
+                    damage()
+                    before = self.state_files()
+                    self.process.reset_mock()
+                    with self.assertRaisesRegex(
+                        common.DeployError,
+                        f"accounts is installed, but {record} is missing.*nothing was "
+                        "changed.*run myproduct --environment <name> accounts ",
+                    ):
+                        deploy.install()
+                    self.assertEqual(self.state_files(), before)
+                    self.assertIn("Debug", output.read_text())
+                    self.process.assert_not_called()
+                    # The environment's own install writes the record again.
+                    self.assertFalse(self.applied("accounts"))
+                    self.install(release, environment_name="prod1")
+                    self.assertEqual(record.read_text(), valid)
+                    self.assertTrue(self.applied("accounts"))
+            # An interrupted uninstall is named as such, not as a lost record.
+            record.unlink()
+            registrations.save_pending(
+                {
+                    "operation": "uninstall",
+                    "product": "myproduct",
+                    "component": "accounts",
+                    "owners": [],
+                    "stopped": False,
+                    "delete_data": False,
+                    "volumes": [],
+                }
+            )
+            with self.assertRaisesRegex(
+                common.DeployError, "Pending uninstall for accounts"
+            ):
+                deploy.install()
+
+    def state_files(self):
+        return sorted(
+            (str(path), path.is_file() and path.read_bytes())
+            for path in common.STATE.rglob("*")
+        )
 
     def assert_refused_by_both(self, message):
         """deploy.sh install (with and without the environment) and the runtime reader."""

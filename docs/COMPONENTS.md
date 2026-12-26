@@ -548,7 +548,9 @@ record, which holds the environment's name for this. After `deploy.sh
 uninstall` the record is gone. An invalid record (not a regular file, not
 exactly its three fields, or any other name than `<id>.json`), or a
 records directory that is not a readable directory, stops both, before
-any change. The record is
+any change. So does a missing record of an installed component: every
+completed install has one, so its loss means a damaged or partly restored
+state, not an install without an environment. The record is
 written when an install completes, so a component's first install with an
 environment, interrupted before that, is repeated with the same option.
 

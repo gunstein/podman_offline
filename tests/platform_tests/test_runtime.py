@@ -54,6 +54,7 @@ class FakeReleases:
         self.pending = None
         self.fail = set()  # components whose install fails
         self.check_fail = set()  # components whose check-environment fails
+        self.overrides = {}  # component -> what an environment gives it
         self.changed = set()  # completed components whose environment changed
         self.calls = []
         self.volumes = []  # Podman volumes in the product's own storage
@@ -109,6 +110,8 @@ class FakeReleases:
         record.parent.mkdir(exist_ok=True)
         record.write_text(f"{version[0]}\n{version[1]}\n")
         del self.installed[component]
+        (state / "installed" / component).unlink(missing_ok=True)
+        (state / "environment" / (component + ".json")).unlink(missing_ok=True)
         self.pending = None
         (state / "pending-operation.json").unlink(missing_ok=True)
 
@@ -193,6 +196,27 @@ class FakeReleases:
                 return done(status=1)
             self.installed[component] = delivery
             self.changed.discard(component)
+            # deploy.sh install records the environment's effect, then the marker.
+            state = self.lib / "cedar/state"
+            environment = command[-1] if "--environment" in command else None
+            for path, text in (
+                (
+                    state / "environment" / (component + ".json"),
+                    json.dumps(
+                        {
+                            "environment": environment,
+                            "overrides": self.overrides.get(component, {}),
+                            "api_secret": None,
+                        }
+                    ),
+                ),
+                (
+                    state / "installed" / component,
+                    "{}\n{}\n".format(*delivery),
+                ),
+            ):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
             # deploy.sh install removes the uninstall record.
             record = self.lib / "cedar/state/uninstalled" / component
             if record.is_file():
@@ -1232,18 +1256,8 @@ class EnvironmentTests(RuntimeTests):
     def test_without_the_environment_its_components_are_not_installed(self):
         """Plain cedar stops before the first install."""
         self.place("prod1", "components: [web, api, worker]\n")
+        self.releases.overrides["worker"] = {"main": {"MODE": "fast"}}
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
-        records = self.lib / "cedar/state/environment"
-        records.mkdir()
-        (records / "worker.json").write_text(
-            json.dumps(
-                {
-                    "api_secret": None,
-                    "environment": "prod1",
-                    "overrides": {"main": {"MODE": "fast"}},
-                }
-            )
-        )
         # Nothing to do: nothing is refused.
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
         self.releases.add("worker", "1.1.0")
@@ -1276,6 +1290,64 @@ class EnvironmentTests(RuntimeTests):
         # With the environment it proceeds.
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
         self.assertEqual(self.releases.installed["worker"], ("1.1.0", 1))
+
+    def test_a_lost_environment_record_stops_an_install_without_environment(self):
+        """A record always exists beside the marker; without it nothing is assumed."""
+        self.place("prod1", "components: [web, api, worker]\n")
+        self.releases.overrides["worker"] = {"main": {"MODE": "fast"}}
+        self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
+        records = self.lib / "cedar/state/environment"
+        record = records / "worker.json"
+        for label, damage in (
+            ("file", record.unlink),
+            ("directory", lambda: shutil.rmtree(str(records))),
+        ):
+            with self.subTest(label):
+                damage()
+                before = sorted((self.lib / "cedar/state").rglob("*"))
+                self.releases.calls.clear()
+                self.assertEqual(self.run_command("worker"), 1)
+                error = self.stderr.getvalue()
+                self.assertIn(f"worker is installed, but {record} is missing", error)
+                self.assertIn("nothing was changed", error)
+                self.assertIn("run cedar --environment <name> worker", error)
+                self.assertIn("same backup", error)
+                self.assertEqual(self.releases.commands(), ["status --json"])
+                self.assertEqual(sorted((self.lib / "cedar/state").rglob("*")), before)
+                # Nothing is planned for it, so nothing can be dropped.
+                self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        # An upgrade plans it without naming it.
+        self.releases.add("worker", "1.1.0")
+        self.assertEqual(self.run_command(), 1)
+        self.assertIn(f"{record} is missing", self.stderr.getvalue())
+        self.assertIn("run cedar --environment <name>.", self.stderr.getvalue())
+        self.assertEqual(self.releases.installed["worker"], ("1.0.0", 1))
+        # An unfinished uninstall is finished with its own command.
+        self.releases.pending = {
+            "operation": "uninstall",
+            "component": "worker",
+            "owners": [],
+        }
+        self.assertEqual(self.run_command("worker"), 1)
+        self.assertIn("The uninstall of worker is unfinished", self.stderr.getvalue())
+        self.assertNotIn("is missing", self.stderr.getvalue())
+        self.releases.pending = None
+        # Naming the environment writes the record again.
+        self.assertEqual(self.environment_run("worker"), 0, self.stderr.getvalue())
+        self.assertTrue(record.is_file())
+
+    def test_a_recorded_empty_effect_allows_an_install_without_environment(self):
+        self.assertEqual(
+            self.run_command(
+                "--public-origin",
+                "https://shop.example:9443",
+                "--ip-address",
+                "10.0.0.5",
+            ),
+            0,
+            self.stderr.getvalue(),
+        )
+        self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
 
     def test_messages_name_the_command_with_its_environment(self):
         self.place("prod1", "components: [web, api]\n")
