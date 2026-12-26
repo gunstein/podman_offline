@@ -1347,8 +1347,9 @@ manager's environment (`systemctl --user -M <account>@ show-environment`):
 a stopped manager is started, one without the two values is restarted, and the
 script fails unless the manager finally carries them. A repeat therefore also
 completes a run that stopped after writing the drop-in. The Quadlet generator,
-every service and boot-time starts use that Podman configuration and storage. A drop-in with any line prepare-host does not write or a second product for the
-same account is refused.
+every service and boot-time starts use that Podman configuration and storage. A
+drop-in with any line prepare-host does not write is refused and kept; the message
+names the file, not its contents. A second product for the same account is refused.
 
 fapolicyd can deny one of the account's two systemd units while it starts at
 boot (`pattern=ld_so`, `203/EXEC`), and systemd would leave the product down.

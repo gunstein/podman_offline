@@ -458,6 +458,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
+| `... has settings this command does not write ...` (step 3) | administrator | The file was kept. Read it on the server, for example `sudo cat` with the path the message names. If nothing else needs it, move it to another directory, for example `/root`. Do not send its contents to anyone: they can be private. |
 | `/etc/myproduct/host.conf must be a regular file ...`, `... has no HTTPS_PORT line`, `... must have an HTTPS_PORT from 1024 to 65535`, `... is not valid UTF-8` or `/etc/myproduct must be a directory owned by root ...` | administrator | Nothing was changed. Check `/etc/myproduct` and `host.conf`: the file normally holds the HTTPS port step 3 wrote, for example `HTTPS_PORT=8443`. Ask for help (see below) before changing anything. Once it is corrected, repeat step 3, then the runtime user repeats the command that stopped. |
 | `/etc/myproduct/host.conf is missing. The administrator must run sudo myproduct-admin ... with the original HTTPS port` (step 7) | administrator, then runtime user | Nothing was changed. The administrator makes a delivery with RPM files available again (step 1 if needed; a credentials-only delivery does not recreate the file) and repeats step 3. Enter the original HTTPS port used during host preparation; accept 8443 only if that was the original port. If the port is unknown, ask for help before continuing. The runtime user then repeats the command that stopped. |
 | `... already exist with other content; nothing was copied` (step 3) | credential provider | Nothing was copied or retired. Confirm which file is right. The file in `incoming/` has not been used yet: if the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`, and the repeat continues. |
@@ -539,13 +540,16 @@ Answer `y`. Then repeat step 3.
 ## Asking for help
 
 Send the step number, the command and the `[OK]`, `WARNING:` and `ERROR:`
-lines it printed; they never contain passwords or keys. The administrator can
-add the product's start and result lines:
+lines it printed. This product's own lines name files and settings, not
+passwords or keys, but read every line before you send it: leave out anything
+private, and lines from other programs that you do not understand. If a
+message says that something is not shown, do not add it. The administrator
+can add the product's start and result lines:
 
 <!-- operator: help-journal -->
 ```sh
 sudo journalctl -t myproduct -n 30 --no-pager
 ```
 
-Do not send `config.yaml`, credential files, the output of `podman inspect`
-or a complete journal.
+Do not send `config.yaml`, credential files, the output of `podman inspect`,
+the contents of a file a message names, or a complete journal.

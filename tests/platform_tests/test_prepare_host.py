@@ -3,11 +3,35 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+# <product>-admin's real main and prepare_host around a scripts/prepare-host.sh
+# below the temporary root. Delivery handling is left out; journal lines go to a
+# file, because a test environment may not allow Unix sockets.
+ADMIN = """
+import os, pwd, sys
+from pathlib import Path
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/tools"]
+import admin, host
+root = Path(sys.argv[2])
+(root / "bundle.yaml").write_text("product: orders\\n")
+host.TOOLS, host.ETC, host.ROOT_UID = root, root, os.geteuid()
+admin.JOURNAL = root / "journal"
+def journal(self, record):
+    with open(str(root / "journal.log"), "a") as stream:
+        stream.write(self.format(record) + "\\n")
+admin.output.JournalHandler.emit = journal
+account = pwd.struct_passwd(("operator1", "x", 4321, 4321, "", "/", "/bin/bash"))
+admin.install = lambda product, args: admin.prepare_host(product, account, 8443)
+os.geteuid = lambda: 0
+sys.exit(admin.main(["/mnt"]))
+"""
 
 
 class HostLabelTests(unittest.TestCase):
@@ -234,10 +258,11 @@ class HostUserManagerTests(unittest.TestCase):
         current="",
         broken=False,
         arrange=lambda etc: None,
+        admin=False,
     ):
-        script = (
-            Path(__file__).resolve().parents[2] / "scripts/prepare-host.sh"
-        ).read_text()
+        """Run the drop-in steps; with admin, as <product>-admin runs them."""
+        script = (ROOT / "scripts/prepare-host.sh").read_text()
+        journal = script[script.index("audit() {") : script.index("[[ $port -ge 1024")]
         guard = script[
             script.index("dropin_dir=/etc") : script.index(
                 "# The root creates the account's directories"
@@ -287,26 +312,43 @@ XDG_DATA_HOME=/var/lib/orders/storage
             if other:
                 (dropins / "podman-offline-shop.conf").write_text("")
             arrange(etc)
+            steps = (
+                "service_uid=4321\nuser=operator1\nproduct=orders\nport=8443\n"
+                "install_root=/var/lib/orders\n"
+                f"state='{state}'\nbroken={int(broken)}\n"
+                + stubs
+                + (function + guard + (journal if admin else "") + block).replace(
+                    "/etc/systemd/system", str(etc)
+                )
+            )
+            command = ["bash", "-eu", "-c", steps]
+            environment = dict(os.environ)
+            if admin:
+                programs = Path(directory) / "bin"
+                programs.mkdir(exist_ok=True)
+                for name, action in (
+                    ("logger", f'printf "%s\\n" "$*" >> \'{directory}/journal.log\''),
+                    ("systemd-tmpfiles", ":"),
+                    ("journalctl", ":"),
+                ):
+                    (programs / name).write_text(f"#!/bin/sh\n{action}\n")
+                    (programs / name).chmod(0o755)
+                environment["PATH"] = f"{programs}:{environment['PATH']}"
+                (Path(directory) / "scripts").mkdir()
+                (Path(directory) / "scripts/prepare-host.sh").write_text(
+                    "set -euo pipefail\n" + steps
+                )
+                command = [sys.executable, "-B", "-c", ADMIN, str(ROOT), directory]
             result = subprocess.run(
-                [
-                    "bash",
-                    "-eu",
-                    "-c",
-                    "service_uid=4321\nuser=operator1\nproduct=orders\n"
-                    "install_root=/var/lib/orders\nstate=$1\nbroken=$2\n"
-                    + stubs
-                    + (function + guard + block).replace(
-                        "/etc/systemd/system", str(etc)
-                    ),
-                    "probe",
-                    str(state),
-                    "1" if broken else "0",
-                ],
+                command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 universal_newlines=True,
                 check=False,
+                env=environment,
             )
+            log = Path(directory) / "journal.log"
+            self.journal = log.read_text() if log.exists() else ""
             written = dropins / "podman-offline-orders.conf"
             runtime = etc / "user-runtime-dir@4321.service.d/podman-offline-orders.conf"
             self.runtime_text = runtime.read_text() if runtime.exists() else None
@@ -402,7 +444,8 @@ XDG_DATA_HOME=/var/lib/orders/storage
         extra = text + "Environment=XDG_DATA_HOME=/other\n"
         result, now, calls = self.run_dropin(existing=extra)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("XDG_DATA_HOME=/other", result.stdout)
+        self.assertNotIn("/other", result.stdout)
+        self.assertIn("user@4321.service.d/podman-offline-orders.conf", result.stdout)
         self.assertEqual((now, calls), (extra, []))
 
         def runtime(etc):
@@ -412,8 +455,82 @@ XDG_DATA_HOME=/var/lib/orders/storage
 
         result, _, calls = self.run_dropin(arrange=runtime)
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Wants=x", result.stdout)
         self.assertEqual(self.runtime_text, "[Unit]\nWants=x\n")
         self.assertEqual(calls, [])
+
+    def test_admin_refuses_unexpected_settings_without_showing_them(self):
+        """A drop-in can hold a private value, and the output is sent for help."""
+        text = self.dropin_text()
+        runtime_text = self.runtime_text
+        assert runtime_text is not None
+        marker = "synthetic-marker-5f1c"
+        private = f"Environment=PROXY=https://user:{marker}@proxy\n"
+
+        def runtime(etc, content=runtime_text + private):
+            directory = etc / "user-runtime-dir@4321.service.d"
+            directory.mkdir()
+            (directory / "podman-offline-orders.conf").write_text(content)
+
+        for unit, existing, arrange in (
+            ("user@4321", text + private, lambda etc: None),
+            ("user-runtime-dir@4321", None, runtime),
+        ):
+            with self.subTest(unit=unit):
+                result, now, calls = self.run_dropin(
+                    existing, arrange=arrange, admin=True
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn(marker, result.stdout + self.journal)
+                self.assertIn(
+                    f"{unit}.service.d/podman-offline-orders.conf has settings",
+                    result.stdout,
+                )
+                self.assertIn("Host preparation stopped", result.stdout)
+                self.assertIn("8443: failed (exit 1)", self.journal)
+                self.assertIn("orders-admin /mnt: failed", self.journal)
+                self.assertEqual(calls, [])
+                if unit == "user@4321":
+                    self.assertEqual((now, self.runtime_text), (text + private, None))
+                else:
+                    self.assertEqual(self.runtime_text, runtime_text + private)
+        # Both files as written, and a valid subset of each, are accepted.
+        for existing, runtime_now in (
+            (text, runtime_text),
+            (
+                text.replace("Restart=on-failure\n", ""),
+                runtime_text.replace("After=fapolicyd.service\n", ""),
+            ),
+        ):
+            result, now, calls = self.run_dropin(
+                existing=existing,
+                arrange=lambda etc, content=runtime_now: runtime(etc, content),
+                admin=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual((now, self.runtime_text), (text, runtime_text))
+            self.assertIn("systemctl start user@4321.service", calls)
+            self.assertIn("orders-admin /mnt: completed", self.journal)
+
+    def test_an_unreadable_dropin_is_not_reported_as_a_difference(self):
+        text = self.dropin_text()
+
+        def failing(etc):
+            """grep's exit status and message for an input/output error."""
+            program = etc.parent / "bin/grep"
+            program.parent.mkdir(exist_ok=True)
+            program.write_text(
+                "#!/bin/sh\necho 'synthetic-marker-5f1c'\n"
+                "echo 'grep: read error' >&2\nexit 2\n"
+            )
+            program.chmod(0o755)
+
+        result, now, calls = self.run_dropin(existing=text, arrange=failing, admin=True)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("orders.conf could not be read", result.stdout)
+        self.assertNotIn("has settings", result.stdout)
+        self.assertNotIn("synthetic-marker", result.stdout + self.journal)
+        self.assertEqual((now, calls), (text, []))
 
     def test_nothing_is_written_through_a_leftover_and_modes_are_repaired(self):
         text = self.dropin_text()
@@ -454,7 +571,7 @@ XDG_DATA_HOME=/var/lib/orders/storage
     def test_changed_dropin_or_second_product_is_refused(self):
         result, text, calls = self.run_dropin(existing="[Service]\nEnvironment=X=1\n")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs from the expected settings", result.stdout)
+        self.assertIn("has settings this command does not write", result.stdout)
         self.assertEqual(text, "[Service]\nEnvironment=X=1\n")
         self.assertIsNone(self.runtime_text)
         self.assertEqual(calls, [])
