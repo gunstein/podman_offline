@@ -8,6 +8,7 @@ it installed. The credential move runs for real on temporary directories.
 
 import contextlib
 import io
+import itertools
 import json
 import os
 import pwd
@@ -36,6 +37,7 @@ WEB_INIT = (
     "--set HTTPS_PORT=9443 --set IP_ADDRESS=10.0.0.5"
 )
 # A gateway, an app that needs it and a worker that needs nothing.
+ROOT = Path(__file__).resolve().parents[2]
 DESCRIPTORS = {
     "web": {"requires": {}, "accepts": {"routes": "web-routes"}},
     "api": {"requires": {"web": {"min": "1.0.0", "before": "2.0.0"}}, "accepts": {}},
@@ -1098,6 +1100,115 @@ class RuntimeTests(unittest.TestCase):
             "the administrator runs the same admin command with the delivery again",
             self.stderr.getvalue(),
         )
+
+    def test_no_link_or_other_file_type_is_followed_on_the_way_to_a_credential(self):
+        """Each level below the product directory, on both sides, is refused alike."""
+        self.first_run()
+        product, control = self.lib / "cedar", self.root / "control"
+        relative = "worker/credentials/token/value"
+        self.deliver("worker", "credentials/token/value", "synthetic\n")
+        (product / "state/worker").mkdir(exist_ok=True)
+        (product / "state/worker/config.yaml").write_text("{}\n")
+        saved = self.root / "saved"
+        shutil.copytree(str(product), str(saved))
+
+        def tree(top):
+            return sorted(
+                (str(path.relative_to(top)), path.is_file() and path.read_bytes())
+                for path in top.rglob("*")
+            )
+
+        levels = [relative] + [str(p) for p in Path(relative).parents]
+        for side, level, kind in itertools.product(
+            ("incoming", "state"), levels, ("link", "dangling link", "other type")
+        ):
+            if (side, level) == ("state", "."):
+                continue  # Refused before anything else: the host is not prepared.
+            with self.subTest(side=side, level=level, kind=kind):
+                shutil.rmtree(str(product))
+                shutil.copytree(str(saved), str(product))
+                shutil.rmtree(str(control), ignore_errors=True)
+                control.mkdir()
+                place, moved = product / side / level, control / "moved"
+                place.parent.mkdir(parents=True, exist_ok=True)
+                if place.exists():
+                    place.rename(moved)
+                elif place.name == "value":
+                    moved.write_text("synthetic\n")
+                else:
+                    moved.mkdir()
+                if kind == "link":
+                    place.symlink_to(moved)
+                elif kind == "dangling link":
+                    place.symlink_to(control / "absent")
+                elif side == "incoming" and level not in (".", "worker"):
+                    os.mkfifo(str(place))  # Any directory or file may be delivered.
+                elif place.name == "value":
+                    place.mkdir()
+                else:
+                    place.write_text("not a directory")
+                before = tree(control)
+                self.assertEqual(self.run_command("worker"), 1)
+                self.assertIn(str(place), self.stderr.getvalue())
+                self.assertNotIn("synthetic", self.stderr.getvalue())
+                self.assertNotIn("install", self.releases.commands())
+                self.assertEqual(tree(control), before)
+                if side == "state":
+                    source = product / "incoming" / relative
+                    self.assertEqual(source.read_text(), "synthetic\n")
+                # Put back, the same command completes.
+                if place.is_dir() and not place.is_symlink():
+                    place.rmdir()
+                else:
+                    place.unlink()
+                moved.rename(place)
+                code = self.run_command("worker")
+                self.assertEqual(code, 0, self.stderr.getvalue())
+                target = product / "state" / relative
+                self.assertEqual(target.read_text(), "synthetic\n")
+                self.assertFalse((product / "incoming/worker").exists())
+
+    def test_an_interrupted_move_is_completed_by_a_new_process(self):
+        """Stopped before or after the copy gets its name, with the source kept."""
+        code = (
+            "import os, sys; from pathlib import Path\n"
+            "sys.path[:0] = sys.argv[1:3]\n"
+            "import host, runtime\n"
+            "host.LIB = Path(sys.argv[3])\n"
+            "stop = sys.argv[4]\n"
+            "original = getattr(os, stop) if stop else None\n"
+            "def leave(*args, **options):\n"
+            "    if not str(args[0]).endswith('.partial') or stop != 'unlink':\n"
+            "        os._exit(99)\n"
+            "    return original(*args, **options)\n"
+            "if stop: setattr(os, stop, leave)\n"
+            "runtime.move_credentials('cedar', 'worker')\n"
+        )
+        for stop in ("fsync", "replace", "unlink", "rmdir"):
+            with self.subTest(stop):
+                source = self.deliver("worker", "credentials/token/value", "synthetic")
+                (self.lib / "cedar/state/worker").mkdir(exist_ok=True)
+
+                def move(point):
+                    # setUp replaces subprocess.run with the host's commands.
+                    return subprocess.Popen(
+                        [sys.executable, "-B", "-c", code]
+                        + [str(ROOT), str(ROOT / "tools"), str(self.lib), point],
+                        stdout=subprocess.DEVNULL,
+                    ).wait()
+
+                self.assertEqual(move(stop), 99)
+                target = self.lib / "cedar/state/worker/credentials/token/value"
+                self.assertEqual(source.exists(), stop != "rmdir")
+                self.assertEqual(target.exists(), stop in ("unlink", "rmdir"))
+                self.assertEqual(move(""), 0)
+                self.assertEqual(target.read_text(), "synthetic")
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(
+                    [path.name for path in target.parent.iterdir()], ["value"]
+                )
+                self.assertFalse((self.lib / "cedar/incoming/worker").exists())
+                shutil.rmtree(str(self.lib / "cedar/state/worker"))
 
     def test_root_another_account_and_missing_releases_are_refused(self):
         with mock.patch.object(os, "geteuid", return_value=0):

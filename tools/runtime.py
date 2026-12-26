@@ -65,6 +65,7 @@ command adds what an older release does not do itself (uninstall, below). The
 release package stays installed.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -80,6 +81,7 @@ from host import ToolError, ask, run
 from deployment import arguments, output
 
 log = output.log
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 def check_account(product):
@@ -535,82 +537,153 @@ def gateway_answers(product, args, port):
     return [f"PUBLIC_ORIGIN={origin}", f"HTTPS_PORT={port}", f"IP_ADDRESS={address}"]
 
 
-def credential_files(top):
-    """{relative path: path} of the regular files below top; links refused."""
-    files = {}
-    for directory, names, filenames in os.walk(str(top)):
-        for name in names + filenames:
-            path = os.path.join(directory, name)
-            info = os.lstat(path)
-            if name.endswith(".partial"):
-                # Left by an interrupted credential copy of <product>-admin.
+@contextlib.contextmanager
+def open_directory(top, *parts, create=False):
+    """Hold top/parts open, one level at a time; None when a level is absent.
+
+    A link or another file type at any level below top is refused. Files are
+    then reached through the held directory, so a path that changes meanwhile
+    cannot lead anywhere else.
+    """
+    held = os.open(str(top), DIRECTORY)
+    path = str(top)
+    try:
+        for part in parts:
+            path = os.path.join(path, part)
+            if create:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(part, 0o700, dir_fd=held)
+            try:
+                child = os.open(part, DIRECTORY, dir_fd=held)
+            except FileNotFoundError:
+                yield None
+                return
+            except NotADirectoryError:
                 raise ToolError(
-                    f"{path} is an interrupted copy; the administrator runs the "
-                    "same admin command with the delivery again"
-                )
-            if stat.S_ISREG(info.st_mode):
-                files[os.path.relpath(path, str(top))] = path
-            elif not stat.S_ISDIR(info.st_mode):
-                raise ToolError(f"{path} is a link or special file; remove it")
-    return files
+                    f"{path} is a link or not a directory; no delivered file was "
+                    "moved. Put an ordinary directory back, then run the same command "
+                    "again"
+                ) from None
+            os.close(held)
+            held = child
+        yield held
+    finally:
+        os.close(held)
 
 
-def read_bytes(path):
-    """Read without following a link or opening a device."""
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def read_bytes(path, directory=None):
+    """Read without following a link or opening a device; directory holds path open."""
+    name = path if directory is None else os.path.basename(path)
+    descriptor = os.open(
+        name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+    )
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ToolError(f"{path} is not a regular file; inspect it")
         return stream.read()
 
 
-def move_credentials(product, component):
-    """Step 5: incoming/<component>/ to state/<component>/, never printing contents."""
-    incoming = host.LIB / product / "incoming" / component
-    state = host.LIB / product / "state" / component
-    if not incoming.is_dir() or incoming.is_symlink():
-        return
-    files = credential_files(incoming)
-    different = []
-    for relative, source in sorted(files.items()):
-        target = state / relative
-        if target.is_symlink() or (
-            target.exists() and read_bytes(str(target)) != read_bytes(source)
-        ):
-            different.append(relative)
-    if different:
+def read_credential(path, directory):
+    """The bytes of path in its open directory, or None when absent."""
+    try:
+        info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
         raise ToolError(
-            f"{', '.join(different)} in {incoming} differ from the files in {state}; "
-            "nothing was copied. Remove the wrong copy, then run the same command again"
+            f"{path} is a link or special file; no delivered file was moved. "
+            "Replace it with the regular file, then run the same command again"
         )
-    for relative, source in sorted(files.items()):
-        target = state / relative
-        data = read_bytes(source)
-        if not target.exists():
-            for parent in reversed(target.relative_to(state).parents):
-                directory = state / parent
-                if not directory.exists():
-                    directory.mkdir(mode=0o700)
-            partial = target.with_name(target.name + ".partial")
-            if partial.is_symlink() or partial.exists():
-                partial.unlink()
-            descriptor = os.open(
-                str(partial),
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-            )
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(str(partial), str(target))
-        if read_bytes(str(target)) != data:
+    return read_bytes(str(path), directory)
+
+
+def credential_files(directory, path):
+    """{relative path: bytes} below the open directory; links are refused."""
+
+    def refuse(error):
+        raise error
+
+    files = {}
+    for relative, names, filenames, held in os.fwalk(
+        ".", onerror=refuse, dir_fd=directory
+    ):
+        for name in names + filenames:
+            inner = os.path.normpath(os.path.join(relative, name))
+            shown = path / inner
+            if name.endswith(".partial"):
+                # Left by an interrupted credential copy of <product>-admin.
+                raise ToolError(
+                    f"{shown} is an interrupted copy; the administrator runs the "
+                    "same admin command with the delivery again"
+                )
+            info = os.stat(name, dir_fd=held, follow_symlinks=False)
+            if not stat.S_ISDIR(info.st_mode):
+                files[inner] = read_credential(shown, held)
+    return files
+
+
+def move_credentials(product, component):
+    """Step 5: incoming/<component>/ to state/<component>/, never printing contents.
+
+    Everything on both sides is read and compared before the first copy, and
+    a delivered file is removed only once its copy has been read back.
+    """
+    top = host.LIB / product
+    incoming = top / "incoming" / component
+    state = top / "state" / component
+    with open_directory(top, "incoming", component) as source:
+        if source is None:
+            return
+        files = credential_files(source, incoming)
+        existing = {}
+        for relative in sorted(files):
+            *parents, name = relative.split("/")
+            with open_directory(top, "state", component, *parents) as directory:
+                if directory is not None:
+                    data = read_credential(state / relative, directory)
+                    if data is not None:
+                        existing[relative] = data
+        different = [name for name in existing if existing[name] != files[name]]
+        if different:
             raise ToolError(
-                f"{target} could not be verified; run the same command again"
+                f"{', '.join(different)} in {incoming} differ from the files in {state}; "
+                "nothing was copied. Remove the wrong copy, then run the same command "
+                "again"
             )
-        os.unlink(source)
-    for directory, _, _ in sorted(os.walk(str(incoming)), reverse=True):
-        os.rmdir(directory)
+        for relative, data in sorted(files.items()):
+            *parents, name = relative.split("/")
+            with open_directory(
+                top, "state", component, *parents, create=True
+            ) as directory:
+                if relative not in existing:
+                    partial = name + ".partial"
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(partial, dir_fd=directory)
+                    descriptor = os.open(
+                        partial,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        0o600,
+                        dir_fd=directory,
+                    )
+                    with os.fdopen(descriptor, "wb") as stream:
+                        stream.write(data)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(
+                        partial, name, src_dir_fd=directory, dst_dir_fd=directory
+                    )
+                if read_credential(state / relative, directory) != data:
+                    raise ToolError(
+                        f"{state / relative} could not be verified; run the same "
+                        "command again"
+                    )
+            with open_directory(top, "incoming", component, *parents) as directory:
+                os.unlink(name, dir_fd=directory)
+        for _, names, _, held in os.fwalk(".", topdown=False, dir_fd=source):
+            for name in names:
+                os.rmdir(name, dir_fd=held)
+    with open_directory(top, "incoming") as directory:
+        os.rmdir(component, dir_fd=directory)
     if files:
         log.info(
             f"[OK] {component}: {len(files)} delivered credential file(s) in {state}"
