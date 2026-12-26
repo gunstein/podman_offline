@@ -24,7 +24,8 @@ now located in one of these groups; mixed modules were split.
 
 The offline runtime prerequisites are Python 3.6+, PyYAML, bash, standard host
 utilities, OpenSSL, gpg/gpgv/gpgconf and a writable temporary directory supporting
-gpg-agent sockets (set a short `TMPDIR` if needed). Missing prerequisites fail
+gpg-agent sockets (set a short `TMPDIR` if needed). With Python 3.6, use a UTF-8
+locale (`LC_ALL=C.UTF-8`). Missing prerequisites fail
 clearly; tests do not silently disappear or skip because demo files are absent.
 The temporary directory must also allow execution: tests run wrappers, Podman/
 OpenSSL stubs and copied `deploy.sh` scripts from it. On hosts where `/tmp` is

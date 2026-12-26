@@ -139,7 +139,7 @@ class StatusTests(ProductFixture):
             ],
         )
         self.assertEqual(
-            [call.args[0] for call in self.process.call_args_list],
+            [call[0][0] for call in self.process.call_args_list],
             [
                 ["systemctl", "--user", "is-active", "cedar-a-worker.service"],
                 ["systemctl", "--user", "is-active", "cedar-z-hub.service"],

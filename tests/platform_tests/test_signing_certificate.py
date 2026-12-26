@@ -22,7 +22,10 @@ PASSWORD = "Synthetic pass:word"
 
 def openssl(*arguments):
     return subprocess.run(
-        ["openssl"] + list(map(str, arguments)), capture_output=True, check=True
+        ["openssl"] + list(map(str, arguments)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
     ).stdout
 
 
@@ -203,7 +206,8 @@ class SigningCertificateTests(unittest.TestCase):
             with self.assertRaisesRegex(common.DeployError, f"chmod 600 {path}"):
                 self.generate()
             path.chmod(0o600)
-            aside = path.rename(self.base / path.name)
+            aside = self.base / path.name
+            path.rename(aside)
             path.symlink_to(aside)
             with self.assertRaisesRegex(common.DeployError, f"{path} is a link"):
                 self.generate()
@@ -348,14 +352,16 @@ class InstalledCredentialTests(ProductFixture):
 
         for lost in (pfx, credentials / "session/key"):
             with self.subTest(lost=lost.name):
-                aside = lost.rename(credentials / "aside")
+                aside = credentials / "aside"
+                lost.rename(aside)
                 with self.assertRaisesRegex(
                     common.DeployError, f"Missing {lost}.*restore it from backup"
                 ):
                     self.quiet(deploy.install)
                 # An incomplete restore: the installed YAML is gone as well.
                 output = catalog.component_paths("accounts")[2]
-                yaml_aside = output.rename(self.root / "yaml-aside")
+                yaml_aside = self.root / "yaml-aside"
+                output.rename(yaml_aside)
                 with self.assertRaisesRegex(
                     common.DeployError, f"Missing {lost} and the installed {output}"
                 ):

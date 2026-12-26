@@ -27,7 +27,11 @@ RUN = subprocess.run
 
 def rpm_query(path, *args):
     return RUN(
-        ["rpm", "-qp", *args, str(path)], capture_output=True, text=True, check=True
+        ["rpm", "-qp", *args, str(path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+        check=True,
     ).stdout
 
 
@@ -159,8 +163,9 @@ class ReleaseRpmTests(ProductFixture):
             )
             result = RUN(
                 ["sh", "-c", script, "preun", str(remaining)],
-                capture_output=True,
-                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
                 check=False,
             )
             if keep is not None:

@@ -654,7 +654,7 @@ class AdminInstallTests(AdminFixture):
             self.stderr.getvalue(),
             "ERROR: Interrupted; run the same command again to continue\n",
         )
-        self.assertTrue(audit.call_args_list[-1].args[0].endswith(": interrupted"))
+        self.assertTrue(audit.call_args_list[-1][0][0].endswith(": interrupted"))
 
     def test_first_installation_then_an_unchanged_repeat(self):
         self.first_install()

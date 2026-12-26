@@ -32,10 +32,10 @@ class DemoBundleTests(BundleFixture):
         bundle.build(build=1, git_hash="abc1234")
         image = "docker.io/library/nginx:1.28-alpine"
         self.assertEqual(
-            self.process.call_args_list[0].args[0],
+            self.process.call_args_list[0][0][0],
             ["podman", "pull", "--policy=always", image],
         )
-        self.assertEqual(self.process.call_args_list[1].args[0][-1], image)
+        self.assertEqual(self.process.call_args_list[1][0][0][-1], image)
         path = self.release_rpm("myproduct-platform-1.2.4-1")
         with tarfile.open(str(path)) as archive:
             prefix = "myproduct-platform-1.2.4-1/"
@@ -89,9 +89,9 @@ class DemoBundleTests(BundleFixture):
             self.assertEqual(init["command"], ["python", "/app/schema.py"])
             self.assertEqual(init["imagePullPolicy"], "Never")
         save = next(
-            call.args[0]
+            call[0][0]
             for call in self.process.call_args_list
-            if call.args[0][1] == "save"
+            if call[0][0][1] == "save"
         )
         self.assertEqual(save.count(image), 1)
 

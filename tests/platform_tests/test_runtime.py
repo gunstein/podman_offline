@@ -112,10 +112,14 @@ class FakeReleases:
         record.parent.mkdir(exist_ok=True)
         record.write_text(f"{version[0]}\n{version[1]}\n")
         del self.installed[component]
-        (state / "installed" / component).unlink(missing_ok=True)
-        (state / "environment" / (component + ".json")).unlink(missing_ok=True)
         self.pending = None
-        (state / "pending-operation.json").unlink(missing_ok=True)
+        for relative in (
+            f"installed/{component}",
+            f"environment/{component}.json",
+            "pending-operation.json",
+        ):
+            with contextlib.suppress(FileNotFoundError):
+                (state / relative).unlink()
 
     def add(self, component, version, descriptor=None, build=1):
         name = f"cedar-{component}-{version}-{build}"
@@ -365,7 +369,7 @@ class RuntimeTests(unittest.TestCase):
         ) as asked:
             self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
         self.assertEqual(
-            [call.args[0] for call in asked.call_args_list],
+            [call[0][0] for call in asked.call_args_list],
             [
                 "Public address (https://<host name>:<port>) [https://shop.example:9443]: ",
                 "IP address the server listens on [10.0.0.5]: ",

@@ -42,7 +42,7 @@ class DemoComponentTests(ComponentFixture):
         self.assertEqual(len(self.process.call_args_list), 3)
         self.assertTrue(
             all(
-                call.args[0][:3] == ["podman", "volume", "exists"]
+                call[0][0][:3] == ["podman", "volume", "exists"]
                 for call in self.process.call_args_list
             )
         )
