@@ -547,24 +547,23 @@ class GeneratedSecretTests(DeployFixture):
                         self.root,
                     )
 
-    def test_exclusive_creation_preserves_a_concurrent_nonempty_file(self):
-        """Use O_EXCL and retain a file created by another writer before open."""
+    def test_publication_preserves_a_concurrent_nonempty_file(self):
+        """Another writer creates the file after the check and before publication."""
         path = self.configure_generated()
         value = os.urandom(32)
-        original = os.open
+        original = os.link
 
-        def race(target, flags, mode):
+        def race(source, target):
             """Simulate a competing creator without exposing its random contents."""
-            if Path(target) == path:
-                self.assertTrue(flags & os.O_EXCL)
-                self.assertEqual(mode, 0o600)
-                path.write_bytes(value)
-                raise FileExistsError()
-            return original(target, flags, mode)
+            path.write_bytes(value)
+            return original(source, target)
 
-        with mock.patch.object(os, "open", side_effect=race):
+        with mock.patch.object(os, "link", side_effect=race) as link:
             rendering.generate_secrets(self.config, self.root)
+        self.assertEqual(link.call_count, 1)
         self.assertTrue(path.read_bytes() == value, "Concurrent file was overwritten")
+        self.assertNotIn("Generated secret", self.stdout.getvalue())
+        self.assertEqual(list(self.root.rglob(".generated-*")), [])
 
 
 class ManifestValidationTests(DeployFixture):

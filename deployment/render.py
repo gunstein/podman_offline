@@ -13,6 +13,7 @@ import secrets
 import stat
 import string
 import tarfile
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -1041,7 +1042,14 @@ def check_delivered(config, base_dir):
 
 
 def generate_secrets(config, base_dir):
-    """Create missing private secret files once, within the config directory."""
+    """Create missing private secret files once, within the config directory.
+
+    A value that exists is kept, whatever its length, so a new one must be
+    complete before it gets its name (publish_new). It is prepared in the
+    config directory itself: what is delivered to a container lies in the
+    directories below it, where a file left by an interruption would be
+    delivered too.
+    """
     check_delivered(config, base_dir)
     for name, path in certificate_sources(config, base_dir):
         made = not path.exists()
@@ -1062,22 +1070,17 @@ def generate_secrets(config, base_dir):
         for directory in reversed(missing):
             directory.mkdir(mode=0o700, exist_ok=True)
         path.parent.chmod(0o700)
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            if not path.is_file() or path.stat().st_size == 0:
-                raise common.DeployError(
-                    f"Generated secret file {path} is empty or not a regular file"
-                ) from None
-            continue
-        with os.fdopen(fd, "w", encoding="ascii") as stream:
-            stream.write(
-                "".join(
-                    secrets.choice(string.ascii_letters + string.digits)
-                    for _ in range(32)
-                )
+        value = "".join(
+            secrets.choice(string.ascii_letters + string.digits) for _ in range(32)
+        )
+        if publish_new(path, value, 0o600, base_dir.resolve(), ".generated-"):
+            for directory in missing:
+                sync_directory(directory.parent)
+            log.info(f"[OK] Generated secret file {path}")
+        elif not path.is_file() or path.stat().st_size == 0:
+            raise common.DeployError(
+                f"Generated secret file {path} is empty or not a regular file"
             )
-        log.info(f"[OK] Generated secret file {path}")
 
 
 def replace(value, config):
@@ -1114,6 +1117,40 @@ def replace(value, config):
             return templates.substitute(value, None, "a manifest value")
 
     return value
+
+
+def publish_new(path, text, mode, work, prefix):
+    """Create path with all of text, or return False and keep the path that is there.
+
+    The text is written and synchronized under a private name in work, on
+    the same file system. Only a complete file is then linked to path, and a
+    link never replaces one that appeared meanwhile. An interruption leaves
+    path missing or complete, and at most the private name.
+    """
+    descriptor, private = tempfile.mkstemp(prefix=prefix, dir=str(work))
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.fsync(stream.fileno())
+        try:
+            os.link(private, str(path))
+        except FileExistsError:
+            return False
+    finally:
+        os.unlink(private)
+    sync_directory(path.parent)
+    return True
+
+
+def sync_directory(path):
+    """Make the names in path durable."""
+    descriptor = os.open(str(path), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def write_private(path, text):

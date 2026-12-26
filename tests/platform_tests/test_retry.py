@@ -2,6 +2,8 @@
 
 import base64
 import json
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -364,6 +366,81 @@ class RetryTests(RetryFixture):
             any(event[:3] == ["podman", "volume", "rm"] for event in events)
         )
         self.assertFalse((common.STATE / "pending-operation.json").exists())
+
+    GENERATED = "[A-Za-z0-9]{32}"  # the text generate_secrets writes
+
+    def add_generated_secret(self):
+        """A setting of app1 that its next install must generate a value for."""
+        path = common.STATE / "app1/config.yaml"
+        config = yaml.safe_load(path.read_text())
+        config.setdefault("SECRET_FILES", {})["app1-made"] = [
+            {"path": "credentials/made", "generate": ["value"]}
+        ]
+        self.write("home/app1/config.yaml", yaml.safe_dump(config), 0o600)
+        manifest = self.root / "components/app1/manifests/10-pod.yaml"
+        documents = list(yaml.safe_load_all(manifest.read_text()))
+        documents[-1]["spec"]["containers"][0]["envFrom"] = [
+            {"secretRef": {"name": "app1-made"}}
+        ]
+        manifest.write_text(yaml.safe_dump_all(documents))
+        return common.STATE / "app1/credentials/made/value"
+
+    def rendered_value(self):
+        documents = yaml.safe_load_all(catalog.component_paths("app1")[2].read_text())
+        secret = next(d for d in documents if d["metadata"]["name"] == "app1-made")
+        self.assertEqual(list(secret["data"]), ["value"])
+        return base64.b64decode(secret["data"]["value"])
+
+    def assert_generated_once(self, value):
+        """Complete, private, installed, and the same after another install."""
+        data = value.read_bytes()
+        self.assertTrue(re.fullmatch(self.GENERATED.encode(), data), len(data))
+        self.assertTrue(self.rendered_value() == data)
+        self.assertEqual((self.mode(value), self.mode(value.parent)), (0o600, 0o700))
+        self.attempt()
+        self.assertTrue(value.read_bytes() == data)
+        after = self.protected()
+        self.assertEqual({name: after[name] for name in self.before}, self.before)
+
+    def test_a_generated_secret_is_never_published_incomplete(self):
+        value = self.add_generated_secret()
+        self.before = self.protected()
+        saved = self.root / "saved"
+        shutil.copytree(common.STATE, saved)
+        for end, code in (("error", 1), ("exit", 99)):
+            for length in (0, 3, 32):
+                with self.subTest(end=end, length=length):
+                    shutil.rmtree(common.STATE)
+                    shutil.copytree(saved, common.STATE)
+                    self.attempt(
+                        expected=code, short_write=[self.GENERATED, length, end]
+                    )
+                    self.assertFalse(value.exists())
+                    self.assertFalse((common.STATE / "pending-operation.json").exists())
+                    if end == "error":
+                        self.assertEqual(list(common.STATE.rglob(".generated-*")), [])
+                    self.attempt()
+                    self.assert_generated_once(value)
+
+    def test_an_exit_around_publishing_a_generated_secret_is_continued(self):
+        value = self.add_generated_secret()
+        self.before = self.protected()
+        self.attempt(expected=99, link_exit=["value", "before"])
+        self.assertFalse(value.exists())
+        self.attempt(expected=99, link_exit=["value", "after"])
+        published = value.read_bytes()
+        self.assertEqual(self.mode(value), 0o600)
+        self.attempt()
+        self.assertTrue(value.read_bytes() == published)
+        self.assert_generated_once(value)
+
+    def test_a_short_supplied_secret_is_kept(self):
+        """Its length says nothing about whether a value is complete."""
+        value = self.add_generated_secret()
+        self.write("home/app1/credentials/made/value", b"abc", 0o600)
+        self.attempt()
+        self.assertEqual(value.read_bytes(), b"abc")
+        self.assertEqual(self.rendered_value(), b"abc")
 
     def test_unfinished_first_install_names_the_retry_for_uninstall(self):
         """A first install stays pending; uninstall points to the install retry."""

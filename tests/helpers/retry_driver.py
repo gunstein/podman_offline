@@ -1,13 +1,53 @@
 """Run one real deploy invocation in a fresh interpreter with only host transport stubbed."""
 
 import builtins
+import errno
 import importlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+
+def fail_writing(die, pattern, length, end):
+    """The first text matching pattern is cut off after length characters."""
+    original = io.open
+
+    def opened(*args, **kwargs):
+        stream = original(*args, **kwargs)
+        if isinstance(stream, io.TextIOWrapper) and stream.writable():
+            write = stream.write
+
+            def short(text):
+                if not re.fullmatch(pattern, text, re.DOTALL):
+                    return write(text)
+                write(text[:length])
+                stream.flush()
+                if end == "exit":
+                    die()
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            vars(stream)["write"] = short
+        return stream
+
+    io.open = opened
+
+
+def exit_at_link(die, name, side):
+    """Die just before or just after a file is published as name."""
+    original = os.link
+
+    def link(source, destination, **kwargs):
+        if Path(destination).name != name:
+            return original(source, destination, **kwargs)
+        if side == "after":
+            original(source, destination, **kwargs)
+        die()
+
+    os.link = link
 
 
 def main():
@@ -156,6 +196,15 @@ def main():
         return registrations(updates, directory, removals)
 
     registration_state["write_registrations"] = write_registrations
+
+    def die():
+        record_event(["interrupted"])
+        os._exit(99)
+
+    if parameters.get("short_write"):
+        fail_writing(die, *parameters["short_write"])
+    if parameters.get("link_exit"):
+        exit_at_link(die, *parameters["link_exit"])
     try:
         if parameters["action"] == "install":
             state["install"]()
