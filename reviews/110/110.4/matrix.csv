@@ -1,0 +1,19 @@
+ID,Only change,Targeted selector(s),Tests in each arm,Changed exit,Classification,Failing test methods,Full local harness on missed cases
+P1,Omit the top-level account-directory owner comparison,platform_tests.test_prepare_host,26,0,missed,,460 passed / 1 skipped
+P2,Ignore failed host preparation,platform_tests.test_admin.AdminInstallTests.test_failed_host_preparation_writes_no_host_conf,1,1,detected,test_failed_host_preparation_writes_no_host_conf,
+P3,Omit Restart=on-failure,platform_tests.test_prepare_host.HostUserManagerTests,11,1,detected,test_a_denied_start_at_boot_is_followed_by_a_new_one,
+P4,Omit XDG_DATA_HOME from the manager drop-in,platform_tests.test_prepare_host.HostUserManagerTests,11,1,detected,test_fresh_dropin_sets_both_variables_and_restarts_a_running_manager,
+P5,Accept active despite a failed systemctl query,platform_tests.test_status.StatusTests,10,1,detected,test_failed_missing_and_unavailable_units_are_findings,
+P6,Use the recorded descriptor as the completed delivery,platform_tests.test_status.StatusTests,10,1,detected,test_invalid_or_linked_markers_and_orphans_are_refused_without_values | test_unfinished_first_install_and_repair_are_visible | test_upgrade_metadata_never_overwrites_the_reported_completed_version,
+P7,Inspect other-data instead of the configured claim,platform_tests.test_database_preflight.ConfiguredDatabaseTests,4,1,detected,test_absent_configured_volume_allows_generation | test_existing_configured_volume_refuses_before_any_write | test_install_checks_the_configured_volume,
+P8,Hide unexpected drop-in text while preserving refusal,platform_tests.test_prepare_host.HostUserManagerTests,11,1,unrelated failure,test_a_line_of_someone_else_is_refused_and_kept,
+P9,Omit enable-linger,platform_tests.test_prepare_host,26,0,missed,,460 passed / 1 skipped
+P10,Ignore a failing final storage relabel command,platform_tests.test_prepare_host.HostBoundaryTests,4,1,detected,test_each_failure_stops_without_root_retry_or_later_actions,
+A1,Serve 0.4.13 for the 0.4.14 upgrade,test_manual_run.HostCheckTests.test_restart_checks_read_every_line,1,1,detected,test_restart_checks_read_every_line,
+A2,Serve 0.4.140 for the 0.4.14 upgrade,test_manual_run.HostCheckTests.test_restart_checks_read_every_line,1,0,missed,,460 passed / 1 skipped
+A3,Skip the help-content release comparison,test_components.ComponentHarnessTests.test_help_upgrade_transfers_only_help_and_retires_after_all_checks,1,0,missed,,460 passed / 1 skipped
+A4,Request a different expected version than was transferred,test_components.ComponentHarnessTests.test_help_upgrade_transfers_only_help_and_retires_after_all_checks,1,0,missed,,460 passed / 1 skipped
+A5,Check only the first user in the marker file,test_components.ComponentHarnessTests.test_help_upgrade_transfers_only_help_and_retires_after_all_checks,1,0,missed,,460 passed / 1 skipped
+A6,Accept a missing administrator completion record,test_manual_run.OutputCheckTests.test_upgrade_retire_tools_and_journal,1,1,detected,test_upgrade_retire_tools_and_journal,
+A7,Skip the rpm-upgrade-check release comparison,test_manual_run.HostCheckTests.test_restart_checks_read_every_line,1,1,detected,test_restart_checks_read_every_line,
+A8,Use an equivalent f-string to produce the HTML marker,test_components.ComponentHarnessTests.test_help_upgrade_transfers_only_help_and_retires_after_all_checks test_release_builders.ReleaseBuilderTests.test_help_and_identity_builders_tag_the_new_image_and_build_one_bundle,2,1,unrelated failure,test_help_upgrade_transfers_only_help_and_retires_after_all_checks,

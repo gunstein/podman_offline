@@ -1,0 +1,55 @@
+Probe,Input,Expected,Observed,Independent check
+foreign owner,original,reject,reject,no mode change
+enable linger,original,called,called,
+drop-in refusal,original,withheld,printed,file unchanged / no service calls
+foreign owner,P1,reject,pass,mode change requested
+enable linger,P9,called,omitted,
+drop-in refusal,P8,withheld,withheld,file unchanged / no service calls
+help-content,0.4.14,pass,pass,
+help-content,0.4.13,reject,reject,
+help-content,0.4.140,reject,pass,
+help-content,0.4.14-rc.1,reject,pass,
+help-content,transport failure,reject,reject,
+help-content,simulated HTTP 500 with correct marker,reject,reject,
+rpm-upgrade-check,0.4.14,pass,pass,
+rpm-upgrade-check,0.4.13,reject,reject,
+rpm-upgrade-check,0.4.140,reject,pass,
+rpm-upgrade-check,0.4.14-rc.1,reject,pass,
+rpm-upgrade-check,transport failure,reject,reject,
+rpm-upgrade-check,simulated HTTP 500 with correct marker,reject,pass,
+rpm-start-recovered,0.4.14,pass,pass,
+rpm-start-recovered,0.4.13,reject,reject,
+rpm-start-recovered,0.4.140,reject,reject,
+rpm-start-recovered,0.4.14-rc.1,reject,pass,
+rpm-start-recovered,transport failure,reject,reject,
+rpm-start-recovered,simulated HTTP 500 with correct marker,reject,reject,
+journal,valid,pass,pass,
+journal,missing completion,reject,reject,
+journal,unexpected text,reject,reject,
+journal,unknown subject,reject,pass,
+status,valid,pass,pass,
+status,contradictory pending,reject,pass,
+independent stale page,original,reject,reject,
+transferred version,original,0.3.2,0.3.2,transfer 0.3.2
+Bob row missing,original,reject,reject,2 reads
+independent stale page,A3,reject,pass,
+transferred version,A3,0.3.2,0.3.2,transfer 0.3.2
+Bob row missing,A3,reject,reject,2 reads
+independent stale page,A4,reject,reject,
+transferred version,A4,0.3.2,0.0.1,transfer 0.3.2
+Bob row missing,A4,reject,reject,2 reads
+independent stale page,A5,reject,reject,
+transferred version,A5,0.3.2,0.3.2,transfer 0.3.2
+Bob row missing,A5,reject,pass,1 reads
+markers,correct,pass,pass,2 reads / 2 PASS lines
+markers,no rows,reject,reject,1 reads / 0 PASS lines
+markers,wrong user,reject,reject,1 reads / 0 PASS lines
+markers,empty file object,reject,pass,0 reads / 0 PASS lines
+markers,one user,reject,pass,1 reads / 1 PASS lines
+markers,different run,reject,pass,2 reads / 2 PASS lines
+markers optimized,correct,pass,pass,2 reads / 2 PASS lines
+markers optimized,no rows,reject,pass,2 reads / 2 PASS lines
+markers optimized,wrong user,reject,pass,2 reads / 2 PASS lines
+markers optimized,empty file object,reject,pass,0 reads / 0 PASS lines
+markers optimized,one user,reject,pass,1 reads / 1 PASS lines
+markers optimized,different run,reject,pass,2 reads / 2 PASS lines
