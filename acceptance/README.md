@@ -1350,7 +1350,8 @@ This uses the same two configured disposable snapshots and authorization as a
 full run. It installs app1/core then help and verifies health. It builds a newer
 help release with a new image tag and `help-release-<version>` content marker,
 packages and transfers only that help bundle, then installs on the existing host.
-HTTPS must serve the marker. Core/app1 PID, start time and restart count must
+HTTPS must answer successfully and serve exactly one marker, of exactly the
+transferred version. Core/app1 PID, start time and restart count must
 remain identical, as must versions, config, credentials, imports, installed YAML,
 network ID and other bundles’ trust. App1 e2e and persistent task markers must
 pass. Only then does it retire old help trust and delete the old help release.

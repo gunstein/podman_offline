@@ -745,6 +745,25 @@ class ScenarioTests(unittest.TestCase):
                 ])  # fmt: skip
                 self.assertEqual(names[-1], order[-1])
 
+    def test_the_help_release_that_was_built_is_the_one_checked(self):
+        """The checks compare with the built version, not with a value of their own."""
+        major, minor, patch = manual_run.demo_version("help").split(".")
+        new = f"{major}.{minor}.{int(patch) + 1}"
+        for strict in (False, True):
+            _, actions, run = self.scenario(strict)
+            for name, action in (
+                ("08-help-build", "help-upgrade-bundle"),
+                ("08-help-rpm", "release-rpm"),
+                ("09-left-unfinished", "rpm-interrupted-check"),
+                ("09-upgraded", "rpm-upgrade-check"),
+                ("09-retired", "rpm-retire-check"),
+                ("11-start-recovered", "rpm-start-recovered"),
+            ):
+                with self.subTest(strict=strict, step=name):
+                    run.guest.reset_mock()
+                    actions[name]()
+                    self.assertEqual(run.guest.call_args[0][1:3], (action, new))
+
     def test_the_tools_upgrade_between_the_first_and_the_upgrade_medium(self):
         _, actions, run = self.scenario(strict=False)
         tools = (manual_run.ROOT / "tools/VERSION").read_text().strip()
@@ -986,11 +1005,13 @@ class ReleasePackageTests(unittest.TestCase):
 class HostCheckTests(unittest.TestCase):
     """remote.sh observation actions on local files, with the host commands stubbed."""
 
-    def run_action(self, action, installed=(), setup=""):
+    def run_action(self, action, installed=(), setup="", version="0.4.14"):
         body = REMOTE[REMOTE.index("\n" + action + ")\n") + len(action) + 3 :]
         body = body[: body.index("\n    ;;\n")]
         refusal = REMOTE[REMOTE.index("expect_refusal() {") :]
         refusal = refusal[: refusal.index("\n}\n") + 3]
+        page = REMOTE[REMOTE.index("serves_help_release() {") :]
+        refusal += page[: page.index("\n}\n") + 3]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "db").write_text("".join(name + "\n" for name in installed))
@@ -1008,7 +1029,14 @@ class HostCheckTests(unittest.TestCase):
                 # One line at a time with a pause, as on the VM.
                 'invocations() { while IFS= read -r line; do printf "%s\\n" "$line";'
                 ' sleep 0.1; done < "$root/invocations-now"; }\n'
-                'curl() { cat "$root/help-page"; }\n'
+                # The answer of the proxy: http is its status, or none for no answer.
+                "curl() {\n"
+                '    printf "%s\\n" "$*" >> "$root/curl"\n'
+                "    [[ ${http:-200} != none ]] || return 7\n"
+                '    if [[ ${http:-200} -ge 400 && " $* " == *" --fail "* ]]; then return 22; fi\n'
+                '    cat "$root/help-page"\n'
+                "}\n"
+                'as_product() { "$@"; }\n'
                 'sudo() { [[ $1 == -n ]] && shift; "$@"; }\n'
                 "rpm() {\n"
                 '  case "$1" in\n'
@@ -1027,12 +1055,13 @@ class HostCheckTests(unittest.TestCase):
                     os.environ,
                     root=str(root),
                     base=str(root),
+                    state=str(root / "state"),
                     product_name="myproduct",
                     service_user="myproduct-ops",
                     install_root=str(root / "lib"),
                     release_root=str(root / "releases"),
                     erase_authorization=str(root / "erase-authorization"),
-                    requested_version="0.4.14",
+                    requested_version=version,
                     old_version="0.4.13",
                     build="1",
                     old_build="1",
@@ -1044,6 +1073,8 @@ class HostCheckTests(unittest.TestCase):
                 text=True,
                 check=False,
             )
+            curl = root / "curl"
+            self.curl = curl.read_text().splitlines() if curl.exists() else []
         return result
 
     def expect(self, action, cases, installed=()):
@@ -1162,21 +1193,23 @@ class HostCheckTests(unittest.TestCase):
             )
         ])  # fmt: skip
 
+    # Both units failed at this boot and were started again, without a login.
+    RECOVERED = (
+        "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
+        'sudo() { shift; if [[ $1 != rm ]]; then "$@"; fi; }\n'
+        'test() { [[ $2 != "${gone:-}" ]]; }\n'
+        "state=active\n"
+        "log='user-runtime-dir@1001.service: Failed with result exit-code.\n"
+        "user@1001.service: Failed with result exit-code.\n"
+        "user-runtime-dir@1001.service: Triggering OnFailure= dependencies.\n"
+        "user@1001.service: Scheduled restart job, restart counter is at 1.\n"
+        "New session 4 of user admin.'\n"
+        "systemctl() { case $1 in show|is-active) echo \"$state\"; [[ $state == active ]];; esac; }\n"
+        'journalctl() { echo "$log"; }\n'
+    )
+
     def test_a_recovered_start_needs_both_failures_and_no_login(self):
-        good = (
-            "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
-            'sudo() { shift; if [[ $1 != rm ]]; then "$@"; fi; }\n'
-            'test() { [[ $2 != "${gone:-}" ]]; }\n'
-            "state=active answer=help-release-0.4.14\n"
-            "log='user-runtime-dir@1001.service: Failed with result exit-code.\n"
-            "user@1001.service: Failed with result exit-code.\n"
-            "user-runtime-dir@1001.service: Triggering OnFailure= dependencies.\n"
-            "user@1001.service: Scheduled restart job, restart counter is at 1.\n"
-            "New session 4 of user admin.'\n"
-            "systemctl() { case $1 in show|is-active) echo \"$state\"; [[ $state == active ]];; esac; }\n"
-            'journalctl() { echo "$log"; }\n'
-            'curl() { echo "$answer"; }\n'
-        )
+        good = self.RECOVERED
         result = self.run_action("rpm-start-recovered", setup=good)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.expect("rpm-start-recovered", [
@@ -1187,10 +1220,49 @@ class HostCheckTests(unittest.TestCase):
                 ("log+=$'\\n''New session 5 of user myproduct-ops.'", "a login could have started"),
                 ("log=${log/Triggering/x}", "the journal lacks: user-runtime-dir@1001"),
                 ("log=${log/Scheduled/x}", "the journal lacks: user@1001"),
-                ("answer=", "does not answer after the reboot"),
-                ("answer+=0", "does not answer after the reboot"),
             )
         ])  # fmt: skip
+
+    def test_https_checks_accept_only_the_delivered_help_release(self):
+        """A longer, prerelease, second or failed answer is another release or none."""
+
+        def page(*versions):
+            text = "".join(f"<p>help-release-{version}</p>" for version in versions)
+            return f'echo "<html><body>{text}</body></html>" > "$root/help-page"\n'
+
+        for action, setup in (
+            ("help-content", ""),
+            ("rpm-upgrade-check", ""),
+            ("rpm-start-recovered", self.RECOVERED),
+        ):
+            for version, answer, accepted in (
+                ("0.4.14", page("0.4.14"), True),
+                ("0.4.14", page("0.4.13"), False),
+                ("0.4.14", page("0.4.140"), False),
+                ("0.4.14", page("0.4.14-rc.1"), False),
+                ("0.4.14", page("0.4.14", "0.4.13"), False),
+                ("0.4.14", page("0.4.14", "0.4.14"), False),
+                ("0.4.14", page(), False),
+                ("0.4.14", page("0.4.14") + "http=none\n", False),
+                ("0.4.14", page("0.4.14") + "http=500\n", False),
+                ("0.4.15-rc.2", page("0.4.15-rc.2"), True),
+                ("0.4.15-rc.2", page("0.4.15"), False),
+                ("0.4.15-rc.2", page("0.4.15-rc.20"), False),
+            ):
+                with self.subTest(action=action, version=version, answer=answer):
+                    result = self.run_action(
+                        action, setup=setup + answer, version=version
+                    )
+                    output = result.stdout + result.stderr
+                    self.assertEqual(result.returncode == 0, accepted, output)
+                    self.assertEqual("PASS: " in result.stdout, accepted, output)
+                    self.assertEqual("FAIL: " in result.stdout, not accepted, output)
+                    self.assertEqual(len(self.curl), 1)
+                    request = " " + self.curl[0] + " "
+                    self.assertIn("/PKI/private/ca.crt ", request)
+                    self.assertIn(" --cacert ", request)
+                    self.assertTrue(request.endswith(" https://prod.lab.test:8443/help/ "))
+                    self.assertNotRegex(request, " (-k|--insecure) ")
 
     def test_a_failing_start_must_end_and_a_stop_must_hold(self):
         good = (

@@ -72,6 +72,12 @@ component_version() {
     python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["version"])' \
         "$1/component.yaml"
 }
+# Whether page $1 is of exactly the help release $2: one marker, compared to
+# its closing tag, so 0.4.140 or 0.4.14-rc.1 is not taken for 0.4.14.
+serves_help_release() {
+    [[ $(grep -o 'help-release-' <<< "$1" | wc -l) == 1 ]] \
+        && grep -Fq "<p>help-release-$2</p>" <<< "$1"
+}
 # Place a target environment file (stdin) as the runtime account, as step 6
 # of the manual does, and record its name for this run's later installs.
 place_environment() {
@@ -2807,9 +2813,11 @@ PLATFORM_LIFECYCLE
     ;;
 help-content)
     content=$(as_product curl --noproxy '*' --cacert "$state/PKI/private/ca.crt" \
-        --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 10 "https://$prod_host:$port/help/")
-    grep -Fq "help-release-$requested_version" <<< "$content"
-    echo 'PASS: new help content served via verified HTTPS'
+        --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 10 "https://$prod_host:$port/help/") \
+        || { echo "FAIL: /help/ gave no successful answer over HTTPS"; exit 1; }
+    serves_help_release "$content" "$requested_version" \
+        || { echo "FAIL: /help/ does not serve help $requested_version"; exit 1; }
+    echo "PASS: help $requested_version served via verified HTTPS"
     ;;
 app-retire|help-retire|platform-retire|identity-retire)
     retire_release
@@ -4168,9 +4176,10 @@ rpm-upgrade-check)
     now=$(invocations)
     grep -Fxq "$first_platform" <<< "$now" || { echo "FAIL: platform restarted"; exit 1; }
     body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
-        --resolve "$prod_host:$port:$prod_ip" --silent --show-error --max-time 5 \
-        "https://$prod_host:$port/help/")
-    grep -Fq "help-release-$requested_version" <<< "$body" \
+        --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 5 \
+        "https://$prod_host:$port/help/") \
+        || { echo "FAIL: /help/ gave no successful answer over HTTPS"; exit 1; }
+    serves_help_release "$body" "$requested_version" \
         || { echo "FAIL: /help/ does not serve help $requested_version"; exit 1; }
     echo "PASS: help $requested_version served; platform not restarted"
     ;;
@@ -4389,9 +4398,10 @@ rpm-start-recovered)
     wait_boot_service
     body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
         --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 5 \
-        --retry 12 --retry-delay 5 --retry-all-errors "https://$prod_host:$port/help/")
-    grep -Fwq "help-release-$requested_version" <<< "$body" \
+        --retry 12 --retry-delay 5 --retry-all-errors "https://$prod_host:$port/help/") \
         || { echo "FAIL: /help/ does not answer after the reboot"; exit 1; }
+    serves_help_release "$body" "$requested_version" \
+        || { echo "FAIL: /help/ does not serve help $requested_version after the reboot"; exit 1; }
     for unit in user-runtime-dir user; do
         sudo -n rm "/etc/systemd/system/$unit@$uid.service.d/zz-lab.conf"
     done

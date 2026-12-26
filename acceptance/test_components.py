@@ -257,6 +257,14 @@ class ComponentHarnessTests(unittest.TestCase):
         self.harness.upgrade_help()
         self.harness.transfer.assert_called_once_with("0.3.2", bundle="help")
         calls = self.harness.guest.call_args_list
+        # One release from the build to the check of the page that is served.
+        for role, action in (
+            ("DEV", "help-upgrade-bundle"),
+            ("PROD", "help-upgrade"),
+            ("PROD", "help-content"),
+        ):
+            self.assertIn(mock.call(role, action, "0.3.2", bundle="help"), calls)
+        self.assertEqual(self.harness.meta["help_upgrade_version"], "0.3.2")
         actions = [call.args[1] for call in calls]
         self.assertLess(
             actions.index("help-siblings-before"), actions.index("help-upgrade")
