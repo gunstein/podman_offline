@@ -22,6 +22,12 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
+# The checks below are assert statements, which optimized Python removes.
+if sys.flags.optimize:
+    raise SystemExit(
+        "FAIL: optimized Python skips these checks; run without -O and PYTHONOPTIMIZE"
+    )
+
 ROOT = Path(__file__).resolve().parent.parent
 ORIGIN = os.getenv("PUBLIC_ORIGIN", "https://myproduct-proxy:8443").rstrip("/")
 HOSTNAME = urlparse(ORIGIN).hostname
@@ -214,13 +220,17 @@ def main():
 
     logout = ORIGIN + BASE_PATH + "/auth/logout"
     headers = {"Origin": ORIGIN}
-    assert alice.post(logout, headers=headers, timeout=15).status_code == 403
+    response = alice.post(logout, headers=headers, timeout=15)
+    assert response.status_code == 403
     bad = dict(headers, **{"X-CSRF-Token": "invalid"})
-    assert alice.post(logout, headers=bad, timeout=15).status_code == 403
+    response = alice.post(logout, headers=bad, timeout=15)
+    assert response.status_code == 403
     cross = {"Origin": "https://attacker.example", "X-CSRF-Token": csrf}
-    assert alice.post(logout, headers=cross, timeout=15).status_code == 403
+    response = alice.post(logout, headers=cross, timeout=15)
+    assert response.status_code == 403
     good = dict(headers, **{"X-CSRF-Token": csrf})
-    assert alice.post(logout, headers=good, timeout=15).status_code == 204
+    response = alice.post(logout, headers=good, timeout=15)
+    assert response.status_code == 204
     assert get(alice, "/api/claims").status_code == 401
     print("PASS: CSRF and origin checks; local logout")
     check_error_response(client())

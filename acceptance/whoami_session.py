@@ -73,7 +73,8 @@ def signed_in(session, seconds=60):
         if (state.get("user") or {}).get("sub") == "alice":
             break
         time.sleep(max(0, min(1, deadline - time.monotonic())))
-    assert smoke.claims(session)["sub"] == ["alice"], "Unexpected claims"
+    if smoke.claims(session)["sub"] != ["alice"]:
+        raise AssertionError("Unexpected claims")
     return state["csrf"]
 
 
@@ -92,8 +93,10 @@ def main(operation, path):
         logout = smoke.ORIGIN + smoke.BASE_PATH + "/auth/logout"
         headers = {"Origin": smoke.ORIGIN, "X-CSRF-Token": csrf}
         response = session.post(logout, headers=headers, timeout=15)
-        assert response.status_code == 204, "Logout refused"
-        assert smoke.get(session, "/api/claims").status_code == 401, "Still signed in"
+        if response.status_code != 204:
+            raise AssertionError("Logout refused")
+        if smoke.get(session, "/api/claims").status_code != 401:
+            raise AssertionError("Still signed in")
         print("PASS: the saved app3 session was still signed in; local logout")
     else:
         raise SystemExit("Usage: whoami_session.py create|check|logout FILE")

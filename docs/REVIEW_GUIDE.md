@@ -205,7 +205,8 @@ must remain usable without the original source catalog or sibling release.
   the product defect it catches and has a local negative test that fails when
   exactly that defect is present (for example: the wrong password fails for
   another reason, a rendering is consistently wrong, Identity still accepts a
-  removed client). Expected values come from the scenario's inputs or
+  removed client). Checks written as `assert` do nothing in optimized Python, so
+  the shared HTTPS checks in `dev/` refuse to start there. Expected values come from the scenario's inputs or
   authoritative state, never from the product output under test. A failing
   lab run is fixed in the product or by making the check more precise, never
   by widening what the check accepts.

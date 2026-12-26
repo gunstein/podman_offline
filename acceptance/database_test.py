@@ -51,7 +51,8 @@ import sys
 from database import authentication_failed, connect
 try:
     with connect() as connection:
-        assert connection.execute("SELECT 1").fetchone()["?column?"] == 1
+        if connection.execute("SELECT 1").fetchone()["?column?"] != 1:
+            raise RuntimeError("Unexpected query result")
 except Exception as error:
     if authentication_failed(error):
         print("Database password authentication failed")
@@ -115,12 +116,13 @@ def init_schema_check(base, network, client):
         # Podman 5.8.2 reserializes YAML before parsing it again. Multiline
         # command scalars can fail that round trip; keep this fixed probe on one line.
         statements = [
+            "import sys",
             "from database import connect",
             "from schema import verify_ready",
             "verify_ready()",
             "db = connect()",
             'rows = db.execute("SELECT owner, title, done FROM todos ORDER BY id").fetchall()',
-            "assert rows == " + repr(expected_rows),
+            "rows == " + repr(expected_rows) + " or sys.exit('Unexpected todo rows')",
         ]
         if not repeated:
             statements.append(
@@ -175,7 +177,7 @@ def seed_retry_check(base, network, client):
     check["command"] = [
         "python",
         "-c",
-        'from database import connect; db=connect(); assert db.execute("SELECT name, value FROM demo_seed ORDER BY name").fetchall() == [{"name":"reference","value":"release-v1"}]; assert db.execute("SELECT title FROM todos WHERE owner=\'init-check\'").fetchall() == [{"title":"retained todo"}]; db.close()',
+        'import sys; from database import connect; db=connect(); db.execute("SELECT name, value FROM demo_seed ORDER BY name").fetchall() == [{"name":"reference","value":"release-v1"}] or sys.exit("Unexpected reference rows"); db.execute("SELECT title FROM todos WHERE owner=\'init-check\'").fetchall() == [{"title":"retained todo"}] or sys.exit("Unexpected todo rows"); db.close()',
     ]
     inputs = base / "seed-input"
     inputs.mkdir(exist_ok=True)

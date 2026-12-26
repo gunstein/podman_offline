@@ -20,8 +20,9 @@ from pathlib import Path
 import yaml
 
 CHECK = (
-    "import os,time; "
-    "assert os.environ['PROBE_VALUE'] == open('/run/secrets/probe/value').read(); "
+    "import os,sys,time; "
+    "os.environ['PROBE_VALUE'] == open('/run/secrets/probe/value').read() "
+    "or sys.exit('Secret env and file differ'); "
     "print('Secret env and file verified', flush=True); time.sleep(600)"
 )
 

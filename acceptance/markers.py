@@ -38,12 +38,13 @@ def main():
         response = smoke.get(session, "/api/todos")
         response.raise_for_status()
         rows = response.json()
-        assert any(
+        if not any(
             r["id"] == marker["id"] and r["title"] == marker["title"] for r in rows
-        )
+        ):
+            raise RuntimeError("A saved marker is missing")
         for other, other_marker in markers.items():
-            if other != user:
-                assert not any(r["id"] == other_marker["id"] for r in rows)
+            if other != user and any(r["id"] == other_marker["id"] for r in rows):
+                raise RuntimeError("Another user's marker is visible")
         print(
             "PASS marker {} id={} title={}".format(user, marker["id"], marker["title"])
         )

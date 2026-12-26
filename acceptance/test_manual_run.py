@@ -23,8 +23,7 @@ from unittest import mock
 import manual_run
 import removal_probe
 import yaml
-
-import acceptance as runner
+from test_acceptance import runner
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 ROOT = Path(__file__).resolve().parents[1]

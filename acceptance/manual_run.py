@@ -567,8 +567,11 @@ def check_journal(output, values):
     Anything else under the product's tag fails without being shown.
     """
     printed = [line for line in lines(output) if line and not line.startswith("-- ")]
-    entries = [journal_entry(line, values) for line in printed]
-    require(entries and None not in entries, "unexpected journal content (not shown)")
+    entries = [entry for entry in (journal_entry(line, values) for line in printed) if entry]
+    require(
+        entries and len(entries) == len(printed),
+        "unexpected journal content (not shown)",
+    )
     admin = [entry.rsplit(": ", 1)[1] for entry in entries
              if entry.startswith(values["product"] + "-admin ")]  # fmt: skip
     require("started" in admin, "no start record of the admin command")

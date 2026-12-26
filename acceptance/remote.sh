@@ -2989,7 +2989,8 @@ from database import authentication_failed, parameters
 try:
     values = parameters()
     with psycopg.connect(**values, connect_timeout=5) as connection:
-        assert connection.execute("SELECT 1").fetchone()[0] == 1
+        if connection.execute("SELECT 1").fetchone()[0] != 1:
+            raise RuntimeError("Unexpected query result")
     values["password"] = json.load(sys.stdin)["sibling_password"]
     try:
         with psycopg.connect(**values, connect_timeout=5) as connection:

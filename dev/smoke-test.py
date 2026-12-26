@@ -13,6 +13,12 @@ from urllib.parse import urlparse
 
 import requests
 
+# The checks below are assert statements, which optimized Python removes.
+if sys.flags.optimize:
+    raise SystemExit(
+        "FAIL: optimized Python skips these checks; run without -O and PYTHONOPTIMIZE"
+    )
+
 ROOT = Path(__file__).resolve().parent.parent
 ORIGIN = os.getenv("PUBLIC_ORIGIN", "https://myproduct-proxy:8443").rstrip("/")
 HOSTNAME = urlparse(ORIGIN).hostname
@@ -202,10 +208,10 @@ def main():
     try:
         assert any(row["id"] == item["id"] for row in get(alice, "/api/todos").json())
         assert not any(row["id"] == item["id"] for row in get(bob, "/api/todos").json())
-        assert (
-            bob.patch(app_url(path), json={"done": True}, timeout=10).status_code == 404
-        )
-        assert bob.delete(app_url(path), timeout=10).status_code == 404
+        foreign_update = bob.patch(app_url(path), json={"done": True}, timeout=10)
+        assert foreign_update.status_code == 404
+        foreign_delete = bob.delete(app_url(path), timeout=10)
+        assert foreign_delete.status_code == 404
         bad_csrf = alice.post(
             app_url("/api/todos"),
             json={"title": "must not exist"},
@@ -213,18 +219,15 @@ def main():
             timeout=10,
         )
         assert bad_csrf.status_code == 403
-        assert (
-            alice.post(
-                app_url("/api/todos"), json={"title": "   "}, timeout=10
-            ).status_code
-            == 400
-        )
+        blank = alice.post(app_url("/api/todos"), json={"title": "   "}, timeout=10)
+        assert blank.status_code == 400
         updated = alice.patch(app_url(path), json={"done": True}, timeout=10)
         assert updated.status_code == 200 and updated.json()["done"] is True
     finally:
         deleted = alice.delete(app_url(path), timeout=10)
         assert deleted.status_code == 204, deleted.text
-    assert alice.post(app_url("/auth/logout"), timeout=10).status_code == 204
+    logout = alice.post(app_url("/auth/logout"), timeout=10)
+    assert logout.status_code == 204
     assert get(alice, "/api/todos").status_code == 401
     print("PASS: create/read/update/delete, user isolation, CSRF and local logout")
 

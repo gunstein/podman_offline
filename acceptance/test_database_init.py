@@ -108,7 +108,7 @@ class DatabaseInitHarnessTests(unittest.TestCase):
             self.assertIn("db.close()", script)
         initial = first["spec"]["containers"][0]["command"][-1]
         replay = second["spec"]["containers"][0]["command"][-1]
-        self.assertIn("assert rows == []", initial)
+        self.assertIn("rows == [] or sys.exit(", initial)
         self.assertIn("INSERT INTO todos", initial)
         self.assertIn("retained todo", replay)
         self.assertNotIn("INSERT INTO todos", replay)
