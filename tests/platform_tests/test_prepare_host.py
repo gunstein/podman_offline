@@ -434,6 +434,29 @@ XDG_DATA_HOME=/var/lib/orders/storage
         )
         self.assertIn("systemctl restart user@4321.service", calls)
 
+    def test_every_run_lets_the_account_start_at_boot_without_a_login(self):
+        """A running manager hides a missing linger until the next restart."""
+        current = self.EXPECTED
+        for label, options in (
+            ("first run", {}),
+            ("first run in a login", {"active": True, "current": "PATH=/usr/bin\n"}),
+            (
+                "repeat",
+                {"existing": self.dropin_text(), "active": True, "current": current},
+            ),
+        ):
+            with self.subTest(label):
+                result, _, _ = self.run_dropin(**options)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(
+                    [
+                        line
+                        for line in result.stdout.splitlines()
+                        if line.startswith("loginctl")
+                    ],
+                    ["loginctl enable-linger operator1"],
+                )
+
     def test_repeat_after_interrupted_activation_restarts_the_manager(self):
         """The drop-in exists, but the manager still has the old environment."""
         result, _, calls = self.run_dropin(
