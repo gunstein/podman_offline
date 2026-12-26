@@ -1135,10 +1135,46 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn(name, self.stderr.getvalue())
                 self.assertNotIn("--credentials", self.stderr.getvalue())
                 path.unlink()
-        self.assertIn(
-            "the administrator runs the same admin command with the delivery again",
-            self.stderr.getvalue(),
+
+    def test_a_wrongly_packed_name_is_told_from_an_interrupted_copy(self):
+        """A copy gets its final name last, so both never come from an interruption."""
+        self.first_run()
+        directory = self.lib / "cedar/incoming/worker/credentials/token"
+        directory.mkdir(parents=True)
+        partial = directory / "value.partial"
+        interrupted = (
+            f"{partial} is an unfinished copy; the administrator runs the same admin "
+            "command with the delivery again, which replaces it. If it is still "
+            "there afterwards, remove it"
         )
+        packed = (
+            f"{partial} is not a credential: names ending in .partial are reserved "
+            "for unfinished copies. Remove it, then run the same command again"
+        )
+
+        def beside():
+            partial.write_text("synthetic")
+            (directory / "value").write_text("token\n")
+
+        for label, make, message in (
+            ("alone", lambda: partial.write_text("half"), interrupted),
+            ("beside the file", beside, packed),
+            ("directory", partial.mkdir, packed),
+        ):
+            with self.subTest(label):
+                make()
+                self.assertEqual(self.run_command("worker"), 1)
+                self.assertIn(message, self.stderr.getvalue())
+                self.assertNotIn("synthetic", self.stderr.getvalue())
+                self.assertNotIn("install", self.releases.commands())
+                self.assertTrue(partial.exists())
+                if partial.is_dir():
+                    partial.rmdir()
+                else:
+                    partial.unlink()
+        self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+        target = self.lib / "cedar/state/worker/credentials/token/value"
+        self.assertEqual(target.read_text(), "token\n")
 
     def test_no_link_or_other_file_type_is_followed_on_the_way_to_a_credential(self):
         """Each level below the product directory, on both sides, is refused alike."""

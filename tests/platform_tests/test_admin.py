@@ -1922,6 +1922,31 @@ class AdminCredentialTests(AdminFixture):
         )
         self.assertFalse((database / "user").exists())
 
+    def test_the_name_of_an_unfinished_copy_is_refused_in_a_delivery(self):
+        """Such a name would stop the runtime command as an interrupted copy."""
+        reserved = self.password.parent / "token.partial"
+        for kind, make, remove in (
+            ("file", lambda: reserved.write_text("synthetic\n"), reserved.unlink),
+            ("directory", reserved.mkdir, reserved.rmdir),
+        ):
+            with self.subTest(kind):
+                make()
+                self.assertEqual(self.admin(self.media), 1)
+                self.assertIn(
+                    f"ERROR: {reserved}: names ending in .partial are reserved for "
+                    "unfinished copies; nothing was copied",
+                    self.stderr.getvalue(),
+                )
+                self.assertNotIn("synthetic", self.stderr.getvalue())
+                self.assertEqual(list(self.incoming.iterdir()), [])
+                remove()
+        # The corrected delivery is accepted.
+        self.assertEqual(self.admin(self.media), 0, self.stderr.getvalue())
+        self.assertEqual(
+            [p.name for p in (self.incoming / "worker/credentials/database").iterdir()],
+            ["password"],
+        )
+
     def test_links_unknown_components_and_unprepared_hosts_are_refused(self):
         outside = self.root / "outside"
         outside.write_text("not delivered\n")

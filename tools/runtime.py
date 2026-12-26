@@ -611,10 +611,18 @@ def credential_files(directory, path):
             inner = os.path.normpath(os.path.join(relative, name))
             shown = path / inner
             if name.endswith(".partial"):
-                # Left by an interrupted credential copy of <product>-admin.
+                # <product>-admin renames a copy to its final name last, so an
+                # interrupted one is a file and stands without that name.
+                if name in filenames and name[: -len(".partial")] not in filenames:
+                    raise ToolError(
+                        f"{shown} is an unfinished copy; the administrator runs the "
+                        "same admin command with the delivery again, which replaces "
+                        "it. If it is still there afterwards, remove it"
+                    )
                 raise ToolError(
-                    f"{shown} is an interrupted copy; the administrator runs the "
-                    "same admin command with the delivery again"
+                    f"{shown} is not a credential: names ending in .partial are "
+                    "reserved for unfinished copies. Remove it, then run the same "
+                    "command again"
                 )
             info = os.stat(name, dir_fd=held, follow_symlinks=False)
             if not stat.S_ISDIR(info.st_mode):

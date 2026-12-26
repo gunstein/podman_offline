@@ -1281,10 +1281,20 @@ def read_file(parent, name, path):
 
 
 def read_tree(parent, name, path, relative, files):
-    """Add every regular file below parent/name to files; refuse links and specials."""
+    """Add every regular file below parent/name to files; refuse links and specials.
+
+    WRITE_INCOMING copies through <name>.partial, so a delivered name with that
+    ending would look like an interrupted copy to the runtime command.
+    """
     descriptor = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
     try:
         for entry in sorted(os.listdir(descriptor)):
+            if entry.endswith(".partial"):
+                raise ToolError(
+                    f"{path}/{entry}: names ending in .partial are reserved for "
+                    "unfinished copies; nothing was copied. Remove or rename it in "
+                    "the delivery"
+                )
             info = os.stat(entry, dir_fd=descriptor, follow_symlinks=False)
             if stat.S_ISDIR(info.st_mode):
                 read_tree(
