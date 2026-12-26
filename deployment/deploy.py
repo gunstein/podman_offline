@@ -989,9 +989,12 @@ def check_shared_network():
     product = catalog.product_name(common.ROOT)
     network = common.QUADLET_DIR / (product + ".network")
     network_text = quadlet_text(".network", product, product)
-    if network.exists() and network.read_text(encoding="utf-8") != network_text:
+    if os.path.lexists(str(network)) and (
+        network.read_text(encoding="utf-8") != network_text
+    ):
         raise common.DeployError(
-            f"Existing shared network differs from the bundle: {network}"
+            f"Existing shared network differs from the bundle: {network}. Do not "
+            "delete it, every component of this product uses it; ask for help"
         )
     return network, network_text
 
@@ -1043,9 +1046,10 @@ def write_component_units_and_imports(
     it before generation, as check_shared_network renders the network).
     """
     common.QUADLET_DIR.mkdir(parents=True, exist_ok=True)
-    if not network.exists():
-        network.write_text(network_text, encoding="utf-8")
-        network.chmod(0o644)
+    if not network.exists() and not rendering.publish_new(
+        network, network_text, 0o644, common.QUADLET_DIR, ".network-"
+    ):
+        check_shared_network()  # Another process made it since the first check.
     _, files, output, quadlet = catalog.component_paths(name)
     rendering.write_file_archives(volumes, files)
     rendering.write_private(output, text)

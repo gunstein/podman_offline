@@ -442,6 +442,54 @@ class RetryTests(RetryFixture):
         self.assertEqual(value.read_bytes(), b"abc")
         self.assertEqual(self.rendered_value(), b"abc")
 
+    NETWORK = r".*\[Network\]\nNetworkName=myproduct\n"  # the shared network's text
+
+    def test_a_first_shared_network_is_never_published_incomplete(self):
+        network = common.QUADLET_DIR / "myproduct.network"
+        expected = network.read_bytes()
+        network.unlink()
+        self.changed()
+        self.before = self.protected()
+        saved = self.root / "saved"
+        shutil.copytree(common.STATE, saved)
+        for options, code, published in (
+            ({"short_write": [self.NETWORK, 0, "exit"]}, 99, False),
+            ({"short_write": [self.NETWORK, 4, "error"]}, 1, False),
+            ({"link_exit": [network.name, "before"]}, 99, False),
+            ({"link_exit": [network.name, "after"]}, 99, True),
+        ):
+            with self.subTest(**options):
+                shutil.rmtree(common.STATE)
+                shutil.copytree(saved, common.STATE)
+                self.attempt("install", code, **options)
+                self.assertEqual(network.exists(), published)
+                if published:
+                    self.assertEqual(network.read_bytes(), expected)
+                    self.assertEqual(self.mode(network), 0o644)
+                self.assertEqual(self.pending()["component"], "app1")
+                self.assertEqual(self.protected(), self.before)
+                self.assert_finished(self.attempt(), ["app1", "identity", "platform"])
+                self.assertEqual(network.read_bytes(), expected)
+                self.assertEqual(self.mode(network), 0o644)
+
+    def test_an_existing_shared_network_is_kept_or_refused(self):
+        network = common.QUADLET_DIR / "myproduct.network"
+        network.chmod(0o600)
+        before = (network.read_bytes(), network.stat().st_ino)
+        self.attempt()
+        self.assertEqual((network.read_bytes(), network.stat().st_ino), before)
+        self.assertEqual(self.mode(network), 0o600)
+        network.write_bytes(before[0] + b"# another definition\n")
+        self.changed()
+        self.before = self.protected()
+        events = self.attempt(expected=1)
+        self.assertIn("shared network differs", events[-1][2])
+        self.assertIn("Do not delete", events[-1][2])
+        self.assertEqual(len(events), 1)  # no host command
+        self.assertEqual(self.protected(), self.before)
+        self.assertTrue(network.read_bytes().endswith(b"# another definition\n"))
+        self.assertFalse((common.STATE / "pending-operation.json").exists())
+
     def test_unfinished_first_install_names_the_retry_for_uninstall(self):
         """A first install stays pending; uninstall points to the install retry."""
         (common.STATE / "installed/app1").unlink()
