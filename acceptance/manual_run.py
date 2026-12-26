@@ -446,7 +446,8 @@ def check_runtime(output, values, installed, status, asked=False, uninstalled=""
               if re.fullmatch(r"\[OK\] [a-z0-9-]+ \S+ build [0-9]+ installed", line)
               and line.split()[1] not in installed]  # fmt: skip
     require(not others, "other components were installed: " + ", ".join(others))
-    require("Pending: none" in printed, "status shows pending work")
+    pending = [line for line in printed if line.startswith("Pending:")]
+    require(pending == ["Pending: none"], "status shows pending work")
     header = "COMPONENT VERSION BUILD UNIT STATE INSTALLATION"
     require(header in printed, "no status table")
     rows = printed[printed.index(header) + 1 :]

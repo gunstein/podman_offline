@@ -289,6 +289,13 @@ class OutputCheckTests(unittest.TestCase):
             (RUNTIME, {"help": "0.4.14"}, BOTH, "help 0.4.14 was not installed"),
             (RUNTIME.replace("Pending: none", "Pending: install help"), installed, BOTH,
              "pending work"),
+            (RUNTIME.replace("Pending: none\n", ""), installed, BOTH, "pending work"),
+            (RUNTIME.replace("Pending: none", "Pending: none\nPending: none"), installed,
+             BOTH, "pending work"),
+            (RUNTIME.replace("Pending: none", "Pending: none\nPending: install help"),
+             installed, BOTH, "pending work"),
+            (RUNTIME.replace("Pending: none", "Pending: install help\nPending: none"),
+             installed, BOTH, "pending work"),
             (asked, installed, BOTH, "prompts were not as expected"),
             # The status table must show exactly the expected rows, active and installed.
             (RUNTIME.replace("platform 0.4.14 1 myproduct-platform.service active installed\n", ""),
