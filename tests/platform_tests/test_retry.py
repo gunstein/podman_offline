@@ -367,6 +367,27 @@ class RetryTests(RetryFixture):
         )
         self.assertFalse((common.STATE / "pending-operation.json").exists())
 
+    def test_a_damaged_uninstall_record_stops_the_retry_with_its_pending_work(self):
+        """A cut off build number is another build, never a guess at the right one."""
+        self.write("host-volumes.json", '["app1-data", "app1-session"]')
+        self.attempt("uninstall", expected=1, clear_failure=True)
+        self.assertFalse((common.STATE / "installed/app1").exists())
+        record = common.STATE / "uninstalled/app1"
+        version = record.read_text().splitlines()[0]
+        pending = (common.STATE / "pending-operation.json").read_bytes()
+        damaged = (version + "\n1").encode()  # build 12, cut off
+        record.write_bytes(damaged)
+        self.attempt("uninstall", expected=1)
+        self.assertEqual(record.read_bytes(), damaged)
+        self.assertEqual(
+            (common.STATE / "pending-operation.json").read_bytes(), pending
+        )
+        record.write_text(version + "\n12\n")
+        events = self.attempt("uninstall", report_removed=True)
+        self.assertEqual(events[-1], ["removed", version, "12"])
+        self.assertFalse((common.STATE / "pending-operation.json").exists())
+        self.assertEqual(self.protected(), self.before)
+
     GENERATED = "[A-Za-z0-9]{32}"  # the text generate_secrets writes
 
     def add_generated_secret(self):

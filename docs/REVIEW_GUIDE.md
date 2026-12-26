@@ -176,7 +176,8 @@ must remain usable without the original source catalog or sibling release.
   only veto; its answer is one of `admin.ANSWERS`, nothing else it wrote is
   shown, and a timeout, failed query, unreadable path or invalid record keeps
   the packages. It runs once more after the last erase, which then
-  needs the uninstall record. Root reads a remaining
+  needs the uninstall record, of which the release and the tools accept exactly the
+  same bytes; a damaged one keeps pending work and packages. Root reads a remaining
   release's `requires` only from a root-owned regular file. Remaining dependents' packages and
   packages outside the product are checked before the first erase. Automatic
   retirement is unchanged.

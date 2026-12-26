@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
-from deployment import catalog, output
+from deployment import catalog, common, output
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import host  # pyright: ignore[reportMissingImports] - tools/ is added above
@@ -838,6 +838,45 @@ class RuntimeTests(unittest.TestCase):
         record.write_text("2.0.0\n")
         self.assertEqual(self.run_command("worker"), 1)
         self.assertIn("Invalid uninstall record", self.stderr.getvalue())
+
+    def test_both_readers_of_the_uninstall_record_accept_the_same_bytes(self):
+        """The release and the tools must agree on which delivery was removed."""
+        state = self.lib / "cedar/state"
+        record = state / "uninstalled/worker"
+        record.parent.mkdir(exist_ok=True)
+        refused = "refused"
+        for content, expected in (
+            (b"\n", None),
+            (b"1.2.3\n12\n", ("1.2.3", 12)),
+            (b"1.2.3-rc.2\n1\n", ("1.2.3-rc.2", 1)),
+            (b"1.2.3\n12", refused),
+            (b"1.2.3\n1", refused),  # build 12, cut off
+            (b"1.2.3\r\n12\r\n", refused),
+            (b"\r\n", refused),
+            (b"1.2.3\n12\n\n", refused),
+            (b"1.2.3\n0\n", refused),
+            (b"1.2.3\n012\n", refused),
+            (b"1.2.3\n\n", refused),
+            (b"1.2.3\n", refused),
+            (b"1.2\n12\n", refused),
+            (b"1.2.3\x0b12\n", refused),
+            (b"\xff\n12\n", refused),
+            (b"", refused),
+        ):
+            record.write_bytes(content)
+            for reader, error in (
+                (catalog.uninstalled_delivery, common.DeployError),
+                (runtime.uninstalled_delivery, runtime.ToolError),
+            ):
+                with self.subTest(content=content, reader=reader.__module__):
+                    if expected == refused:
+                        with self.assertRaisesRegex(
+                            error, f"Invalid uninstall record {record}; ask for help"
+                        ):
+                            reader(state, "worker")
+                    else:
+                        self.assertEqual(reader(state, "worker"), expected)
+                    self.assertEqual(record.read_bytes(), content)
 
     def removed_worker(self, version="2.0.0", build=3, delete_data=True):
         """worker ran in this delivery; it is uninstalled and its packages erased."""

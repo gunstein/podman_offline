@@ -1081,7 +1081,14 @@ def installed_delivery(state, name):
     marker = state / "installed" / name
     if not marker.is_file():
         return None
-    return read_delivery(marker, "installed marker")
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    try:
+        if len(lines) != 2:
+            raise common.DeployError("two lines expected")
+        version_number(lines[0])
+        return lines[0], build_number(lines[1], str(marker))
+    except common.DeployError:
+        raise common.DeployError(f"Invalid installed marker {marker}") from None
 
 
 def uninstalled_delivery(state, name):
@@ -1089,24 +1096,22 @@ def uninstalled_delivery(state, name):
 
     The record is written before the marker is removed, so a retry once the
     marker is gone still knows what it removed. An empty record (one line)
-    names no delivery.
+    names no delivery. tools/runtime.py uninstalled_delivery reads the same
+    record and must accept exactly the same bytes: a cut off one could name
+    another build.
     """
     record = uninstalled_path(state, name)
-    if record.read_text(encoding="utf-8") == "\n":
+    content = record.read_bytes()
+    if content == b"\n":
         return None
-    return read_delivery(record, "uninstall record")
-
-
-def read_delivery(path, what):
-    """(version, build) from the two lines of delivery_record; anything else is refused."""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    try:
-        if len(lines) != 2:
-            raise common.DeployError("two lines expected")
-        version_number(lines[0])
-        return lines[0], build_number(lines[1], str(path))
-    except common.DeployError:
-        raise common.DeployError(f"Invalid {what} {path}") from None
+    version, _, build = content.decode("utf-8", "replace")[:-1].partition("\n")
+    if (
+        content != delivery_record(version, build).encode("utf-8")
+        or not common.VERSION.fullmatch(version)
+        or not BUILD.fullmatch(build)
+    ):
+        raise common.DeployError(f"Invalid uninstall record {record}; ask for help")
+    return version, int(build)
 
 
 def installed_version(state, name):

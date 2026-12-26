@@ -1548,7 +1548,14 @@ class AdminRemovalTests(AdminFixture):
         self.assertEqual(self.host.check_runs, [])
 
     def test_an_invalid_uninstall_record_keeps_the_packages(self):
-        for text in ("", "1.3.0\n", "1.3.0\n0\n", "x\n1\n", "1.3.0\n1\n\n"):
+        for text in (
+            "",
+            "1.3.0\n",
+            "1.3.0\n0\n",
+            "x\n1\n",
+            "1.3.0\n1\n\n",
+            "1.3.0\n1",  # build 12, cut off
+        ):
             with self.subTest(text=text):
                 self.uninstalled.write_text(text)
                 self.assert_kept("could not be checked")
