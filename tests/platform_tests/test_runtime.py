@@ -706,6 +706,59 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(config.read_text(), before)
         self.assertFalse((self.lib / "cedar/state" / runtime.DELETION).is_symlink())
 
+    def test_a_failed_record_leaves_no_temporary_file(self):
+        """Both callers: before the new record is in place, and just after it."""
+        self.first_run()
+        state = self.lib / "cedar/state"
+        code = (
+            "import errno, os, stat, sys; from pathlib import Path\n"
+            "sys.path[:0] = sys.argv[1:3]\n"
+            "import host, runtime\n"
+            "host.LIB, fail, caller = Path(sys.argv[3]), sys.argv[4], sys.argv[5]\n"
+            "original = os.fsync\n"
+            "def fsync(descriptor):\n"
+            "    directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)\n"
+            "    if fail == ('directory' if directory else 'file'):\n"
+            "        raise OSError(errno.ENOSPC, 'No space left on device')\n"
+            "    original(descriptor)\n"
+            "os.fsync = fsync\n"
+            "try:\n"
+            "    if caller == 'uninstall':\n"
+            "        path = host.LIB / 'cedar/state' / runtime.DELETION\n"
+            "        runtime.write_record(path, 'worker\\n')\n"
+            "    else:\n"
+            "        package = host.Package('n', '1.5.0', 1, 'worker', None)\n"
+            "        runtime.accept_older('cedar', package)\n"
+            "except OSError:\n"
+            "    sys.exit(9)\n"
+        )
+        (state / "uninstalled").mkdir(exist_ok=True)
+        for caller, record, new in (
+            ("uninstall", state / runtime.DELETION, "worker\n"),
+            ("accept_older", state / "uninstalled/worker", "1.5.0\n1\n"),
+        ):
+            for fail in ("file", "directory", "none"):
+                with self.subTest(caller=caller, fail=fail):
+                    record.write_text("earlier\n")
+                    unrelated = record.parent / ".record-of-another-writer"
+                    unrelated.write_text("kept")
+                    before = sorted(record.parent.iterdir())
+                    status = subprocess.Popen(
+                        [sys.executable, "-B", "-c", code]
+                        + [str(ROOT), str(ROOT / "tools"), str(self.lib)]
+                        + [fail, caller],
+                        stdout=subprocess.DEVNULL,
+                    ).wait()
+                    self.assertEqual(status, 0 if fail == "none" else 9)
+                    # A directory that cannot be synced already has the new name;
+                    # it is never rolled back.
+                    self.assertEqual(
+                        record.read_text(), "earlier\n" if fail == "file" else new
+                    )
+                    self.assertEqual(sorted(record.parent.iterdir()), before)
+                    unrelated.unlink()
+            record.unlink()
+
     def test_a_refused_deletion_does_not_make_a_later_uninstall_delete(self):
         self.first_run()
         self.releases.volumes = ["worker-data"]

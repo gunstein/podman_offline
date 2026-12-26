@@ -309,11 +309,15 @@ DELETION = "pending-deletion.txt"
 def write_record(path, text):
     """Durable when this returns, and never written through a link."""
     descriptor, partial = tempfile.mkstemp(prefix=".record-", dir=str(path.parent))
-    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        stream.write(text)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(partial, str(path))
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(partial, str(path))
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(partial)
     sync_directory(path.parent)
 
 
