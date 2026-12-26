@@ -445,6 +445,17 @@ the affected lifecycle checks and update the relevant contracts, manual and
 evidence. Keep new automated checks only where they catch a concrete defect
 that existing checks miss.
 
+Status: **implemented, lab run outstanding** (2026-12-26). The 21 prioritized
+findings are fixed in separate commits on the 110.7 branch, each with a test
+that failed first or, for a missing check, that catches the omission in a
+changed copy. Product tests and harness tests cover them locally. The full lab
+matrix, and starting the services at boot before anyone logs in, a full disk
+and an upgrade from a real earlier delivery on real hosts, are not yet verified
+for these changes. Items 68, 108, 45b and 111 stay open, and the
+optional simplifications of 110.5 are not part of this work. An interrupted
+*first* installation with an environment still has to be repeated with the same
+option; the pending record does not name the environment.
+
 ## 109. Build production RPMs in an unprivileged container
 
 **Planned, high priority.** The supplier must be able to build a customer

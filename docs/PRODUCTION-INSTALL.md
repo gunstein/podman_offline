@@ -281,7 +281,7 @@ myproduct --environment prod1
 
 Use this form every time from now on, also after an upgrade and for one
 component (`myproduct --environment prod1 <component>`). Plain `myproduct`
-stops, and changes nothing, before it would install a component without
+stops, and installs nothing, before it would install a component without
 the settings the file gave it; it names the command to use. It can only do
 so once a component's first installation with the file has finished: if
 that first installation is interrupted, repeat it with the same
@@ -325,8 +325,9 @@ trusts your organisation's certificates to check it from the user's side.
 | Task | Who | What to do |
 | --- | --- | --- |
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
-| After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user; if they were down, that login normally starts them again. |
-| New delivery (upgrade or new credentials) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7; for new credentials of an installed component, `myproduct <component>`. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
+| After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user (with an environment file: `myproduct --environment prod1`); if they were down, that login normally starts them again. |
+| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
+| New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. If it is interrupted, repeat the same command. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
