@@ -455,6 +455,8 @@ class OutputCheckTests(unittest.TestCase):
         manual_run.check_journal(
             manual_run.terminal_text(bold.replace("\n", "\r\n")), VALUES
         )
+        for version in ("0.4.14-rc.1", "0.4.14-beta.1"):  # every valid version
+            manual_run.check_journal(journal.replace("0.4.14", version), VALUES)
         started, completed = journal.splitlines()[1], journal.splitlines()[2]
         for output, cause in (
             ("", "unexpected journal content"),
@@ -1129,6 +1131,7 @@ class HostCheckTests(unittest.TestCase):
                 "    [[ ${http:-200} != none ]] || return 7\n"
                 '    if [[ ${http:-200} -ge 400 && " $* " == *" --fail "* ]]; then return 22; fi\n'
                 '    cat "$root/help-page"\n'
+                "    [[ \" $* \" != *\" --write-out \"* ]] || printf '\\n%s' \"${http:-200}\"\n"
                 "}\n"
                 'as_product() { "$@"; }\n'
                 'sudo() { [[ $1 == -n ]] && shift; "$@"; }\n'
@@ -1339,6 +1342,8 @@ class HostCheckTests(unittest.TestCase):
                 ("0.4.14", page(), False),
                 ("0.4.14", page("0.4.14") + "http=none\n", False),
                 ("0.4.14", page("0.4.14") + "http=500\n", False),
+                *(("0.4.14", page("0.4.14") + f"http={code}\n", False)
+                  for code in (204, 301, 302, 307, 308)),
                 ("0.4.15-rc.2", page("0.4.15-rc.2"), True),
                 ("0.4.15-rc.2", page("0.4.15"), False),
                 ("0.4.15-rc.2", page("0.4.15-rc.20"), False),

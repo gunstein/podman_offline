@@ -72,10 +72,11 @@ component_version() {
     python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["version"])' \
         "$1/component.yaml"
 }
-# Whether page $1 is of exactly the help release $2: one marker, compared to
-# its closing tag, so 0.4.140 or 0.4.14-rc.1 is not taken for 0.4.14.
+# Whether answer $1 (curl's --write-out '\n%{http_code}' after the page) is a 200
+# with exactly the help release $2: one marker, compared to its closing tag, so
+# 0.4.140 or 0.4.14-rc.1 is not taken for 0.4.14. curl --fail accepts a redirect.
 serves_help_release() {
-    [[ $(grep -o 'help-release-' <<< "$1" | wc -l) == 1 ]] \
+    [[ ${1##*$'\n'} == 200 && $(grep -o 'help-release-' <<< "$1" | wc -l) == 1 ]] \
         && grep -Fq "<p>help-release-$2</p>" <<< "$1"
 }
 # Place a target environment file (stdin) as the runtime account, as step 6
@@ -2813,7 +2814,8 @@ PLATFORM_LIFECYCLE
     ;;
 help-content)
     content=$(as_product curl --noproxy '*' --cacert "$state/PKI/private/ca.crt" \
-        --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 10 "https://$prod_host:$port/help/") \
+        --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 10 \
+        --write-out '\n%{http_code}' "https://$prod_host:$port/help/") \
         || { echo "FAIL: /help/ gave no successful answer over HTTPS"; exit 1; }
     serves_help_release "$content" "$requested_version" \
         || { echo "FAIL: /help/ does not serve help $requested_version"; exit 1; }
@@ -4178,7 +4180,7 @@ rpm-upgrade-check)
     grep -Fxq "$first_platform" <<< "$now" || { echo "FAIL: platform restarted"; exit 1; }
     body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
         --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 5 \
-        "https://$prod_host:$port/help/") \
+        --write-out '\n%{http_code}' "https://$prod_host:$port/help/") \
         || { echo "FAIL: /help/ gave no successful answer over HTTPS"; exit 1; }
     serves_help_release "$body" "$requested_version" \
         || { echo "FAIL: /help/ does not serve help $requested_version"; exit 1; }
@@ -4399,7 +4401,8 @@ rpm-start-recovered)
     wait_boot_service
     body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
         --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 5 \
-        --retry 12 --retry-delay 5 --retry-all-errors "https://$prod_host:$port/help/") \
+        --retry 12 --retry-delay 5 --retry-all-errors \
+        --write-out '\n%{http_code}' "https://$prod_host:$port/help/") \
         || { echo "FAIL: /help/ does not answer after the reboot"; exit 1; }
     serves_help_release "$body" "$requested_version" \
         || { echo "FAIL: /help/ does not serve help $requested_version after the reboot"; exit 1; }

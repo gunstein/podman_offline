@@ -538,7 +538,7 @@ def journal_entry(line, values):
     rest of the line (time, host, process) is left out.
     """
     product, component = re.escape(values["product"]), "(platform|help)"
-    delivery = r"[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)? build [0-9]+"
+    delivery = rf"{COMPONENT_VERSION} build [0-9]+"
     # The mounted medium, or the lab's directory with another credential.
     lab = r"/[A-Za-z0-9/._-]+/podman-offline-acceptance/[A-Za-z0-9._-]+/other-medium"
     directory = f"({re.escape(values['delivery'])}|{lab})"
