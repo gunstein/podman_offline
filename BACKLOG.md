@@ -109,47 +109,238 @@ whether to install, upgrade or repair the tools. The runtime user still
 logs in separately and runs the product command with the applicable
 environment.
 
-### Analysis and recommendation
+### Recommended approach for the next implementer
 
-The difficult step is getting the first trusted command onto the server.
-Once installed, `sudo myproduct-admin .` can already select newer tools,
-install them first and restart itself with the same directory, account
-and port. Reuse [that logic](tools/admin.py). Keep the delivery available
-and unchanged until the command finishes.
+**Analysis, 2026-12-27, based on `50a83d3` (tools 0.3.35).** This is a
+proposal. The procedure and decisions in [106](#106-one-installation-command-per-role)
+still apply. Read [AGENTS.md](AGENTS.md), the [review guide](docs/REVIEW_GUIDE.md)
+and the manual before starting. Recheck the code map against your checkout.
 
-| Option | Benefit and limitation |
+Separate the first installation of the administrator command from the first
+installation of a component. A server can have the command and still need
+all host preparation. The tools RPM supplies `/usr/sbin/<product>-admin`.
+On a fresh OS the command does not exist. No change inside `admin.py` can
+make that first invocation work.
+
+**Preferred when the customer prepares the server image.** The image owner
+obtains the tools-only delivery (`./build-bundle.sh --tools` on the build
+machine), approves it and installs the tools through the site's trusted
+provisioning process. Record who updates the image and test a stale image.
+Do not bake in an account, port, credentials, product state or release.
+From the copied delivery directory the administrator types just this.
+
+```sh
+sudo myproduct-admin .
+```
+
+On actual media use `sudo myproduct-admin /mnt` after mounting it. A copy
+needs neither mount nor unmount. Leave it intact until the command ends.
+Expect the existing account and port questions on first preparation and a
+final admin `PASS`. Only then log in separately as the runtime account and
+follow the environment and component steps. Count the work to prepare the
+image separately. This option alone does not solve the generic server case.
+
+**First experiment for a generic server.** Use only OS commands before
+the tools are installed. Try one predictable delivery filename,
+`<product>-tools.rpm`, and remove the wildcard from both installation and
+repair. Keep the versioned archive. Compare the following **candidates for
+the first command** on a fresh test host. Follow each success with the
+same admin command above. These are experiments, not operator instructions.
+
+| First command from the copied directory | What would justify it |
 | --- | --- |
-| Supply `install.sh` in the delivery | Easy to type. The 106.0 lab probe found that direct execution failed on a `noexec` medium. Invoking `sh` succeeded even on P2, but would run supplier code as root before verifying it under the [phase 2 signing plan](#69-paper-first-installation-for-closed-networks). Copying the directory solves the media issue only. |
-| Pre-install tools during server preparation | Recommended where the organisation controls the server image. The administrator can use `sudo myproduct-admin .` from the first delivery. Count the initial provisioning work and explain who maintains it. A generic customer server may have no such package. |
-| Shorten the DNF command | Test against the actual offline configuration. Dropping the options can allow repository access or cause unsigned packages to be refused. A shorter example that works only with different site policy is insufficient. |
+| `sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install ./myproduct-tools.rpm` | Control with today's approved phase 1 exception. Removes the ambiguous file selection but leaves the long options. |
+| `sudo dnf --disablerepo='*' install ./myproduct-tools.rpm` | Shorter if local policy already permits these packages. A site requiring signatures will refuse unsigned RPMs. Never advise turning off that policy to make this variant work. |
+| `sudo dnf install ./myproduct-tools.rpm` | Only consider if repository isolation is already guaranteed by the site. A disconnected cable or a warm cache does not establish that guarantee. |
 
-Start with a generic server that has only the documented OS prerequisites.
-Compare the shortest procedure using trusted OS tools with the pre-installed
-case. Include a site-managed helper only if it reduces total operator work.
-Show exactly what an administrator types in each case and which step
-establishes trust. If one command requires prior provisioning, present that
-trade-off and the shortest safe fallback for a product-owner decision before
-changing the procedure. Preserve offline operation and the phase 2 trust
-boundary. Do not weaken host policy or hide the phase 1 unsigned-package
-exception.
+Keep the generic server as the baseline. Do not make a managed image or
+special DNF configuration an implicit prerequisite. If the only gain is
+removing the glob, compare the smaller change of printing the exact existing
+versioned filename on a delivery-specific instruction sheet. A renamed file
+alone barely shortens the long command. Do not change the delivery format
+without a demonstrated benefit. Do not switch package managers, add a new
+root helper, put installation logic in RPM scriptlets or change host policy
+as a shortcut.
 
-### Verification before closing
+**Why not ship `install.sh`?** The 106.0 probe on `ff657e3` recorded the
+following on both OL9 profiles. Direct execution from the `noexec` ISO
+failed. `sudo sh /mnt/probe/install.sh` ran as root even on P2. Copying
+a script to disk changes where it runs, not who authenticated it. In
+[69 phase 2](#69-paper-first-installation-for-closed-networks) OS tools must
+establish the product key against the independent fingerprint and verify
+the package against that key before supplier code runs. A script cannot
+establish its own trust. Do not rely on an arbitrary imported key or on
+a digest alone. Signing itself belongs to 69.
 
-- Test a copied directory and a read-only `noexec` medium with SELinux
-  enforcing and both fapolicyd profiles. Verify that no online repository
-  is contacted. Include a renamed product.
-- Start without tools, then repeat with identical, older, newer and damaged
-  installed tools. Interrupt after tools installation and repeat. Verify
-  no downgrade, no duplicate component installation and preserved data.
-  Missing or ambiguous tools packages must give a clear next action on a
-  fresh server. Keep credentials-only deliveries working on prepared hosts.
-- Update the [manual](docs/PRODUCTION-INSTALL.md), [README](README.md) and
-  [manual acceptance scenario](acceptance/manual_run.py) together. Exercise
-  the printed commands, including the first installation, without hidden
-  lab preparation.
-- Compare the old and proposed instructions in the [operator trial](#68-human-operator-trial-on-a-fresh-vm).
-  Record commands typed, corrections, help needed and time excluding machine
-  waits. Report the result separately for each starting state.
+In phase 1 the supplier delivery must stay in trusted hands. P-6 showed
+that `localpkg_gpgcheck=1` refused unsigned tools and the explicit override
+allowed them. Keep the security administrator's approval visible for
+**both** the initial command and the DNF calls in `tools/admin.py`. If the
+exception is unacceptable, stop before installation. Removing an option
+from the printed line alone does not change the later DNF calls.
+
+### 114.1 Reproduce the baseline and compare the candidates
+
+Reproduce these two observations before changing production code.
+
+1. **One valid delivery can match twice.** In a temporary copy of the
+   `AdminFixture` product in [test_admin.py](tests/platform_tests/test_admin.py),
+   rename the single component from `worker` to `tools-api` before
+   `write_product`. Build the real RPMs. In the delivery directory
+   `printf '%s\n' ./cedar-tools-*.rpm` listed two files. Querying
+   their names with `rpm -qp --queryformat '%{NAME}\n' ./cedar-tools-*.rpm`
+   returned `cedar-tools` and `cedar-tools-api-1.2.3-1`. The shell would
+   pass both to DNF before admin preflight. This was reproduced locally
+   through argument selection, without executing DNF. The repair line has
+   the same glob. Test both lines. Do not ban a valid component name.
+2. **The installed command already accepts the short path.** In a copied
+   directory containing a space, run the admin entry with `.` using the
+   same fixture. With identical tools it installed the release once.
+   With older installed tools it selected tools first, requested restart
+   with `.`, the same user and port, then installed the release on simulated
+   re-entry. Newer installed tools and an unreadable release each stopped
+   without a transaction. Credentials alone on a prepared host were handed
+   over without DNF. Successful repeats made no additional transactions.
+   Repeating with just the delivered tools file renamed to `cedar-tools.rpm`
+   gave the same outcomes. These checks used real RPM files, a simulated
+   host and a captured `execv`. They do not exercise sudo, DNF or OL9.
+   The fixture starts with tools installed and cannot prove first install.
+
+For each candidate report exactly what the operator types, including
+directory changes, confirmation and recovery. Count characters, decisions
+and any work moved to server preparation. Show how trust is established,
+what happens on a stock host and which tests are still missing. Separate
+the previously recorded lab results from new observations.
+
+**Decision before changing the supported procedure.** Ask the product
+owner whether provisioning is available to all intended customers.
+Assume a generic host is required until decided otherwise. Show the shortest
+verified OS-only procedure and whether two commands on first use are
+acceptable. If no candidate meets the requirements, record the remaining
+trade-off here and leave 114 open. Do not ship several alternative paths
+for an inexperienced operator to choose between.
+
+### 114.2 Preserve the installation and retry rules
+
+Use this table as test cases for the chosen procedure. Observe the RPM
+database and transactions, host files, credentials and printed next step.
+A successful exit alone missed the downgrade in P-3 (0.3.14 to 0.3.13).
+
+| Starting condition | Required outcome |
+| --- | --- |
+| No tools, complete delivery | Install only the intended product tools package first. No component transaction before admin preflight. Ask account and port once on an uninterrupted run. |
+| Tools absent, wrong directory, missing or ambiguous tools, credentials alone, or a missing OS dependency | Give a specific next action. Locate the correct directory, request a complete delivery or obtain the named OS dependency from OS media. No arbitrary RPM choice, network fallback or component changes. |
+| Same healthy tools, with or without a prepared host | Run the admin command. Skip unchanged packages. Do any unfinished host preparation. Reuse the prepared account and saved port when available. |
+| Installed tools older | Let the installed admin validate the delivery and decide. For an accepted upgrade install tools first, restart, preflight again and only then install releases. Preserve directory, answers and verbose flag. |
+| Installed tools newer than those delivered | Refuse downgrade. Request matching or newer tools. Never repeat the initial DNF line here, even after interruption. |
+| Same version with different packaged content | Refuse the conflict. Ask the supplier for a new build or version. Do not treat this as local damage. |
+| Same version damaged, admin starts | Exercise existing verification and repair with identical media. Check the package afterwards with `rpm -V`. |
+| Admin missing or cannot start | Follow the manual's repair table. Query installed tools first. Distinguish absent, same, older, newer and multiple results. A query failure or missing executable alone is not proof of absence. Stop on uncertainty. |
+| Prepared host, credentials only | Preserve the existing hand-over and repeat. No installation, repair, preflight or retirement. Never print credential values. |
+| Interrupted transaction or restart | End the process, then start a fresh one. Check actual installed state. After successful tools installation continue with admin. If damaged, use repair. Preserve existing data, permissions and credentials. |
+
+Inject stops before DNF, after tools commit but before admin starts,
+at tools restart, after the release transaction and before host preparation
+finishes. Check the retry, then a second clean repeat. A new process can
+ask again if answers were never persisted. Do not promise rollback of a
+completed tools transaction when a later preflight fails. Keep one admin
+command running at a time. No new state file or completion flag is needed.
+
+### 114.3 Implement only the selected change
+
+Work in small steps, each with its tests. Start by showing the old failure
+with real shell argument expansion and a recording stub instead of sudo.
+Check the exact RPM argument and its package name, including the
+`tools-api` case. A test that only compares text with the manual can pass
+while the shell selects two files.
+
+1. **Keep one installer.** Read [tools/admin.py](tools/admin.py) in order,
+   `install`, `open_delivery`, `install_delivery`, `scan`, `delivered`,
+   `answers`, `preflight`, `install_packages`, `select`, `restart`, then
+   `prepare_host`, `check_trust`, optional `hand_over_credentials` and
+   `retire` on the RPM path. Credentials alone take the early return.
+   `scan` takes names starting with `<product>-` and ending in `.rpm`.
+   The private copies and [host.package](tools/host.py) determine identity.
+   Keep the top-level link refusal. Restart opens the delivery again.
+   Do not copy this logic into a shell script, infer versions by sorting
+   filenames or use the runtime command as root. If provisioning suffices,
+   leave product code alone.
+2. **Only if the stable name wins.** In [bundle.py](bundle.py) pass the
+   known tools path separately from the release paths in both `build` and
+   `build_tools`. In [rpms.write_delivery](rpms.py) copy that one file to
+   `<product>-tools.rpm` inside the existing staging directory, once.
+   Preserve atomic publication, modes, original release names, returned
+   build paths, versioned `dist/rpm/`, RPM metadata and content checks.
+   Do not identify tools by a prefix, publish both names or create a link.
+   Test full, selected and tools-only builds, reuse, failed copy and a
+   renamed product in `DeliveryTests` in
+   [test_environment_components.py](tests/platform_tests/test_environment_components.py).
+   Check that the delivered bytes equal the archive bytes. A fixed name
+   cannot prove identity, detect a mixed delivery or tell the operator a
+   version. Require a clean supplier directory, test malformed deliveries
+   and provide a reliable version comparison for repair, for example
+   `rpm -qp ./myproduct-tools.rpm` alongside `rpm -q myproduct-tools`.
+   If that adds too much work or leaves an unsafe case, reject the proposal.
+3. **Change the printed procedure and its checks together.** Update
+   [the manual](docs/PRODUCTION-INSTALL.md) from prerequisites through
+   steps 1–4, “If a command stops” and “Repair the tools”, and the
+   [README](README.md). Keep one obvious normal path. Say who prepares
+   the host, where to stand, what success looks like, when to stop and
+   what to type after an interruption. Keep the runtime login and optional
+   environment file separate. Review `tools`, `admin`, `tools-version`,
+   `tools-reinstall` and mount blocks with
+   [test_manual.py](tests/platform_tests/test_manual.py). Update the guide
+   for actual contract changes. Raise `tools/VERSION` if shipped tools
+   change. A documentation or delivery filename change alone needs no bump.
+4. **Exercise the actual instructions.** In
+   [manual_run.py](acceptance/manual_run.py) review `blocks`, `command`,
+   `run_step`, `execute`, the no-tools stop, DNF answers and `Complete!`,
+   image contents, `check_tools_upgrade` and `journal_entry`. For a copy,
+   enter the quoted delivery path and run the printed command in the same
+   remote shell, stopping if `cd` fails. SSH steps do not share a working
+   directory. Verify the journal subject with a literal escaped dot when
+   appropriate. Keep the mounted path check. Do not loosen log filtering.
+   In [install_probe.py](acceptance/install_probe.py) `tools_line` assumes
+   `sudo dnf`, adds noninteractive flags and removes the exact override for
+   P-6. Keep historical comparisons distinct from the new pass criteria.
+   An observation of a downgrade must fail the proposed normal procedure.
+   If filenames change, trace `dist/delivery` through `delivered_releases`
+   and the listing checks in [remote.sh](acceptance/remote.sh), probe
+   selection and manual ISO fixtures. Keep versioned archive fixtures
+   where those tests really consume `dist/rpm`. Check the corresponding
+   manual, probe, renamed product and release builder tests.
+
+### 114.4 Evidence required before closing
+
+Run the focused tests in the [test environment](tests/README.md), then
+the full suite and applicable contribution checks. Use Python 3.6-compatible
+code on the offline target. Keep backlog numbers out of code and tests.
+
+```sh
+unset PYTHONOPTIMIZE
+PYTHONPATH=.:tests python3 -B -m unittest platform_tests.test_admin platform_tests.test_manual platform_tests.test_environment_components
+python3 -B -m unittest discover -s acceptance -p 'test_*.py'
+python3 -B tests/run.py all
+git diff --check
+```
+
+- On an authorised OL9 lab run, cover a copied path with spaces and a
+  read-only `noexec` ISO, SELinux enforcing, umask 0077, P1 and P2
+  (`--strict-fapolicyd`). Include a renamed product. Record source SHA,
+  actual versions, starting state, transactions, denials and the result
+  of each retry. Check for attempted repository access with empty cache
+  and an enabled controlled test repository. Never contact a public repo.
+- Use `--install-probe` for comparisons and `--rpm-manual` for the literal
+  workflow with real answers, login, with and without an environment,
+  upgrade and repair. Verify the generic run really starts without tools.
+  Report the provisioned case separately. A fixture with only a lower
+  `tools/VERSION` demonstrates sequencing, not compatibility with older code.
+- In the [operator trial](#68-human-operator-trial-on-a-fresh-vm) compare
+  the printed baseline and proposed procedure on equivalent fresh hosts.
+  Record corrections, help, time excluding waits and whether the operator
+  could recover unaided. Report separately what became simpler for the
+  person installing and what the supplier or site now has to maintain.
+  Keep 114 open if the original typing problem remains.
 
 ## 113. Optional simplifications from the quality review
 
