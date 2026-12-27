@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
-from deployment import catalog, common
+from deployment import catalog, common, deploy
 
 from helpers.retry_fixture import DRIVER, REAL_RUN, SOURCE, service
 from helpers.retry_lifecycle import RetryFixture
@@ -492,6 +492,15 @@ class RetryTests(RetryFixture):
                 self.assert_finished(self.attempt(), ["app1", "identity", "platform"])
                 self.assertEqual(network.read_bytes(), expected)
                 self.assertEqual(self.mode(network), 0o644)
+
+    def test_a_network_that_appears_after_the_first_check_is_compared(self):
+        network, text = deploy.check_shared_network()
+        _, _, output, quadlet = catalog.component_paths("app1")
+        before = (output.read_bytes(), quadlet.read_bytes())
+        network.write_text(text + "# another definition\n")
+        with self.assertRaisesRegex(common.DeployError, "shared network differs"):
+            deploy.write_component_units_and_imports("app1", "", {}, "", network, text)
+        self.assertEqual((output.read_bytes(), quadlet.read_bytes()), before)
 
     def test_an_existing_shared_network_is_kept_or_refused(self):
         network = common.QUADLET_DIR / "myproduct.network"

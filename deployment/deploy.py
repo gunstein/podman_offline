@@ -1046,10 +1046,10 @@ def write_component_units_and_imports(
     it before generation, as check_shared_network renders the network).
     """
     common.QUADLET_DIR.mkdir(parents=True, exist_ok=True)
-    if not network.exists() and not rendering.publish_new(
+    if network.exists() or not rendering.publish_new(
         network, network_text, 0o644, common.QUADLET_DIR, ".network-"
     ):
-        check_shared_network()  # Another process made it since the first check.
+        check_shared_network()  # It can be made or changed since the first check.
     _, files, output, quadlet = catalog.component_paths(name)
     rendering.write_file_archives(volumes, files)
     rendering.write_private(output, text)
