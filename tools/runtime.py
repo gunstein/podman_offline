@@ -67,6 +67,7 @@ release package stays installed.
 """
 
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -638,10 +639,24 @@ def credential_files(directory, path):
 
 
 def move_credentials(product, component):
-    """Step 5: incoming/<component>/ to state/<component>/, never printing contents.
+    """Step 5: incoming/<component>/ to state/<component>/, one move at a time.
 
-    Everything on both sides is read and compared before the first copy, and
-    a delivered file is removed only once its copy has been read back.
+    The lock lets one move of this account finish before the next reads
+    anything; it ends with the process.
+    """
+    with open_directory(host.LIB / product, "incoming") as locked:
+        if locked is not None:
+            fcntl.flock(locked, fcntl.LOCK_EX)
+            move_delivered(product, component)
+
+
+def move_delivered(product, component):
+    """Move the files with the lock held, never printing contents.
+
+    Everything on both sides is read and compared before the first copy.
+    A program without the lock can still write here, so a copy never replaces
+    a file, and a delivered file is removed only while it holds exactly what
+    state/ now holds.
     """
     top = host.LIB / product
     incoming = top / "incoming" / component
@@ -650,15 +665,14 @@ def move_credentials(product, component):
         if source is None:
             return
         files = credential_files(source, incoming)
-        existing = {}
-        for relative in sorted(files):
+        different = []
+        for relative, data in sorted(files.items()):
             *parents, name = relative.split("/")
             with open_directory(top, "state", component, *parents) as directory:
-                if directory is not None:
-                    data = read_credential(state / relative, directory)
-                    if data is not None:
-                        existing[relative] = data
-        different = [name for name in existing if existing[name] != files[name]]
+                if directory is not None and read_credential(
+                    state / relative, directory
+                ) not in (None, data):
+                    different.append(relative)
         if different:
             raise ToolError(
                 f"{', '.join(different)} in {incoming} differ from the files in {state}; "
@@ -670,10 +684,10 @@ def move_credentials(product, component):
             with open_directory(
                 top, "state", component, *parents, create=True
             ) as directory:
-                if relative not in existing:
-                    partial = name + ".partial"
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(partial, dir_fd=directory)
+                partial = name + ".partial"
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(partial, dir_fd=directory)
+                if read_credential(state / relative, directory) is None:
                     descriptor = os.open(
                         partial,
                         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -684,23 +698,34 @@ def move_credentials(product, component):
                         stream.write(data)
                         stream.flush()
                         os.fsync(stream.fileno())
-                    os.replace(
-                        partial, name, src_dir_fd=directory, dst_dir_fd=directory
-                    )
-                if read_credential(state / relative, directory) != data:
-                    raise ToolError(
-                        f"{state / relative} could not be verified; run the same "
-                        "command again"
-                    )
+                    with contextlib.suppress(FileExistsError):
+                        os.link(
+                            partial, name, src_dir_fd=directory, dst_dir_fd=directory
+                        )
+                    os.unlink(partial, dir_fd=directory)
+                    sync_directory((state / relative).parent)
+                installed = read_credential(state / relative, directory)
             with open_directory(top, "incoming", component, *parents) as directory:
                 # Without a directory the name would mean the caller's own.
-                if directory is not None:
+                if directory is None:
+                    delivered = None
+                else:
+                    delivered = read_credential(incoming / relative, directory)
+                if installed != data or delivered not in (None, data):
+                    raise ToolError(
+                        f"{relative} in {incoming} changed during the move and may "
+                        f"differ from the files in {state}; both were kept. Run the "
+                        "same command again and follow what it says"
+                    )
+                if delivered is not None:
                     os.unlink(name, dir_fd=directory)
         for _, names, _, held in os.fwalk(".", topdown=False, dir_fd=source):
             for name in names:
                 os.rmdir(name, dir_fd=held)
     with open_directory(top, "incoming") as directory:
-        os.rmdir(component, dir_fd=directory)
+        if directory is not None:
+            with contextlib.suppress(FileNotFoundError):
+                os.rmdir(component, dir_fd=directory)
     if files:
         log.info(
             f"[OK] {component}: {len(files)} delivered credential file(s) in {state}"
@@ -1090,7 +1115,7 @@ def uninstall(product, component, delete_data):
         raise ToolError(
             f"The uninstall of {component} was started "
             f"{'without' if delete_data else 'with'} --delete-data; finish it with the "
-            "same command. Nothing was changed"
+            "same command. Nothing was deleted"
         )
     if delete_data:
         host.check_names([component], sorted(set(removed) | set(installed)))
@@ -1109,8 +1134,7 @@ def uninstall(product, component, delete_data):
     elif component not in installed and not resumed:
         # Before anything is recorded: deploy.sh would refuse it as well.
         raise ToolError(
-            f"{component} is not installed, so there is nothing to uninstall; nothing "
-            "was changed"
+            f"{component} is not installed, so there is nothing to uninstall"
         )
     else:
         if delete_data:

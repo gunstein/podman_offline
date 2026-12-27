@@ -7,6 +7,7 @@ it installed. The credential move runs for real on temporary directories.
 """
 
 import contextlib
+import fcntl
 import io
 import itertools
 import json
@@ -771,6 +772,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("its data kept", self.stderr.getvalue())
         self.assertEqual(self.releases.volumes, ["worker-data"])
 
+    def test_nothing_to_uninstall_does_not_deny_the_dropped_choice(self):
+        marker = self.lib / "cedar/state" / runtime.DELETION
+        marker.write_text("web\n")
+        self.assertEqual(self.run_command("--uninstall", "worker"), 1)
+        self.assertFalse(marker.exists())
+        self.assertIn("nothing to uninstall", self.stderr.getvalue())
+        self.assertNotIn("nothing was changed", self.stderr.getvalue().lower())
+
     def test_another_data_choice_is_refused_before_the_service_is_stopped(self):
         for begun in (False, True):
             with self.subTest(begun=begun):
@@ -1322,23 +1331,118 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(target.read_text(), "synthetic")
         self.assertFalse((self.lib / "cedar/incoming/worker").exists())
 
+    def test_a_missing_incoming_never_leads_to_another_directory(self):
+        self.deliver("worker", "credentials/token/value", "synthetic")
+        (self.lib / "cedar/state/worker").mkdir()
+        unrelated = self.root / "elsewhere/worker"
+        unrelated.mkdir(parents=True)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(str(unrelated.parent))
+        unlink = os.unlink
+
+        def gone(name, *args, **options):
+            unlink(name, *args, **options)
+            if name == "value":
+                shutil.rmtree(str(self.lib / "cedar/incoming"))
+
+        with mock.patch.object(os, "unlink", gone):
+            runtime.move_credentials("cedar", "worker")
+        self.assertTrue(unrelated.is_dir())
+        target = self.lib / "cedar/state/worker/credentials/token/value"
+        self.assertEqual(target.read_text(), "synthetic")
+
+    def test_a_credential_that_changes_during_the_move_keeps_both_values(self):
+        """Neither a new delivered value nor a new installed one is lost."""
+        self.first_run()
+        target = self.lib / "cedar/state/worker/credentials/token/value"
+        target.parent.mkdir(parents=True)
+        link, replace = os.link, os.replace
+        for changed in ("source", "target"):
+            with self.subTest(changed):
+                source = self.deliver("worker", "credentials/token/value", "delivered")
+
+                def before_publishing(publish, changed=changed, source=source):
+                    def published(*args, **options):
+                        if args[1] == "value":
+                            (source if changed == "source" else target).write_text(
+                                "new"
+                            )
+                        return publish(*args, **options)
+
+                    return published
+
+                with mock.patch.object(
+                    os, "link", before_publishing(link)
+                ), mock.patch.object(os, "replace", before_publishing(replace)):
+                    self.assertEqual(self.run_command("worker"), 1)
+                kept = ("new", "delivered")
+                self.assertEqual(
+                    (source.read_text(), target.read_text()),
+                    kept if changed == "source" else kept[::-1],
+                )
+                message = self.stderr.getvalue()
+                self.assertIn("changed during the move", message)
+                self.assertIn("both were kept", message)
+                self.assertNotIn("delivered\n", message)
+                self.assertNotIn("install", self.releases.commands())
+                self.assertEqual(os.listdir(str(target.parent)), ["value"])
+                # Still refused by the next run, until the wrong one is removed.
+                self.assertEqual(self.run_command("worker"), 1)
+                self.assertIn("nothing was copied", self.stderr.getvalue())
+                target.unlink()
+        self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+        self.assertEqual(target.read_text(), "delivered")
+
+    def test_a_second_move_waits_for_the_first(self):
+        self.deliver("worker", "credentials/token/value", "synthetic")
+        (self.lib / "cedar/state/worker").mkdir()
+        code = (
+            "import sys; from pathlib import Path\n"
+            "sys.path[:0] = sys.argv[1:3]\n"
+            "import host, runtime\n"
+            "host.LIB = Path(sys.argv[3])\n"
+            "runtime.move_credentials('cedar', 'worker')\n"
+        )
+        held = os.open(str(self.lib / "cedar/incoming"), os.O_RDONLY)
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            second = subprocess.Popen(
+                [sys.executable, "-B", "-c", code]
+                + [str(ROOT), str(ROOT / "tools"), str(self.lib)],
+                stdout=subprocess.DEVNULL,
+            )
+            with self.assertRaises(subprocess.TimeoutExpired):
+                second.wait(timeout=1)
+            self.assertTrue((self.lib / "cedar/incoming/worker").exists())
+        finally:
+            os.close(held)
+        self.assertEqual(second.wait(timeout=30), 0)
+        target = self.lib / "cedar/state/worker/credentials/token/value"
+        self.assertEqual(target.read_text(), "synthetic")
+
     def test_an_interrupted_move_is_completed_by_a_new_process(self):
-        """Stopped before or after the copy gets its name, with the source kept."""
+        """Stopped before or after the copy gets its name, with the source kept.
+
+        partial: the copy has its name, and the temporary name is still there.
+        """
         code = (
             "import os, sys; from pathlib import Path\n"
             "sys.path[:0] = sys.argv[1:3]\n"
             "import host, runtime\n"
             "host.LIB = Path(sys.argv[3])\n"
             "stop = sys.argv[4]\n"
-            "original = getattr(os, stop) if stop else None\n"
+            "call = 'unlink' if stop == 'partial' else stop\n"
+            "original = getattr(os, call) if stop else None\n"
             "def leave(*args, **options):\n"
-            "    if not str(args[0]).endswith('.partial') or stop != 'unlink':\n"
-            "        os._exit(99)\n"
+            "    temporary = str(args[0]).endswith('.partial')\n"
+            "    if call != 'unlink' or temporary == (stop == 'partial'):\n"
+            "        if stop != 'partial' or args[0] in os.listdir(options['dir_fd']):\n"
+            "            os._exit(99)\n"
             "    return original(*args, **options)\n"
-            "if stop: setattr(os, stop, leave)\n"
+            "if stop: setattr(os, call, leave)\n"
             "runtime.move_credentials('cedar', 'worker')\n"
         )
-        for stop in ("fsync", "replace", "unlink", "rmdir"):
+        for stop in ("fsync", "link", "partial", "unlink", "rmdir"):
             with self.subTest(stop):
                 source = self.deliver("worker", "credentials/token/value", "synthetic")
                 (self.lib / "cedar/state/worker").mkdir(exist_ok=True)
@@ -1354,7 +1458,9 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(move(stop), 99)
                 target = self.lib / "cedar/state/worker/credentials/token/value"
                 self.assertEqual(source.exists(), stop != "rmdir")
-                self.assertEqual(target.exists(), stop in ("unlink", "rmdir"))
+                self.assertEqual(
+                    target.exists(), stop in ("partial", "unlink", "rmdir")
+                )
                 self.assertEqual(move(""), 0)
                 self.assertEqual(target.read_text(), "synthetic")
                 self.assertEqual(target.stat().st_mode & 0o777, 0o600)
