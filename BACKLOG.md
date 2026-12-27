@@ -98,141 +98,144 @@ custom server image, a site helper or a separate tools delivery beforehand.
   installations and upgrades. The command handles a tools upgrade itself.
   After an interruption, resume from the actual installed state.
 - Preserve offline operation, host security policy and the separate
-  runtime login. The choice of first command is still open.
+  runtime login. The command below is a technical recommendation.
 
 Option A here describes the starting state of the server. It does not
 select the script proposal called alternative A in item 106.
 
-### What the operator needs
+### Recommended procedure for 114
 
-The administrator has copied the delivery to an offline Oracle Linux 9
-server and is standing in its directory. There is nothing to mount.
-On a new server, [step 2 of the manual](docs/PRODUCTION-INSTALL.md#2-install-the-tools-new-server-only)
-still asks the administrator to type this from paper, using the actual
-product name and delivery path (shown here for the current directory).
+**Technical recommendation (2026-12-27).** Apply this design to the
+implementation and verification work below. The current
+[production manual](docs/PRODUCTION-INSTALL.md#2-install-the-tools-new-server-only)
+remains authoritative until the replacement has passed review and lab
+verification. The examples here are for the proposed delivery layout only.
 
-```sh
-sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install ./myproduct-tools-*.rpm
-```
-
-The product owner expects mistakes with quoting, wildcards and long options.
-The operator must also know whether it is safe to run this line. Repeating
-it on an existing server can replace newer tools with an older version.
-Record actual mistakes in the operator trial. This is a reported usability
-concern, not a measured failure rate.
-
-Keep the printed instructions short enough to type without choosing an
-RPM or a version. A single command such as `sudo ./install.sh` illustrates
-the desired simplicity. A script is optional and must meet the same trust
-and media requirements as any other solution.
-
-### Recommended approach for the next implementer
-
-**Analysis, 2026-12-27, based on `50a83d3` (tools 0.3.35).** This is a
-proposal. The procedure and decisions in [106](#106-one-installation-command-per-role)
-still apply. Read [AGENTS.md](AGENTS.md), the [review guide](docs/REVIEW_GUIDE.md)
-and the manual before starting. Recheck the code map against your checkout.
-
-Separate the first installation of the administrator command from the first
-installation of a component. A server can have the command and still need
-all host preparation. The tools RPM supplies `/usr/sbin/<product>-admin`.
-On a fresh OS the command does not exist. No change inside `admin.py` can
-make that first invocation work.
-
-**Reuse the installed command.** From the copied directory, this is the
-second command on a fresh server and the only ordinary administrator
-command on subsequent deliveries.
+The administrator is standing in the trusted, unchanged copy of the
+delivery. No mount or unmount is needed. On a known new server run the
+first line, inspect DNF's proposed transaction, then confirm only if the
+sole product package is `myproduct-tools` and the operation is a new
+installation. Stop on any unexpected package, replacement, removal or
+downgrade. Wait for DNF to finish successfully before typing the second line.
 
 ```sh
+sudo dnf --disablerepo='*' install ./myproduct-tools.rpm
 sudo myproduct-admin .
 ```
 
-On actual media use `sudo myproduct-admin /mnt` after mounting it. A copy
-needs neither mount nor unmount. Leave it intact until the command ends.
-Expect the existing account and port questions on first preparation and a
-final admin `PASS`. Only then log in separately as the runtime account and
-follow the environment and component steps.
+- On a prepared server, including upgrades, **run only the second line**.
+  Keep the delivery in place until the final admin `PASS`. On first
+  preparation expect the existing account and port questions. The runtime
+  user then logs in separately and follows the existing environment steps.
+- When unsure, try the admin command. If it cannot start, use the repair
+  table. Never infer absence from “command not found” alone. After a stop
+  between the two commands, try admin first. Never repeat the whole pair
+  blindly. No `-y` in the manual.
+- For actual media substitute `/mnt/myproduct-tools.rpm` and `/mnt`
+  respectively. Preserve read-only, `noexec` operation. Only mount and
+  unmount actual media. Do not introduce a separate product mode for copies.
 
-**First experiment for a generic server.** Use only OS commands before
-the tools are installed. Try one predictable delivery filename,
-`<product>-tools.rpm`, and remove the wildcard from both installation and
-repair. Keep the versioned archive. Compare the following **candidates for
-the first command** on a fresh test host. Follow each success with the
-same admin command above. These are experiments, not operator instructions.
+The copied-directory tools line drops from 87 to 56 characters with
+`myproduct`. It removes the package glob and the normal need to type
+`--setopt`. The remaining option disables all configured repositories.
+The operator must still type the quoted star exactly. Measure typing
+errors on paper in [68](#68-human-operator-trial-on-a-fresh-vm). Character counts alone
+cannot establish that the usability problem is solved.
 
-| First command from the copied directory | What would justify it |
+**Signature policy and the existing phase 1 exception.** Accept only
+deliveries that stayed in trusted hands. Explain before step 2 that the
+packages are unsigned and the installed admin still uses the explicit
+override in `tools/admin.py`. Where signing is required, stop unless the
+security administrator has accepted the existing exception for the whole
+installation. Do not advise changing host configuration. A signature error
+is not an instruction to disable checks.
+
+Keep the following **exception only** in the troubleshooting section for
+sites with that explicit approval and `localpkg_gpgcheck=1`. Use it only
+after checking that tools are absent or in the manual's checked upgrade
+case. If RPM policy still refuses, stop and contact the security
+administrator. Never retry automatically or use `--nogpgcheck`.
+
+```sh
+sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install ./myproduct-tools.rpm
+```
+
+For identical-version repair, retain the existing, explicitly documented
+phase 1 `reinstall` procedure with the same approval boundary and the
+exact filename. Do not add a second exception to the admin command.
+Leave a clear point before package installation for
+[69 phase 2](#69-paper-first-installation-for-closed-networks) to verify
+the product key against the independent fingerprint and authenticate
+the RPM with that key. Neither an arbitrary imported key nor a digest
+alone establishes product identity.
+
+### 114.1 Evidence and choice of approach
+
+Analysis against `5e2d383`, tools 0.3.35. Product requirements and the
+DNF decision in [69](#69-paper-first-installation-for-closed-networks)
+rule out requiring a preinstalled helper or a local product repository.
+Use the existing administrator command once the tools RPM supplies it.
+The administrator cannot use code inside that RPM to install it initially.
+
+**Local comparison, 2026-12-27.** Tested without root using DNF 4.23.0
+on Debian, RPM 4.20.1, isolated RPM databases, the real unsigned cedar
+tools RPM and synthetic prerequisite providers. Applied the CLI options,
+loaded repository metadata, resolved the transaction and checked local
+package signatures via DNF's Python API. The enabled test repository used
+only a local `file://` path. These are solver and signature results.
+No DNF transaction, sudo, OL9 policy or network traffic was tested here.
+
+| Candidate or case | Observation and decision |
 | --- | --- |
-| `sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install ./myproduct-tools.rpm` | Control with today's approved phase 1 exception. Removes the ambiguous file selection but leaves the long options. |
-| `sudo dnf --disablerepo='*' install ./myproduct-tools.rpm` | Shorter if local policy already permits these packages. A site requiring signatures will refuse unsigned RPMs. Never advise turning off that policy to make this variant work. |
-| `sudo dnf install ./myproduct-tools.rpm` | Only consider if repository isolation is already guaranteed by the site. A disconnected cable or a warm cache does not establish that guarantee. |
+| Plain `dnf install ./cedar-tools.rpm` | Tried to load metadata from the enabled unavailable repository despite all dependencies being present. Reject. |
+| `dnf -C install` | Failed with an empty cache and a required enabled repository. With populated metadata it selected a repository provider for missing `python3-pyyaml`. Reject even when the server is disconnected. |
+| `--repo=@commandline` | DNF rejected the unknown repo. Do not rely on an internal package origin as a repo ID. |
+| `--disablerepo='*'` and the exact file | No enabled repositories. Selected only tools with prerequisites present. A missing provider caused a dependency error even with repository metadata available. Keep this option. |
+| Strict local signature checking | The unsigned RPM failed the signature check. The existing explicit override allowed it in this fixture. Keep the approved exception separate from normal use. |
+| Installed 0.3.35, delivery 0.3.35 | Install selected nothing. Reinstall selected the tools file. Preserve a separate repair procedure. |
+| Installed synthetic 0.3.36, delivery 0.3.35 | Install still selected the older RPM. The historical OL9 probe P-3 actually downgraded newer tools. The new name does not prevent this. |
+| Missing file or link | A missing path failed. DNF followed a synthetic symlink. Use a fresh, trusted directory of regular files. DNF cannot enforce the later admin command's link checks. |
 
-Keep the generic server as the baseline. Do not make a managed image or
-special DNF configuration an implicit prerequisite. If the only gain is
-removing the glob, compare the smaller change of printing the exact existing
-versioned filename on a delivery-specific instruction sheet. A renamed file
-alone barely shortens the long command. Do not change the delivery format
-without a demonstrated benefit. Do not switch package managers, add a new
-root helper, put installation logic in RPM scriptlets or change host policy
-as a shortcut.
+[DNF command options](https://dnf.readthedocs.io/en/latest/command_ref.html)
+and [local package policy](https://dnf.readthedocs.io/en/latest/conf_ref.html)
+explain the distinction. Keep DNF for both steps.
+[Oracle's DNF guidance](https://docs.oracle.com/en/operating-systems/oracle-linux/software-management/sfw-mgmt-AboutDNFUtility.html)
+also advises against using RPM directly for installation. RPM queries
+remain useful for repair.
 
-**Why not ship `install.sh`?** The 106.0 probe on `ff657e3` recorded the
-following on both OL9 profiles. Direct execution from the `noexec` ISO
-failed. `sudo sh /mnt/probe/install.sh` ran as root even on P2. Copying
-a script to disk changes where it runs, not who authenticated it. In
-[69 phase 2](#69-paper-first-installation-for-closed-networks) OS tools must
-establish the product key against the independent fingerprint and verify
-the package against that key before supplier code runs. A script cannot
-establish its own trust. Do not rely on an arbitrary imported key or on
-a digest alone. Signing itself belongs to 69.
+**Why a fixed delivery name.** With a valid component named `tools-api`,
+shell expansion of `./cedar-tools-*.rpm` produced two files. DNF selected
+both `cedar-tools` and `cedar-tools-api-1.2.3-1` when given those two RPMs.
+This would put a component in the tools transaction before preflight.
+Printing an exact versioned path would fix selection but requires a
+version-specific sheet. The stable name allows a reusable printed command
+and unambiguous selection in a supplier-built delivery. It does not
+authenticate a renamed file. Never merge deliveries into a shared folder.
 
-In phase 1 the supplier delivery must stay in trusted hands. P-6 showed
-that `localpkg_gpgcheck=1` refused unsigned tools and the explicit override
-allowed them. Keep the security administrator's approval visible for
-**both** the initial command and the DNF calls in `tools/admin.py`. If the
-exception is unacceptable, stop before installation. Removing an option
-from the printed line alone does not change the later DNF calls.
+**Why no supplier script.** The 106.0 P1/P2 lab on `ff657e3` refused
+direct execution on the `noexec` ISO. Running the script through `sh`
+worked even on P2 but would execute supplier code as root before phase 2
+could authenticate it. Copying a script does not solve that. Do not
+replace the script with a supplier-controlled root command file, DNF
+configuration, alias or RPM scriptlet.
 
-### 114.1 Reproduce the baseline and compare the candidates
+**Reuse check.** In a disposable prototype the renamed product `cedar`
+built the real `tools-api` release and a byte-identical `cedar-tools.rpm`
+copy. A tools-only build published just the same stable name and returned
+the versioned archive path. From a path containing spaces, the existing
+admin entry with `.` installed the release once across two calls on a
+simulated host. Earlier checks using a renamed copy also covered older and
+newer installed tools, unreadable releases and credentials only. The
+fixture preinstalls tools and captures restart. None of this replaces a
+fresh-host installation test.
 
-Reproduce these two observations before changing production code.
-
-1. **One valid delivery can match twice.** In a temporary copy of the
-   `AdminFixture` product in [test_admin.py](tests/platform_tests/test_admin.py),
-   rename the single component from `worker` to `tools-api` before
-   `write_product`. Build the real RPMs. In the delivery directory
-   `printf '%s\n' ./cedar-tools-*.rpm` listed two files. Querying
-   their names with `rpm -qp --queryformat '%{NAME}\n' ./cedar-tools-*.rpm`
-   returned `cedar-tools` and `cedar-tools-api-1.2.3-1`. The shell would
-   pass both to DNF before admin preflight. This was reproduced locally
-   through argument selection, without executing DNF. The repair line has
-   the same glob. Test both lines. Do not ban a valid component name.
-2. **The installed command already accepts the short path.** In a copied
-   directory containing a space, run the admin entry with `.` using the
-   same fixture. With identical tools it installed the release once.
-   With older installed tools it selected tools first, requested restart
-   with `.`, the same user and port, then installed the release on simulated
-   re-entry. Newer installed tools and an unreadable release each stopped
-   without a transaction. Credentials alone on a prepared host were handed
-   over without DNF. Successful repeats made no additional transactions.
-   Repeating with just the delivered tools file renamed to `cedar-tools.rpm`
-   gave the same outcomes. These checks used real RPM files, a simulated
-   host and a captured `execv`. They do not exercise sudo, DNF or OL9.
-   The fixture starts with tools installed and cannot prove first install.
-
-For each candidate report exactly what the operator types, including
-directory changes, confirmation and recovery. Count characters, decisions
-and any work moved to server preparation. Show how trust is established,
-what happens on a stock host and which tests are still missing. Separate
-the previously recorded lab results from new observations.
-
-**How to choose.** Start with the fresh server above. Eliminate any
-candidate that needs prior product provisioning, contacts a repository,
-weakens policy or can select a component during tools installation.
-Among the remaining candidates, prefer the shortest verified procedure
-that an operator can repeat safely. Record the evidence and implement one
-normal path. If none qualifies, document the specific obstacle here and
-leave 114 open. Do not substitute a preconfigured image for the required
-first installation.
+The prototype passed all 96 existing admin tests. The initial 117-test
+run had four assertion failures and three errors from the old delivery
+names and two direct callers of the changed copy function. After adapting
+those tests and the bundle and renamed-product expectations, all 71 tests
+in `test_rpms`, `DeliveryTests`, `test_bundle` and `test_product_changes`
+passed in the disposable copy. The prototype is not part of this commit.
+Manual and acceptance harness changes remain to be implemented and tested.
 
 ### 114.2 Preserve the installation and retry rules
 
@@ -260,69 +263,137 @@ ask again if answers were never persisted. Do not promise rollback of a
 completed tools transaction when a later preflight fails. Keep one admin
 command running at a time. No new state file or completion flag is needed.
 
-### 114.3 Implement only the selected change
+### 114.3 Implementation handoff
 
-Work in small steps, each with its tests. Start by showing the old failure
-with real shell argument expansion and a recording stub instead of sudo.
-Check the exact RPM argument and its package name, including the
-`tools-api` case. A test that only compares text with the manual can pass
-while the shell selects two files.
+Read [AGENTS.md](AGENTS.md), [the review guide](docs/REVIEW_GUIDE.md),
+[the manual](docs/PRODUCTION-INSTALL.md) and this item. Implement the
+selected procedure in the following order. Keep each change with its
+tests. The proposed command applies to new deliveries. Existing media
+must use their matching instructions. Do not add alias files, migration
+logic or automatic format detection.
 
-1. **Keep one installer.** Read [tools/admin.py](tools/admin.py) in order,
-   `install`, `open_delivery`, `install_delivery`, `scan`, `delivered`,
-   `answers`, `preflight`, `install_packages`, `select`, `restart`, then
-   `prepare_host`, `check_trust`, optional `hand_over_credentials` and
-   `retire` on the RPM path. Credentials alone take the early return.
-   `scan` takes names starting with `<product>-` and ending in `.rpm`.
-   The private copies and [host.package](tools/host.py) determine identity.
-   Keep the top-level link refusal. Restart opens the delivery again.
-   Do not copy this logic into a shell script, infer versions by sorting
-   filenames or use the runtime command as root. Keep the existing admin
-   implementation if the change only affects the first command.
-2. **Only if the stable name wins.** In [bundle.py](bundle.py) pass the
-   known tools path separately from the release paths in both `build` and
-   `build_tools`. In [rpms.write_delivery](rpms.py) copy that one file to
-   `<product>-tools.rpm` inside the existing staging directory, once.
-   Preserve atomic publication, modes, original release names, returned
-   build paths, versioned `dist/rpm/`, RPM metadata and content checks.
-   Do not identify tools by a prefix, publish both names or create a link.
-   Test full, selected and tools-only builds, reuse, failed copy and a
-   renamed product in `DeliveryTests` in
+#### A. Publish one exact tools path
+
+1. Add a regression in [test_admin.py](tests/platform_tests/test_admin.py)
+   using a copy of the `AdminFixture` product with the only component
+   renamed from `worker` to `tools-api` before `write_product`. Use the
+   real RPMs. Assert that the new delivery has exactly the release and
+   `cedar-tools.rpm`. Compare bytes with the versioned archive, check
+   `rpm -qp` and reject a symlink in the test. The old builder must fail
+   this test because the exact path is missing.
+2. In [bundle.py](bundle.py) get `product = catalog.product_name(ROOT)`
+   once where the tools are built in each of `build` and `build_tools`.
+   Keep using `rpms.tools_rpm(product, ROOT, DIST)`. In `build` pass the
+   release pairs `[(path, path.name) for path in built]` followed by
+   `(tools, product + "-tools.rpm")` to `write_delivery`. In `build_tools`
+   pass just the tools pair in a list. Return the existing archive paths
+   unchanged, `built` and `[tools]` respectively.
+3. In [rpms.py](rpms.py) change just the input and copy loop of
+   `write_delivery` to use those source paths and destination basenames.
+   Construct the names only in trusted build code. Preserve private staging,
+   `copy2`, publication by rename, umask, cleanup and failure behaviour.
+   Keep `tools_rpm_file`, `dist/rpm/`, metadata, version, package payload,
+   archive reuse and all release filenames intact. No new tools version
+   is needed for this change. Never scan a prefix to identify tools.
+4. Update both direct test callers of `write_delivery` in
+   [test_rpms.py](tests/platform_tests/test_rpms.py) and
    [test_environment_components.py](tests/platform_tests/test_environment_components.py).
-   Check that the delivered bytes equal the archive bytes. A fixed name
-   cannot prove identity, detect a mixed delivery or tell the operator a
-   version. Require a clean supplier directory, test malformed deliveries
-   and provide a reliable version comparison for repair, for example
-   `rpm -qp ./myproduct-tools.rpm` alongside `rpm -q myproduct-tools`.
-   If that adds too much work or leaves an unsafe case, reject the proposal.
-3. **Change the printed procedure and its checks together.** Update
-   [the manual](docs/PRODUCTION-INSTALL.md) from prerequisites through
-   steps 1–4, “If a command stops” and “Repair the tools”, and the
-   [README](README.md). Keep one obvious normal path. Say who prepares
-   the host, where to stand, what success looks like, when to stop and
-   what to type after an interruption. Keep the runtime login and optional
-   environment file separate. Review `tools`, `admin`, `tools-version`,
-   `tools-reinstall` and mount blocks with
-   [test_manual.py](tests/platform_tests/test_manual.py). Update the guide
-   for actual contract changes. Raise `tools/VERSION` if shipped tools
-   change. A documentation or delivery filename change alone needs no bump.
-4. **Exercise the actual instructions.** In
-   [manual_run.py](acceptance/manual_run.py) review `blocks`, `command`,
-   `run_step`, `execute`, the no-tools stop, DNF answers and `Complete!`,
-   image contents, `check_tools_upgrade` and `journal_entry`. For a copy,
-   enter the quoted delivery path and run the printed command in the same
-   remote shell, stopping if `cd` fails. SSH steps do not share a working
-   directory. Verify the journal subject with a literal escaped dot when
-   appropriate. Keep the mounted path check. Do not loosen log filtering.
-   In [install_probe.py](acceptance/install_probe.py) `tools_line` assumes
-   `sudo dnf`, adds noninteractive flags and removes the exact override for
-   P-6. Keep historical comparisons distinct from the new pass criteria.
-   An observation of a downgrade must fail the proposed normal procedure.
-   If filenames change, trace `dist/delivery` through `delivered_releases`
-   and the listing checks in [remote.sh](acceptance/remote.sh), probe
-   selection and manual ISO fixtures. Keep versioned archive fixtures
-   where those tests really consume `dist/rpm`. Check the corresponding
-   manual, probe, renamed product and release builder tests.
+   Check the new delivery listings in both and in
+   [test_bundle.py](tests/platform_tests/test_bundle.py) and
+   [test_product_changes.py](tests/platform_tests/test_product_changes.py).
+   Check full, selected, tools-only, failed and repeated builds. Retain
+   checks for archive collisions and different content under one version.
+   In `test_admin.py` keep the assertion that `build_tools()` **returns**
+   the versioned path. Check the one published copy separately.
+
+#### B. Keep the existing installer and change the manual
+
+- Leave [tools/admin.py](tools/admin.py) and [tools/host.py](tools/host.py)
+  alone. `scan` already accepts the product prefix and `.rpm` suffix.
+  `delivered` queries the private copies. `select` checks installed state,
+  `install_packages` upgrades tools before releases and `restart` reopens
+  the directory. Do not duplicate these decisions or change the early
+  return for credentials. Exercise `.` from a path with spaces with the
+  existing fixture. Verify the captured restart arguments and simulate
+  re-entry. Test the repeated command after the first successful run.
+- In the manual's prerequisites, name one regular `myproduct-tools.rpm`.
+  Use a clean supplier delivery with no links or stale files. In steps
+  1–4 give the copy instructions first. Preserve explicit examples for
+  mounted media. Keep `tools` and `admin` for the existing mounted scenario
+  with exact paths. Add `tools-copy` and `admin-copy` for the two literal
+  lines above. The two forms differ only by location. Preserve the
+  warning before the first DNF command and explain what to check at the
+  confirmation prompt. A new server is the only ordinary use of step 2.
+- Update the tools-only example in step 9, “If a command stops” and
+  “Repair the tools”. Keep `tools-version` for `rpm -q myproduct-tools`.
+  Add `tools-file-version` for `rpm -qp /mnt/myproduct-tools.rpm` with
+  the copied-path substitution. The version is no longer in the filename.
+  Show what two equal package names with versions look like. Compare the
+  complete name, version, release and architecture. Stop on a wrong
+  product, ambiguous result, unreadable file or uncertain comparison.
+  Keep the absent, identical, older and newer repair rows. Use the
+  stable path in `tools-reinstall`. Add `tools-exception` for the approved
+  exception, with the same location substitution. Print the next action
+  for a missing dependency, wrong directory, signature refusal and
+  interrupted transaction. Do not suggest the exception for an unknown
+  GPG error. Keep one everyday path visible to the operator.
+- Update [README.md](README.md) and the review guide's authentication and
+  delivery contracts. Distinguish the archive from the delivered copy and
+  the normal command from the approved exception. Preserve historical
+  evidence and dates. Do not claim new lab coverage in advance.
+- In [test_manual.py](tests/platform_tests/test_manual.py) and
+  [test_manual_run.py](acceptance/test_manual_run.py), extract the actual
+  printed blocks. Run them through Bash with a recording sudo stub in a
+  temporary directory, never real sudo. Assert the complete argument list
+  including literal `--disablerepo=*`, one exact path, the intended
+  action and absence of `-y`. Include a renamed product, `tools-api`,
+  a decoy versioned RPM, both locations and the repair command. Replacing
+  the exact path by the old wildcard must fail this assertion.
+
+#### C. Keep lab inputs and assertions honest
+
+1. In [remote.sh](acceptance/remote.sh) change the tools match in
+   `delivered_releases` to exact equality and fix the sorted
+   `dist/delivery` listing. In [test_renamed.py](acceptance/test_renamed.py)
+   distinguish delivery fixtures from archive fixtures. Preserve the
+   versioned `release-rpm` action, `dist/release-*` and the fixed matrix's
+   internal tools transfer in [acceptance.py](acceptance/acceptance.py).
+   A global replacement of tools filenames will break these paths.
+2. In [manual_run.py](acceptance/manual_run.py) keep versioned older
+   and newer test fixtures distinct. In `tools_fixtures_script` copy
+   from each clone's `dist/rpm/<product>-tools-<version>-1.noarch.rpm`.
+   When assembling the first ISO copy only the selected older fixture to
+   the stable destination name. For the upgrade ISO copy the explicit
+   help release and current tools from the build separately, giving only
+   tools the stable name. Do not copy an extra tools RPM via `*.rpm`.
+   Update `declared`, image assertions and tests. Verify RPM versions
+   independently of the common filename. Preserve exact content and mode
+   checks, including credentials-only media.
+3. Map the new block IDs in `STEPS`. Keep the mounted flow, check the
+   extra repair query against the expected version and keep
+   `check_tools_upgrade` strict. Exercise the copied commands from a
+   separate clean starting state using the same scenario helpers. Use a
+   quoted `cd` with `&&` in the **same remote shell** as each command.
+   Do not assume SSH preserves cwd. Keep the DNF confirmation and
+   `Complete!` checks. Check RPM state after step 2 and before step 3.
+   Only tools may have been installed. Verify `journal_entry` matches
+   the literal dot for the copy and the actual location for media.
+   Never accept arbitrary paths or raw log text.
+4. In [install_probe.py](acceptance/install_probe.py) select the ordinary
+   and exception blocks explicitly in `tools_line`. Remove the old
+   string deletion of `--setopt`. Retain the probe's noninteractive
+   adaptation only there. In `iso` include `.rpm` files, match the
+   exact stable name and require a release. Do not drop the new tools
+   file by filtering on `.noarch.rpm`. Keep versioned P-3 fixture paths.
+   Under P-6 require the unsigned normal attempt to fail for signing
+   with tools still absent, then the authorised lab exception to succeed
+   on the reference profile with the expected version and clean verification.
+   An unrelated error must fail the case. P-3's deliberate misuse of
+   raw DNF over newer tools is a control. Separately prove that the
+   supported admin path refuses that downgrade and preserves the version.
+   Update [test_install_probe.py](acceptance/test_install_probe.py),
+   manual scenario tests and the acceptance README. Do not weaken audit
+   or failure checks to accommodate the new filenames.
 
 ### 114.4 Evidence required before closing
 
@@ -332,7 +403,9 @@ code on the offline target. Keep backlog numbers out of code and tests.
 
 ```sh
 unset PYTHONOPTIMIZE
-PYTHONPATH=.:tests python3 -B -m unittest platform_tests.test_admin platform_tests.test_manual platform_tests.test_environment_components
+PYTHONPATH=.:tests python3 -B -m unittest platform_tests.test_admin platform_tests.test_manual \
+  platform_tests.test_rpms platform_tests.test_environment_components \
+  platform_tests.test_bundle platform_tests.test_product_changes
 python3 -B -m unittest discover -s acceptance -p 'test_*.py'
 python3 -B tests/run.py all
 git diff --check
