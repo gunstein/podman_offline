@@ -881,6 +881,82 @@ rollback and checked again from the snapshots after rollback. A wrong profile
 stops the run, never an automatic change. Both VMs must therefore be running with
 the right profile before readiness.
 
+## Upgrade from a real earlier delivery
+
+```bash
+python3 acceptance/acceptance.py --run upgrade-1 --upgrade-from 1393db2 run
+```
+
+`--upgrade-from <commit>` (`acceptance/upgrade_run.py`) builds two deliveries of
+platform, identity, app1 and help on DEV: one from the earlier commit with that
+commit's own build command and demo credentials, and this checkout's as build 2.
+PROD is reset first, stays offline and has umask 077 as in `--rpm-manual`. Before
+any VM changes, the commit must be an ancestor of HEAD with older tools, no newer
+component and the same platform and identity versions.
+
+| Steps | What happens | What must hold |
+| --- | --- | --- |
+| `06-earlier-*`, `07-*` | The earlier manual's own command lines install the earlier tools and releases; a user signs in and saves to-do items | The exact package inventory; health, sign-in, database and markers |
+| `08-*` | A delivery with only the new tools, then `myproduct` | Every earlier release stays; no file in `state/` or the units changed and no container restarted |
+| `09-*` | A delivery with only app1 | app1 restarted; the files and start times of every other component are unchanged |
+| `10-*` | The whole delivery, then `sudo myproduct-admin` again | All components at build 2; the earlier releases are removed only when unused |
+| `11-*` | Reboot | The upgraded product starts by itself, still offline |
+
+After each of `08` to `11`: configuration, credentials and the CA are byte for byte
+those from before the upgrade, both users' to-do items are there, and sign-in and
+the database work. `*-packages` compares every package on the host, not only the
+product's. The report records both revisions, the versions and each RPM's SHA-256.
+
+Commits to start from:
+
+| Commit | Tools | State |
+| --- | --- | --- |
+| `1393db2` | 0.3.25 | The preceding release. Prepared; no lab run yet |
+| `fadec15`, `a60ff3e`, `1bfb02d` | 0.3.24, 0.3.15, 0.3.11 | Refused by the scenario: Identity 0.4.15. Identity 0.4.16 needs another signing credential and a hand-edited `config.yaml` (backlog 45b), so this is not an ordinary upgrade |
+| The delivery on a real server | unknown | Gap: its commit is not recorded |
+
+Not covered: an environment file made with the earlier delivery, app2 and app3,
+fapolicyd P2, an interruption during the upgrade, and the earlier RPM files
+themselves: they are rebuilt, with today's base images.
+Local checks: `acceptance/test_upgrade_run.py`.
+
+## Starting states and their tests
+
+Which test proves each starting state. Evidence levels, never to be mixed:
+
+- **Simulated**: product tests, with host commands replaced and state made by the test.
+- **Lab**: a real host, but the older version is this checkout with another number.
+- **Lab, real earlier code**: `--upgrade-from`. No run yet.
+
+| Starting state | Action | Expected | Simulated (`tests/platform_tests/`) | Lab | Gap |
+| --- | --- | --- | --- | --- | --- |
+| Clean host | First install | Stops name the next action; then everything runs | `test_admin.py`, `test_runtime.py` | `--rpm-manual` `06`, `07` | |
+| Clean or installed | The same delivery again | Nothing is installed or restarted | `test_an_unchanged_repeat_installs_nothing_and_asks_nothing` | `--rpm-manual` `06-manual-admin-repeat`, `07-nothing-restarted` | |
+| Tools only | Install a release | As a first install | `test_first_installation_then_an_unchanged_repeat` | `--rpm-manual` `11-only-tools`, `11-replacement-runs`: tools left after every release was removed | |
+| Platform only | Add components | Only the new ones are installed | `test_missing_packages_and_dependencies_change_nothing` | normal: `06-install-*`, one after the other with `deploy.sh` | Through `myproduct`, with data already in use |
+| Partial product | A dependency is missing | Refused before any change | `test_a_missing_dependency_is_named_before_any_step` | normal: `06-help-alone` | The remedy after the refusal |
+| Installed release | Same version and build, other content | Refused; the running release is untouched | `test_same_version_with_other_content_is_refused` | `--rpm-manual` `11-manual-admin-other-content` | |
+| Installed release | Replace it after that refusal | Uninstall, remove, deliver, install | `test_the_same_build_with_other_content_is_installed_after_removal` | `--rpm-manual` `11-*` with help's data deleted and platform's kept | A user's data kept through the replacement |
+| Installed release | Higher build of the version | An upgrade | `test_a_new_build_of_the_same_version_is_an_upgrade` | `--identity-only`: builds 41 and 42 | |
+| Installed release | Newer version | Only that component is upgraded | `test_an_upgrade_installs_only_the_newer_release_without_new_config` | normal: `10-*`; `--rpm-manual`: `09-*` | |
+| Installed release | Older version | Refused | `test_an_older_release_than_installed_is_refused` | normal: `10-platform-downgrade` | |
+| Older tools and releases | New tools alone | Old components keep running | `test_newer_tools_are_installed_first_and_started_again` | None with real earlier code; `08-*` of `--upgrade-from` is prepared | A lab run |
+| Older tools and releases | One component | Siblings untouched, data kept | `test_an_upgrade_installs_only_the_newer_release_without_new_config` | As above, `09-*` | A lab run |
+| Older tools and releases | The whole product | Everything new, data kept | None | As above, `10-*` | A lab run |
+| Several releases installed | Retirement | The unused ones are removed, never the newest | `test_an_older_release_is_removed_once_the_newer_one_is_completed` | normal: `10-*-retire`; `--rpm-manual`: `09-retired` | |
+| Component uninstalled | RPM kept, data kept, install again | It comes back only when named | `test_an_uninstalled_component_stays_out_until_it_is_named` | `--rpm-manual`: the stop in `09-manual-runtime-environment-uninstalled` | Installing it again without removing the RPM first |
+| Component uninstalled | RPM removed, delivered again | The kept data and override are used | `test_an_uninstalled_component_never_comes_back_older` | `--rpm-manual` `09-manual-remove` to `09-override-restored` | |
+| Component uninstalled | Data deleted, older release | Accepted, with no old data | `test_an_older_delivery_comes_back_once_the_data_is_deleted` | normal: `10-older-app1` | |
+| Existing environment file | Change, remove, return | Only what changed is installed | `test_environment_components.py` | `--whoami` `10-environment-*` | An environment made with earlier code |
+| Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade` | With earlier code: prepared, no lab run |
+| Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
+| Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
+| Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |
+| Full disk | Free space, same command | No incomplete secret or record | `test_a_generated_secret_is_never_published_incomplete` | None | A real full disk |
+
+Unsupported: an operator's `config.yaml` from before Identity 0.4.16 (above). An
+older version over kept data is refused by design; the manual's step 9 has the way back.
+
 ## Running and evidence
 
 Commit test code and any allowed smoke changes first: readiness requires a

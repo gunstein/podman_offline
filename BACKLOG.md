@@ -703,6 +703,10 @@ publish changed content under a new version or build.
 
 ### 108.1. Map starting states to tests
 
+**Done 2026-12-27.** The map is
+[Starting states and their tests](acceptance/README.md#starting-states-and-their-tests).
+Its last column is the list of gaps for 108.2 to 108.5.
+
 In [the acceptance README](acceptance/README.md), map each starting state and
 action to the expected outcome, test or lab step, evidence level and gaps.
 Include the following cases, combining rows where one test proves both.
@@ -721,6 +725,22 @@ Use fast tests for combinations and reserve the lab for host behavior and
 representative complete journeys. Record unsupported cases explicitly.
 
 ### 108.2. Upgrade from real historical deliveries
+
+**Harness built 2026-12-27, no lab run yet.**
+[`--upgrade-from <commit>`](acceptance/README.md#upgrade-from-a-real-earlier-delivery)
+builds the delivery of an earlier commit, installs it by that commit's manual, and
+upgrades the tools alone, one component and the whole product, followed by a reboot.
+Checked without a lab: both deliveries were built from `1393db2` and the checkout
+with real `rpmbuild` and stand-in images, and the packages coexist in an RPM database.
+
+- Preceding release: `1393db2` (tools 0.3.25), prepared.
+- Three versions back and an older reference: every delivery before tools 0.3.25 has
+  Identity 0.4.15. Its upgrade needs a new signing credential and a hand-edited
+  `config.yaml` ([45b](#45b-provision-credentials-on-the-target)), which was accepted
+  because no customer had it. No later baseline exists, so this is recorded as an
+  unsupported path. The next release after this one gives the second baseline.
+- Last production-approved delivery: not recorded. The commit on the physical
+  server in the first regression above is needed to test it or to call it unsupported.
 
 Pin archived RPMs or rebuild from identified historical commits with their
 original inputs. Use the old tools, releases and corresponding instructions

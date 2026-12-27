@@ -4024,6 +4024,39 @@ release-rpm)
     cp "dist/rpm/$rpm_name" "$tools" "$delivery/"
     ls "$delivery"
     ;;
+upgrade-lab-ca)
+    # Lab infrastructure: the supplier's public CA certificate where the checks of
+    # this file look for it. The product neither gets it from the medium nor uses it.
+    as_product install -d -m 0700 "$state/PKI" "$state/PKI/private"
+    as_product sh -c 'umask 077 && cat > "$1"' - "$state/PKI/private/ca.crt" \
+        < "$base/medium/PKI/private/ca.crt"
+    ;;
+upgrade-record)
+    environment_fingerprint > "$base/upgrade-fingerprint"
+    grep -q '^app1-postgres-db ' "$base/upgrade-fingerprint" \
+        || { echo "FAIL: no running app1 database was recorded"; exit 1; }
+    echo "PASS: state, units and container start times recorded"
+    ;;
+upgrade-unchanged)
+    now=$(environment_fingerprint)
+    diff "$base/upgrade-fingerprint" - <<< "$now" \
+        || { echo "FAIL: the state changed or a container restarted"; exit 1; }
+    echo "PASS: nothing was written and nothing restarted"
+    ;;
+upgrade-siblings)
+    # Everything that does not belong to $bundle is as recorded, and $bundle did
+    # restart. A pod's infra and service containers are named by a random ID, so
+    # they cannot be told apart; the containers in the pod carry its name.
+    now=$(environment_fingerprint)
+    others() { grep -Ev "^[0-9a-f]+-(infra|service) |(^|[ /-])${bundle}[-./ ]|/$bundle\$" "$1"; }
+    diff <(others "$base/upgrade-fingerprint") <(others - <<< "$now") \
+        || { echo "FAIL: another component than $bundle changed or restarted"; exit 1; }
+    recorded=$(grep "^$bundle-" "$base/upgrade-fingerprint")
+    current=$(grep "^$bundle-" <<< "$now")
+    [[ -n $current && -z $(comm -12 <(echo "$recorded" | sort) <(echo "$current" | sort)) ]] \
+        || { echo "FAIL: a container of $bundle was not started again"; exit 1; }
+    echo "PASS: only $bundle changed"
+    ;;
 rpm-strict-umask)
     # On this disposable VM, configure SSH sessions and the user manager.
     # Do not relax 077 for accounts with a private primary group. Check the
