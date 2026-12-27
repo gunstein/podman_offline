@@ -7,7 +7,7 @@ review, evidence levels and the required understandability check. Follow
 Planned work, not implemented behavior. Each item requires separate implementation
 and verification. Item numbers are stable references, not execution priority.
 
-## Next priorities (2026-12-24)
+## Next priorities (2026-12-27)
 
 1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
 2. Done: [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
@@ -15,6 +15,10 @@ and verification. Item numbers are stable references, not execution priority.
 4. Done: [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
 
 The following delivery and rollout priorities still apply.
+
+**High priority (2026-12-27)** — [114. Simplify the first offline installation for administrators](#114-simplify-the-first-offline-installation-for-administrators).
+Make the first delivery as easy to start from paper as an upgrade. Check
+the procedure on a new server with no product tools installed.
 
 **High priority** — [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
 Start with a Skopeo trial against a private registry. Verify the resulting
@@ -73,6 +77,79 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 114. Simplify the first offline installation for administrators
+
+**High priority, open (2026-12-27).** Revisit the first command in
+[106](#106-one-installation-command-per-role). Keep the existing procedure
+until a replacement is chosen and verified.
+
+### What the operator needs
+
+The administrator has copied the delivery to an offline Oracle Linux 9
+server and is standing in its directory. There is nothing to mount.
+On a new server, [step 2 of the manual](docs/PRODUCTION-INSTALL.md#2-install-the-tools-new-server-only)
+still asks the administrator to type this from paper, using the actual
+product name and delivery path (shown here for the current directory).
+
+```sh
+sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install ./myproduct-tools-*.rpm
+```
+
+The product owner expects mistakes with quoting, wildcards and long options.
+The operator must also know whether it is safe to run this line. Repeating
+it on an existing server can replace newer tools with an older version.
+Record actual mistakes in the operator trial. This is a reported usability
+concern, not a measured failure rate.
+
+The suggested experience is as short as `sudo ./install.sh`. Aim for one
+short command from the delivery directory on first install, upgrade and
+retry. The administrator should never have to choose an RPM or decide
+whether to install, upgrade or repair the tools. The runtime user still
+logs in separately and runs the product command with the applicable
+environment.
+
+### Analysis and recommendation
+
+The difficult step is getting the first trusted command onto the server.
+Once installed, `sudo myproduct-admin .` can already select newer tools,
+install them first and restart itself with the same directory, account
+and port. Reuse [that logic](tools/admin.py). Keep the delivery available
+and unchanged until the command finishes.
+
+| Option | Benefit and limitation |
+| --- | --- |
+| Supply `install.sh` in the delivery | Easy to type. The 106.0 lab probe found that direct execution failed on a `noexec` medium. Invoking `sh` succeeded even on P2, but would run supplier code as root before verifying it under the [phase 2 signing plan](#69-paper-first-installation-for-closed-networks). Copying the directory solves the media issue only. |
+| Pre-install tools during server preparation | Recommended where the organisation controls the server image. The administrator can use `sudo myproduct-admin .` from the first delivery. Count the initial provisioning work and explain who maintains it. A generic customer server may have no such package. |
+| Shorten the DNF command | Test against the actual offline configuration. Dropping the options can allow repository access or cause unsigned packages to be refused. A shorter example that works only with different site policy is insufficient. |
+
+Start with a generic server that has only the documented OS prerequisites.
+Compare the shortest procedure using trusted OS tools with the pre-installed
+case. Include a site-managed helper only if it reduces total operator work.
+Show exactly what an administrator types in each case and which step
+establishes trust. If one command requires prior provisioning, present that
+trade-off and the shortest safe fallback for a product-owner decision before
+changing the procedure. Preserve offline operation and the phase 2 trust
+boundary. Do not weaken host policy or hide the phase 1 unsigned-package
+exception.
+
+### Verification before closing
+
+- Test a copied directory and a read-only `noexec` medium with SELinux
+  enforcing and both fapolicyd profiles. Verify that no online repository
+  is contacted. Include a renamed product.
+- Start without tools, then repeat with identical, older, newer and damaged
+  installed tools. Interrupt after tools installation and repeat. Verify
+  no downgrade, no duplicate component installation and preserved data.
+  Missing or ambiguous tools packages must give a clear next action on a
+  fresh server. Keep credentials-only deliveries working on prepared hosts.
+- Update the [manual](docs/PRODUCTION-INSTALL.md), [README](README.md) and
+  [manual acceptance scenario](acceptance/manual_run.py) together. Exercise
+  the printed commands, including the first installation, without hidden
+  lab preparation.
+- Compare the old and proposed instructions in the [operator trial](#68-human-operator-trial-on-a-fresh-vm).
+  Record commands typed, corrections, help needed and time excluding machine
+  waits. Report the result separately for each starting state.
 
 ## 113. Optional simplifications from the quality review
 
