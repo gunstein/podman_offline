@@ -12,7 +12,7 @@ and verification. Item numbers are stable references, not execution priority.
 1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
 2. Done: [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
 3. Done: [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions; the remaining risk with 1.4.5 is accepted.
-4. [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
+4. Done: [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
 
 The following delivery and rollout priorities still apply.
 
@@ -73,6 +73,34 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 113. Optional simplifications from the quality review
+
+**Proposed, not scheduled.** These are maintenance proposals from
+[110.5](https://github.com/gunstein/podman_offline/blob/a0df0ad974e57ac2ba449e98f219050c522d026a/reviews/110/110.5/README.md#developer-walkthrough--changing-the-environment-record),
+not defects. That report names the functions, risks and tests of each. It
+describes `1393db2`, before the fixes of 110.7, so check each proposal against the
+current code first. Take one at a time, when related code is changed anyway, and
+drop a proposal that no longer makes the code easier to understand.
+
+Product:
+
+- One packaged reader of the environment records for the tools and the releases,
+  when the record format next changes. If sharing needs format switches, keep both
+  readers and their paired tests.
+- One index of component status per report in `tools/runtime.py`, instead of
+  rebuilding it for each component.
+- A private helper for the existing-entry loop of `registration_stage`.
+
+Tests and acceptance harness:
+
+- One acceptance-only Python file for the crash and hang checks that
+  `acceptance/remote.sh` now repeats. Verify both on PROD before adopting it.
+- One test helper for the secret keys that two catalog fixtures both derive.
+- Explicit replies per component in the `FakeReleases` test double.
+
+Keep the boundaries the report lists under "Boundaries to keep", such as separate
+readers for root-owned and runtime-owned files.
 
 ## 112. Collect fapolicyd evidence in the acceptance lab
 
@@ -315,10 +343,14 @@ A passing rerun is no evidence that the fault is gone.
 
 ## 110. Independent product quality and robustness review
 
-Status: **110.1–110.6 reviewed; 110.7 implemented and lab-verified**, requested by
-the product owner on 2026-12-23. Follow the [priority order](#next-priorities-2026-12-24) above. Reuse the upgrade
-and recovery scenarios from
-[item 108](#108-test-upgrades-and-recovery-on-existing-installations).
+Status: **done** (2026-12-27), requested by the product owner on 2026-12-23.
+The [review reports](https://github.com/gunstein/podman_offline/blob/a0df0ad974e57ac2ba449e98f219050c522d026a/reviews/110/README.md) of 110.1–110.6 are on the branch
+`review/backlog-110` (`a0df0ad`), not on `main`; keep that branch. The 21 findings
+are fixed and lab-verified under [110.7](#1107-fix-confirmed-defects-in-small-changes).
+Followed up elsewhere: upgrades from real deliveries and a full disk in
+[108](#108-test-upgrades-and-recovery-on-existing-installations), an unassisted
+operator in [68](#68-human-operator-trial-on-a-fresh-vm), and the optional
+simplifications in [113](#113-optional-simplifications-from-the-quality-review).
 
 Find failures that can lose data, expose credentials, leave a server down or
 give an operator a false success. Follow one delivery from build through
@@ -460,7 +492,7 @@ that a move waiting for its lock does not notice that root replaced `incoming/`
 itself; no command does that. A full disk
 and an upgrade from a real earlier delivery on real hosts are not verified for
 these changes; they have local tests only. Items 68, 108 and 45b stay open, and the
-optional simplifications of 110.5 are not part of this work. An interrupted
+optional simplifications of 110.5 are now [113](#113-optional-simplifications-from-the-quality-review). An interrupted
 *first* installation with an environment still has to be repeated with the same
 option; the pending record does not name the environment.
 
@@ -726,6 +758,10 @@ the scenario. Flag loops, missing instructions and requests for impossible
 actions. Cover missing credentials, a missing dependency, conflicting
 content and interrupted work. Include removal of a dependent component
 before its dependency. A successful refusal alone does not prove recovery.
+
+Include a full disk on a real host, during installation and during an upgrade:
+free space, repeat the same command and check that generated secrets, records and
+retained data are complete. Only simulated write failures have been tested.
 
 ### 108.5. Exercise repeatable sequences of operations
 
