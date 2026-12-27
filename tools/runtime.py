@@ -67,6 +67,7 @@ release package stays installed.
 """
 
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -568,9 +569,8 @@ def open_directory(top, *parts, create=False):
                 return
             except NotADirectoryError:
                 raise ToolError(
-                    f"{path} is a link or not a directory; no delivered file was "
-                    "moved. Put an ordinary directory back, then run the same command "
-                    "again"
+                    f"{path} is a link or not a directory and was left as it is. Put "
+                    "an ordinary directory back, then run the same command again"
                 ) from None
             os.close(held)
             held = child
@@ -599,7 +599,7 @@ def read_credential(path, directory):
         return None
     if not stat.S_ISREG(info.st_mode):
         raise ToolError(
-            f"{path} is a link or special file; no delivered file was moved. "
+            f"{path} is a link or special file and was left as it is. "
             "Replace it with the regular file, then run the same command again"
         )
     return read_bytes(str(path), directory)
@@ -638,6 +638,11 @@ def credential_files(directory, path):
     return files
 
 
+# The copy being written, directly in state/: every name in state/<component>/
+# can be a file the release generates. The next move removes a leftover.
+COPY = ".credential-copy"
+
+
 def move_credentials(product, component):
     """Step 5: incoming/<component>/ to state/<component>/, one move at a time.
 
@@ -648,6 +653,26 @@ def move_credentials(product, component):
         if locked is not None:
             fcntl.flock(locked, fcntl.LOCK_EX)
             move_delivered(product, component)
+
+
+def place_credential(top, directory, name, data):
+    """Create name in the open directory, complete; a file that is there is kept."""
+    with open_directory(top, "state", create=True) as state:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(COPY, dir_fd=state)
+        descriptor = os.open(
+            COPY,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=state,
+        )
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        with contextlib.suppress(FileExistsError):
+            os.link(COPY, name, src_dir_fd=state, dst_dir_fd=directory)
+        os.unlink(COPY, dir_fd=state)
 
 
 def move_delivered(product, component):
@@ -684,27 +709,9 @@ def move_delivered(product, component):
             with open_directory(
                 top, "state", component, *parents, create=True
             ) as directory:
-                partial = name + ".partial"
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(partial, dir_fd=directory)
-                if read_credential(state / relative, directory) is None:
-                    descriptor = os.open(
-                        partial,
-                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                        0o600,
-                        dir_fd=directory,
-                    )
-                    with os.fdopen(descriptor, "wb") as stream:
-                        stream.write(data)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                    with contextlib.suppress(FileExistsError):
-                        os.link(
-                            partial, name, src_dir_fd=directory, dst_dir_fd=directory
-                        )
-                    os.unlink(partial, dir_fd=directory)
-                    sync_directory((state / relative).parent)
+                place_credential(top, directory, name, data)
                 installed = read_credential(state / relative, directory)
+            sync_directory((state / relative).parent)
             with open_directory(top, "incoming", component, *parents) as directory:
                 # Without a directory the name would mean the caller's own.
                 if directory is None:
@@ -719,13 +726,21 @@ def move_delivered(product, component):
                     )
                 if delivered is not None:
                     os.unlink(name, dir_fd=directory)
-        for _, names, _, held in os.fwalk(".", topdown=False, dir_fd=source):
-            for name in names:
-                os.rmdir(name, dir_fd=held)
-    with open_directory(top, "incoming") as directory:
-        if directory is not None:
-            with contextlib.suppress(FileNotFoundError):
-                os.rmdir(component, dir_fd=directory)
+        try:
+            for _, names, _, held in os.fwalk(".", topdown=False, dir_fd=source):
+                for name in names:
+                    os.rmdir(name, dir_fd=held)
+            with open_directory(top, "incoming") as directory:
+                if directory is not None:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.rmdir(component, dir_fd=directory)
+        except OSError as error:
+            if error.errno != errno.ENOTEMPTY:
+                raise
+            raise ToolError(
+                f"New files arrived during the move and were kept in {incoming}. Wait "
+                "until the delivery is finished, then run the same command again"
+            ) from None
     if files:
         log.info(
             f"[OK] {component}: {len(files)} delivered credential file(s) in {state}"

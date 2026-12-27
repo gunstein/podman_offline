@@ -1393,6 +1393,63 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
         self.assertEqual(target.read_text(), "delivered")
 
+    def test_a_generated_file_with_a_partial_name_is_kept(self):
+        """A release may generate such a name; it is no leftover of a move."""
+        directory = self.lib / "cedar/state/worker/credentials"
+        directory.mkdir(parents=True)
+        generated = directory / "value.partial"
+        generated.write_text("generated")
+        for delivered in ("new", "identical"):
+            with self.subTest(delivered):
+                self.deliver("worker", "credentials/value", "synthetic")
+                runtime.move_credentials("cedar", "worker")
+                self.assertEqual((directory / "value").read_text(), "synthetic")
+                self.assertEqual(generated.read_text(), "generated")
+                self.assertFalse((self.lib / "cedar/incoming/worker").exists())
+
+    def test_a_stop_after_the_first_file_claims_only_what_is_true(self):
+        self.deliver("worker", "credentials/a", "first")
+        second = self.deliver("worker", "credentials/b", "second")
+        state = self.lib / "cedar/state/worker/credentials"
+        state.mkdir(parents=True)
+        unlink = os.unlink
+
+        def linked(name, *args, **options):
+            unlink(name, *args, **options)
+            if name == "a":
+                (state / "b").symlink_to("a")
+
+        with mock.patch.object(os, "unlink", linked), self.assertRaises(
+            host.ToolError
+        ) as stopped:
+            runtime.move_credentials("cedar", "worker")
+        self.assertIn("state/worker/credentials/b is a link", str(stopped.exception))
+        self.assertNotIn("no delivered file was moved", str(stopped.exception))
+        self.assertEqual((state / "a").read_text(), "first")
+        self.assertEqual(second.read_text(), "second")
+        (state / "b").unlink()
+        runtime.move_credentials("cedar", "worker")
+        self.assertEqual((state / "b").read_text(), "second")
+
+    def test_a_file_that_arrives_during_the_move_is_kept_and_named(self):
+        self.first_run()
+        self.deliver("worker", "credentials/a", "first")
+        unlink = os.unlink
+
+        def arriving(name, *args, **options):
+            unlink(name, *args, **options)
+            if name == "a":
+                self.deliver("worker", "credentials/late", "second")
+
+        with mock.patch.object(os, "unlink", arriving):
+            self.assertEqual(self.run_command("worker"), 1)
+        self.assertIn("arrived during the move", self.stderr.getvalue())
+        self.assertIn("run the same command again", self.stderr.getvalue())
+        self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
+        state = self.lib / "cedar/state/worker/credentials"
+        self.assertEqual((state / "a").read_text(), "first")
+        self.assertEqual((state / "late").read_text(), "second")
+
     def test_a_second_move_waits_for_the_first(self):
         self.deliver("worker", "credentials/token/value", "synthetic")
         (self.lib / "cedar/state/worker").mkdir()
@@ -1434,7 +1491,7 @@ class RuntimeTests(unittest.TestCase):
             "call = 'unlink' if stop == 'partial' else stop\n"
             "original = getattr(os, call) if stop else None\n"
             "def leave(*args, **options):\n"
-            "    temporary = str(args[0]).endswith('.partial')\n"
+            "    temporary = args[0] == runtime.COPY\n"
             "    if call != 'unlink' or temporary == (stop == 'partial'):\n"
             "        if stop != 'partial' or args[0] in os.listdir(options['dir_fd']):\n"
             "            os._exit(99)\n"
@@ -1462,6 +1519,7 @@ class RuntimeTests(unittest.TestCase):
                     target.exists(), stop in ("partial", "unlink", "rmdir")
                 )
                 self.assertEqual(move(""), 0)
+                self.assertFalse((self.lib / "cedar/state" / runtime.COPY).exists())
                 self.assertEqual(target.read_text(), "synthetic")
                 self.assertEqual(target.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(

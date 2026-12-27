@@ -208,7 +208,9 @@ older than this manual: install a delivery with RPM files first (it brings
 the newer tools), then repeat this command.
 
 The runtime user's next installation of a component takes its delivered
-credentials (step 7); for a component that is already installed, that is
+credentials (step 7). Let this command finish before that: do not deliver
+credentials and run step 7 at the same time. For a component that is already
+installed, the command of step 7 is
 `myproduct <component>` (with an environment file:
 `myproduct --environment prod1 <component>`).
 
@@ -471,9 +473,10 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
 | `This host is not prepared for myproduct` | administrator | Step 3 first. |
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
-| `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is meant to replace it, stop and ask the supplier: replacing a credential in use is not part of this manual. |
-| `... changed during the move and may differ from the files in ...; both were kept ...` (step 7) | runtime user | Another program or person wrote the same credential at the same time. Neither file was overwritten or removed, and no component was installed. Make sure nobody else is working with the files, then run the same command again. If the files differ, it says so (the row above). |
-| `... is a link or not a directory; no delivered file was moved ...` or `... is a link or special file; no delivered file was moved ...` (step 7) | runtime user | Credentials are kept only in ordinary directories and files under `/var/lib/myproduct/incoming/` and `/var/lib/myproduct/state/`. Nothing was moved or installed, and the delivered copy is still there. Move the real directory or file to the path in the message, in place of the link, then run the same command again. If you do not know who made the link, ask for help. |
+| `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied for that component, and it was not installed; components the command finished before it are kept. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is meant to replace it, stop and ask the supplier: replacing a credential in use is not part of this manual. |
+| `... changed during the move and may differ from the files in ...; both were kept ...` (step 7) | runtime user | Another program or person wrote the same credential at the same time. Neither file was overwritten or removed, and the component was not installed. Files and components the command finished before it are kept. Make sure nobody else is working with the files, then run the same command again. If the files differ, it says so (the row above). |
+| `New files arrived during the move and were kept in ...` (step 7) | runtime user | Files were delivered while the command ran. None is lost. Wait until the delivery (step 3) has finished, then run the same command again. |
+| `... is a link or not a directory and was left as it is ...` or `... is a link or special file and was left as it is ...` (step 7) | runtime user | Credentials are kept only in ordinary directories and files under `/var/lib/myproduct/incoming/` and `/var/lib/myproduct/state/`. The component was not installed. A delivered file is still in `incoming/`, or already in place in `state/`; none is lost. Move the real directory or file to the path in the message, in place of the link, then run the same command again. If you do not know who made the link, ask for help. |
 | `Missing ..., which the installed ... uses; restore it from backup ...` (step 7) | runtime user | Nothing was changed. A key this server made earlier is gone. Put the file back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: a new key would break what is in use. |
 | `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Keep the files that are there and ask the supplier for a delivery with the right file. |
 | `Other accounts may read ...; run chmod 600 ...` (step 7) | runtime user | Nothing was changed. Run the command it names, then repeat the command. |
