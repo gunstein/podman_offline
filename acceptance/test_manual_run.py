@@ -1356,17 +1356,42 @@ class HostCheckTests(unittest.TestCase):
                     self.assertEqual(result.returncode == 0, accepted, output)
                     self.assertEqual("PASS: " in result.stdout, accepted, output)
                     self.assertEqual("FAIL: " in result.stdout, not accepted, output)
-                    self.assertEqual(len(self.curl), 1)
+                    # Only the check after a reboot waits for an answer.
+                    waits = action == "rpm-start-recovered" and answer.endswith(
+                        ("http=none\n", "http=500\n")
+                    )
+                    self.assertEqual(len(self.curl), 13 if waits else 1)
                     request = " " + self.curl[0] + " "
                     self.assertIn("/PKI/private/ca.crt ", request)
                     self.assertIn(" --cacert ", request)
                     self.assertTrue(request.endswith(" https://prod.lab.test:8443/help/ "))
                     self.assertNotRegex(request, " (-k|--insecure) ")
 
+    def test_only_the_last_answer_after_a_reboot_counts(self):
+        """A broken transfer can print its page first; it is not part of the next."""
+        page = "<p>help-release-0.4.14</p>"
+        for last, accepted in ((page, True), ("<p>other</p>", False)):
+            with self.subTest(last=last):
+                # curl's own --retry prints both answers to the same output.
+                answers = (
+                    "curl() {\n"
+                    "    if [[ ! -e $root/broken ]]; then\n"
+                    f'        touch "$root/broken"; echo "{page}"\n'
+                    '        [[ " $* " == *" --retry "* ]] || return 18\n'
+                    "    fi\n"
+                    f"    echo '{last}'; printf '\\n200'\n"
+                    "}\n"
+                )
+                result = self.run_action(
+                    "rpm-start-recovered", setup=self.RECOVERED + answers
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode == 0, accepted, output)
+
     def test_a_failing_start_must_end_and_a_stop_must_hold(self):
         good = (
             "sleep() { :; }; wait_boot_service() { :; }; id() { echo 1001; }\n"
-            'sudo() { shift; case $1 in mkdir|tee|rm) cat >/dev/null </dev/null;; *) "$@";; esac; }\n'
+            'sudo() { shift; case $1 in tee) cat >/dev/null;; mkdir|rm) ;; *) "$@";; esac; }\n'
             "stopped=inactive count=5 more=0 limit='Start request repeated too quickly.'\n"
             'systemctl() { case $1 in show) echo "$stopped";; start) [[ -e $root/both ]];; esac; }\n'
             "journalctl() {\n"

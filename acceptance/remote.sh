@@ -4399,11 +4399,16 @@ rpm-start-recovered)
         echo "FAIL: a login could have started the manager"; exit 1
     fi
     wait_boot_service
-    body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
-        --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 5 \
-        --retry 12 --retry-delay 5 --retry-all-errors \
-        --write-out '\n%{http_code}' "https://$prod_host:$port/help/") \
-        || { echo "FAIL: /help/ does not answer after the reboot"; exit 1; }
+    # Not curl's --retry: it leaves a broken answer in front of the next one.
+    answered=
+    for _ in {1..13}; do
+        body=$(curl --noproxy '*' --cacert "$base/medium/PKI/private/ca.crt" \
+            --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 5 \
+            --write-out '\n%{http_code}' "https://$prod_host:$port/help/") \
+            && { answered=1; break; }
+        sleep 5
+    done
+    [[ $answered ]] || { echo "FAIL: /help/ does not answer after the reboot"; exit 1; }
     serves_help_release "$body" "$requested_version" \
         || { echo "FAIL: /help/ does not serve help $requested_version after the reboot"; exit 1; }
     for unit in user-runtime-dir user; do
