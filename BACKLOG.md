@@ -449,10 +449,12 @@ Status: **implemented, lab run outstanding** (2026-12-26). The 21 prioritized
 findings are fixed in separate commits on the 110.7 branch, each with a test
 that fails on the earlier code or, for a missing check, that catches the omission
 in a changed copy (for the Help version in 110.4 F1 the old checks had to be run
-in an adapted copy, because the test uses a new function). An independent review
-found six more defects, two of them introduced by the fixes: the credential move
-could remove an unrelated empty directory or lose a value written at the same
-time. They are fixed as well. Product tests and harness tests cover them locally. The full lab
+in an adapted copy, because the test uses a new function). Two independent
+reviews found eleven more defects and limits, mostly in the rewritten credential
+move and the acceptance checks; the last one before the lab was a move that
+deleted a generated secret whose name ends in `.partial`. They are fixed, except
+that a move waiting for its lock does not notice that root replaced `incoming/`
+itself; no command does that. Product tests and harness tests cover them locally. The full lab
 matrix, and starting the services at boot before anyone logs in, a full disk
 and an upgrade from a real earlier delivery on real hosts, are not yet verified
 for these changes. Items 68, 108 and 45b stay open, and the
