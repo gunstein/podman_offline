@@ -461,12 +461,15 @@ def check_runtime(
     """
     printed = lines(output)
     build = dict.fromkeys({*installed, *status}, BUILD) | (builds or {})
-    for component, version in installed.items():
-        require(f"[OK] {component} {version} build {build[component]} installed" in printed,
-                f"{component} {version} was not installed")  # fmt: skip
+    installs = {component: f"[OK] {component} {version} build {build[component]} installed"
+                for component, version in installed.items()}  # fmt: skip
+    for component, line in installs.items():
+        require(
+            line in printed, f"{component} {installed[component]} was not installed"
+        )
     others = [line for line in printed
               if re.fullmatch(r"\[OK\] [a-z0-9-]+ \S+ build [0-9]+ installed", line)
-              and line.split()[1] not in installed]  # fmt: skip
+              and line not in installs.values()]  # fmt: skip
     require(not others, "other components were installed: " + ", ".join(others))
     pending = [line for line in printed if line.startswith("Pending:")]
     require(pending == ["Pending: none"], "status shows pending work")

@@ -4031,31 +4031,89 @@ upgrade-lab-ca)
     as_product sh -c 'umask 077 && cat > "$1"' - "$state/PKI/private/ca.crt" \
         < "$base/medium/PKI/private/ca.crt"
     ;;
-upgrade-record)
-    environment_fingerprint > "$base/upgrade-fingerprint"
-    grep -q '^app1-postgres-db ' "$base/upgrade-fingerprint" \
-        || { echo "FAIL: no running app1 database was recorded"; exit 1; }
-    echo "PASS: state, units and container start times recorded"
-    ;;
-upgrade-unchanged)
-    now=$(environment_fingerprint)
-    diff "$base/upgrade-fingerprint" - <<< "$now" \
-        || { echo "FAIL: the state changed or a container restarted"; exit 1; }
-    echo "PASS: nothing was written and nothing restarted"
-    ;;
-upgrade-siblings)
-    # Everything that does not belong to $bundle is as recorded, and $bundle did
-    # restart. A pod's infra and service containers are named by a random ID, so
-    # they cannot be told apart; the containers in the pod carry its name.
-    now=$(environment_fingerprint)
-    others() { grep -Ev "^[0-9a-f]+-(infra|service) |(^|[ /-])${bundle}[-./ ]|/$bundle\$" "$1"; }
-    diff <(others "$base/upgrade-fingerprint") <(others - <<< "$now") \
-        || { echo "FAIL: another component than $bundle changed or restarted"; exit 1; }
-    recorded=$(grep "^$bundle-" "$base/upgrade-fingerprint")
-    current=$(grep "^$bundle-" <<< "$now")
-    [[ -n $current && -z $(comm -12 <(echo "$recorded" | sort) <(echo "$current" | sort)) ]] \
-        || { echo "FAIL: a container of $bundle was not started again"; exit 1; }
-    echo "PASS: only $bundle changed"
+upgrade-state)
+    # What is installed and running, for the controller to compare in memory. It
+    # holds digests of private files, so the controller must not log this output.
+    as_product python3 - "$release_root" <<'UPGRADE_STATE'
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tarfile
+
+import yaml
+
+PRODUCT = os.environ["PRODUCT_NAME"]
+ROOT = pathlib.Path(os.environ["PRODUCT_ROOT"])
+STATE = pathlib.Path(os.environ["PRODUCT_STATE"])
+UNITS = ROOT / "config/containers/systemd"
+
+
+def command(arguments, statuses=(0,)):
+    """The output of a host command; its text is never printed."""
+    result = subprocess.run(arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            universal_newlines=True, check=False, timeout=60)
+    if result.returncode not in statuses:
+        raise RuntimeError(" ".join(arguments[:2]) + " exited with " + str(result.returncode))
+    return result.stdout
+
+
+def release_images(component, version, build):
+    """{container name: image ID}: the unit's containers, the release's own images."""
+    release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, component, version, str(build))))
+    with tarfile.open(str(release / "images/images.tar")) as archive:
+        manifest = json.load(archive.extractfile("manifest.json"))
+    ids = {tag: image["Config"].split("/")[-1].replace(".json", "")
+           for image in manifest for tag in image.get("RepoTags") or []}
+    found = {}
+    for document in yaml.safe_load_all((UNITS / (PRODUCT + "-" + component + ".yaml")).read_text()):
+        if isinstance(document, dict) and document.get("kind") == "Pod":
+            for container in document["spec"]["containers"]:
+                if container["image"] not in ids:
+                    raise RuntimeError(component + "'s release lacks the image of " + container["name"])
+                found[document["metadata"]["name"] + "-" + container["name"]] = ids[container["image"]]
+    return found
+
+
+def main():
+    """Print the state as one JSON object."""
+    # The installed platform's own release answers; status exits 1 when something
+    # is incomplete, and then its answer says what.
+    version, build = (STATE / "installed/platform").read_text().split()
+    release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, "platform", version, build)))
+    status = json.loads(command(["bash", str(release / "deploy.sh"), "status", "--json"], (0, 1)))
+    pods = dict(line.split() for line in command(
+        ["podman", "pod", "ps", "--no-trunc", "--format", "{{.Id}} {{.Name}}"]).splitlines())
+    containers = [
+        {"id": row["Id"], "name": row["Name"], "pod": pods[row["Pod"]] if row["Pod"] else "",
+         "kind": "service" if row["IsService"] else "infra" if row["IsInfra"] else "app",
+         "started": row["State"]["StartedAt"], "image": row["Image"].replace("sha256:", "")}
+        for row in json.loads(command(["podman", "inspect", "--format", "json"]
+                                      + command(["podman", "ps", "-aq"]).split()))]
+    # Not the names of interrupted writes, which start with a dot.
+    files = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+             for folder in (STATE, UNITS) for path in folder.rglob("*")
+             if path.is_file() and not path.name.startswith(".")}
+    images, units = {}, {}
+    for row in status["components"]:
+        units[row["name"]] = command(
+            ["systemctl", "--user", "show", "-p", "InvocationID", "--value", row["unit"]]).strip()
+        if row["complete"]:
+            images[row["name"]] = release_images(row["name"], row["version"], row["build"])
+    print(json.dumps({"status": status, "containers": containers, "files": files,
+                      "units": units, "images": images}))
+
+
+try:
+    main()
+except RuntimeError as error:
+    # Only fixed texts, names and exit codes; see the raises above.
+    raise SystemExit("FAIL: the installed state could not be read: " + str(error))
+except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.TimeoutExpired) as error:
+    raise SystemExit("FAIL: the installed state could not be read (" + type(error).__name__ + ")")
+UPGRADE_STATE
     ;;
 rpm-strict-umask)
     # On this disposable VM, configure SSH sessions and the user manager.

@@ -10,8 +10,11 @@ DEV steps are scripts here; checks of PROD are remote.sh actions or compare the
 host's own answers with what the scenario delivered.
 """
 
+import json
 import re
 import shlex
+from collections import Counter
+from pathlib import PurePath
 
 import manual_run
 from manual_run import BUILD, MOUNT, ROOT, release, require
@@ -102,7 +105,13 @@ git rev-parse HEAD
 ./dev/build-images.sh
 ./dev/pull-images.sh
 ./build-bundle.sh {" ".join(COMPONENTS)} --build {build}
-(cd dist/delivery && for name in *; do echo "RPM $(sha256sum "$name")"; done)
+{digest_script("dist/delivery")}"""
+
+
+def digest_script(folder):
+    """One RPM line for each package in folder, as digests reads them."""
+    return f"""cd {shlex.quote(folder)}
+for name in *.rpm; do echo "RPM $(sha256sum "$name")"; done
 """
 
 
@@ -136,30 +145,42 @@ def rpm_names(product, tools, versions, build):
 
 
 def digests(output, expected):
-    """{RPM name: SHA-256} of a delivery_script run, which built exactly expected."""
+    """{RPM name: SHA-256} of a digest_script run, which found exactly expected."""
     found = {
         line.split()[2]: line.split()[1]
         for line in manual_run.lines(output)
         if line.startswith("RPM ")
     }
-    require(set(found) == expected, f"the build delivered {sorted(found)}")
+    require(set(found) == expected, f"the RPM files are {sorted(found)}")
     return found
 
 
-def check_image(content, rpms):
-    """An image holds exactly rpms; anything else is a delivered credential."""
-    files = {path for path in content if "/" not in path and content[path] == "f"}
-    require(files == rpms, f"the image holds {sorted(files)}")
-    others = [
-        path
-        for path in content
-        if path not in files
-        and not re.fullmatch(rf"({'|'.join(CREDENTIALS)})(/credentials(/.+)?)?", path)
-    ]
+def credential_files(output):
+    """The delivered credentials of a credentials_script run: paths on the medium."""
+    found = {line[2:] for line in manual_run.lines(output) if line.startswith("./")}
+    found = {path for path in found if path.split("/")[0] in CREDENTIALS}
+    missing = set(CREDENTIALS) - {path.split("/")[0] for path in found}
+    require(not missing, "no credentials were made for " + ", ".join(sorted(missing)))
+    return found
+
+
+def check_image(content, expected):
+    """An image holds exactly the expected files, in their own folders."""
+    files = {path for path in content if content[path] != "d"}
+    require(
+        files == expected and all(content[path] == "f" for path in files),
+        "the image differs in " + ", ".join(sorted(files ^ expected)),
+    )
+    folders = {str(parent) for path in expected for parent in PurePath(path).parents}
+    others = {path for path in content if content[path] == "d"} - folders
     require(not others, "the image also holds " + ", ".join(sorted(others)))
 
 
-INVENTORY = "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\\n' | LC_ALL=C sort"
+# With architecture: two packages can differ only in that.
+INVENTORY = (
+    "rpm -qa --queryformat '%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\\n'"
+    " | LC_ALL=C sort"
+)
 
 
 def check_inventory(output, before, product, tools, releases):
@@ -168,15 +189,119 @@ def check_inventory(output, before, product, tools, releases):
     releases: (component, version, build) of every release that must be installed.
     before: the output on the host without the product.
     """
-    expected = {f"{product}-tools {tools}-1"}
+    expected = Counter([f"{product}-tools (none):{tools}-1.noarch"])
     for component, version, build in releases:
         name = release({"product": product}, component, version, build)
-        expected.add(f"{name} {version.replace('-', '~')}-{build}")
-    rows = set(filter(None, manual_run.lines(output)))
-    ours = {row for row in rows if row.startswith(product + "-")}
-    require(ours == expected, "the product's packages are " + "; ".join(sorted(ours)))
-    others = (rows - ours) ^ set(filter(None, manual_run.lines(before)))
-    require(not others, "other packages changed: " + "; ".join(sorted(others)))
+        expected[f"{name} (none):{version.replace('-', '~')}-{build}.noarch"] += 1
+    # Counted: a package that was installed twice and is now there once is lost.
+    rows = Counter(filter(None, manual_run.lines(output)))
+    ours = Counter(
+        {row: count for row, count in rows.items() if row.startswith(product + "-")}
+    )
+    require(
+        ours == expected,
+        "the product's packages are " + "; ".join(sorted(ours.elements())),
+    )
+    others, earlier = rows - ours, Counter(filter(None, manual_run.lines(before)))
+    changed = (others - earlier) + (earlier - others)
+    require(not changed, "other packages changed: " + "; ".join(sorted(changed)))
+
+
+def check_installed(state, versions, builds):
+    """Exactly versions are completely installed, and each runs its release's images.
+
+    state: what remote.sh's upgrade-state answered. An image is compared by its ID,
+    since both deliveries can use the same tag.
+    """
+    status = state["status"]
+    rows = {row["name"]: (row["version"], row["build"]) for row in status["components"]}
+    expected = {name: (versions[name], int(builds[name])) for name in versions}
+    require(rows == expected, f"installed components: {rows}")
+    for row in status["components"]:
+        require(
+            row["complete"] and row["state"] == "active",
+            f"{row['name']} is not complete and active",
+        )
+    require(
+        status["pending"] is None and not status["uninstalled"],
+        "an operation is pending or a component is uninstalled",
+    )
+    running = {row["name"]: row["image"] for row in state["containers"]}
+    for component in versions:
+        images = state["images"][component]
+        require(images, f"no container is known for {component}")
+        for name, image in sorted(images.items()):
+            require(name in running, f"{name} does not exist")
+            require(
+                running[name] == image, f"{name} runs another image than its release's"
+            )
+
+
+def own_files(product, component):
+    """The files an upgrade of component writes; its settings are not among them."""
+    unit = f"config/containers/systemd/{product}-{component}"
+    records = f"installed/{component}", f"metadata/{component}.json", f"environment/{component}.json"  # fmt: skip
+    return {unit + ".kube", unit + ".yaml", *("state/" + name for name in records)}
+
+
+def differences(before, now):
+    """The names whose values differ between two dicts, without the values."""
+    names = sorted(set(before) | set(now))
+    return [name for name in names if before.get(name) != now.get(name)]
+
+
+def check_changes(before, now, product, upgraded=""):
+    """Only the upgraded component changed and restarted; without one, nothing did.
+
+    Reports names only: the states hold digests of private files.
+    """
+    allowed = own_files(product, upgraded) if upgraded else set()
+    # Import archives made from the component's own configuration.
+    folder = f"state/{upgraded}/files/"
+    files = [
+        name
+        for name in differences(before["files"], now["files"])
+        if name not in allowed and not (upgraded and name.startswith(folder))
+    ]
+    require(not files, "files changed: " + ", ".join(files))
+    units = differences(before["units"], now["units"])
+    require(units == ([upgraded] if upgraded else []),
+            "services started again: " + (", ".join(units) or "none"))  # fmt: skip
+
+    def containers(state, own):
+        """{ID: start time} of the pods that are, or are not, the upgraded component's."""
+        return {
+            row["id"]: row["started"]
+            for row in state["containers"]
+            if row["kind"] != "service"
+            and own == bool(upgraded and row["pod"].startswith(upgraded + "-"))
+        }
+
+    names = {
+        row["id"]: f"{row['pod']} {row['kind']} {row['name']}"
+        for state in (before, now)
+        for row in state["containers"]
+    }
+    others = differences(containers(before, False), containers(now, False))
+    require(not others,
+            "containers started again or gone: " + ", ".join(names[i] for i in others))  # fmt: skip
+    kept = set(containers(before, True)) & set(containers(now, True))
+    require(not kept, "not started again: " + ", ".join(names[i] for i in kept))
+    # A service container belongs to no pod: one per component, and only the
+    # upgraded component's was replaced.
+    services = [
+        {
+            row["id"]: row["started"]
+            for row in state["containers"]
+            if row["kind"] == "service"
+        }
+        for state in (before, now)
+    ]
+    require(
+        len(services[0]) == len(services[1])
+        and len(set(services[0].items()) - set(services[1].items())) == bool(upgraded),
+        "another number of service containers was replaced than expected",
+    )
 
 
 def execute(run, earlier):
@@ -222,31 +347,47 @@ def execute(run, earlier):
     def build(name, tree, build_number, expected):
         def action():
             output = run.ssh("DEV", delivery_script(base, tree, build_number))
-            run.meta.setdefault("rpms_sha256", {})[tree] = digests(output, expected)
+            found = digests(output, expected)
+            delivered.update(found)
+            run.meta.setdefault("rpms_sha256", {})[tree] = found
 
         run.step(name, action)
 
-    content = {}
+    content, delivered = {}, {}
 
-    def image(name, sources, rpms):
-        """Write a medium on DEV with exactly rpms and send it to PROD."""
+    def credentials():
+        output = run.ssh("DEV", credentials_script(base, values["host"]))
+        content["credentials"] = credential_files(output)
+
+    def image(name, sources, rpms, with_credentials=False):
+        """Write a medium on DEV with exactly these files and send it to PROD."""
 
         def action():
             content[name] = manual_run.image_content(
                 run.ssh("DEV", manual_run.image_script(base, name, sources))
             )
-            check_image(content[name], rpms)
+            check_image(
+                content[name],
+                rpms | (content["credentials"] if with_credentials else set()),
+            )
 
         run.step("04-image-" + name, action)
         run.step("05-transfer-" + name, lambda: run.transfer_image(name))
 
     def insert(step, name):
-        run.step(
-            step,
-            lambda: manual_run.check_medium(
+        def action():
+            manual_run.check_medium(
                 run.ssh("PROD", manual_run.insert_script(base, name)), content[name]
-            ),
-        )
+            )
+            # The RPM files PROD reads are the ones DEV built.
+            rpms = {path for path in content[name] if path.endswith(".rpm")}
+            found = digests(run.ssh("PROD", digest_script(MOUNT)), rpms)
+            require(
+                all(found[path] == delivered[path] for path in rpms),
+                "an RPM on the medium differs from the one DEV built",
+            )
+
+        run.step(step, action)
 
     before = {}
 
@@ -259,6 +400,21 @@ def execute(run, earlier):
                 output, before["packages"], product, tools_version, releases
             )
             run.ssh("PROD", f"rpm -qa '{product}-*' | xargs rpm -V")
+
+        run.step(name, action)
+
+    recorded = {}
+
+    def installed(name, versions, builds, upgraded=None):
+        """versions run at builds; upgraded names what alone changed since the last
+        installed step ("" for nothing, None when anything may have)."""
+
+        def action():
+            now = json.loads(run.guest("PROD", "upgrade-state", log_stdout=False))
+            check_installed(now, versions, builds)
+            if upgraded is not None:
+                check_changes(recorded["state"], now, product, upgraded)
+            recorded["state"] = now
 
         run.step(name, action)
 
@@ -281,16 +437,14 @@ def execute(run, earlier):
         lambda: run.ssh("DEV", earlier_source_script(base, earlier["revision"])),
     )
     build("04-earlier-delivery", "earlier", BUILD, old_rpms)
-    run.step(
-        "04-earlier-credentials",
-        lambda: run.ssh("DEV", credentials_script(base, values["host"])),
-    )
+    run.step("04-earlier-credentials", credentials)
     build("04-delivery", "src", CANDIDATE_BUILD, new_rpms)
     guest("04-venv", "venv", role="DEV")
     image(
         "earlier",
         ["earlier/dist/delivery/*.rpm"] + ["medium/" + name for name in CREDENTIALS],
         old_rpms,
+        with_credentials=True,
     )
     tools_rpm = f"{product}-tools-{tools}-1.noarch.rpm"
     image("tools", ["src/dist/delivery/" + tools_rpm], {tools_rpm})
@@ -329,7 +483,7 @@ def execute(run, earlier):
     data_kept("07-earlier", after=False)
 
     # The tools alone: the earlier components keep running, untouched.
-    guest("08-record", "upgrade-record")
+    installed("07-earlier-installed", old, old_builds)
     insert("08-insert-tools", "tools")
     manual("08-manual-admin-tools", "admin",
            check=lambda out: manual_run.check_tools_upgrade(out, values, tools, []))  # fmt: skip
@@ -337,7 +491,7 @@ def execute(run, earlier):
     inventory("08-packages", tools, releases(old, BUILD))
     manual("08-manual-runtime", "runtime",
            check=lambda out: manual_run.check_runtime(out, values, {}, old))  # fmt: skip
-    guest("08-unchanged", "upgrade-unchanged")
+    installed("08-nothing-changed", old, old_builds, upgraded="")
     data_kept("08")
 
     # One component: its siblings keep running, untouched.
@@ -353,7 +507,7 @@ def execute(run, earlier):
     manual("09-manual-runtime", "runtime",
            check=lambda out: manual_run.check_runtime(
                out, values, {"app1": new["app1"]}, mixed, builds=mixed_builds))  # fmt: skip
-    guest("09-siblings-unchanged", "upgrade-siblings", bundle="app1")
+    installed("09-only-app1-changed", mixed, mixed_builds, upgraded="app1")
     data_kept("09")
 
     # The whole product. The same admin run retires app1's earlier release, which
@@ -365,18 +519,23 @@ def execute(run, earlier):
            check=lambda out: manual_run.check_admin_first(out, values, rest, new_builds))  # fmt: skip
     inventory("10-packages", tools,
               [*releases(old_rest, BUILD), *releases(new, CANDIDATE_BUILD)])  # fmt: skip
+    manual("10-manual-umount", "umount")
     manual("10-manual-runtime", "runtime",
            check=lambda out: manual_run.check_runtime(
                out, values, rest, new, builds=new_builds))  # fmt: skip
+    installed("10-installed", new, new_builds)
     data_kept("10")
+    insert("10-insert-product-again", "product")
     manual("10-manual-admin-retire", "admin")
-    manual("10-manual-umount", "umount")
+    manual("10-manual-umount-again", "umount")
     inventory("10-packages-retired", tools, releases(new, CANDIDATE_BUILD))
 
     # What was upgraded must also be what starts.
     guest("11-launch-audit", "launch-audit-check")
     run.step("11-reboot", run.reboot)
     guest("11-wait-boot-service", "wait-boot-service")
+    # Before any command that could repair it.
+    installed("11-installed", new, new_builds)
     guest("11-offline", "offline")
     data_kept("11")
     inventory("11-packages", tools, releases(new, CANDIDATE_BUILD))

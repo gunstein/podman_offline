@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -14,6 +15,10 @@ from unittest import mock
 import manual_run
 import upgrade_run
 from test_acceptance import runner
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]  # product_fixture imports helpers.*
+from tests.helpers.product_fixture import write_image_archive
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 COMPONENTS = upgrade_run.COMPONENTS
@@ -39,11 +44,20 @@ def git(folder, *arguments):
 class BaselineTests(unittest.TestCase):
     """The earlier delivery is accepted or refused before a VM is changed."""
 
-    def write(self, root, tools, version, manual=OLD_MANUAL, identity="0.4.1"):
+    def write(
+        self,
+        root,
+        tools,
+        version,
+        manual=OLD_MANUAL,
+        platform="0.4.1",
+        identity="0.4.1",
+    ):
         files = {"tools/VERSION": tools + "\n", "docs/PRODUCTION-INSTALL.md": manual}
+        versions = {"platform": platform, "identity": identity}
         for component in COMPONENTS:
             files[f"components/{component}/component.yaml"] = (
-                f"version: '{version if component in ('app1', 'help') else identity}'\n"
+                f"version: '{versions.get(component, version)}'\n"
             )
         for name, text in files.items():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -99,14 +113,18 @@ class BaselineTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, re.escape(cause)):
                     self.baseline(root, old)
 
-    def test_another_identity_is_refused_as_app1_goes_first(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            git(root, "init", "-q")
-            old = self.write(root, "0.3.9", "0.4.13", identity="0.4.0")
-            self.write(root, "0.3.10", "0.4.14")
-            with self.assertRaisesRegex(RuntimeError, "platform is 0.4.0 in"):
-                self.baseline(root, old)
+    def test_another_platform_or_identity_is_refused_as_app1_goes_first(self):
+        for component in ("platform", "identity"):
+            with (
+                self.subTest(component=component),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                git(root, "init", "-q")
+                old = self.write(root, "0.3.9", "0.4.13", **{component: "0.4.0"})
+                self.write(root, "0.3.10", "0.4.14")
+                with self.assertRaisesRegex(RuntimeError, f"{component} is 0.4.0 in"):
+                    self.baseline(root, old)
 
     def test_a_name_or_an_unrelated_commit_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -118,6 +136,8 @@ class BaselineTests(unittest.TestCase):
             self.write(root, "0.3.10", "0.4.14")
             with self.assertRaisesRegex(RuntimeError, "a commit ID, not a name"):
                 self.baseline(root, "other")
+            with self.assertRaisesRegex(RuntimeError, "a commit ID, not a name"):
+                self.baseline(root, "")
             with self.assertRaises(subprocess.CalledProcessError):
                 self.baseline(root, other)
 
@@ -142,21 +162,47 @@ class DeliveryTests(unittest.TestCase):
             output + f"RPM {'a' * 64}  oak-help-1.0.0-2-1.0.0-2.noarch.rpm\n",
             "building\n",
         ):
-            with self.assertRaisesRegex(RuntimeError, "the build delivered"):
+            with self.assertRaisesRegex(RuntimeError, "the RPM files are"):
                 upgrade_run.digests(wrong, expected)
 
-    def test_an_image_holds_the_rpms_and_credentials_only(self):
-        good = {"a.rpm": "f", "identity": "d", "identity/credentials": "d",
-                "identity/credentials/users/alice-password": "f"}  # fmt: skip
-        upgrade_run.check_image(good, {"a.rpm"})
-        for change in (
-            {"b.rpm": "f"},
-            {"PKI": "d"},
-            {"identity/config.yaml": "f"},
-            {"a.rpm": "d"},
+    CREDENTIALS = """\
+Component app1 credentials ready
+./PKI/private/ca.key
+./app1/credentials/todo/ca.crt
+./identity/credentials/users/alice-password
+./platform/credentials/web/web.key
+"""
+
+    def test_an_image_holds_exactly_its_files(self):
+        alice = "identity/credentials/users/alice-password"
+        content = {"a.rpm": "f", "identity": "d", "identity/credentials": "d",
+                   "identity/credentials/users": "d", alice: "f"}  # fmt: skip
+        upgrade_run.check_image(content, {"a.rpm", alice})
+        lost = {path: kind for path, kind in content.items() if path != alice}
+        for changed in (
+            lost,
+            {**content, "b.rpm": "f"},
+            {**content, "PKI": "d"},
+            {**content, "identity/config.yaml": "f"},
+            {**content, "a.rpm": "l"},
+            {**content, "a.rpm": "d"},
         ):
-            with self.subTest(change=change), self.assertRaises(RuntimeError):
-                upgrade_run.check_image({**good, **change}, {"a.rpm"})
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                upgrade_run.check_image(changed, {"a.rpm", alice})
+        # The media without credentials.
+        with self.assertRaisesRegex(RuntimeError, "alice-password"):
+            upgrade_run.check_image(content, {"a.rpm"})
+
+    def test_every_component_has_its_credentials_and_the_ca_key_is_none(self):
+        self.assertEqual(
+            upgrade_run.credential_files(self.CREDENTIALS),
+            {"app1/credentials/todo/ca.crt", "platform/credentials/web/web.key",
+             "identity/credentials/users/alice-password"},
+        )  # fmt: skip
+        with self.assertRaisesRegex(RuntimeError, "made for identity"):
+            upgrade_run.credential_files(
+                self.CREDENTIALS.replace("./identity", "./identity-old")
+            )
 
     def test_the_scripts_are_valid_bash(self):
         for script in (
@@ -176,11 +222,14 @@ class DeliveryTests(unittest.TestCase):
 
 
 class InventoryTests(unittest.TestCase):
-    BEFORE = "bash 5.1-1\nmyproductive 1-1\n"
-    NOW = (
-        "bash 5.1-1\nmyproduct-app1-0.4.13-1 0.4.13-1\n"
-        "myproduct-app1-0.5.0-rc.1-2 0.5.0~rc.1-2\nmyproduct-tools 0.3.35-1\n"
-        "myproductive 1-1\n"
+    TWICE = "glibc (none):2.34-1.x86_64\n"
+    OTHERS = "bash (none):5.1-1.x86_64\nglibc (none):2.34-1.i686\n" + 2 * TWICE
+    BEFORE = OTHERS + "myproductive (none):1-1.noarch\n"
+    NOW = OTHERS + (
+        "myproduct-app1-0.4.13-1 (none):0.4.13-1.noarch\n"
+        "myproduct-app1-0.5.0-rc.1-2 (none):0.5.0~rc.1-2.noarch\n"
+        "myproduct-tools (none):0.3.35-1.noarch\n"
+        "myproductive (none):1-1.noarch\n"
     )
 
     def check(self, output):
@@ -193,86 +242,287 @@ class InventoryTests(unittest.TestCase):
         self.check(self.NOW)
         for output, cause in (
             (self.NOW.replace("0.3.35", "0.3.34"), "the product's packages are"),
-            (self.NOW.replace("myproduct-app1-0.4.13-1 0.4.13-1\n", ""), "the product's"),
-            (self.NOW + "myproduct-help-1.0.0-1 1.0.0-1\n", "the product's packages are"),
-            (self.NOW.replace("bash 5.1-1\n", ""), "other packages changed"),
-            (self.NOW.replace("bash 5.1-1", "bash 5.2-1"), "other packages changed"),
-            (self.NOW + "surprise 1-1\n", "other packages changed"),
+            (self.NOW.replace("myproduct-app1-0.4.13-1 (none):0.4.13-1.noarch\n", ""), "the product's"),
+            (self.NOW + "myproduct-help-1.0.0-1 (none):1.0.0-1.noarch\n", "the product's packages are"),
+            (self.NOW.replace("bash (none):5.1-1.x86_64\n", ""), "other packages changed: bash"),
+            (self.NOW.replace("bash (none):5.1-1", "bash (none):5.2-1"), "other packages changed"),
+            (self.NOW.replace("glibc (none):2.34-1.i686\n", ""), "other packages changed: glibc"),
+            (self.NOW.replace(self.TWICE, "", 1), "other packages changed: glibc"),
+            (self.NOW + "surprise (none):1-1.noarch\n", "other packages changed"),
         ):  # fmt: skip
             with self.subTest(cause=cause), self.assertRaisesRegex(RuntimeError, cause):
                 self.check(output)
 
 
-class FingerprintTests(unittest.TestCase):
-    """The PROD comparisons, on a recorded fingerprint with one change each."""
+def installed_state():
+    """An upgrade-state answer: the earlier delivery, running."""
+    app = {
+        "platform": ["platform-proxy-nginx"],
+        "identity": ["identity-postgres-db", "identity-server-app"],
+        "app1": ["app1-postgres-db", "app1-todo-backend", "app1-todo-frontend"],
+        "help": ["help-web-web"],
+    }
+    containers = []
 
-    ROOT = "/var/lib/myproduct/"
-    BEFORE = f"""\
-a1  {ROOT}config/containers/systemd/myproduct-app1.yaml
-a2  {ROOT}config/containers/systemd/myproduct-platform.yaml
-a3  {ROOT}state/app1/config.yaml
-a4  {ROOT}state/identity/credentials/users/alice-password
-a5  {ROOT}state/installed/app1
-a6  {ROOT}state/installed/platform
-a7  {ROOT}state/routes/app1.conf
-0123456789ab-infra t1
-0123456789ab-service t1
-app1-postgres-db t1
-app1-todo-backend t1
-platform-proxy-nginx t0
-"""
-    UPGRADED = (
-        BEFORE.replace("a1 ", "b1 ").replace("a5 ", "b5 ").replace("a7 ", "b7 ")
-        .replace("0123456789ab", "ba9876543210").replace("db t1", "db t2")
-        .replace("backend t1", "backend t2")
-    )  # fmt: skip
+    def add(name, pod, kind):
+        containers.append({"id": "id-" + name, "name": name, "pod": pod, "kind": kind,
+                           "started": "t0", "image": "image-" + name})  # fmt: skip
 
-    def run_action(self, action, now):
-        body = REMOTE[REMOTE.index("\n" + action + ")\n") + len(action) + 3 :]
+    for component, names in app.items():
+        add(component + "-hash-service", "", "service")
+        for name in names:
+            pod = name.rsplit("-", 1)[0]
+            if not any(row["name"] == pod + "-infra" for row in containers):
+                add(pod + "-infra", pod, "infra")
+            add(name, pod, "app")
+    files = ["state/routes/app1.conf", "config/containers/systemd/myproduct.network"]
+    for component in COMPONENTS:
+        files += [
+            f"state/{component}/config.yaml",
+            f"state/{component}/files/import.tar",
+        ]
+        files += upgrade_run.own_files("myproduct", component)
+    files += ["state/identity/credentials/users-app1.password"]
+    return {
+        "status": {
+            "components": [
+                {"name": name, "version": "0.4.13", "build": 1, "complete": True, "state": "active"}
+                for name in COMPONENTS
+            ],
+            "pending": None,
+            "uninstalled": [],
+        },
+        "containers": containers,
+        "files": {name: "old-digest" for name in files},
+        "units": dict.fromkeys(COMPONENTS, "i0"),
+        "images": {
+            component: {name: "image-" + name for name in names}
+            for component, names in app.items()
+        },
+    }  # fmt: skip
+
+
+def app1_upgraded():
+    """installed_state after only app1 was upgraded, with everything that may change."""
+    state = installed_state()
+    for name in (
+        *upgrade_run.own_files("myproduct", "app1"),
+        "state/app1/files/import.tar",
+    ):
+        state["files"][name] = "new-digest"
+    state["units"]["app1"] = "i1"
+    for row in state["containers"]:
+        if row["name"].startswith("app1-"):
+            row.update(id="new-" + row["id"], started="t1")
+    return state
+
+
+def container(state, name):
+    return next(row for row in state["containers"] if row["name"] == name)
+
+
+class StateTests(unittest.TestCase):
+    """The comparisons of PROD's state, each with one defect they must report."""
+
+    def fails(self, cause, check, *arguments):
+        with self.assertRaises(RuntimeError) as caught:
+            check(*arguments)
+        self.assertIn(cause, str(caught.exception))
+        # A digest of a password file must never reach a log.
+        self.assertNotIn("digest", str(caught.exception))
+
+    def changes(self, state, cause, upgraded):
+        self.fails(cause, upgrade_run.check_changes,
+                   installed_state(), state, "myproduct", upgraded)  # fmt: skip
+
+    def test_the_tools_alone_change_nothing(self):
+        upgrade_run.check_changes(installed_state(), installed_state(), "myproduct")
+        self.changes(app1_upgraded(), "files changed", "")
+        for part, name in (
+            ("files", "state/app1/config.yaml"),
+            ("units", "help"),
+        ):
+            for value in ("other-digest", None):
+                state = installed_state()
+                state[part][name] = value
+                if value is None:
+                    del state[part][name]
+                self.changes(state, name, "")
+        for kind in ("app", "infra", "service"):
+            state = installed_state()
+            next(r for r in state["containers"] if r["kind"] == kind)["started"] = "t1"
+            self.changes(state, "containers" if kind != "service" else "service", "")
+
+    def test_one_component_changes_alone_and_does_restart(self):
+        upgrade_run.check_changes(
+            installed_state(), app1_upgraded(), "myproduct", "app1"
+        )
+        self.changes(installed_state(), "services started again: none", "app1")
+        for name in (
+            "state/app1/config.yaml",
+            "state/installed/platform",
+            "state/routes/app1.conf",
+            "state/identity/credentials/users-app1.password",
+            "config/containers/systemd/myproduct-help.yaml",
+            "config/containers/systemd/myproduct.network",
+        ):
+            with self.subTest(file=name):
+                state = app1_upgraded()
+                state["files"][name] = "other-digest"
+                self.changes(state, "files changed: " + name, "app1")
+        for name in ("platform-proxy-nginx", "identity-postgres-infra"):
+            with self.subTest(restarted=name):
+                state = app1_upgraded()
+                container(state, name)["started"] = "t1"
+                self.changes(state, name, "app1")
+                state["containers"].remove(container(state, name))
+                self.changes(state, name, "app1")
+        state = app1_upgraded()
+        state["units"]["help"] = "i1"
+        self.changes(state, "services started again: app1, help", "app1")
+        state = app1_upgraded()
+        state["containers"].remove(container(state, "help-hash-service"))
+        self.changes(state, "service containers", "app1")
+        state = app1_upgraded()
+        container(state, "help-hash-service")["id"] = "new"
+        self.changes(state, "service containers", "app1")
+        state = app1_upgraded()
+        container(state, "app1-postgres-db")["id"] = "id-app1-postgres-db"
+        self.changes(state, "not started again: app1-postgres app", "app1")
+
+    def test_a_component_with_a_longer_name_is_a_sibling(self):
+        before, now = installed_state(), app1_upgraded()
+        for state, started in ((before, "t0"), (now, "t1")):
+            state["containers"].append(
+                {"id": "x", "name": "app10-web-web", "pod": "app10-web", "kind": "app",
+                 "started": started, "image": "i"})  # fmt: skip
+        self.fails("app10-web-web", upgrade_run.check_changes,
+                   before, now, "myproduct", "app1")  # fmt: skip
+
+    def test_exactly_the_expected_components_run_their_own_images(self):
+        versions = dict.fromkeys(COMPONENTS, "0.4.13")
+        builds = dict.fromkeys(COMPONENTS, "1")
+        upgrade_run.check_installed(installed_state(), versions, builds)
+
+        def fails(cause, change):
+            state = installed_state()
+            change(state)
+            with self.subTest(cause=cause):
+                self.fails(cause, upgrade_run.check_installed, state, versions, builds)
+
+        rows = [row["name"] for row in installed_state()["status"]["components"]]
+        app1, help_ = rows.index("app1"), rows.index("help")
+        for change in (
+            lambda s: s["status"]["components"].pop(help_),
+            lambda s: s["status"]["components"][help_].update(build=2),
+            lambda s: s["status"]["components"][help_].update(version="0.4.12"),
+            lambda s: s["status"]["components"].append(
+                dict(s["status"]["components"][0], name="app2")
+            ),
+        ):
+            fails("installed components", change)
+        for change in ({"complete": False}, {"state": "failed"}):
+            fails("app1 is not", lambda s, c=change: s["status"]["components"][app1].update(c))  # fmt: skip
+        fails("pending", lambda s: s["status"].update(pending={"operation": "install"}))
+        fails("pending", lambda s: s["status"].update(uninstalled=["app2"]))
+        fails("app1-todo-backend runs another image",
+              lambda s: container(s, "app1-todo-backend").update(image="earlier"))  # fmt: skip
+        fails("app1-todo-backend does not exist",
+              lambda s: s["containers"].remove(container(s, "app1-todo-backend")))  # fmt: skip
+        fails("no container is known for help", lambda s: s["images"].update(help={}))
+
+
+class RemoteStateTests(unittest.TestCase):
+    """remote.sh's upgrade-state on local files, with the host commands stubbed."""
+
+    def answer(self, change=lambda root: None):
+        body = REMOTE[REMOTE.index("\nupgrade-state)\n") + len("\nupgrade-state)\n") :]
         body = body[: body.index("\n    ;;\n")]
         with tempfile.TemporaryDirectory() as directory:
-            Path(directory, "upgrade-fingerprint").write_text(self.BEFORE)
-            Path(directory, "now").write_text(now)
+            root = Path(directory)
+            units = root / "config/containers/systemd"
+            release = root / "releases/oak-platform-1.0.0-2"
+            for folder in (units, release / "images", root / "bin",
+                           root / "state/installed", root / "state/platform"):  # fmt: skip
+                folder.mkdir(parents=True)
+            (root / "state/installed/platform").write_text("1.0.0\n2\n")
+            (root / "state/platform/password").write_text("synthetic")
+            (root / "state/platform/.half").write_text("interrupted")
+            (units / "oak-platform.yaml").write_text(
+                "kind: ConfigMap\n---\nkind: Pod\nmetadata: {name: platform-proxy}\n"
+                "spec: {containers: [{name: web, image: 'localhost/web:1'}]}\n"
+            )
+            write_image_archive(
+                release / "images/images.tar", {"localhost/web:1": "new"}
+            )
+            status = {"components": [{"name": "platform", "version": "1.0.0", "build": 2,
+                                      "complete": True, "unit": "oak-platform.service"}]}  # fmt: skip
+            (release / "deploy.sh").write_text(
+                f"echo '{json.dumps(status)}'\nexit 1  # as when something is incomplete\n"
+            )
+            rows = [
+                {"Id": name, "Name": name, "Pod": pod, "IsInfra": name == "infra",
+                 "IsService": name == "service", "Image": "sha256:abc",
+                 "State": {"StartedAt": "t0"}}
+                for name, pod in (("web", "p1"), ("infra", "p1"), ("service", ""))
+            ]  # fmt: skip
+            (root / "rows").write_text(json.dumps(rows))
+            for name, script in (
+                ("podman", ('case "$1" in pod) echo "p1 platform-proxy";; '
+                           'ps) printf "web\\ninfra\\nservice\\n";; '
+                           f'inspect) cat {root}/rows;; esac')),
+                ("systemctl", "echo invocation-1"),
+            ):  # fmt: skip
+                (root / "bin" / name).write_text("#!/bin/sh\n" + script + "\n")
+                (root / "bin" / name).chmod(0o755)
+            change(root)
             return subprocess.run(
-                ["bash", "-c", "set -euo pipefail\n"
-                 'environment_fingerprint() { cat "$base/now"; }\n' + body],
-                env=dict(os.environ, base=directory, bundle="app1"),
+                ["bash", "-c", 'set -euo pipefail\nas_product() { "$@"; }\n' + body],
+                env=dict(os.environ, PATH=f"{root}/bin:{os.environ['PATH']}",
+                         PRODUCT_NAME="oak", PRODUCT_ROOT=str(root),
+                         PRODUCT_STATE=str(root / "state"),
+                         release_root=str(root / "releases")),
                 capture_output=True, text=True, check=False,
             )  # fmt: skip
 
-    def expect(self, action, cases):
-        for now, cause in cases:
-            with self.subTest(cause=cause, now=now[-60:]):
-                result = self.run_action(action, now)
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn("FAIL: " + cause, result.stdout)
-
-    def test_the_tools_alone_change_nothing(self):
-        self.assertEqual(
-            self.run_action("upgrade-unchanged", self.BEFORE).returncode, 0
-        )
-        self.expect("upgrade-unchanged", [
-            (self.BEFORE.replace("nginx t0", "nginx t9"), "the state changed"),
-            (self.BEFORE.replace("a3 ", "b3 "), "the state changed"),
-            (self.BEFORE + "a9  /var/lib/myproduct/state/new\n", "the state changed"),
-        ])  # fmt: skip
-
-    def test_one_component_changes_alone_and_does_restart(self):
-        result = self.run_action("upgrade-siblings", self.UPGRADED)
+    def test_the_answer_holds_what_the_comparisons_read(self):
+        result = self.answer()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.expect("upgrade-siblings", [
-            (self.UPGRADED.replace("nginx t0", "nginx t9"), "another component than app1"),
-            (self.UPGRADED.replace("a4 ", "b4 "), "another component than app1"),
-            (self.UPGRADED.replace("a6 ", "b6 "), "another component than app1"),
-            (self.UPGRADED.replace("a2 ", "b2 "), "another component than app1"),
-            (self.BEFORE, "a container of app1 was not started again"),
-            (self.UPGRADED.replace("db t2", "db t1"), "a container of app1 was not"),
-        ])  # fmt: skip
+        state = json.loads(result.stdout)
+        self.assertEqual(state["units"], {"platform": "invocation-1"})
+        self.assertEqual(list(state["images"]["platform"]), ["platform-proxy-web"])
+        self.assertRegex(
+            state["images"]["platform"]["platform-proxy-web"], "^[0-9a-f]{64}$"
+        )
+        self.assertEqual(
+            [(row["name"], row["pod"], row["kind"], row["image"]) for row in state["containers"]],
+            [("web", "platform-proxy", "app", "abc"), ("infra", "platform-proxy", "infra", "abc"),
+             ("service", "", "service", "abc")],
+        )  # fmt: skip
+        self.assertEqual(
+            set(state["files"]),
+            {"state/installed/platform", "state/platform/password",
+             "config/containers/systemd/oak-platform.yaml"},
+        )  # fmt: skip
 
-    def test_a_record_without_the_database_is_refused(self):
-        result = self.run_action("upgrade-record", "platform-proxy-nginx t0\n")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("no running app1 database", result.stdout)
+    def test_a_state_that_cannot_be_read_is_a_failure_without_content(self):
+        for change, cause in (
+            (lambda root: (root / "releases/oak-platform-1.0.0-2/images/images.tar").unlink(),
+             "FileNotFoundError"),
+            (lambda root: write_image_archive(
+                root / "releases/oak-platform-1.0.0-2/images/images.tar", {"localhost/web:0": "old"}),
+             "platform's release lacks the image of web"),
+            (lambda root: (root / "bin/podman").write_text("#!/bin/sh\necho private; exit 5\n"),
+             "podman pod exited with 5"),
+        ):  # fmt: skip
+            with self.subTest(cause=cause):
+                result = self.answer(change)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(
+                    "FAIL: the installed state could not be read", result.stderr
+                )
+                self.assertIn(cause, result.stderr)
+                self.assertNotIn("private", result.stdout + result.stderr)
 
 
 class ScenarioTests(unittest.TestCase):
@@ -296,39 +546,113 @@ class ScenarioTests(unittest.TestCase):
         upgrade_run.execute(run, earlier)
         return names, actions, run
 
-    def test_every_remote_action_exists_and_no_step_name_repeats(self):
+    def run_all(self):
+        """Run every step's own action; the host answers, and the checks only record."""
         names, actions, run = self.scenario()
+        calls = {}
+        run.guest.return_value = "{}"
+        run.ssh.return_value = ""
+        recorded = {
+            upgrade_run: ("check_image", "check_inventory", "check_installed", "check_changes"),
+            manual_run: ("run_step", "runtime_login", "check_medium"),
+        }  # fmt: skip
+        with contextlib.ExitStack() as stack:
+            for module, functions in recorded.items():
+                for function in functions:
+                    double = stack.enter_context(mock.patch.object(module, function))
+                    double.side_effect = lambda *arguments, _name=function, **options: (
+                        calls.setdefault(step, []).append((_name, arguments, options))
+                        or ""
+                    )
+            for function, answer in (("digests", {}), ("credential_files", set())):
+                stack.enter_context(
+                    mock.patch.object(upgrade_run, function, return_value=answer)
+                )
+            # check_medium's own RPM comparison reads the recorded content.
+            stack.enter_context(
+                mock.patch.object(manual_run, "image_content", return_value={})
+            )
+            stack.enter_context(mock.patch.object(upgrade_run, "require"))
+            for name in ("check_admin_first", "check_runtime", "check_tools_upgrade"):
+                stack.enter_context(mock.patch.object(manual_run, name))
+            for step in names:
+                actions[step]()
+        return names, calls, run
+
+    def test_every_remote_action_exists_and_no_step_name_repeats(self):
+        names, _, run = self.run_all()
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(run.finished)
-        for name in names:
-            with contextlib.suppress(Exception):
-                actions[name]()
         used = {call.args[1] for call in run.guest.call_args_list}
         self.assertLessEqual(
-            {"upgrade-lab-ca", "upgrade-record", "upgrade-unchanged",
-             "upgrade-siblings", "check", "app1-e2e", "app1-markers-check"}, used)  # fmt: skip
+            {"upgrade-lab-ca", "upgrade-state", "check", "app1-e2e",
+             "app1-markers-check"}, used)  # fmt: skip
         for action in used:
             self.assertRegex(
                 REMOTE, r"(?m)^([a-z0-9|-]*\|)?" + action + r"(\|[a-z0-9|-]*)?\)"
             )
+        for call in run.guest.call_args_list:
+            if call.args[1] == "upgrade-state":
+                self.assertEqual(call.kwargs, {"log_stdout": False})
 
     def test_the_earlier_delivery_follows_the_earlier_manual(self):
-        names, actions, _ = self.scenario()
-        blocks = {}
-        with mock.patch.object(manual_run, "run_step") as step:
-            for name in names:
-                if "-manual-" in name or name.split("-", 1)[1] in (
-                    "earlier-tools", "earlier-admin", "earlier-umount", "earlier-runtime",
-                ):  # fmt: skip
-                    step.reset_mock()
-                    with contextlib.suppress(Exception):
-                        actions[name]()
-                    blocks[name] = step.call_args.kwargs["block"]
-        for name, block in blocks.items():
-            if "-manual-" in name:
-                self.assertIsNone(block, name)
-            else:
-                self.assertEqual(block, "earlier " + name.split("-")[2])
+        _, calls, _ = self.run_all()
+        blocks = {
+            step: options["block"]
+            for step, recorded in calls.items()
+            for name, _, options in recorded
+            if name == "run_step"
+        }
+        self.assertEqual(
+            {step: block for step, block in blocks.items() if block},
+            {"06-earlier-tools": "earlier tools", "06-earlier-admin": "earlier admin",
+             "06-earlier-umount": "earlier umount", "07-earlier-runtime": "earlier runtime"},
+        )  # fmt: skip
+        self.assertTrue(
+            all("-manual-" in step for step, block in blocks.items() if not block)
+        )
+
+    def test_what_may_have_changed_at_each_step(self):
+        names, calls, _ = self.run_all()
+        changes = {
+            step: arguments[3]
+            for step, recorded in calls.items()
+            for name, arguments, _ in recorded
+            if name == "check_changes"
+        }
+        self.assertEqual(
+            changes, {"08-nothing-changed": "", "09-only-app1-changed": "app1"}
+        )
+        builds = {
+            step: set(arguments[2].values())
+            for step, recorded in calls.items()
+            for name, arguments, _ in recorded
+            if name == "check_installed"
+        }
+        self.assertEqual(
+            builds,
+            {"07-earlier-installed": {"1"}, "08-nothing-changed": {"1"},
+             "09-only-app1-changed": {"1", "2"}, "10-installed": {"2"},
+             "11-installed": {"2"}},
+        )  # fmt: skip
+        # After the reboot, the state is read before anything else touches the product.
+        self.assertEqual(
+            names[names.index("11-reboot") + 1 :][:2],
+            ["11-wait-boot-service", "11-installed"],
+        )
+
+    def test_the_medium_is_removed_before_the_runtime_user_installs(self):
+        mounted = False
+        names, _, _ = self.scenario()
+        for name in names:
+            if "-insert-" in name:
+                self.assertFalse(mounted, name)
+                mounted = True
+            elif "umount" in name:
+                mounted = False
+            elif "runtime" in name or name.endswith("-check"):
+                self.assertFalse(mounted, name)
+        self.assertFalse(mounted)
 
     def test_data_is_checked_after_each_step_and_after_the_reboot(self):
         names, _, _ = self.scenario()
@@ -344,14 +668,21 @@ class ScenarioTests(unittest.TestCase):
                 self.assertIn(f"{phase}-{check}", names)
         # The tools alone: compared after the runtime command also ran, before the
         # next component is delivered.
-        self.assertLess(position("08-manual-runtime"), position("08-unchanged"))
-        self.assertLess(position("08-unchanged"), position("09-manual-admin-app1"))
+        self.assertLess(position("08-manual-runtime"), position("08-nothing-changed"))
+        self.assertLess(
+            position("08-nothing-changed"), position("09-manual-admin-app1")
+        )
         self.assertLess(position("11-reboot"), position("11-check"))
         # Both can use the same image tags on DEV.
         self.assertLess(position("04-earlier-delivery"), position("04-delivery"))
 
     def test_the_flag_stands_alone(self):
-        for extra in (["--rpm-manual"], ["--status-retry"], ["--strict-fapolicyd"]):
+        for extra in (
+            ["--rpm-manual"],
+            ["--status-retry"],
+            ["--strict-fapolicyd"],
+            ["--first-app", "app2"],
+        ):
             arguments = [
                 "acceptance.py",
                 "--run",
@@ -369,6 +700,24 @@ class ScenarioTests(unittest.TestCase):
             ):
                 runner.main()
             run.assert_not_called()
+
+    def test_an_empty_commit_never_starts_another_scenario(self):
+        arguments = ["acceptance.py", "--run", "x", "--upgrade-from", "", "run"]
+        with (
+            mock.patch.object(sys, "argv", arguments),
+            mock.patch.object(runner, "Run") as run,
+            mock.patch.object(runner.os, "umask"),
+            contextlib.suppress(SystemExit),
+        ):
+            runner.main()
+        self.assertEqual(run.return_value.upgrade_from, "")
+        empty = mock.Mock(upgrade_from="", first_app="app1", earlier={})
+        for flag in ("help_only", "identity_only", "platform_help_only", "renamed_product",
+                     "whoami", "rpm_manual", "install_probe"):  # fmt: skip
+            setattr(empty, flag, False)
+        with mock.patch.object(upgrade_run, "execute") as execute:
+            runner.Run.execute(empty)
+        execute.assert_called_once_with(empty, {})
 
 
 if __name__ == "__main__":

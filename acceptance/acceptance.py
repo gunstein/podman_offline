@@ -315,7 +315,7 @@ class Run:
         self.cfg = env_file(self.config_file)
         validate(self.cfg)
         programs = ("git", "ssh", "scp") + (
-            ("ssh-keygen",) if self.rpm_manual or self.upgrade_from else ()
+            ("ssh-keygen",) if self.rpm_manual or self.upgrade_from is not None else ()
         )
         for program in programs:
             if not shutil.which(program):
@@ -343,7 +343,7 @@ class Run:
             raise RuntimeError(
                 "Checkout is dirty; commit the test harness before running"
             )
-        if self.upgrade_from:
+        if self.upgrade_from is not None:
             self.earlier = upgrade_run.baseline(self, self.upgrade_from)
         runtime = Path(os.environ["XDG_RUNTIME_DIR"])
         if (
@@ -1009,7 +1009,7 @@ class Run:
         if self.install_probe:
             install_probe.execute(self, SCP, strict=self.strict_fapolicyd)
             return
-        if self.upgrade_from:
+        if self.upgrade_from is not None:
             upgrade_run.execute(self, self.earlier)
             return
         for action in self.dev_actions():
@@ -1603,8 +1603,10 @@ def main():
         parser.error("--rpm-manual is a separate focused scenario")
     if args.install_probe and args.status_retry:
         parser.error("--install-probe is a separate focused scenario")
-    if args.upgrade_from and args.status_retry:
-        parser.error("--upgrade-from is a separate focused scenario")
+    if args.upgrade_from is not None and (
+        args.status_retry or args.first_app != "app1"
+    ):
+        parser.error("--upgrade-from is a separate focused scenario with app1")
     if args.strict_fapolicyd and not (args.rpm_manual or args.install_probe):
         parser.error(
             "--strict-fapolicyd applies only to --rpm-manual or --install-probe"

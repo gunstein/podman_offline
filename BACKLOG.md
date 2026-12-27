@@ -730,15 +730,22 @@ representative complete journeys. Record unsupported cases explicitly.
 [`--upgrade-from <commit>`](acceptance/README.md#upgrade-from-a-real-earlier-delivery)
 builds the delivery of an earlier commit, installs it by that commit's manual, and
 upgrades the tools alone, one component and the whole product, followed by a reboot.
-Checked without a lab: both deliveries were built from `1393db2` and the checkout
-with real `rpmbuild` and stand-in images, and the packages coexist in an RPM database.
+Checked without a lab: the deliveries of `1393db2`, `7609ec8` and the checkout were
+built with real `rpmbuild` and stand-in images, and the packages coexist in an RPM
+database. An independent review found checks that could pass on a wrong upgrade
+(replaced service containers, a lost component after the reboot, another image under
+the same tag, one of two equal packages lost); they are fixed with negative tests.
 
-- Preceding release: `1393db2` (tools 0.3.25), prepared.
-- Three versions back and an older reference: every delivery before tools 0.3.25 has
-  Identity 0.4.15. Its upgrade needs a new signing credential and a hand-edited
-  `config.yaml` ([45b](#45b-provision-credentials-on-the-target)), which was accepted
-  because no customer had it. No later baseline exists, so this is recorded as an
-  unsupported path. The next release after this one gives the second baseline.
+There are no release tags, so the baselines are commits on `main`, by tools version:
+
+- Three versions back: `7609ec8` (tools 0.3.32), prepared.
+- Older reference: `1393db2` (tools 0.3.25), prepared; run first, as most code
+  changed since. No older tools version can be used.
+- The preceding version, `58bc443` (tools 0.3.34), is accepted but not planned:
+  little changed since.
+- Before tools 0.3.25, Identity is 0.4.15. Its upgrade needs a new signing credential
+  and a hand-edited `config.yaml` ([45b](#45b-provision-credentials-on-the-target)),
+  accepted because no customer had it: an unsupported path.
 - Last production-approved delivery: not recorded. The commit on the physical
   server in the first regression above is needed to test it or to call it unsupported.
 
