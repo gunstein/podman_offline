@@ -32,16 +32,37 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--identity-only` | `identity-0582238-20261224-0734` | 60 | CLEAN PASS |
-| `--whoami` | `whoami-0582238-20261224-0734` | 64 | CLEAN PASS |
-| normal | `normal-8285da8-20261224-0940` | 141 | CLEAN PASS |
-| `--first-app app2` | `app2-255796f-20261224-0415` | 120 | CLEAN PASS |
-| `--help-only` | `help-fadec15-20261223-2147` | 46 | CLEAN PASS |
-| `--platform-help-only` | `platform-help-fadec15-20261223-2147` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-8285da8-20261224-0940` | 57 | CLEAN PASS |
+| `--identity-only` | `identity-083cb1b` | 60 | CLEAN PASS |
+| `--whoami` | `whoami-083cb1b` | 64 | CLEAN PASS |
+| normal | `normal-083cb1b` | 141 | CLEAN PASS |
+| `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
+| `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
+| `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
+| `--renamed-product` | `renamed-083cb1b` | 57 | CLEAN PASS |
+
+The ten runs on `083cb1b` (`083cb1b1ebb9e51102d115380c6db08b57bbc207`, backlog
+110.7, tools `0.3.35`, 2026-12-27) came from clean detached checkouts, in two
+batches that each ran one scenario after the other: identity, whoami, normal and
+app2, then the other six and app2 again.
+
+- The first app2 run was **NOT CLEAN**: it stopped in `09-launch-audit-crash`
+  after 46 passed steps. fapolicyd refused one Podman healthcheck, PID 16986 in
+  the cache slot of `systemd-journal` (PID 605), as in
+  [backlog 96](../BACKLOG.md#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size).
+  The table shows the second run. That it passed does not show that the fault is
+  gone; the audit check has no exception for it.
+- Collected: the revision, verdicts and step counts, and of the first app2 run
+  the denial and the fapolicyd samples (`1.4.5-1.1.el9_8`, P1). Not collected:
+  the time in the run IDs, the OS and Podman versions and other step logs.
+- Not covered: an upgrade from a real earlier delivery, a full disk, and an
+  operator who follows the manual unassisted.
+
+The rest of this section describes earlier runs, on older code. The same
+scenarios passed again above, but what is quoted below is not evidence for them.
 
 The runs on `8285da8` (2026-12-24, tools `0.3.25`, clean detached checkout, one
-after the other) are `normal` and `renamed` here and three below. `8285da8`
+after the other) were `normal`, `renamed`, both `--rpm-manual` runs and an
+install probe. `8285da8`
 differs from `0582238` only in the acceptance harness and documentation, so both
 verify the same product code. Their fapolicyd samples are
 [below](#fapolicyd-in-the-runs-on-8285da8-backlog-96-111-and-112). Collected: the
@@ -49,8 +70,7 @@ verdicts, step counts and those samples.
 
 The four runs on `0582238` (now merged to `main`, tools
 `0.3.25`, backlog 45b part 1, 2026-12-24) came from a clean detached checkout,
-one after the other. The other scenarios were not run on this code; their rows
-are older code and do not verify it.
+one after the other. The other scenarios were not run on that code.
 
 - The consumer had the SHA-256 of Identity's audit key and not the key itself:
   in dev and on PROD (`03-`, `07-audit-digest`), after the reboot
@@ -121,17 +141,16 @@ Not covered by the lab (product and harness tests only):
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--status-retry` | `status-retry-255796f-20261224-0415` | 121 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-8285da8-20261224-0940` | 130 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-8285da8-20261224-0940` | 131 | CLEAN PASS |
+| `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-083cb1b` | 130 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-083cb1b` | 131 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-8285da8-20261224-0940` | 40 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
 
-`--status-retry` is on `255796f`, in the batch above. The
+The first three rows are in the batch on `083cb1b` above. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
-The three runs on `8285da8` are in the batch above; both `--rpm-manual` runs also
-passed the preflight that now requires `openssl`. The rest of this section
+The rest of this section
 describes the earlier `--rpm-manual` runs on `fadec15`, whose step logs it quotes;
 their P2 run was NOT CLEAN. P2 is `strict_fapolicyd: true`. Collected: P1's verdict and step count only; of P2 also
 the logs of the start and journal steps and of `11-prod-audit`. What is said about

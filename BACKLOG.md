@@ -315,8 +315,8 @@ A passing rerun is no evidence that the fault is gone.
 
 ## 110. Independent product quality and robustness review
 
-Status: **planned**, requested by the product owner on 2026-12-23. Follow
-the [priority order](#next-priorities-2026-12-24) above. Reuse the upgrade
+Status: **110.1–110.6 reviewed; 110.7 implemented and lab-verified**, requested by
+the product owner on 2026-12-23. Follow the [priority order](#next-priorities-2026-12-24) above. Reuse the upgrade
 and recovery scenarios from
 [item 108](#108-test-upgrades-and-recovery-on-existing-installations).
 
@@ -445,7 +445,10 @@ the affected lifecycle checks and update the relevant contracts, manual and
 evidence. Keep new automated checks only where they catch a concrete defect
 that existing checks miss.
 
-Status: **implemented, lab run outstanding** (2026-12-26). The 21 prioritized
+Status: **implemented and lab-verified on `083cb1b`** (2026-12-27,
+[results](acceptance/RESULTS.md#product-matrix)): all ten scenarios CLEAN PASS,
+app2 in its second run; its first was stopped by the fault of
+[96](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size). The 21 prioritized
 findings are fixed in separate commits on the 110.7 branch, each with a test
 that fails on the earlier code or, for a missing check, that catches the omission
 in a changed copy (for the Help version in 110.4 F1 the old checks had to be run
@@ -454,10 +457,9 @@ reviews found eleven more defects and limits, mostly in the rewritten credential
 move and the acceptance checks; the last one before the lab was a move that
 deleted a generated secret whose name ends in `.partial`. They are fixed, except
 that a move waiting for its lock does not notice that root replaced `incoming/`
-itself; no command does that. Product tests and harness tests cover them locally. The full lab
-matrix, and starting the services at boot before anyone logs in, a full disk
-and an upgrade from a real earlier delivery on real hosts, are not yet verified
-for these changes. Items 68, 108 and 45b stay open, and the
+itself; no command does that. A full disk
+and an upgrade from a real earlier delivery on real hosts are not verified for
+these changes; they have local tests only. Items 68, 108 and 45b stay open, and the
 optional simplifications of 110.5 are not part of this work. An interrupted
 *first* installation with an environment still has to be repeated with the same
 option; the pending record does not name the environment.
@@ -4656,6 +4658,14 @@ Failed at step EXEC spawning /usr/bin/podman: Operation not permitted (203/EXEC)
 - The logs of `normal-fcd1680` (read 2026-12-25): fapolicyd counted exactly one
   early eviction, and the run had exactly one denial. `normal-fcd1680-r2` counted
   five without a denial in the logs searched. No warning names PID 16988.
+
+- Seen a third time in the first app2 run on `083cb1b` (2026-12-27, 1.4.5, P1,
+  `09-launch-audit-crash`): a Podman healthcheck with **PID 16986**, rule 5
+  (`deny_audit perm=any pattern=ld_so : all`), the only denial of the run, with
+  one early eviction. The evidence lists the process now in the same slot:
+  `systemd-journal`, PID 605 (16986 - 16381). It was read after the denial, so
+  that it was the neighbour is very likely, not proven. A journal daemon with PID
+  607 would explain PID 16988 above; that was not recorded.
 
 ### Confirmation
 
