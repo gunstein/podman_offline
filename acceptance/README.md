@@ -898,7 +898,7 @@ component and the same platform and identity versions.
 | --- | --- | --- |
 | `06-earlier-*`, `07-*` | The earlier manual's own command lines install the earlier tools and releases; a user signs in and saves to-do items | The exact package inventory; health, sign-in, database and markers |
 | `08-*` | A delivery with only the new tools, then `myproduct` | Every earlier release stays; no file in `state/` or the units changed, and no service or container restarted |
-| `09-*` | A delivery with only app1 | app1's service and containers are new. Only the files listed in `own_files` changed; every other service and container is the same one |
+| `09-*` | A delivery with only app1 | app1's service and containers are new. Only the five files in `own_files` changed; every other component has the same service, pods and service container |
 | `10-*` | The whole delivery, then `sudo myproduct-admin` again | All components at build 2; the earlier releases are removed only when unused |
 | `11-*` | Reboot | Exactly the four components at build 2 are complete and active, before any command that could repair them; still offline |
 
@@ -907,9 +907,12 @@ those from before the upgrade, both users' to-do items are there, and sign-in an
 the database work. `*-packages` compares every package on the host, not only the
 product's. The report records both revisions, the versions and each RPM's SHA-256, which
 PROD also computes from the mounted medium. The `*-installed` and `*-changed` steps
-compare `deploy.sh status --json` and the running image IDs with each installed
-release's own `images.tar`: the two deliveries can use the same image tags. Their
-digests stay in the controller's memory; a failure names files only.
+compare `deploy.sh status --json`, the pods and the containers with each installed
+release's own manifests, and the image IDs with its `images.tar`: the two deliveries
+can use the same image tags. A service container belongs to the component whose
+installed YAML gives it its name. The digests of files in `state/` and the units stay
+in the controller's memory, and a failure names files only. Files whose names start
+with a dot are left out.
 
 Commits to start from:
 
@@ -947,7 +950,7 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Installed release | Newer version | Only that component is upgraded | `test_an_upgrade_installs_only_the_newer_release_without_new_config` | normal: `10-*`; `--rpm-manual`: `09-*` | |
 | Installed release | Older version | Refused | `test_an_older_release_than_installed_is_refused` | normal: `10-platform-downgrade` | |
 | Older tools and releases | New tools alone | Old components keep running | None: `test_newer_tools_are_installed_first_and_started_again` proves only that the tools come first | None with real earlier code; `08-*` of `--upgrade-from` is prepared | A lab run |
-| Older tools and releases | One component | Siblings untouched, data kept | Only that no other component is installed: `test_an_upgrade_installs_only_the_newer_release_without_new_config` | As above, `09-*` | A lab run |
+| Older tools and releases | One component | Siblings untouched, data kept | Only that nothing else is installed: `test_an_upgrade_installs_only_the_newer_release_without_new_config` | As above, `09-*` | A lab run |
 | Older tools and releases | The whole product | Everything new, data kept | None | As above, `10-*` | A lab run |
 | Several releases installed | Retirement | The unused ones are removed, never the newest | `test_an_older_release_is_removed_once_the_newer_one_is_completed` | normal: `10-*-retire`; `--rpm-manual`: `09-retired` | |
 | Component uninstalled | RPM kept, data kept, install again | It comes back only when named | `test_an_uninstalled_component_stays_out_until_it_is_named` | `--rpm-manual`: the stop in `09-manual-runtime-environment-uninstalled` | Installing it again without removing the RPM first |

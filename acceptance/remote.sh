@@ -1060,6 +1060,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except yaml.YAMLError:
+        # Its message can quote the file, which holds Secrets.
+        raise SystemExit("FAIL: an installed YAML file is invalid (details withheld)") from None
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as error:
         raise SystemExit("FAIL: " + str(error))
 HEALTHY
@@ -4060,21 +4063,35 @@ def command(arguments, statuses=(0,)):
     return result.stdout
 
 
-def release_images(component, version, build):
-    """{container name: image ID}: the unit's containers, the release's own images."""
+def delivered(component, version, build):
+    """What the component's installed release says must exist: its pods, and
+    {container name: image ID}, read from its own manifests and images.tar."""
     release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, component, version, str(build))))
     with tarfile.open(str(release / "images/images.tar")) as archive:
         manifest = json.load(archive.extractfile("manifest.json"))
     ids = {tag: image["Config"].split("/")[-1].replace(".json", "")
            for image in manifest for tag in image.get("RepoTags") or []}
-    found = {}
-    for document in yaml.safe_load_all((UNITS / (PRODUCT + "-" + component + ".yaml")).read_text()):
-        if isinstance(document, dict) and document.get("kind") == "Pod":
-            for container in document["spec"]["containers"]:
+    pods, containers = [], {}
+    for path in sorted((release / "components" / component / "manifests").glob("*.yaml")):
+        for document in yaml.safe_load_all(path.read_text()):
+            if not isinstance(document, dict) or document.get("kind") != "Pod":
+                continue
+            name, spec = document["metadata"]["name"], document["spec"]
+            pods.append(name)
+            # Podman keeps init containers of the type always, and removes others.
+            notes = document["metadata"].get("annotations") or {}
+            kept = notes.get("io.podman.annotations.init.container.type") == "always"
+            for container in spec["containers"] + (spec.get("initContainers", []) if kept else []):
                 if container["image"] not in ids:
                     raise RuntimeError(component + "'s release lacks the image of " + container["name"])
-                found[document["metadata"]["name"] + "-" + container["name"]] = ids[container["image"]]
-    return found
+                containers[name + "-" + container["name"]] = ids[container["image"]]
+    return {"pods": pods, "containers": containers}
+
+
+def service_container(component):
+    """The name podman kube play gives the service container of the installed YAML."""
+    content = (UNITS / (PRODUCT + "-" + component + ".yaml")).read_bytes()
+    return hashlib.sha256(content).hexdigest()[:12] + "-service"
 
 
 def main():
@@ -4086,24 +4103,30 @@ def main():
     status = json.loads(command(["bash", str(release / "deploy.sh"), "status", "--json"], (0, 1)))
     pods = dict(line.split() for line in command(
         ["podman", "pod", "ps", "--no-trunc", "--format", "{{.Id}} {{.Name}}"]).splitlines())
-    containers = [
-        {"id": row["Id"], "name": row["Name"], "pod": pods[row["Pod"]] if row["Pod"] else "",
-         "kind": "service" if row["IsService"] else "infra" if row["IsInfra"] else "app",
-         "started": row["State"]["StartedAt"], "image": row["Image"].replace("sha256:", "")}
-        for row in json.loads(command(["podman", "inspect", "--format", "json"]
-                                      + command(["podman", "ps", "-aq"]).split()))]
-    # Not the names of interrupted writes, which start with a dot.
-    files = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-             for folder in (STATE, UNITS) for path in folder.rglob("*")
-             if path.is_file() and not path.name.startswith(".")}
-    images, units = {}, {}
+    expected, units = {}, {}
     for row in status["components"]:
         units[row["name"]] = command(
             ["systemctl", "--user", "show", "-p", "InvocationID", "--value", row["unit"]]).strip()
         if row["complete"]:
-            images[row["name"]] = release_images(row["name"], row["version"], row["build"])
+            expected[row["name"]] = delivered(row["name"], row["version"], row["build"])
+    # The component of each pod, and of each service container, which has no pod.
+    owners = {pod: name for name in expected for pod in expected[name]["pods"]}
+    services = {service_container(name): name for name in expected}
+    containers = []
+    for row in json.loads(command(["podman", "inspect", "--format", "json"]
+                                  + command(["podman", "ps", "-aq"]).split())):
+        pod = pods[row["Pod"]] if row["Pod"] else ""
+        containers.append({
+            "id": row["Id"], "name": row["Name"], "pod": pod,
+            "kind": "service" if row["IsService"] else "infra" if row["IsInfra"] else "app",
+            "component": (services.get(row["Name"], "") if row["IsService"] else owners.get(pod, "")),
+            "started": row["State"]["StartedAt"], "image": row["Image"].replace("sha256:", "")})
+    # Not the names of interrupted writes, which start with a dot.
+    files = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+             for folder in (STATE, UNITS) for path in folder.rglob("*")
+             if path.is_file() and not path.name.startswith(".")}
     print(json.dumps({"status": status, "containers": containers, "files": files,
-                      "units": units, "images": images}))
+                      "units": units, "expected": expected}))
 
 
 try:
@@ -4111,7 +4134,8 @@ try:
 except RuntimeError as error:
     # Only fixed texts, names and exit codes; see the raises above.
     raise SystemExit("FAIL: the installed state could not be read: " + str(error))
-except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.TimeoutExpired) as error:
+except Exception as error:
+    # Only the type: a parser's message can quote the file it read.
     raise SystemExit("FAIL: the installed state could not be read (" + type(error).__name__ + ")")
 UPGRADE_STATE
     ;;

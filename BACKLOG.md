@@ -732,9 +732,10 @@ builds the delivery of an earlier commit, installs it by that commit's manual, a
 upgrades the tools alone, one component and the whole product, followed by a reboot.
 Checked without a lab: the deliveries of `1393db2`, `7609ec8` and the checkout were
 built with real `rpmbuild` and stand-in images, and the packages coexist in an RPM
-database. An independent review found checks that could pass on a wrong upgrade
-(replaced service containers, a lost component after the reboot, another image under
-the same tag, one of two equal packages lost); they are fixed with negative tests.
+database. Two independent reviews found checks that could pass on a wrong upgrade
+(another component's service container replaced, a container or component lost,
+another image under the same tag, one of two equal packages lost) or quote a damaged
+private file in a log; they are fixed with negative tests.
 
 There are no release tags, so the baselines are commits on `main`, by tools version:
 

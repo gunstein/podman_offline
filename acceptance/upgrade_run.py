@@ -157,8 +157,15 @@ def digests(output, expected):
 
 def credential_files(output):
     """The delivered credentials of a credentials_script run: paths on the medium."""
-    found = {line[2:] for line in manual_run.lines(output) if line.startswith("./")}
-    found = {path for path in found if path.split("/")[0] in CREDENTIALS}
+    made = {line[2:] for line in manual_run.lines(output) if line.startswith("./")}
+    # The supplier's CA stays on DEV.
+    made = {path for path in made if not path.startswith("PKI/")}
+    found = {
+        path
+        for path in made
+        if path.split("/")[0] in CREDENTIALS and path.split("/")[1] == "credentials"
+    }
+    require(made == found, "unexpected files made: " + ", ".join(sorted(made - found)))
     missing = set(CREDENTIALS) - {path.split("/")[0] for path in found}
     require(not missing, "no credentials were made for " + ", ".join(sorted(missing)))
     return found
@@ -181,6 +188,13 @@ INVENTORY = (
     "rpm -qa --queryformat '%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\\n'"
     " | LC_ALL=C sort"
 )
+
+
+def check_delivered(output, expected):
+    """The RPM files of a digest_script run are the ones DEV built: {name: digest}."""
+    found = digests(output, set(expected))
+    changed = sorted(name for name in expected if found[name] != expected[name])
+    require(not changed, "not the file DEV built: " + ", ".join(changed))
 
 
 def check_inventory(output, before, product, tools, releases):
@@ -214,8 +228,12 @@ def check_installed(state, versions, builds):
     since both deliveries can use the same tag.
     """
     status = state["status"]
-    rows = {row["name"]: (row["version"], row["build"]) for row in status["components"]}
-    expected = {name: (versions[name], int(builds[name])) for name in versions}
+    # A list, so that a component named twice is not taken as one.
+    rows = sorted(
+        (row["name"], str(row["version"]), str(row["build"]))
+        for row in status["components"]
+    )
+    expected = sorted((name, versions[name], builds[name]) for name in versions)
     require(rows == expected, f"installed components: {rows}")
     for row in status["components"]:
         require(
@@ -226,15 +244,27 @@ def check_installed(state, versions, builds):
         status["pending"] is None and not status["uninstalled"],
         "an operation is pending or a component is uninstalled",
     )
-    running = {row["name"]: row["image"] for row in state["containers"]}
+    others = [
+        row["name"] for row in state["containers"] if row["component"] not in versions
+    ]
+    require(not others, "containers of no component: " + ", ".join(others))
     for component in versions:
-        images = state["images"][component]
-        require(images, f"no container is known for {component}")
-        for name, image in sorted(images.items()):
-            require(name in running, f"{name} does not exist")
-            require(
-                running[name] == image, f"{name} runs another image than its release's"
-            )
+        own = [row for row in state["containers"] if row["component"] == component]
+        delivered = state["expected"][component]
+        require(delivered["containers"], f"{component}'s release names no container")
+        running = {row["name"]: row["image"] for row in own if row["kind"] == "app"}
+        different = differences(delivered["containers"], running)
+        require(
+            not different,
+            f"{component}: missing, unexpected or with another image than its "
+            "release's: " + ", ".join(different),
+        )
+        infra = sorted(row["pod"] for row in own if row["kind"] == "infra")
+        require(infra == sorted(delivered["pods"]), f"{component} has the pods {infra}")
+        services = [row for row in own if row["kind"] == "service"]
+        require(
+            len(services) == 1, f"{component} has {len(services)} service containers"
+        )
 
 
 def own_files(product, component):
@@ -256,29 +286,23 @@ def check_changes(before, now, product, upgraded=""):
     Reports names only: the states hold digests of private files.
     """
     allowed = own_files(product, upgraded) if upgraded else set()
-    # Import archives made from the component's own configuration.
-    folder = f"state/{upgraded}/files/"
-    files = [
-        name
-        for name in differences(before["files"], now["files"])
-        if name not in allowed and not (upgraded and name.startswith(folder))
-    ]
+    changed = differences(before["files"], now["files"])
+    files = [name for name in changed if name not in allowed]
     require(not files, "files changed: " + ", ".join(files))
     units = differences(before["units"], now["units"])
     require(units == ([upgraded] if upgraded else []),
             "services started again: " + (", ".join(units) or "none"))  # fmt: skip
 
     def containers(state, own):
-        """{ID: start time} of the pods that are, or are not, the upgraded component's."""
+        """{ID: start time} of the upgraded component's containers, or of all others."""
         return {
             row["id"]: row["started"]
             for row in state["containers"]
-            if row["kind"] != "service"
-            and own == bool(upgraded and row["pod"].startswith(upgraded + "-"))
+            if own == (row["component"] == upgraded)
         }
 
     names = {
-        row["id"]: f"{row['pod']} {row['kind']} {row['name']}"
+        row["id"]: f"{row['component']} {row['kind']} {row['name']}"
         for state in (before, now)
         for row in state["containers"]
     }
@@ -286,22 +310,7 @@ def check_changes(before, now, product, upgraded=""):
     require(not others,
             "containers started again or gone: " + ", ".join(names[i] for i in others))  # fmt: skip
     kept = set(containers(before, True)) & set(containers(now, True))
-    require(not kept, "not started again: " + ", ".join(names[i] for i in kept))
-    # A service container belongs to no pod: one per component, and only the
-    # upgraded component's was replaced.
-    services = [
-        {
-            row["id"]: row["started"]
-            for row in state["containers"]
-            if row["kind"] == "service"
-        }
-        for state in (before, now)
-    ]
-    require(
-        len(services[0]) == len(services[1])
-        and len(set(services[0].items()) - set(services[1].items())) == bool(upgraded),
-        "another number of service containers was replaced than expected",
-    )
+    require(not kept, "not replaced: " + ", ".join(sorted(names[i] for i in kept)))
 
 
 def execute(run, earlier):
@@ -381,10 +390,9 @@ def execute(run, earlier):
             )
             # The RPM files PROD reads are the ones DEV built.
             rpms = {path for path in content[name] if path.endswith(".rpm")}
-            found = digests(run.ssh("PROD", digest_script(MOUNT)), rpms)
-            require(
-                all(found[path] == delivered[path] for path in rpms),
-                "an RPM on the medium differs from the one DEV built",
+            check_delivered(
+                run.ssh("PROD", digest_script(MOUNT)),
+                {path: delivered[path] for path in rpms},
             )
 
         run.step(step, action)

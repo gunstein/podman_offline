@@ -515,6 +515,10 @@ class RuntimeTests(unittest.TestCase):
         self.releases.add("api", "1.1.0")
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
         self.assertEqual(self.releases.commands("api"), ["install"])
+        installs = [
+            name for name, command in self.releases.calls if command == ["install"]
+        ]
+        self.assertEqual(installs, ["api"])
         self.assertEqual(self.releases.installed["api"], ("1.1.0", 1))
 
     def test_a_new_build_of_the_same_version_is_an_upgrade(self):

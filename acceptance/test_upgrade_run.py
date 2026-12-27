@@ -1,6 +1,7 @@
 """Local checks of the --upgrade-from scenario, without lab hosts."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -193,6 +194,15 @@ Component app1 credentials ready
         with self.assertRaisesRegex(RuntimeError, "alice-password"):
             upgrade_run.check_image(content, {"a.rpm"})
 
+    def test_the_medium_must_hold_the_files_dev_built(self):
+        output = f"RPM {'a' * 64}  a.rpm\nRPM {'b' * 64}  b.rpm\n"
+        built = {"a.rpm": "a" * 64, "b.rpm": "b" * 64}
+        upgrade_run.check_delivered(output, built)
+        with self.assertRaisesRegex(RuntimeError, "not the file DEV built: b.rpm"):
+            upgrade_run.check_delivered(output, {**built, "b.rpm": "c" * 64})
+        with self.assertRaisesRegex(RuntimeError, "the RPM files are"):
+            upgrade_run.check_delivered(output, {"a.rpm": "a" * 64})
+
     def test_every_component_has_its_credentials_and_the_ca_key_is_none(self):
         self.assertEqual(
             upgrade_run.credential_files(self.CREDENTIALS),
@@ -201,8 +211,14 @@ Component app1 credentials ready
         )  # fmt: skip
         with self.assertRaisesRegex(RuntimeError, "made for identity"):
             upgrade_run.credential_files(
-                self.CREDENTIALS.replace("./identity", "./identity-old")
+                self.CREDENTIALS.replace(
+                    "./identity/credentials/users/alice-password\n", ""
+                )
             )
+        # A file of another kind from the generator itself is not expected content.
+        for path in ("identity/config.yaml", "app2/credentials/x", "stray"):
+            with self.assertRaisesRegex(RuntimeError, "unexpected files made: " + path):
+                upgrade_run.credential_files(self.CREDENTIALS + f"./{path}\n")
 
     def test_the_scripts_are_valid_bash(self):
         for script in (
@@ -259,22 +275,29 @@ def installed_state():
     app = {
         "platform": ["platform-proxy-nginx"],
         "identity": ["identity-postgres-db", "identity-server-app"],
-        "app1": ["app1-postgres-db", "app1-todo-backend", "app1-todo-frontend"],
+        "app1": [
+            "app1-postgres-db",
+            "app1-todo-backend",
+            "app1-todo-frontend",
+            "app1-todo-prepare-database",
+        ],
         "help": ["help-web-web"],
     }
     containers = []
 
-    def add(name, pod, kind):
+    def add(component, name, pod, kind):
         containers.append({"id": "id-" + name, "name": name, "pod": pod, "kind": kind,
-                           "started": "t0", "image": "image-" + name})  # fmt: skip
+                           "component": component, "started": "t0",
+                           "image": "image-" + name})  # fmt: skip
 
+    pods = {}
     for component, names in app.items():
-        add(component + "-hash-service", "", "service")
+        add(component, component + "-hash-service", "", "service")
+        pods[component] = sorted({"-".join(name.split("-")[:2]) for name in names})
+        for pod in pods[component]:
+            add(component, pod + "-infra", pod, "infra")
         for name in names:
-            pod = name.rsplit("-", 1)[0]
-            if not any(row["name"] == pod + "-infra" for row in containers):
-                add(pod + "-infra", pod, "infra")
-            add(name, pod, "app")
+            add(component, name, "-".join(name.split("-")[:2]), "app")
     files = ["state/routes/app1.conf", "config/containers/systemd/myproduct.network"]
     for component in COMPONENTS:
         files += [
@@ -295,8 +318,9 @@ def installed_state():
         "containers": containers,
         "files": {name: "old-digest" for name in files},
         "units": dict.fromkeys(COMPONENTS, "i0"),
-        "images": {
-            component: {name: "image-" + name for name in names}
+        "expected": {
+            component: {"pods": pods[component],
+                        "containers": {name: "image-" + name for name in names}}
             for component, names in app.items()
         },
     }  # fmt: skip
@@ -305,10 +329,7 @@ def installed_state():
 def app1_upgraded():
     """installed_state after only app1 was upgraded, with everything that may change."""
     state = installed_state()
-    for name in (
-        *upgrade_run.own_files("myproduct", "app1"),
-        "state/app1/files/import.tar",
-    ):
+    for name in upgrade_run.own_files("myproduct", "app1"):
         state["files"][name] = "new-digest"
     state["units"]["app1"] = "i1"
     for row in state["containers"]:
@@ -351,7 +372,7 @@ class StateTests(unittest.TestCase):
         for kind in ("app", "infra", "service"):
             state = installed_state()
             next(r for r in state["containers"] if r["kind"] == kind)["started"] = "t1"
-            self.changes(state, "containers" if kind != "service" else "service", "")
+            self.changes(state, "containers started again or gone", "")
 
     def test_one_component_changes_alone_and_does_restart(self):
         upgrade_run.check_changes(
@@ -360,6 +381,7 @@ class StateTests(unittest.TestCase):
         self.changes(installed_state(), "services started again: none", "app1")
         for name in (
             "state/app1/config.yaml",
+            "state/app1/files/import.tar",
             "state/installed/platform",
             "state/routes/app1.conf",
             "state/identity/credentials/users-app1.password",
@@ -382,19 +404,24 @@ class StateTests(unittest.TestCase):
         self.changes(state, "services started again: app1, help", "app1")
         state = app1_upgraded()
         state["containers"].remove(container(state, "help-hash-service"))
-        self.changes(state, "service containers", "app1")
+        self.changes(state, "gone: help service", "app1")
+        # Exactly one service container was replaced, but the wrong one.
         state = app1_upgraded()
         container(state, "help-hash-service")["id"] = "new"
-        self.changes(state, "service containers", "app1")
-        state = app1_upgraded()
-        container(state, "app1-postgres-db")["id"] = "id-app1-postgres-db"
-        self.changes(state, "not started again: app1-postgres app", "app1")
+        container(state, "app1-hash-service")["id"] = "id-app1-hash-service"
+        self.changes(state, "gone: help service", "app1")
+        for name in ("app1-postgres-db", "app1-todo-infra", "app1-hash-service"):
+            state = app1_upgraded()
+            # Started again, but the same container as before.
+            container(state, name)["id"] = "id-" + name
+            self.changes(state, "not replaced: app1 ", "app1")
 
     def test_a_component_with_a_longer_name_is_a_sibling(self):
         before, now = installed_state(), app1_upgraded()
         for state, started in ((before, "t0"), (now, "t1")):
             state["containers"].append(
                 {"id": "x", "name": "app10-web-web", "pod": "app10-web", "kind": "app",
+                 "component": "app10",
                  "started": started, "image": "i"})  # fmt: skip
         self.fails("app10-web-web", upgrade_run.check_changes,
                    before, now, "myproduct", "app1")  # fmt: skip
@@ -425,11 +452,26 @@ class StateTests(unittest.TestCase):
             fails("app1 is not", lambda s, c=change: s["status"]["components"][app1].update(c))  # fmt: skip
         fails("pending", lambda s: s["status"].update(pending={"operation": "install"}))
         fails("pending", lambda s: s["status"].update(uninstalled=["app2"]))
-        fails("app1-todo-backend runs another image",
-              lambda s: container(s, "app1-todo-backend").update(image="earlier"))  # fmt: skip
-        fails("app1-todo-backend does not exist",
-              lambda s: s["containers"].remove(container(s, "app1-todo-backend")))  # fmt: skip
-        fails("no container is known for help", lambda s: s["images"].update(help={}))
+        fails("installed components", lambda s: s["status"]["components"].insert(
+            0, dict(s["status"]["components"][help_], build=2)))  # fmt: skip
+        for name in ("app1-todo-backend", "app1-todo-prepare-database"):
+            fails("app1: missing, unexpected or with another image than its release's: "
+                  + name, lambda s, n=name: container(s, n).update(image="earlier"))  # fmt: skip
+        for name, cause in (
+            ("app1-todo-frontend", "app1: missing"),
+            ("app1-todo-infra", "app1 has the pods ['app1-postgres']"),
+            ("help-hash-service", "help has 0 service containers"),
+        ):
+            fails(cause, lambda s, n=name: s["containers"].remove(container(s, n)))
+        for changed, cause in (
+            ({"name": "app1-todo-extra"}, "app1: missing, unexpected"),
+            ({"name": "x", "component": ""}, "containers of no component: x"),
+            ({"name": "x", "kind": "service"}, "app1 has 2 service containers"),
+        ):
+            fails(cause, lambda s, c=changed: s["containers"].append(
+                dict(container(s, "app1-todo-backend"), **c)))  # fmt: skip
+        fails("help's release names no container",
+              lambda s: s["expected"]["help"].update(containers={}))  # fmt: skip
 
 
 class RemoteStateTests(unittest.TestCase):
@@ -448,9 +490,17 @@ class RemoteStateTests(unittest.TestCase):
             (root / "state/installed/platform").write_text("1.0.0\n2\n")
             (root / "state/platform/password").write_text("synthetic")
             (root / "state/platform/.half").write_text("interrupted")
-            (units / "oak-platform.yaml").write_text(
-                "kind: ConfigMap\n---\nkind: Pod\nmetadata: {name: platform-proxy}\n"
-                "spec: {containers: [{name: web, image: 'localhost/web:1'}]}\n"
+            # The installed YAML holds Secrets: only its digest is used.
+            unit = b"kind: Secret\nstringData: {password: [synthetic-secret\n"
+            (units / "oak-platform.yaml").write_bytes(unit)
+            service = hashlib.sha256(unit).hexdigest()[:12] + "-service"
+            manifests = release / "components/platform/manifests"
+            manifests.mkdir(parents=True)
+            (manifests / "80-proxy.yaml").write_text(
+                "kind: ConfigMap\n---\nkind: Pod\nmetadata:\n  name: platform-proxy\n"
+                "  annotations: {io.podman.annotations.init.container.type: always}\n"
+                "spec:\n  containers: [{name: web, image: 'localhost/web:1'}]\n"
+                "  initContainers: [{name: prepare, image: 'localhost/web:1'}]\n"
             )
             write_image_archive(
                 release / "images/images.tar", {"localhost/web:1": "new"}
@@ -462,14 +512,15 @@ class RemoteStateTests(unittest.TestCase):
             )
             rows = [
                 {"Id": name, "Name": name, "Pod": pod, "IsInfra": name == "infra",
-                 "IsService": name == "service", "Image": "sha256:abc",
+                 "IsService": name in (service, "stray-service"), "Image": "sha256:abc",
                  "State": {"StartedAt": "t0"}}
-                for name, pod in (("web", "p1"), ("infra", "p1"), ("service", ""))
+                for name, pod in (("web", "p1"), ("infra", "p1"), (service, ""),
+                                  ("stray-service", ""))
             ]  # fmt: skip
             (root / "rows").write_text(json.dumps(rows))
             for name, script in (
                 ("podman", ('case "$1" in pod) echo "p1 platform-proxy";; '
-                           'ps) printf "web\\ninfra\\nservice\\n";; '
+                           'ps) printf "web\\ninfra\\n";; '
                            f'inspect) cat {root}/rows;; esac')),
                 ("systemctl", "echo invocation-1"),
             ):  # fmt: skip
@@ -490,20 +541,40 @@ class RemoteStateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         state = json.loads(result.stdout)
         self.assertEqual(state["units"], {"platform": "invocation-1"})
-        self.assertEqual(list(state["images"]["platform"]), ["platform-proxy-web"])
-        self.assertRegex(
-            state["images"]["platform"]["platform-proxy-web"], "^[0-9a-f]{64}$"
-        )
+        expected = state["expected"]["platform"]
+        self.assertEqual(expected["pods"], ["platform-proxy"])
+        self.assertEqual(set(expected["containers"]),
+                         {"platform-proxy-web", "platform-proxy-prepare"})  # fmt: skip
+        self.assertNotIn("synthetic-secret", result.stdout + result.stderr)
+        self.assertRegex(expected["containers"]["platform-proxy-web"], "^[0-9a-f]{64}$")
         self.assertEqual(
-            [(row["name"], row["pod"], row["kind"], row["image"]) for row in state["containers"]],
-            [("web", "platform-proxy", "app", "abc"), ("infra", "platform-proxy", "infra", "abc"),
-             ("service", "", "service", "abc")],
+            [(row["pod"], row["kind"], row["component"], row["image"])
+             for row in state["containers"]],
+            [("platform-proxy", "app", "platform", "abc"),
+             ("platform-proxy", "infra", "platform", "abc"),
+             ("", "service", "platform", "abc"), ("", "service", "", "abc")],
         )  # fmt: skip
         self.assertEqual(
             set(state["files"]),
             {"state/installed/platform", "state/platform/password",
              "config/containers/systemd/oak-platform.yaml"},
         )  # fmt: skip
+
+    def test_the_health_check_never_quotes_a_damaged_unit(self):
+        body = REMOTE[REMOTE.index("<<'HEALTHY'\n") + len("<<'HEALTHY'\n") :]
+        with tempfile.TemporaryDirectory() as directory:
+            units = Path(directory, "config/containers/systemd")
+            units.mkdir(parents=True)
+            (units / "oak-app1.yaml").write_text("password: [synthetic-secret\nb: }")
+            result = subprocess.run(
+                [sys.executable, "-", "https://prod.lab.test"],
+                input=body[: body.index("\nHEALTHY\n")],
+                env=dict(os.environ, PRODUCT_NAME="oak", PRODUCT_ROOT=directory),
+                capture_output=True, text=True, check=False,
+            )  # fmt: skip
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL: an installed YAML file is invalid", result.stderr)
+        self.assertNotIn("synthetic-secret", result.stdout + result.stderr)
 
     def test_a_state_that_cannot_be_read_is_a_failure_without_content(self):
         for change, cause in (
@@ -512,6 +583,9 @@ class RemoteStateTests(unittest.TestCase):
             (lambda root: write_image_archive(
                 root / "releases/oak-platform-1.0.0-2/images/images.tar", {"localhost/web:0": "old"}),
              "platform's release lacks the image of web"),
+            (lambda root: (root / "releases/oak-platform-1.0.0-2/components/platform"
+                           "/manifests/80-proxy.yaml").write_text("a: [private\nb: }"),
+             "ParserError"),
             (lambda root: (root / "bin/podman").write_text("#!/bin/sh\necho private; exit 5\n"),
              "podman pod exited with 5"),
         ):  # fmt: skip
