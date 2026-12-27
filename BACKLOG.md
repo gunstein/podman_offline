@@ -84,6 +84,25 @@ Open items follow, newest first. Finished and superseded items were removed on
 [106](#106-one-installation-command-per-role). Keep the existing procedure
 until a replacement is chosen and verified.
 
+### Product owner decision (2026-12-27) — option A for 114
+
+Support a fresh offline Oracle Linux 9 server with the documented OS
+prerequisites and **no preinstalled product tools**. The first delivery
+must include the tools needed to install the product. Do not require a
+custom server image, a site helper or a separate tools delivery beforehand.
+
+- From the copied delivery directory, two short administrator commands
+  are acceptable on first use. The first installs the tools. The second
+  installs the delivery and prepares the host.
+- Once the tools are installed, use one administrator command for ordinary
+  installations and upgrades. The command handles a tools upgrade itself.
+  After an interruption, resume from the actual installed state.
+- Preserve offline operation, host security policy and the separate
+  runtime login. The choice of first command is still open.
+
+Option A here describes the starting state of the server. It does not
+select the script proposal called alternative A in item 106.
+
 ### What the operator needs
 
 The administrator has copied the delivery to an offline Oracle Linux 9
@@ -102,12 +121,10 @@ it on an existing server can replace newer tools with an older version.
 Record actual mistakes in the operator trial. This is a reported usability
 concern, not a measured failure rate.
 
-The suggested experience is as short as `sudo ./install.sh`. Aim for one
-short command from the delivery directory on first install, upgrade and
-retry. The administrator should never have to choose an RPM or decide
-whether to install, upgrade or repair the tools. The runtime user still
-logs in separately and runs the product command with the applicable
-environment.
+Keep the printed instructions short enough to type without choosing an
+RPM or a version. A single command such as `sudo ./install.sh` illustrates
+the desired simplicity. A script is optional and must meet the same trust
+and media requirements as any other solution.
 
 ### Recommended approach for the next implementer
 
@@ -122,12 +139,9 @@ all host preparation. The tools RPM supplies `/usr/sbin/<product>-admin`.
 On a fresh OS the command does not exist. No change inside `admin.py` can
 make that first invocation work.
 
-**Preferred when the customer prepares the server image.** The image owner
-obtains the tools-only delivery (`./build-bundle.sh --tools` on the build
-machine), approves it and installs the tools through the site's trusted
-provisioning process. Record who updates the image and test a stale image.
-Do not bake in an account, port, credentials, product state or release.
-From the copied delivery directory the administrator types just this.
+**Reuse the installed command.** From the copied directory, this is the
+second command on a fresh server and the only ordinary administrator
+command on subsequent deliveries.
 
 ```sh
 sudo myproduct-admin .
@@ -137,8 +151,7 @@ On actual media use `sudo myproduct-admin /mnt` after mounting it. A copy
 needs neither mount nor unmount. Leave it intact until the command ends.
 Expect the existing account and port questions on first preparation and a
 final admin `PASS`. Only then log in separately as the runtime account and
-follow the environment and component steps. Count the work to prepare the
-image separately. This option alone does not solve the generic server case.
+follow the environment and component steps.
 
 **First experiment for a generic server.** Use only OS commands before
 the tools are installed. Try one predictable delivery filename,
@@ -212,13 +225,14 @@ and any work moved to server preparation. Show how trust is established,
 what happens on a stock host and which tests are still missing. Separate
 the previously recorded lab results from new observations.
 
-**Decision before changing the supported procedure.** Ask the product
-owner whether provisioning is available to all intended customers.
-Assume a generic host is required until decided otherwise. Show the shortest
-verified OS-only procedure and whether two commands on first use are
-acceptable. If no candidate meets the requirements, record the remaining
-trade-off here and leave 114 open. Do not ship several alternative paths
-for an inexperienced operator to choose between.
+**How to choose.** Start with the fresh server above. Eliminate any
+candidate that needs prior product provisioning, contacts a repository,
+weakens policy or can select a component during tools installation.
+Among the remaining candidates, prefer the shortest verified procedure
+that an operator can repeat safely. Record the evidence and implement one
+normal path. If none qualifies, document the specific obstacle here and
+leave 114 open. Do not substitute a preconfigured image for the required
+first installation.
 
 ### 114.2 Preserve the installation and retry rules
 
@@ -263,8 +277,8 @@ while the shell selects two files.
    The private copies and [host.package](tools/host.py) determine identity.
    Keep the top-level link refusal. Restart opens the delivery again.
    Do not copy this logic into a shell script, infer versions by sorting
-   filenames or use the runtime command as root. If provisioning suffices,
-   leave product code alone.
+   filenames or use the runtime command as root. Keep the existing admin
+   implementation if the change only affects the first command.
 2. **Only if the stable name wins.** In [bundle.py](bundle.py) pass the
    known tools path separately from the release paths in both `build` and
    `build_tools`. In [rpms.write_delivery](rpms.py) copy that one file to
@@ -332,9 +346,11 @@ git diff --check
   and an enabled controlled test repository. Never contact a public repo.
 - Use `--install-probe` for comparisons and `--rpm-manual` for the literal
   workflow with real answers, login, with and without an environment,
-  upgrade and repair. Verify the generic run really starts without tools.
-  Report the provisioned case separately. A fixture with only a lower
-  `tools/VERSION` demonstrates sequencing, not compatibility with older code.
+  upgrade and repair. Before the first step verify the tools RPM and
+  admin command are both absent. Run the printed bootstrap as part of the
+  scenario. Record the already-installed case separately.
+  A fixture with only a lower `tools/VERSION` demonstrates sequencing.
+  Test older code separately for compatibility.
 - In the [operator trial](#68-human-operator-trial-on-a-fresh-vm) compare
   the printed baseline and proposed procedure on equivalent fresh hosts.
   Record corrections, help, time excluding waits and whether the operator
