@@ -1179,6 +1179,11 @@ The replacement is tried with data kept; the deliberate deletion follows in the 
 run, for app1 alone, not from the snapshot again. What the scenario does not cover is
 in its description.
 
+Changed after that run, with local tests only (tools 0.3.37): the warning about
+delivered credentials that wait comes below the status table, two packages of one
+build in one delivery have their own message and manual row, and the scenario accepts
+a full disk only on the product's own file system and counts anonymous volumes.
+
 For each expected operator-facing refusal in these journeys verify the
 reason, absence of unintended changes and the next action as the indicated
 role. Execute the documented remedy and retry to a working end state.

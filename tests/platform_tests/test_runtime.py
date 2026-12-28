@@ -1172,10 +1172,20 @@ class RuntimeTests(unittest.TestCase):
     def test_files_for_a_component_not_installed_now_are_named(self):
         self.first_run()
         self.deliver("worker", "credentials/token/value", "token\n")
-        self.assertEqual(self.run_command(), 0)
+        said = []
+
+        def message(text, *_):
+            said.append((self.releases.commands()[-1], text))
+
+        with mock.patch.object(runtime.log, "warning", side_effect=message):
+            with mock.patch.object(runtime.log, "info", side_effect=message):
+                self.assertEqual(self.run_command(), 0)
+        # Below the status table, right above PASS.
+        (command, warning), (_, last) = said[-2:]
+        self.assertEqual((command, last), ("status", "PASS: cedar completed"))
         self.assertIn(
             "holds delivered files that worker does not use yet; run cedar worker",
-            self.stderr.getvalue(),
+            warning,
         )
         self.assertTrue(
             (self.lib / "cedar/incoming/worker/credentials/token/value").exists()

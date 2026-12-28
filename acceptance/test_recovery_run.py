@@ -118,6 +118,23 @@ class CheckTests(Checks):
                 self.fails("files changed: " + name, recovery_run.check_unchanged,
                            now, host_state())  # fmt: skip
 
+    def test_one_of_a_containers_volumes_without_a_name_may_not_disappear(self):
+        # Both go by the container's name, so only their number shows it.
+        name = "identity-app (anonymous)"
+        before, now = host_state(), host_state()
+        before["volumes"] += [name, name]
+        now["volumes"] += [name]
+        recovery_run.check_unchanged(before, before)
+        self.fails("volumes changed: " + name, recovery_run.check_unchanged, before, now)  # fmt: skip
+        for state in (before, now):
+            state["files"] = {
+                k: v for k, v in state["files"].items() if "app1" not in k
+            }
+            state["volumes"] = [v for v in state["volumes"] if "app1" not in v]
+            state["directories"] = ["identity", "installed"]
+        recovery_run.check_deleted(before, before, "app1")
+        self.fails("other data changed: " + name, recovery_run.check_deleted, before, now, "app1")  # fmt: skip
+
     def test_a_component_directory_is_new_or_gone_only_where_the_step_makes_one(self):
         check, now = recovery_run.check_unchanged, host_state()
         now["directories"].append("app10")
@@ -251,12 +268,20 @@ class CheckTests(Checks):
             recovery_run.images_full: [
                 podman_full(),
                 podman_full(line="processing tar file(write /tmp/in-the-image: no space left on device): exit status 1"),
+                podman_full(line='unpacking failed (error: exit status 1; output: write /usr/lib/libapt-pkg.so.6: no space left on device)'),
+                podman_full(line="exhausting input failed (error: write /var/lib/myproduct/storage/tmp/0-addition: no space left on device)"),
                 podman_full(line="Error: writing blob: no space left on device")],
         }  # fmt: skip
         others = (
             settings.format(": '/var/lib/myproduct/state/app10/config.yaml.partial'"),
             "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.pending-1'\nERROR: deploy.sh install stopped; fix",
             packages.format("/"),
+            # Another file system under the same directory.
+            packages.format("/var/lib/another"),
+            packages.format("/var/lib/myproduct2"),
+            settings.format(": '/var/lib/another/state/app1/config.yaml.partial'"),
+            podman_full("/var/lib/another/storage/x"),
+            podman_full("/var/lib/myproduct2/storage/x"),
             packages.format("/var/lib/myproduct") + "\nERROR: another failure",
             # Another file system, and a warning before Podman's error for another cause.
             podman_full("/var/tmp/container_images_storage1"),
@@ -269,10 +294,10 @@ class CheckTests(Checks):
             for other, outputs in cases.items():
                 for output in outputs:
                     with self.subTest(reason=reason.__name__, output=output):
-                        self.assertEqual(reason(output), reason == other)
+                        self.assertEqual(reason(output, VALUES), reason == other)
             for output in others:
                 with self.subTest(reason=reason.__name__, output=output):
-                    self.assertFalse(reason(output))
+                    self.assertFalse(reason(output, VALUES))
         self.fails("the refusal does not say: podman load stopped on", recovery_run.check_refused,
                    others[0], VALUES, recovery_run.images_full)  # fmt: skip
 
@@ -636,7 +661,7 @@ class ScenarioTests(unittest.TestCase):
             _, refusals, _ = self.scenario(action)
         reason = refusals["07-manual-admin-disk-full"][3]
         line = "ERROR: incoming/{} could not be copied (No space left on device). Files"
-        found = [reason(text) for text in (
+        found = [reason(text, VALUES) for text in (
             line.format(path),
             line.format("other/credentials/key"),
             "WARNING: " + line.format(path)[7:] + "\nERROR: another failure",

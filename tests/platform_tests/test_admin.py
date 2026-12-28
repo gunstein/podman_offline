@@ -1854,8 +1854,8 @@ class AdminSelectionTests(unittest.TestCase):
         with mock.patch.object(admin, "content", side_effect=lambda q, f: f):
             with self.assertRaisesRegex(
                 host.ToolError,
-                "cedar-worker-1.2.1-rc.2-42 with other content; one build has one "
-                "content",
+                "are both cedar-worker-1.2.1-rc.2-42 1.2.1-rc.2 build 42, with different "
+                "content; the delivery itself is wrong, so ask the supplier",
             ):
                 admin.select("cedar", [newer, first, second], [])
         # The same content twice is one package.

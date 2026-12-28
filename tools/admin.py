@@ -503,9 +503,9 @@ def select(product, delivered_packages, packages):
             "-qp", str(package.file)
         ):
             raise ToolError(
-                f"{first.file.name} and {package.file.name} are {package.name} with "
-                "other content; one build has one content, so ask the supplier "
-                "for a new build"
+                f"{first.file.name} and {package.file.name} are both {package.name} "
+                f"{delivery(package)}, with different content; the delivery itself is "
+                "wrong, so ask the supplier for a corrected one"
             )
     # Every delivered build that is installed, not only the newest one chosen
     # below: a changed copy of an installed build is refused even beside a

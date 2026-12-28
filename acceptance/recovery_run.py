@@ -60,7 +60,8 @@ ROWS = {
 
 
 # What a full disk stopped. Each of these is a reason for refused(): it takes the
-# output and answers whether the command ended for it. The docstring names it.
+# output and the run's values and answers whether the command ended for it. The
+# docstring names it.
 
 
 def errors(output):
@@ -68,26 +69,31 @@ def errors(output):
     return [line for line in manual_run.lines(output) if line.startswith("ERROR:")]
 
 
-def packages_full(output):
+def root(values):
+    """The product's directory, for a pattern."""
+    return re.escape("/var/lib/" + values["product"])
+
+
+def packages_full(output, values):
     """dnf stopped on the product's full file system"""
     found = errors(output)
-    return len(found) == 1 and bool(re.search(
-        r"^ERROR: dnf .* more space (needed )?on the /var/lib/[^/ ]+ filesystem", found[0]))  # fmt: skip
+    needed = rf"^ERROR: dnf .* more space (needed )?on the {root(values)} filesystem"
+    return len(found) == 1 and bool(re.search(needed, found[0]))
 
 
-def app1_settings_full(output):
+def app1_settings_full(output, values):
     """writing app1's settings stopped on a full disk"""
     found = errors(output)
     return (
         len(found) == 2
         and bool(re.fullmatch(
-            r"ERROR: \[Errno 28\] No space left on device(: '/var/lib/[^/]+/state/app1(/[^']*)?')?",
+            rf"ERROR: \[Errno 28\] No space left on device(: '{root(values)}/state/app1(/[^']*)?')?",
             found[0]))
         and found[1].startswith("ERROR: deploy.sh init-config stopped")
     )  # fmt: skip
 
 
-def images_full(output):
+def images_full(output, values):
     """podman load stopped on the product's full file system"""
     found = errors(output)
     if len(found) != 2 or "'podman', 'load'" not in found[0]:
@@ -98,12 +104,11 @@ def images_full(output):
     printed = manual_run.lines(output)
     above = printed[: printed.index(found[0])]
     starts = [n for n, line in enumerate(above) if line.startswith("Error:")]
-    return (
-        any(on_product_disk(line) for line in above[starts[-1] :]) if starts else False
-    )
+    podman = above[starts[-1] :] if starts else []
+    return any(on_product_disk(line, values) for line in podman)
 
 
-def on_product_disk(line):
+def on_product_disk(line, values):
     """Whether this line of Podman's error is about a full disk, and not another one.
 
     A path in a layer being unpacked is one inside the image. Any other path must be
@@ -112,8 +117,8 @@ def on_product_disk(line):
     if "no space left on device" not in line.lower():
         return False
     paths = re.findall(r"(?<![\w.])/[^\s:\"')]+", line)
-    unpacking = "processing tar file" in line.lower()
-    return unpacking or all(re.match(r"/var/lib/[^/]+/", path) for path in paths)
+    unpacking = re.search("processing tar file|unpacking failed", line, re.IGNORECASE)
+    return bool(unpacking) or all(re.match(root(values) + "/", path) for path in paths)
 
 
 def generated(component):
@@ -137,9 +142,11 @@ def check_documented(row, text=None):
         require(part in what, f"the manual's remedy for {messages[0]} is not {part}")
 
 
-def given(reason, output):
+def given(reason, output, values):
     """Whether output gives reason: a pattern, or a function like images_full."""
-    return reason(output) if callable(reason) else bool(re.search(reason, output))
+    if callable(reason):
+        return reason(output, values)
+    return bool(re.search(reason, output))
 
 
 def shown(reason):
@@ -148,17 +155,17 @@ def shown(reason):
 
 def check_refused(output, values, reason):
     """The refusal gives its reason, and is no crash, leak or claim of success."""
-    require(given(reason, output), "the refusal does not say: " + shown(reason))
+    require(given(reason, output, values), "the refusal does not say: " + shown(reason))
     require("Traceback" not in output, "the refusal is a Python traceback")
     require("PRIVATE KEY" not in output, "credential content printed")
     passed = f"PASS: {values['product']}(-admin)? completed"
     require(not re.search(passed, output), "the refused command passed")
 
 
-def check_remedied(output, reason):
+def check_remedied(output, values, reason):
     """The remedy led on: the same command is not refused for the same reason."""
     require(
-        not given(reason, output),
+        not given(reason, output, values),
         "the documented remedy leads to the same refusal again: " + shown(reason),
     )
 
@@ -182,7 +189,8 @@ def check_unchanged(before, now, allowed=()):
     require(not changed, "files changed: " + ", ".join(changed))
     containers = differences(before["containers"], now["containers"])
     require(not containers, "containers stopped, new or gone: " + ", ".join(containers))
-    volumes = sorted(set(before["volumes"]) ^ set(now["volumes"]))
+    # Counted: a container's volumes without a name are all called after it.
+    volumes = differences(Counter(before["volumes"]), Counter(now["volumes"]))
     require(not volumes, "volumes changed: " + ", ".join(volumes))
 
 
@@ -239,7 +247,7 @@ def check_deleted(before, now, component):
             and not name.startswith(f"state/{component}/")
         }
         volumes = (v for v in state["volumes"] if not v.startswith(component + "-"))
-        return kept | dict.fromkeys(volumes, True)
+        return {**kept, **Counter(volumes)}
 
     changed = differences(others(before), others(now))
     require(not changed, "other data changed: " + ", ".join(changed))
@@ -369,10 +377,10 @@ class Refusals:
             )
         except manual_run.UnexpectedExit as error:
             if remedied:
-                check_remedied(error.output, remedied)
+                check_remedied(error.output, self.values, remedied)
             raise
         if remedied:
-            check_remedied(output, remedied)
+            check_remedied(output, self.values, remedied)
         return output
 
     def finish(self):
@@ -536,7 +544,7 @@ def execute(run):
         names = [release(values, component, versions[component], n) for n in numbers]
         return lambda out: check_removed(out, values, names)
 
-    def credential_copy_full(output):
+    def credential_copy_full(output, _values):
         """copying a delivered credential stopped on a full disk"""
         found = errors(output)
         copied = (

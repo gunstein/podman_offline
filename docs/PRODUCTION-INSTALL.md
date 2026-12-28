@@ -315,7 +315,8 @@ certificate. Press Enter to accept a suggestion. **Expected:** the
 installation of each component, with `[OK] <component> <version> build <build> installed`,
 then a status table in which every component is `active` and `installed`,
 `Pending: none`, and finally `PASS: myproduct completed`. The first
-installation takes a few minutes.
+installation takes a few minutes. If a line just above `PASS` begins with
+`WARNING:`, delivered credentials are still waiting: run the command it names.
 
 Open `https://server1.example.org:8443/` in a browser on a computer that
 trusts your organisation's certificates to check it from the user's side.
@@ -326,7 +327,7 @@ trusts your organisation's certificates to check it from the user's side.
 | --- | --- | --- |
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
 | After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user (with an environment file: `myproduct --environment prod1`); if they were down, that login normally starts them again. |
-| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. |
+| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
 | New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3. |
@@ -473,7 +474,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
-| `... is installed with other content ...` or `... are ... with other content` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
+| `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |
+| `... is installed with other content ...` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
 | `... has settings this command does not write ...` (step 3) | administrator | The file was kept. Read it on the server, for example `sudo cat` with the path the message names. If nothing else needs it, move it to another directory, for example `/root`. Do not send its contents to anyone: they can be private. |
