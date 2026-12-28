@@ -40,7 +40,7 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-48b6f51` | 57 | CLEAN PASS |
 
-`renamed-48b6f51` is one of the [five runs on `48b6f51`](#first-installation-from-one-exact-file-name).
+`renamed-48b6f51` is from the earlier [batch on `48b6f51`](#first-installation-from-one-exact-file-name).
 The ten runs on `083cb1b` (`083cb1b1ebb9e51102d115380c6db08b57bbc207`, backlog
 110.7, tools `0.3.35`, 2026-12-27) came from clean detached checkouts, in two
 batches that each ran one scenario after the other: identity, whoami, normal and
@@ -240,9 +240,8 @@ tree):
   package from the image without checking it. With `--setopt=gpgcheck=1`, as the manual
   now has it, the package was refused.
 
-The acceptance scenarios were not run on `0.3.38` or `0.3.39`. The manual's final text
-was not followed from the start; its commands were tried one by one, `vi` and a
-full-size image file excepted.
+The manual's final text for preparing a server was not followed from the start; its
+commands were tried one by one, `vi` and a full-size image file excepted.
 
 fapolicyd `1.4.5-1.1.el9_8` (P1), Podman 5.8.2 and systemd 252, the versions of the
 lab, and SELinux enforcing. The cache size was changed with `sed`, not `vi`. Not covered:
@@ -256,20 +255,21 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-48b6f51` | 159 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-48b6f51` | 161 | CLEAN PASS |
-| `--install-probe` (fapolicyd P1) | `install-probe-48b6f51` | 41 | CLEAN PASS |
-| `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-48b6f51` | 43 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-606e6b2` | 159 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-606e6b2` | 161 | CLEAN PASS |
+| `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
+| `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
 The first row is in the batch on `083cb1b` above, the others are described below. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
 ### First installation from one exact file name
 
-Five runs (2026-12-28, backlog 114, tools `0.3.37`), one after the other from a clean
-detached checkout of `48b6f515552efd76c5a025a023662b2352675a4b`: both install probes,
-both `--rpm-manual` runs and `renamed`, all CLEAN PASS. Each step fails when what it
-asserts is not so, so they show, on P1 and P2:
+Four runs (2026-12-28, backlog 114 and 116.1, tools `0.3.39`), one after the other from
+a clean detached checkout of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb`: both
+`--rpm-manual` runs and both install probes, all CLEAN PASS and without FANOTIFY or AVC
+events. `renamed` last passed on `48b6f51` (tools `0.3.37`). Each step fails when what
+it asserts is not so, so they show, on P1 and P2:
 
 - On a server without tools, `sudo dnf --disablerepo='*' install` of
   `<product>-tools.rpm` changed no package but the tools, from a `noexec` ISO at
@@ -282,13 +282,18 @@ asserts is not so, so they show, on P1 and P2:
   line for an accepted exception installed the tools.
 - With newer tools installed, the admin command refused the delivered older ones.
   The dnf line run there does not have to refuse them; the manual warns against it.
+- The changed preflight passed on the lab's PROD, and without the runtime account it
+  stopped with its new heading before any component or server setting was changed
+  (`06-manual-admin-no-account`, `06-nothing-changed`).
 
-Collected: the verdicts, step counts and that no step failed. Not collected: the OS,
-Podman and fapolicyd versions and the step logs, which are in the reports on the
-controller. Not covered: a real interruption of these commands, a physical medium and
-an operator who follows the manual unassisted. The rest of the matrix was not run on
-this code; since `083cb1b` the installed product differs in messages only, and the
-build in the tools RPM's name in a delivery.
+Oracle Linux 9.8, Podman 5.8.2, systemd 252 and fapolicyd `1.4.5-1.1.el9_8`. Collected:
+the four reports; the step logs are on the controller. Not covered: an unusable
+`/etc/resolv.conf` or missing OS packages, which the lab's servers never have (see
+[above](#minimal-server-from-the-ol9-dvd)); a real interruption of these commands, a
+physical medium and an operator who follows the manual unassisted. The rest of the matrix was not run on
+this code; since `083cb1b` the installed product differs in messages, the preflight's
+checks of the fapolicyd packages and `/etc/resolv.conf`, and the build in the tools
+RPM's name in a delivery.
 
 ### Earlier runs of these scenarios
 

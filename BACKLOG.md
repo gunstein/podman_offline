@@ -143,8 +143,8 @@ Problems found:
 
 1. **Fixed in tools 0.3.39.** Without `/etc/resolv.conf` step 7 failed in Podman (`failed to stat
    resolv.conf path`) after a preflight that passed. The preflight now stops when
-   the runtime account cannot read the file, and the manual's error table has the remedy. With DHCP or a static address, with or without a
-   gateway, NetworkManager made no file until a DNS server was set. An empty file
+   the runtime account cannot read the file, and the manual's error table has the
+   remedy. With DHCP or a static address, with or without a gateway, NetworkManager made no file until a DNS server was set. An empty file
    was enough, also after a reboot.
 2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
    name everything. The manual now says so and prepares the packages first. Still open:
@@ -158,8 +158,8 @@ Problems found:
 The package procedure and the worksheet are in the manual ("Before you begin"). The
 full installation image has all the packages, in both `BaseOS` and `AppStream`; a
 separately maintained package set is not needed. The image was tried as a DVD and as a
-USB stick; mounting an image file was tried with a small one. Not tried: an internal repository, a remote
-console, and a server updated beyond its image, where dependencies may conflict.
+USB stick; mounting an image file was tried with a small one. Not tried: an internal
+repository, a remote console, and a server updated beyond its image, where dependencies may conflict.
 
 **Decide next:** whether the preflight should also run the other checks when packages
 are missing, so that one round names everything. It does not need `--check` (116.2).
@@ -232,7 +232,7 @@ and upgrades from copied directories on a reset server without tools;
 `--install-probe` requires the refusal where signing is required and the refusal
 of older tools. The interruption points of 114.2 are product-tested with the retry
 and a clean repeat (`test_admin.py`); a stop is only simulated there. The tools RPM's content is unchanged (0.3.37).
-[The five runs on `48b6f51`](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)
+[The runs on `48b6f51`, repeated on `606e6b2`](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)
 (`--install-probe` and `--rpm-manual` on P1 and P2, `--renamed-product`) were CLEAN
 PASS. Two [AI trials](acceptance/OPERATOR-REVIEW.md) of the printed commands from a
 copied delivery led to clearer copying, editing and deletion in the manual. Still
