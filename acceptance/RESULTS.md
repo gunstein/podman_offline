@@ -54,8 +54,8 @@ app2, then the other six and app2 again.
 - Collected: the revision, verdicts and step counts, and of the first app2 run
   the denial and the fapolicyd samples (`1.4.5-1.1.el9_8`, P1). Not collected:
   the time in the run IDs, the OS and Podman versions and other step logs.
-- Not covered: a full disk, and an operator who follows the manual unassisted. For
-  upgrades from earlier code see [below](#upgrade-from-real-earlier-deliveries).
+- Not covered: an operator who follows the manual unassisted. For upgrades from
+  earlier code and a full disk see [below](#upgrade-from-real-earlier-deliveries).
 
 The rest of this section describes earlier runs, on older code. The same
 scenarios passed again above, but what is quoted below is not evidence for them.
@@ -159,6 +159,34 @@ again after a reboot, with data, credentials and configuration kept.
 - Collected: the verdicts, step counts and warnings (SSH key exchange and pip on the
   lab hosts). Not collected: the RPM digests, the OS and Podman versions and the step
   logs, which are in the reports on the controller.
+
+## Recovery from each refusal
+
+| Scenario | Latest run | Steps | Result |
+| --- | --- | --- | --- |
+| `--recovery` | `recovery-5d29efe` | 135 | CLEAN PASS |
+
+The run (2026-12-28, backlog 108.4) used a clean detached checkout of
+`5d29efe688ac7d157798fb01b4dc6f4b5099a269`, tools `0.3.36`, fapolicyd P1. What each
+step proves, and what the scenario does not cover, is in
+[its description](README.md#recovery-from-each-refusal). In short: each refused
+command gave its reason and changed nothing else, the manual's remedy was carried
+out, and exactly the same command then passed.
+
+- The full disk stopped, in this order: copying a delivered credential; `podman load`
+  of identity's images; writing app1's settings; dnf; and, during the upgrade,
+  `podman load` of app1's images.
+- An earlier run on `639c7b7`, with the same product code, was **NOT CLEAN**. It
+  stopped in `16-manual-delete-data` after 123 passed steps: the check took an
+  anonymous volume, removed by the deletion of app1, for another component's data.
+  With local Podman 4.9.3 such a volume belonged to app1's seed container and went with
+  it. The check now names it by its container.
+- Compared with the matrix on `083cb1b`, the product code differs in the two messages
+  of [backlog 115](../BACKLOG.md#115-two-refusals-with-a-misleading-next-step) and the
+  tools version. The matrix was not repeated.
+- Collected: the verdicts, step counts, warnings (SSH key exchange and pip on the lab
+  hosts) and the error lines of the full-disk steps. Not collected: the OS and Podman
+  versions and other step logs, which are in the reports on the controller.
 
 ## Other scenarios
 

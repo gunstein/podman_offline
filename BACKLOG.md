@@ -433,22 +433,23 @@ git diff --check
 
 ## 115. Two refusals with a misleading next step
 
-**Fixed 2026-12-28 in tools 0.3.36, not run in the lab.** Found by 108.4. Neither
-lost data.
+**Fixed 2026-12-28 in tools 0.3.36; the second is lab-verified, the first is not.**
+Found by 108.4. Neither lost data.
 
 1. **Two uninstalled components in one environment file.** Each one's refusal named the
    other one's command, which was refused too. One message now names them all, with
    the order to put them back in, one at a time, each with its overrides and API
    lines. Product tests follow the message and step 9 of the manual to the end with the
-   reader the releases use, also for the demo's `config/whoami.yaml` with an API. No lab scenario covers it: `--recovery` uses no
-   environment file.
+   reader the releases use, also for the demo's `config/whoami.yaml` with an API. No lab
+   scenario covers it: `--recovery` uses no environment file.
 2. **Full disk while `myproduct-admin` copies credentials.** The operator got a Python
    traceback, which the manual gives as the sign of damaged tools. Now one `ERROR:`
    line names the file and the cause. A product test makes a real write fail and
-   repeats it; `--recovery` `07-manual-admin-disk-full` does so with a full disk.
+   repeats it; `--recovery` `07-manual-admin-disk-full` did so with a full disk on
+   `5d29efe`.
 
-`--recovery` proves only the second. Close this item when it has passed in the lab and
-the first is verified there with an environment file, or that gap is accepted.
+Close this item when the first is verified in the lab with an environment file, or
+that gap is accepted.
 
 ## 113. Optional simplifications from the quality review
 
@@ -1156,7 +1157,8 @@ variants on disposable clones. Never reset an unrelated host.
 
 ### 108.4. Follow each refusal through recovery
 
-**Implemented 2026-12-28, not run in the lab.** [`--recovery`](acceptance/README.md#recovery-from-each-refusal)
+**Done 2026-12-28.** Lab-verified on `5d29efe`
+([result](acceptance/RESULTS.md#recovery-from-each-refusal)). [`--recovery`](acceptance/README.md#recovery-from-each-refusal)
 refuses each command, checks the reason, the manual's row and that nothing changed,
 carries out the remedy and repeats exactly the same command. A remedy that repeats
 the same refusal, a refusal never followed up, a lost package, a changed file and an
@@ -1174,8 +1176,8 @@ Two defects in the product's own messages were found and fixed:
 [115](#115-two-refusals-with-a-misleading-next-step).
 
 The replacement is tried with data kept; the deliberate deletion follows in the same
-run, for app1 alone, not from the snapshot again. Outstanding: the lab run, and what
-the scenario's description lists as not covered.
+run, for app1 alone, not from the snapshot again. What the scenario does not cover is
+in its description.
 
 For each expected operator-facing refusal in these journeys verify the
 reason, absence of unintended changes and the next action as the indicated
@@ -1188,7 +1190,7 @@ before its dependency. A successful refusal alone does not prove recovery.
 
 Include a full disk on a real host, during installation and during an upgrade:
 free space, repeat the same command and check that generated secrets, records and
-retained data are complete. Only simulated write failures have been tested.
+retained data are complete.
 
 ### 108.5. Exercise repeatable sequences of operations
 

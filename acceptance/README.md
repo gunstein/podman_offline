@@ -936,7 +936,7 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 ```
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
-app1 and help with the mistakes and faults below. **Not run in the lab yet.** Each
+app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal). Each
 refused command must give its reason, have exactly one row in the manual's table of
 messages, with the role and remedy the scenario uses, and leave every package, file,
 container and volume as it was, but for the files that step writes, each by its name.
@@ -989,9 +989,9 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Clean or installed | The same delivery again | Nothing is installed or restarted | `test_an_unchanged_repeat_installs_nothing_and_asks_nothing` | `--rpm-manual` `06-manual-admin-repeat`, `07-nothing-restarted` | |
 | Tools only | Install a release | As a first install | `test_first_installation_then_an_unchanged_repeat` | `--rpm-manual` `11-only-tools`, `11-replacement-runs`: tools left after every release was removed | |
 | Platform only | Add components | Only the new ones are installed | None: `test_missing_packages_and_dependencies_change_nothing` proves only the refusals | normal: `06-install-*`, one after the other with `deploy.sh` | Through `myproduct`, with data already in use |
-| Partial product | A dependency is missing | Refused before any change | `test_a_missing_dependency_is_named_before_any_step` | normal: `06-help-alone`, on a host where nothing is installed; `--recovery` `07-*` and `15-*` with the remedy, not run yet | |
-| Installed release | Same version and build, other content | Refused; the running release is untouched | `test_same_version_with_other_content_is_refused` | `--rpm-manual` `11-manual-admin-other-content`: the refusal's text; `--recovery` `13-*`: the running release after it, not run yet | |
-| Installed release | Replace it after that refusal | Uninstall, remove, deliver, install | `test_the_same_build_with_other_content_is_installed_after_removal` | `--rpm-manual` `11-*` with help's data deleted and platform's kept; `--recovery` `14-*`, `15-*` with a user's data, not run yet | |
+| Partial product | A dependency is missing | Refused before any change | `test_a_missing_dependency_is_named_before_any_step` | normal: `06-help-alone`, on a host where nothing is installed; `--recovery` `07-*` and `15-*` with the remedy | |
+| Installed release | Same version and build, other content | Refused; the running release is untouched | `test_same_version_with_other_content_is_refused` | `--rpm-manual` `11-manual-admin-other-content`: the refusal's text; `--recovery` `13-*`: the running release after it | |
+| Installed release | Replace it after that refusal | Uninstall, remove, deliver, install | `test_the_same_build_with_other_content_is_installed_after_removal` | `--rpm-manual` `11-*` with help's data deleted and platform's kept; `--recovery` `14-*`, `15-*` with a user's data | |
 | Installed release | Higher build of the version | An upgrade | `test_a_new_build_of_the_same_version_is_an_upgrade` | `--identity-only`: builds 41 and 42 | |
 | Installed release | Newer version | Only that component is upgraded | `test_an_upgrade_installs_only_the_newer_release_without_new_config` | normal: `10-*`; `--rpm-manual`: `09-*` | |
 | Installed release | Older version | Refused | `test_an_older_release_than_installed_is_refused` | normal: `10-platform-downgrade` | |
@@ -1000,14 +1000,14 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Older tools and releases | The whole product | Everything new, data kept | None | Real earlier code: `--upgrade-from` `10-*`, `11-*` | app2 and app3; another platform or identity version |
 | Several releases installed | Retirement | The unused ones are removed, never the newest | `test_an_older_release_is_removed_once_the_newer_one_is_completed` | normal: `10-*-retire`; `--rpm-manual`: `09-retired` | |
 | Component uninstalled | RPM kept, data kept, install again | It comes back only when named | `test_an_uninstalled_component_stays_out_until_it_is_named` | `--rpm-manual`: the stop in `09-manual-runtime-environment-uninstalled` | Installing it again without removing the RPM first |
-| Component uninstalled | RPM removed, delivered again | The kept data and override are used | Only that an older version is refused: `test_an_uninstalled_component_never_comes_back_older` | `--rpm-manual` `09-manual-remove` to `09-override-restored`: data kept until the package is removed, the override after the reinstallation; `--recovery` `15-persistent`, `15-markers`: configuration and data compared, not run yet | |
+| Component uninstalled | RPM removed, delivered again | The kept data and override are used | Only that an older version is refused: `test_an_uninstalled_component_never_comes_back_older` | `--rpm-manual` `09-manual-remove` to `09-override-restored`: data kept until the package is removed, the override after the reinstallation; `--recovery` `15-persistent`, `15-markers`: configuration and data compared | |
 | Component uninstalled | Data deleted, older release | Accepted, with no old data | `test_an_older_delivery_comes_back_once_the_data_is_deleted` | normal: `10-older-app1` | |
 | Existing environment file | Change, remove, return | Only what changed is installed | `test_environment_components.py` | `--whoami` `10-environment-*` | An environment made with earlier code |
 | Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade`; real earlier code: `--upgrade-from` `*-persistent`, `*-markers` | A component's setting changed by the operator before the upgrade |
 | Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
 | Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
 | Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |
-| Full disk | Free space, same command | No incomplete secret or record | Only a generated secret whose writing stops: `test_a_generated_secret_is_never_published_incomplete` | `--recovery` `08-*`, `09-*`, `12-*`, not run yet | A disk that fills between two writes of one installation |
+| Full disk | Free space, same command | No incomplete secret or record | Only a generated secret whose writing stops: `test_a_generated_secret_is_never_published_incomplete` | `--recovery` `08-*`, `09-*`, `12-*` | A disk that fills between two writes of one installation |
 
 Unsupported: an operator's `config.yaml` from before Identity 0.4.16 (above). An
 older version over kept data is refused by design; the manual's step 9 has the way back.
