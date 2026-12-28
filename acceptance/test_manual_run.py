@@ -927,8 +927,9 @@ class ScenarioTests(unittest.TestCase):
                     "12-unreadable-repository",
                     "12-transfer-complete", "12-copy-complete",
                     "12-manual-tools-absent", "12-manual-admin-no-tools",
-                    "12-manual-tools", "12-only-tools", "12-manual-admin",
-                    "12-manual-admin-repeat", "12-manual-runtime",
+                    "12-packages-before", "12-manual-tools", "12-only-tools",
+                    "12-manual-admin", "12-manual-admin-repeat", "12-manual-runtime",
+                    "12-umask",
                     "13-transfer-help-upgrade", "13-copy-help-upgrade",
                     "13-manual-admin-upgrade", "13-manual-runtime-upgrade",
                     "13-tools-intact", "13-manual-help-journal",
@@ -1127,14 +1128,57 @@ class ScenarioTests(unittest.TestCase):
             )
 
     def test_only_the_product_tools_may_follow_the_first_command(self):
-        manual_run.check_only_tools("cedar-tools 0.3.1\n", "cedar", "0.3.1")
-        for output in ("", "cedar-tools 0.3.2\n",
-                       "cedar-help-1.0.0-1 1.0.0\ncedar-tools 0.3.1\n"):  # fmt: skip
-            with (
-                self.subTest(output=output),
-                self.assertRaisesRegex(RuntimeError, "installed: "),
+        host = "bash-5.1-9.el9.x86_64\ngpg-pubkey-1-1.(none)\ngpg-pubkey-2-1.(none)\n"
+        tools = "cedar-tools-0.3.1-1.noarch\n"
+        manual_run.check_only_tools(host, tools + host, "cedar", "0.3.1")
+        for before, after in (
+            (host, host),
+            ("", tools),
+            (host, host + "cedar-tools-0.3.2-1.noarch\n"),
+            (host, host + tools + "cedar-help-1.0.0-1-1.0.0-1.noarch\n"),
+            # A package that is not the product's, added, removed or replaced.
+            (host, host + tools + "wget-1.21-8.el9.x86_64\n"),
+            (host, tools + host.replace("bash-5.1-9.el9.x86_64\n", "")),
+            (host, tools + host.replace("5.1-9", "5.1-10")),
+        ):
+            with self.subTest(after=after), self.assertRaises(RuntimeError):
+                manual_run.check_only_tools(before, after, "cedar", "0.3.1")
+
+    def test_the_repository_must_fail_for_its_missing_metadata(self):
+        missing = (
+            "Errors during downloading metadata for repository 'lab-unreadable':\n"
+            "  - Curl error (37): Could not read a file:// file for "
+            "file:///nonexistent/lab-repository/repodata/repomd.xml\n"
+            "Error: Failed to download metadata for repo 'lab-unreadable': "
+            "Cannot download repomd.xml\n"
+        )
+        listed = "repo id repo name\nlab-unreadable Unreadable lab repository\n"
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in {
+                "sudo": '[[ $1 == -n ]] && shift; exec "$@"',
+                "tee": "cat >/dev/null",
+                "dnf": 'case "$*" in *repolist*) printf %s "$LISTED";; '
+                '*makecache*) printf %s "$ANSWER" >&2; exit "$STATUS";; esac',
+            }.items():
+                stub = Path(directory) / name
+                stub.write_text("#!/bin/bash\n" + text + "\n")
+                stub.chmod(0o755)
+            for repositories, answer, status, passes in (
+                (listed, missing, 1, True),
+                (listed, "dnf: command not found\n", 127, False),
+                (listed, "Error: Unknown repo: 'lab-unreadable'\n", 1, False),
+                (listed, missing.replace("lab-repository", "other"), 1, False),
+                (listed, "Metadata cache created.\n", 0, False),
+                ("repo id repo name\n", missing, 1, False),
             ):
-                manual_run.check_only_tools(output, "cedar", "0.3.1")
+                with self.subTest(answer=answer, repositories=repositories):
+                    result = subprocess.run(
+                        ["bash", "-c", manual_run.UNREADABLE_REPOSITORY],
+                        env=dict(os.environ, PATH=f"{directory}:{os.environ['PATH']}",
+                                 LISTED=repositories, ANSWER=answer, STATUS=str(status)),
+                        capture_output=True, text=True, check=False,
+                    )  # fmt: skip
+                    self.assertEqual(result.returncode == 0, passes, result.stdout)
 
     def test_only_the_runtime_step_takes_a_component(self):
         run = mock.Mock()

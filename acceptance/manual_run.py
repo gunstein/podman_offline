@@ -17,6 +17,7 @@ import json
 import re
 import shlex
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import removal_probe
@@ -803,24 +804,40 @@ UNREADABLE_REPOSITORY = """set -euo pipefail
 sudo -n tee /etc/yum.repos.d/lab-unreadable.repo >/dev/null <<'REPOSITORY'
 [lab-unreadable]
 name=Unreadable lab repository
-baseurl=file:///nonexistent/lab-repository
+baseurl=file:///nonexistent/lab-repository/
 enabled=1
 gpgcheck=0
 skip_if_unavailable=0
 REPOSITORY
 sudo -n dnf -q clean all
-if sudo -n dnf -q --disablerepo='*' --enablerepo=lab-unreadable makecache >/dev/null 2>&1; then
-    echo "FAIL: the lab repository can be read"
+enabled=$(LC_ALL=C sudo -n dnf -q repolist --enabled)
+grep -q '^lab-unreadable ' <<< "$enabled" || {
+    echo "FAIL: the lab repository is not enabled"
+    exit 1
+}
+status=0
+output=$(LC_ALL=C sudo -n dnf --disablerepo='*' --enablerepo=lab-unreadable makecache 2>&1) || status=$?
+printf '%s\n' "$output" | sed 's/^/| /'
+# dnf must have looked for this repository's metadata, and at its path.
+if [[ $status == 0 || $output != *"Failed to download metadata for repo 'lab-unreadable'"* \
+    || $output != *file:///nonexistent/lab-repository/* ]]; then
+    echo "FAIL: dnf (exit $status) did not stop on the lab repository's missing metadata"
     exit 1
 fi
 echo "PASS: an enabled repository cannot be read"
 """
 
 
-def check_only_tools(output, product, version):
-    """rpm -qa: of the product, the tools of this version and nothing else."""
-    found = [line for line in lines(output) if line]
-    require(found == [f"{product}-tools {version}"], "installed: " + "; ".join(found))
+PACKAGES = "rpm -qa --queryformat '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\\n'"
+
+
+def check_only_tools(before, after, product, version):
+    """The tools are the only change to every package (PACKAGES) of the host."""
+    before, after = (Counter(filter(None, lines(text))) for text in (before, after))
+    require(before, "no package list from before the command")
+    added, removed = after - before, before - after
+    require(added == {f"{product}-tools-{version}-1.noarch": 1} and not removed,
+            f"added: {sorted(added.elements())}; removed: {sorted(removed.elements())}")  # fmt: skip
 
 
 def image_content(output):
@@ -1028,10 +1045,17 @@ def execute(run, strict=False):
                   "the server is not without tools"),
               expect=1, step="tools-version", directory=directory)  # fmt: skip
 
-    def only_tools(name, version):
-        """The first command installed the tools, and no component with them."""
-        query = f"rpm -qa --queryformat '%{{NAME}} %{{VERSION}}\\n' '{product}-*'"
-        run.step(name, lambda: check_only_tools(run.ssh("PROD", query), product, version))  # fmt: skip
+    def first_tools(prefix, step, directory=""):
+        """The first command, whose only change to the host's packages is the tools."""
+        packages = {}
+        run.step(prefix + "-packages-before",
+                 lambda: packages.update(before=run.ssh("PROD", PACKAGES)))  # fmt: skip
+        # Step 2 of the manual; dnf asks before it installs.
+        admin(prefix + "-manual-tools",
+              lambda out: require("Complete!" in out, "dnf did not complete"),
+              answers=[("Is this ok", "y")], step=step, directory=directory)  # fmt: skip
+        run.step(prefix + "-only-tools", lambda: check_only_tools(
+            packages["before"], run.ssh("PROD", PACKAGES), product, older_tools))  # fmt: skip
 
     no_tools("06-manual-tools-absent")
     # A new server: the admin command of step 3 is not there yet, the stop
@@ -1040,10 +1064,7 @@ def execute(run, strict=False):
           lambda out: require(f"sudo: {values['product']}-admin: command not found" in out,
                               "not the documented stop of a server without tools"),
           expect=1)  # fmt: skip
-    # Step 2 of the manual; dnf asks before it installs.
-    admin("06-manual-tools", lambda out: require("Complete!" in out, "dnf did not complete"),
-          answers=[("Is this ok", "y")], step="tools")  # fmt: skip
-    only_tools("06-only-tools", older_tools)
+    first_tools("06", "tools")
     # The runtime account is missing: the documented stop, then its remedy.
     admin("06-manual-admin-no-account",
           lambda out: check_preflight_stop(out, values["account"]),
@@ -1388,9 +1409,7 @@ def execute(run, strict=False):
           lambda out: require(f"sudo: {product}-admin: command not found" in out,
                               "not the documented stop of a server without tools"),
           expect=1, step="admin-copy", directory=here)  # fmt: skip
-    admin("12-manual-tools", lambda out: require("Complete!" in out, "dnf did not complete"),
-          answers=[("Is this ok", "y")], step="tools-copy", directory=here)  # fmt: skip
-    only_tools("12-only-tools", older_tools)
+    first_tools("12", "tools-copy", here)
     admin("12-manual-admin",
           lambda out: (check_admin_first(out, values, first),
                        check_credentials(out, values, credentials)),
@@ -1404,6 +1423,7 @@ def execute(run, strict=False):
             lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first,
                                       asked=True),
             answers=[("Public address", origin), ("IP address", values["ip"])])  # fmt: skip
+    run.step("12-umask", lambda: run.guest("PROD", "rpm-umask-check"))
     here = copied("13", "help-upgrade")
     # The tools restart themselves in the same directory, named by the dot.
     admin("13-manual-admin-upgrade",

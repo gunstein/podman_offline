@@ -799,6 +799,74 @@ class AdminInstallTests(AdminFixture):
         self.assertEqual(self.admin(*argv[1:]), 0, self.stderr.getvalue())
         self.assertEqual(self.host.transactions[1:], [("install", [release.name])])
 
+    def test_an_interruption_at_any_point_is_completed_by_the_same_command(self):
+        """Each point in a run that upgrades the tools first, then a clean repeat."""
+        old_tools = self.tools_rpm
+        kept = self.root / "old-tools.rpm"
+        shutil.copyfile(str(old_tools), str(kept))
+        (self.source / "tools/VERSION").write_text("9.9.9\n")
+        release, tools = self.build_rpms(build=2)
+        delivery = self.root / "newer"
+        delivery.mkdir()
+        for path in (release, tools):
+            shutil.copyfile(str(path), str(delivery / path.name))
+        arguments = (delivery, "--user", "operator-a", "--port", "8443")
+        steps = {
+            "tools": lambda args: args[-1].endswith(tools.name) and "install" in args,
+            "release": lambda args: (
+                args[-1].endswith(release.name) and "install" in args
+            ),
+            "host": lambda args: args[1:] and args[1].endswith("prepare-host.sh"),
+        }
+        host_conf = self.root / "etc/cedar/host.conf"
+
+        def complete():
+            """The same command in new processes until it ends."""
+            try:
+                return self.admin(*arguments)
+            except Restarted:
+                return self.admin(*arguments)
+
+        for step, committed in (
+            ("tools", False),
+            ("tools", True),
+            ("release", False),
+            ("release", True),
+            ("host", False),
+            ("host", True),
+        ):
+            with self.subTest(step=step, committed=committed):
+                self.host.installed.clear()
+                self.host.transactions.clear()
+                self.host.install(kept)
+                shutil.rmtree(str(self.root / "etc/cedar"), ignore_errors=True)
+                pending = [step]
+
+                def command(
+                    given, *, step=step, committed=committed, pending=pending, **options
+                ):
+                    stop = pending and steps[step](list(map(str, given)))
+                    if stop:
+                        pending.clear()
+                        if not committed:
+                            raise KeyboardInterrupt
+                    result = self.host.command(given, **options)
+                    if stop:
+                        raise KeyboardInterrupt
+                    return result
+
+                self.process.side_effect = command
+                self.assertEqual(complete(), 130, self.stderr.getvalue())
+                self.assertEqual(pending, [])
+                self.assertFalse(host_conf.exists())
+                self.assertEqual(complete(), 0, self.stderr.getvalue())
+                self.assertTrue(host_conf.exists())
+                # Finished work was not repeated: each package once.
+                once = [("install", [tools.name]), ("install", [release.name])]
+                self.assertEqual(self.host.transactions, once)
+                self.assertEqual(complete(), 0, self.stderr.getvalue())
+                self.assertEqual(self.host.transactions, once)
+
     def test_first_run_asks_for_the_account_and_port(self):
         terminal = mock.Mock(isatty=mock.Mock(return_value=True))
         with mock.patch.object(admin.sys, "stdin", terminal), mock.patch(

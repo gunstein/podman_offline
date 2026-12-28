@@ -87,7 +87,8 @@ a medium, and the setting that turns dnf's signature check off is only in the
 lines for an accepted exception and for repair. `--rpm-manual` now also installs
 and upgrades from copied directories on a reset server without tools;
 `--install-probe` requires the refusal where signing is required and the refusal
-of older tools. The tools RPM's content is unchanged (0.3.37). Still needed: the runs in
+of older tools. The interruption points of 114.2 are product-tested with the retry
+and a clean repeat (`test_admin.py`); a stop is only simulated there. The tools RPM's content is unchanged (0.3.37). Still needed: the runs in
 [114.4](#1144-evidence-required-before-closing) and the
 [operator trial](#68-human-operator-trial-on-a-fresh-vm).
 

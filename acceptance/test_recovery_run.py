@@ -269,6 +269,7 @@ class CheckTests(Checks):
                 podman_full(),
                 podman_full(line="processing tar file(write /tmp/in-the-image: no space left on device): exit status 1"),
                 podman_full(line='unpacking failed (error: exit status 1; output: write /usr/lib/libapt-pkg.so.6: no space left on device)'),
+                podman_full(line="unpacking failed (error: exit status 1; output: open /var/lib/myproduct/storage/overlay/a/diff: no space left on device)"),
                 podman_full(line="exhausting input failed (error: write /var/lib/myproduct/storage/tmp/0-addition: no space left on device)"),
                 podman_full(line="Error: writing blob: no space left on device")],
         }  # fmt: skip
@@ -286,6 +287,9 @@ class CheckTests(Checks):
             # Another file system, and a warning before Podman's error for another cause.
             podman_full("/var/tmp/container_images_storage1"),
             podman_full("/run/user/1001/containers/x"),
+            # While unpacking, but in another container storage than the product's.
+            podman_full(line="unpacking failed (error: exit status 1; output: open /var/lib/another/storage/overlay/a/diff: no space left on device)"),
+            podman_full(line="processing tar file(write /var/lib/containers/storage/tmp/x: no space left on device): exit status 1"),
             "WARN[0000] cache: no space left on device\n" + podman_full(line=" * docker-archive: open /x: permission denied"),
             podman_full().replace("Error: payload", "payload"),
             podman_full().replace("'load'", "'image', 'exists'"),

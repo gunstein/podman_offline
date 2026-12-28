@@ -108,13 +108,15 @@ change the server's settings.
 ## 1. Go to the delivery
 
 **Server, administrator.** Use the form that fits how the delivery came.
-Only the place differs; the commands are the same.
+Only the place differs. **Choose one place; in steps 2 and 3 type only the line
+for that place, not both.**
 
-**Copied to the server:** the delivery has a directory of its own, for example
-`/home/admin/delivery`. Copy each delivery to a new, empty directory that only
-the administrator can open, never into an earlier one. Go there with
-`cd /home/admin/delivery` and stay there until step 3 is done; `ls` shows the
-files. If the directory's name has a space, put quotes around it.
+**Copied to the server:** each delivery has a new directory of its own that only
+the administrator can open, since it can hold private keys. Make it before you
+copy: `mkdir -m 700 "$HOME/delivery"`. If that says `File exists`, use another
+name; never copy into an earlier delivery's directory. Then go there with
+`cd "$HOME/delivery"` and stay there until step 3 is done; `ls` shows the files.
+Keep the quotes: a name with a space, such as `"$HOME/delivery 2"`, needs them.
 
 **On a medium** (USB stick or DVD): insert it, then list the disks:
 
@@ -167,9 +169,15 @@ sudo dnf --disablerepo='*' install /mnt/myproduct-tools.rpm
 Type the star between the two quotes: it switches off every package
 repository, so nothing is downloaded. dnf shows what it will do and asks
 `Is this ok [y/N]:`. Answer `y` only if `myproduct-tools` is the only package
-listed, under `Installing:`. If it lists another package, or `Upgrading:`,
-`Downgrading:`, `Reinstalling:` or `Removing:`, answer `N` and see "Repair the
-tools". **Expected:** `Complete!`. Wait for it before you type the next command.
+listed, and it is listed under
+
+- `Installing:` on a new server, or
+- `Upgrading:` when "Repair the tools" sent you here because the installed tools
+  are older.
+
+In every other case answer `N`. If you have not been through "Repair the tools"
+yet, go there; if you have, stop and ask for help.
+**Expected:** `Complete!`. Wait for it before you type the next command.
 
 ## 3. Install the delivery (every delivery)
 
@@ -255,8 +263,9 @@ installed, the command of step 7 is
 sudo umount /mnt
 ```
 
-A copied delivery has nothing to unmount. It can hold private keys, so delete
-the copy when step 7 has passed, unless your organisation keeps it.
+A copied delivery has nothing to unmount. It can hold private keys, so the
+administrator deletes that directory once the runtime user's step 7 has ended
+with `PASS`, unless your organisation keeps deliveries.
 
 **Alternative for credentials without a medium:** the runtime user copies the credential
 folders from a laptop, one `scp -r` per component folder, run in the laptop
@@ -505,7 +514,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
 | dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. The tools were not installed, so step 2 can be repeated. |
 | dnf cannot open or find `myproduct-tools.rpm` (step 2) | administrator, supplier | Nothing was installed. You are probably in another directory, or the medium is not mounted: go back to step 1 and look for the file with `ls`. If the delivery has RPM files but not this one, it is incomplete; ask the supplier. A delivery of credentials only never has it. |
-| dnf: `... is not signed` or `GPG check FAILED` (step 2) | security administrator | Nothing was installed. This server requires signed packages, and these are not signed yet. Stop unless the security administrator has accepted the exception under "Before you begin"; then see "Unsigned packages where signing is required" below. For any other message about keys or signatures, stop and ask the security administrator. |
+| dnf: `Package myproduct-tools.rpm is not signed` (step 2) | security administrator | Nothing was installed. This server requires signed packages, and these are not signed yet. Stop unless the security administrator has accepted the exception under "Before you begin"; then see "Unsigned packages where signing is required" below. |
+| dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
@@ -604,28 +614,30 @@ Both print a name with the version in it. If both print
 | --- | --- |
 | `package myproduct-tools is not installed` | step 2 |
 | the same line as for the delivered file | the command below |
-| an older version than the delivered file | step 2: this checked case is the exception to its warning (it upgrades them, so dnf lists `myproduct-tools` under `Upgrading:`) |
+| an older version than the delivered file | step 2: this checked case is the exception to its warning (answer `y` when dnf lists only `myproduct-tools`, under `Upgrading:`) |
 | two lines, or a newer version than the delivered file | stop; ask the supplier |
 | anything else, or either command prints an error or another name than `myproduct-tools` | stop; ask for help |
 
 Step 2 does not repair tools of the same version (dnf reports `Nothing to
-do`); the command below does:
+do`); the command below does. Its `--setopt=localpkg_gpgcheck=0` lets dnf take
+the unsigned file also where signing is required. **On such a server, stop unless
+the security administrator has accepted unsigned packages for the whole
+installation, step 3 included** (see "Before you begin").
 
 <!-- operator: tools-reinstall -->
 ```sh
 sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 reinstall /mnt/myproduct-tools.rpm
 ```
 
-`--setopt=localpkg_gpgcheck=0` lets dnf take the unsigned file also where
-signing is required; there it needs the same acceptance as below. Answer `y`
-if `myproduct-tools` is the only package listed. Then repeat step 3.
+Answer `y` if `myproduct-tools` is the only package listed, under
+`Reinstalling:`. Then repeat step 3.
 
 ### Unsigned packages where signing is required
 
-Only when dnf stopped in step 2 because the package is not signed, **and** the
-security administrator has accepted unsigned packages for this whole
-installation. Use this line instead of the one in step 2, on a new server or
-where the table above sends you to step 2:
+Only when dnf in step 2 printed `Package myproduct-tools.rpm is not signed`,
+**and** the security administrator has accepted unsigned packages for the whole
+installation, step 3 included. Do not change the server's settings. Use this line instead of the one in step 2, on a new server or
+where the table above sends you to step 2, and answer as step 2 says:
 
 <!-- operator: tools-exception -->
 ```sh

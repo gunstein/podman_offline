@@ -221,9 +221,39 @@ class ManualTests(unittest.TestCase):
         for step in ("tools", "tools-copy"):
             self.assertNotIn("gpgcheck", printed[step])
         manual = MANUAL.read_text()
-        refused = manual.index("| dnf: `... is not signed`")
+        refused = manual.index("| dnf: `Package myproduct-tools.rpm is not signed`")
         self.assertLess(refused, manual.index("<!-- operator: tools-exception -->"))
         self.assertNotIn("--nogpgcheck", manual)
+        # Only the message for this unsigned file leads to the exception.
+        rows = [row for row in manual.splitlines() if row.startswith("| dnf: ")]
+        (unsigned,) = [r for r in rows if "Unsigned packages where signing" in r]
+        self.assertTrue(
+            unsigned.startswith("| dnf: `Package myproduct-tools.rpm is not signed` ")
+        )
+        self.assertNotIn("GPG check", unsigned)
+        (other,) = [r for r in rows if "GPG check FAILED" in r]
+        self.assertIn("Stop and ask the security administrator", other)
+        # The reader learns what the repair line needs before typing it.
+        repair = manual[manual.index("### Repair the tools") :]
+        self.assertLess(
+            repair.index("has accepted unsigned packages for the whole"),
+            repair.index("<!-- operator: tools-reinstall -->"),
+        )
+
+    def test_the_checked_upgrade_of_older_tools_can_be_answered(self):
+        """Step 2's answers must accept what the repair table sends there."""
+        manual = MANUAL.read_text()
+        (row,) = [
+            line
+            for line in manual.splitlines()
+            if line.startswith("| an older version than the delivered file")
+        ]
+        self.assertIn("step 2", row)
+        self.assertIn("under `Upgrading:`", row)
+        step = manual[manual.index("## 2.") : manual.index("## 3.")]
+        accepted = step[step.index("Answer `y` only") : step.index("In every other")]
+        self.assertIn("`Installing:` on a new server", accepted)
+        self.assertRegex(accepted, r'`Upgrading:` when "Repair the tools" sent you')
 
     def test_the_next_line_of_the_admin_command_is_the_manual_line(self):
         # test_admin checks that the command prints this line for its account.

@@ -35,6 +35,7 @@ import re
 import shlex
 
 import manual_run
+import upgrade_run
 
 MEDIUM = "/mnt/probe"
 # The probe's own script on the medium: it prints who ran it and changes
@@ -288,8 +289,11 @@ def execute(run, scp, strict=False):
     fixtures = [f"{product}-tools-{v}-1.noarch.rpm" for v in (older, newer)]
     transferred = ["delivery.iso"] + ["fixtures/" + name for name in fixtures]
 
-    def case(name, command, before=None, **expected):
-        """Run one case; record it; check what the step requires."""
+    def case(name, command, before=None, reason=None, **expected):
+        """Run one case; record it; check what the step requires.
+
+        reason: a pattern one whole line of the output must match.
+        """
 
         def action():
             output = run.ssh("PROD", case_script(name, command, product, before))
@@ -297,6 +301,8 @@ def execute(run, scp, strict=False):
             cases[name] = result
             run.write(f"result={result}\n")
             check(result, **expected)
+            if reason:
+                require_reason(output, name, reason)
 
         run.step(name, action)
 
@@ -316,7 +322,12 @@ def execute(run, scp, strict=False):
     def iso():
         output = run.ssh("DEV", dev_iso_script(base, product))
         names = sorted(n for n in output.split() if n.endswith(".rpm"))
-        if names.count(product + "-tools.rpm") != 1 or len(names) < 2:
+        versions = {c: manual_run.demo_version(c) for c in ("platform", "help")}
+        if names != sorted(
+            upgrade_run.rpm_names(
+                product, product + "-tools.rpm", versions, manual_run.BUILD
+            )
+        ):
             raise RuntimeError("Unexpected delivery on the image: " + repr(names))
         files[:] = names
 
@@ -365,11 +376,10 @@ def execute(run, scp, strict=False):
         # first, needs the runtime account.
         run.step("07-account", lambda: run.guest("PROD", "admin-baseline"))
         case("07-p3-admin-newer", f"{admin} --user {account} --port {run.cfg['HTTPS_PORT']}",
-             status=1, before=newer, after=newer, denials=0)  # fmt: skip
-        run.step("07-p3-admin-refused", lambda: require_line(
-            cases["07-p3-admin-newer"],
-            f"ERROR: {product}-tools.rpm is older than the installed tools {newer}; "
-            f"deliver {newer} or newer"))  # fmt: skip
+             status=1, before=newer, after=newer, denials=0,
+             reason=re.escape(
+                 f"ERROR: {product}-tools.rpm is older than the installed tools {newer}; "
+                 f"deliver {newer} or newer"))  # fmt: skip
         # Recorded: the version left (dnf replaces a newer installed version
         # with the file named on the line) and the exit status.
         case("07-p3-newer-installed", line, before=newer, denials=0)
@@ -391,21 +401,23 @@ def execute(run, scp, strict=False):
         prepare_prod("09")
         run.step("10-gpgcheck-on", lambda: run.ssh("PROD", GPGCHECK_ON))
         run.step("10-facts", lambda: run.ssh("PROD", FACTS))
-        case("10-p6-refused", line, status=1, before="none", after="none", denials=0)
-
-        def refused_for_signing():
-            message = cases["10-p6-refused"]["message"]
-            if not any("is not signed" in text for text in message):
-                raise RuntimeError("10-p6-refused: dnf did not stop on the signature")
-
-        run.step("10-p6-refused-for-signing", refused_for_signing)
+        # The line the manual names; the exception is for no other refusal.
+        case("10-p6-refused", line, status=1, before="none", after="none", denials=0,
+             reason=re.escape(f"Package {product}-tools.rpm is not signed"))  # fmt: skip
         case("10-p6-exception", tools_line(product, "tools-exception"),
-             status=0, before="none", after=current)  # fmt: skip
+             status=0, before="none", after=current, denials=0)  # fmt: skip
     finally:
         # The run folder must not keep delivery copies, also after a failure.
         # A step, so a failed removal is recorded and the run is not clean.
         run.step("11-remove-copies", remove_copies)
     run.finished = True
+
+
+def require_reason(output, case, reason):
+    """One line of the whole output, not only of its recorded ends, is the reason."""
+    printed = [line[2:].strip() for line in output.splitlines() if line[:2] == "| "]
+    if not any(re.fullmatch(reason, line) for line in printed):
+        raise RuntimeError(f"{case}: no line of the output matches {reason}")
 
 
 def require_line(result, text):

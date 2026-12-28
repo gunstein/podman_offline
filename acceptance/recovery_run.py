@@ -111,14 +111,17 @@ def images_full(output, values):
 def on_product_disk(line, values):
     """Whether this line of Podman's error is about a full disk, and not another one.
 
-    A path in a layer being unpacked is one inside the image. Any other path must be
-    the product's; a line without one is accepted.
+    A path in a layer being unpacked is one inside the image, unless it is in a
+    container storage. Any other path must be the product's; a line without one is
+    accepted.
     """
     if "no space left on device" not in line.lower():
         return False
     paths = re.findall(r"(?<![\w.])/[^\s:\"')]+", line)
     unpacking = re.search("processing tar file|unpacking failed", line, re.IGNORECASE)
-    return bool(unpacking) or all(re.match(root(values) + "/", path) for path in paths)
+    if unpacking:
+        paths = [path for path in paths if re.search("/storage/(overlay|tmp)", path)]
+    return all(re.match(root(values) + "/", path) for path in paths)
 
 
 def generated(component):

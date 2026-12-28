@@ -454,6 +454,12 @@ class FakeRun:
         self.id = "probe-test"
         self.product = product
         self.cfg = {"HTTPS_PORT": "9443"}
+        # The names on the image, as DEV lists them.
+        self.delivery = [
+            f"cedar-{component}-{version}-1-{version}-1.noarch.rpm"
+            for component in ("platform", "help")
+            for version in [manual_run.demo_version(component)]
+        ] + ["cedar-tools.rpm"]
         self.meta = {}
         self.steps = []
         self.commands = []
@@ -489,8 +495,7 @@ class FakeRun:
     def ssh(self, role, script):
         self.scripts.append((self.steps[-1], role, script))
         if self.steps[-1] == "04-iso":
-            return ("-rw-r--r--. 1 lab lab 1 cedar-platform-1.0.0-1-1.0.0-1.noarch.rpm\n"
-                    "-rw-r--r--. 1 lab lab 1 cedar-tools.rpm\n")  # fmt: skip
+            return "".join(f"-rw-r--r--. 1 lab lab 1 {name}\n" for name in self.delivery)
         found = re.search(r"^case_id='?([\w-]+)'?$", script, re.MULTILINE)
         if not found:
             return ""
@@ -557,6 +562,26 @@ class FakeRun:
         }[case]  # fmt: skip
 
 
+class ReasonTests(unittest.TestCase):
+    def test_the_reason_is_found_anywhere_in_the_output(self):
+        reason = re.escape("Package cedar-tools.rpm is not signed")
+        ends = "".join(f"| line {n}\n" for n in range(6))
+        long = ends + "| Package cedar-tools.rpm is not signed\n" + ends
+        install_probe.require_reason(long, "case", reason)
+        for output in (
+            ends,
+            "| Package other.rpm is not signed\n",
+            "| Package old-cedar-tools.rpm is not signed\n",
+            # An audit line, not the command's own output.
+            "> Package cedar-tools.rpm is not signed\n",
+        ):
+            with (
+                self.subTest(output=output),
+                self.assertRaisesRegex(RuntimeError, "no line of the output"),
+            ):
+                install_probe.require_reason(output, "case", reason)
+
+
 class ScenarioTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -572,9 +597,9 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(cases, [
             "06-p4-admin-without-tools", "06-p1-direct-script", "06-p2-sh-script",
             "07-p3-none", "07-p3-same", "07-p3-setup-newer", "07-p3-admin-newer",
-            "07-p3-admin-refused", "07-p3-newer-installed",
+            "07-p3-newer-installed",
             "07-p3-setup-older", "07-p3-older-installed", "08-p5-admin", "08-p5-passed",
-            "10-p6-refused", "10-p6-refused-for-signing", "10-p6-exception"])  # fmt: skip
+            "10-p6-refused", "10-p6-exception"])  # fmt: skip
         # P2 is applied before anything of the product, again after the reset.
         self.assertLess(
             steps.index("05-fapolicyd-p2"), steps.index("06-p4-admin-without-tools")
@@ -592,6 +617,20 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(recorded["06-p2-sh-script"]["exit"], 126)
         self.assertEqual(recorded["06-p2-sh-script"]["denials"], 2)
         self.assertEqual(sorted(p.name for p in Path(self.folder).iterdir()), [])
+
+    def test_the_image_must_hold_exactly_the_delivery(self):
+        platform, help_rpm, tools = FakeRun(self.folder).delivery
+        for names in (
+            (tools, "cedar-tools-0.0.1-1.noarch.rpm"),
+            (tools, platform),
+            (platform, help_rpm, "cedar-tools-0.3.1-1.noarch.rpm"),
+            (platform, help_rpm, tools, "cedar-app1-1.0.0-1-1.0.0-1.noarch.rpm"),
+        ):
+            with self.subTest(names=names):
+                run = FakeRun(self.folder)
+                run.delivery = list(names)
+                with self.assertRaisesRegex(RuntimeError, "Unexpected delivery"):
+                    install_probe.execute(run, ["scp"])
 
     def test_p1_runs_without_the_p2_steps(self):
         run = FakeRun(self.folder)
@@ -618,10 +657,16 @@ class ScenarioTests(unittest.TestCase):
             ("06-p4-admin-without-tools", (1, 0, "none", "0.0.1", "?"), "after"),
             ("07-p3-admin-newer", (0, 0, newer, current, "PASS"), "exit"),
             ("07-p3-admin-newer", (1, 0, newer, newer, "ERROR: no runtime account"),
-             "no line .*is older than the installed"),
+             "07-p3-admin-newer: no line of the output"),
             ("10-p6-refused", (0, 0, "none", current, "Complete!"), "exit"),
             ("10-p6-refused", (1, 0, "none", "none", "Error: nothing provides python3"),
-             "did not stop on the signature"),
+             "10-p6-refused: no line of the output"),
+            # Another refusal for keys, and another unsigned file.
+            ("10-p6-refused", (1, 0, "none", "none", "Error: GPG check FAILED"),
+             "no line of the output"),
+            ("10-p6-refused", (1, 0, "none", "none", "Package other.rpm is not signed"),
+             "no line of the output"),
+            ("10-p6-exception", (0, 1, "none", current, "Complete!"), "denials"),
             ("10-p6-exception", (1, 0, "none", "none", "is not signed"), "exit"),
         ):  # fmt: skip
             with (
@@ -678,8 +723,7 @@ class ScenarioTests(unittest.TestCase):
         (src / "tools").mkdir(parents=True)
         (src / "tools/VERSION").write_text(run.tools + "\n")
         (src / "dist/delivery").mkdir(parents=True)
-        for name in ("cedar-tools.rpm",
-                     "cedar-platform-1.0.0-1-1.0.0-1.noarch.rpm"):  # fmt: skip
+        for name in run.delivery:
             (src / "dist/delivery" / name).write_text("")
         write(src / "build-bundle.sh", "#!/bin/bash\nmkdir -p dist/rpm\n"
               'touch "dist/rpm/cedar-tools-$(cat tools/VERSION)-1.noarch.rpm"\n')  # fmt: skip
