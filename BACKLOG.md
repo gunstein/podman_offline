@@ -232,9 +232,9 @@ and upgrades from copied directories on a reset server without tools;
 `--install-probe` requires the refusal where signing is required and the refusal
 of older tools. The interruption points of 114.2 are product-tested with the retry
 and a clean repeat (`test_admin.py`); a stop is only simulated there. The tools RPM's content is unchanged (0.3.37).
-[The runs on `48b6f51`, repeated on `606e6b2`](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)
+[The five runs on `48b6f51`](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)
 (`--install-probe` and `--rpm-manual` on P1 and P2, `--renamed-product`) were CLEAN
-PASS. Two [AI trials](acceptance/OPERATOR-REVIEW.md) of the printed commands from a
+PASS, and all but the last passed again on `606e6b2`. Two [AI trials](acceptance/OPERATOR-REVIEW.md) of the printed commands from a
 copied delivery led to clearer copying, editing and deletion in the manual. Still
 needed before closing: the comparison in the
 [operator trial](#68-human-operator-trial-on-a-fresh-vm), as
