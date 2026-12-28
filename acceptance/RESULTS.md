@@ -194,6 +194,38 @@ steps, CLEAN PASS):
   hosts) and the error lines of the full-disk steps. Not collected: the OS and Podman
   versions and other step logs, which are in the reports on the controller.
 
+## Minimal server from the OL9 DVD
+
+One walkthrough by an AI agent (2026-12-28, backlog 116.1) of `76979fe`, tools
+`0.3.37`, platform `0.4.14` and help `0.4.13`. **Not a harness run, a physical
+server or a human trial.** The server was a QEMU VM without hardware virtualization,
+installed from `OracleLinux-R9-U8-x86_64-dvd.iso` (SHA-256
+`91bb95cb8e4d1ad1c496c9a87efcba3bf9d5ec976474910e9950a3fa8576428b`, computed after the
+download and not compared with Oracle's published value) with the package choice
+"Minimal Install" and nothing added. Its network had no way out, enforced outside the
+VM. Commands were typed over SSH with a pseudo-terminal, from a copied delivery.
+
+| Tried | Result |
+| --- | --- |
+| Step 2 of the manual on the untouched server | refused: `nothing provides python3-pyyaml` |
+| Packages from the DVD, Oracle's key not imported | refused by dnf, nothing installed |
+| The same, DVD not mounted | refused: `repomd.xml` not found |
+| The same, only `BaseOS` | refused: no match for the four `AppStream` packages |
+| The same with both, key imported, empty dnf cache | 34 packages, `Complete!`; `/etc/yum.repos.d` and `dnf.conf` unchanged |
+| Steps 2 and 3 | three preflight lines (fapolicyd inactive, cache size, account), then `PASS` |
+| Step 7 in a fresh password login, no DNS server configured | **failed**: Podman needs `/etc/resolv.conf`; the same with a static address, with and without a gateway |
+| The same command after an empty `/etc/resolv.conf` | `PASS`; HTTPS 200 from outside the VM |
+| Reboot with the empty file | file kept; HTTPS 200 before any login as the runtime user |
+| A DNS server set in NetworkManager instead | file written; services restarted; HTTPS 200 |
+| A second copy: only PyYAML, then also Podman and `semanage` | preflight named two missing programs, then a raw `[Errno 2]` for the missing fapolicyd |
+
+fapolicyd `1.4.5-1.1.el9_8` (P1), Podman 5.8.2 and systemd 252, the versions of the
+lab, and SELinux enforcing. The cache size was changed with `sed`, not `vi`. Not covered:
+an operator at a console, a delivery on a medium, other installation profiles, a server
+updated beyond its DVD, identity and the apps, and a reboot with the DNS server set. The
+releases were built with Podman 4.9.3, whose `pull` lacks `--policy`; a wrapper outside
+the repository removed that option.
+
 ## Other scenarios
 
 | Scenario | Latest run | Steps | Result |

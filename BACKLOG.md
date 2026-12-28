@@ -117,6 +117,80 @@ Do not ask the operator to repeat that work by hand.
 3. State who provides the login account, public name, certificate, listening
    address and port. Include a real login check. Use one short worksheet.
 
+**Status 2026-12-28: walked through once by an AI agent on an emulated VM.**
+Open: the site's real media, hardware and accounts, a console, a delivery on a
+medium and the decisions below. Evidence and limits:
+[results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd). The product
+and the manual are unchanged.
+
+What a "Minimal Install" of OL9.8 (393 packages) has, and what it lacks. The
+baseline column follows from the
+[lab preparation](acceptance/README.md) and earlier runs; the snapshot itself
+was not inspected:
+
+| Subject | Minimal server | Acceptance baseline | Who supplies it |
+| --- | --- | --- | --- |
+| Needed by the tools RPM | `python3-pyyaml` missing; `python3`, `util-linux`, `rpm`, `dnf` present | installed online before the snapshot | administrator, from the DVD |
+| Needed before step 3 | `podman`, `fapolicyd`, `rpm-plugin-fapolicyd`, `policycoreutils-python-utils` missing, and `shadow-utils-subid`, which came with `podman` | the same | administrator, from the DVD |
+| Oracle's signing key | file present, not in the RPM database: dnf refuses every package | imported by earlier online use | administrator |
+| fapolicyd | installed neither started nor enabled; `subj_cache_size = 4099` | active; the harness sets the cache | security administrator |
+| **`/etc/resolv.conf`** | **absent when no DNS server is configured; no component can start** | present, so the lab never sees it | system administrator |
+| Default route | may be absent; then step 7 asks for the IP address without a suggestion, unlike the manual's example | present | network administrator |
+| SELinux, firewalld, sshd, chronyd, sudo | enforcing and active | the same | the OS installation |
+| Persistent journal, subordinate IDs, port, directories, linger | absent | absent or set by the harness | the product (step 3) |
+
+Problems found, not fixed:
+
+1. **Without `/etc/resolv.conf` step 7 fails** in Podman (`failed to stat
+   resolv.conf path`). The preflight passes, the message names only the journal, and
+   the manual says nothing. With DHCP or a static address, with or without a
+   gateway, NetworkManager made no file until a DNS server was set. An empty file
+   was enough, also after a reboot.
+2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
+   name everything as the manual promises. It then took more than one round:
+   missing programs hide all other checks.
+3. A server without fapolicyd is told to start and enable it, and gets
+   `[Errno 2] No such file or directory: '/etc/fapolicyd/fapolicyd.conf'`. No line
+   names the package. The missing `rpm-plugin-fapolicyd` is hidden until then.
+4. The manual says to install OS packages from the media, and that fapolicyd must be
+   running, but gives no command for either.
+
+**Proposed procedure, tried with the full DVD** (`OracleLinux-R9-U8-x86_64-dvd.iso`).
+It has all the packages, in both `BaseOS` and `AppStream`. The smaller boot ISO is
+for network installation and was not tried. `/media` leaves `/mnt` for the delivery.
+
+```sh
+sudo mount -o ro /dev/sr0 /media
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
+sudo dnf --repofrompath=os1,/media/BaseOS --repofrompath=os2,/media/AppStream --repo=os1,os2 install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
+sudo systemctl enable --now fapolicyd
+sudo umount /media
+```
+
+The key is the one the OS installation put on the server. `--repo` selects only the
+DVD, for this command only, and cannot be combined with `--disablerepo`. Do not copy
+the DVD's `media.repo` to the server: it sets `gpgcheck=0`. A separately maintained
+package set is not needed for this DVD. Not tried: a server updated beyond its DVD,
+where dependencies may conflict.
+
+**Worksheet** (one page, filled in before the visit):
+
+| Value | From |
+| --- | --- |
+| OS version and the matching full DVD; administrator account | system administrator |
+| Runtime account, ordinary, without sudo, and how its user logs in | account administrator |
+| Server address, gateway if any, **DNS server, or "none"** | network administrator |
+| Public name, also in the clients' DNS, and the HTTPS port | network administrator |
+| Certificate and key for that public name | the site's certificate authority, through the supplier |
+| Approval of `subj_cache_size` and of the unsigned RPMs | security administrator |
+
+**Decide next:** (a) let the ordinary preflight require `/etc/resolv.conf`. This is
+the most urgent: today the product cannot start on such a server. The remedy to
+name is the site's DNS server, or an empty file where there is none. (b) Let the
+preflight name the missing fapolicyd packages and report everything in one round.
+Both improve the existing check and do not need `--check` (116.2). (c) Put the
+procedure and the worksheet in the manual.
+
 ### 116.2 Offer a read-only readiness check
 
 Evaluate `sudo myproduct-admin --check` after tools installation, before a
