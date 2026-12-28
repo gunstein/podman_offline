@@ -1385,39 +1385,47 @@ def existing(path):
         os.close(fd)
 
 
-current = {path: existing(path) for path in sorted(files)}
-different = [p for p, data in current.items() if data is not None and data != files[p]]
-if different:
-    raise SystemExit(
-        "ERROR: incoming/" + ", incoming/".join(different) + " already exist with "
-        "other content; nothing was copied. Remove them as the runtime account if "
-        "the delivered files are right, then run again"
-    )
-for path, data in sorted(files.items()):
-    if current[path] is not None:
-        print("[OK] incoming/" + path + " is already there")
-        continue
-    parent, name = path.rsplit("/", 1)
-    fd = directory(parent, create=True)
-    try:
-        try:
-            os.unlink(name + ".partial", dir_fd=fd)
-        except FileNotFoundError:
-            pass
-        handle = os.open(
-            name + ".partial",
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o600,
-            dir_fd=fd,
+current = {}
+try:
+    for path in sorted(files):
+        current[path] = existing(path)
+    different = [p for p, data in current.items() if data is not None and data != files[p]]
+    if different:
+        raise SystemExit(
+            "ERROR: incoming/" + ", incoming/".join(different) + " already exist with "
+            "other content; nothing was copied. Remove them as the runtime account if "
+            "the delivered files are right, then run again"
         )
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.rename(name + ".partial", name, src_dir_fd=fd, dst_dir_fd=fd)
-    finally:
-        os.close(fd)
-    print("[OK] incoming/" + path)
+    for path, data in sorted(files.items()):
+        if current[path] is not None:
+            print("[OK] incoming/" + path + " is already there")
+            continue
+        parent, name = path.rsplit("/", 1)
+        fd = directory(parent, create=True)
+        try:
+            try:
+                os.unlink(name + ".partial", dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            handle = os.open(
+                name + ".partial",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=fd,
+            )
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.rename(name + ".partial", name, src_dir_fd=fd, dst_dir_fd=fd)
+        finally:
+            os.close(fd)
+        print("[OK] incoming/" + path)
+except OSError as error:
+    raise SystemExit(
+        "ERROR: incoming/" + path + " could not be copied (" + str(error.strerror) + "). "
+        "Files copied before it are kept. Fix the cause, then run the same command again"
+    )
 """
 
 

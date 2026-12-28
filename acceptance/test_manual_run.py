@@ -193,6 +193,15 @@ class DriverTests(unittest.TestCase):
             time.sleep(3)
             self.assertFalse(marker.exists())
 
+    def test_a_command_the_closed_terminal_did_not_end_is_no_interruption(self):
+        for command in ("trap '' HUP; echo READY; exit 0", "trap '' HUP; echo READY; exit 1",
+                        "trap 'exit 1' HUP; echo READY; sleep 3 & wait"):  # fmt: skip
+            with self.subTest(command=command):
+                result = self.drive(command, stop="READY")
+                self.assertEqual(result.returncode, 3, result.stdout)
+                self.assertIn("FAIL: closing the terminal did not end", result.stdout)
+                self.assertNotIn("INTERRUPTED", result.stdout)
+
     def test_the_terminal_closes_after_the_stop_text(self):
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "survived"
