@@ -1,5 +1,30 @@
 # Operator review baseline for backlog 65–67
 
+## Backlog 68 and 114: second AI trial from a copied delivery (2026-12-28)
+
+The trial below, repeated on `2a2d98b` (tools `0.3.37`) from the same starting state,
+with the deletion of both copies and an interrupted first installation added. **This is
+not the human trial: backlog 68 and 114 stay open.** The results are the agent's own
+report; no step log was checked. The agent was started in the repository, so it had read
+`AGENTS.md` and the latest commit titles, which name the copy and the deletion.
+
+All eleven tasks passed, and the agent was never stuck: the copy, the preflight stop
+and the `vi` keys, Ctrl+C while the first image was loaded and the same command again,
+both deletions, the upgrade, and removing and reinstalling help. Changed after it, and
+not tried again by an operator:
+
+- the fapolicyd setting is a preparation, since a new server has the smaller default;
+- a preflight stop's reason is sent when asking for help (it was left out);
+- how to log in as administrator, and to leave the server before copying;
+- a copied delivery is deleted at the end of step 7 instead of in step 4;
+- only `PASS: myproduct completed` means finished; `PASS: ./deploy.sh ...` does not;
+- `platform` restarts when another component is removed or installed again;
+- the paragraph about backlog and lab status is gone from the manual, and smaller
+  clarifications (journal lines, `running`/`success`, installing again).
+
+Not covered: a medium, a console, an environment file, new credentials, a reboot,
+`--delete-data`, `--remove`, the tools repair, and password and host key prompts.
+
 ## Backlog 68 and 114: AI trial from a copied delivery (2026-12-28)
 
 A local AI agent followed the manual of `2cae26b` (tools `0.3.37`) on the lab's PROD,

@@ -5,17 +5,6 @@ ordinary task is here, in the order you do it, and the commands are short
 enough to type from a printed copy. Design explanations are in the
 [README](../README.md).
 
-**Status:** RPM delivery, backlog 69 phase 1 (unsigned RPMs). The automated
-OL9 lab scenario `--rpm-manual` runs this manual's command blocks literally,
-with typed answers, a real SSH login, its stops, an interruption, an upgrade
-and the tools repair; it passed on the default and the strict fapolicyd
-profile. Each delivery is a read-only ISO image mounted `noexec` at `/mnt`
-and removed with this manual's `umount` line; the lab mounts the image
-itself instead of the device and mount lines. The commands for a delivery
-copied to the server are run the same way, from a copied directory. The AI
-walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
-following this manual alone is still outstanding (backlog 68).
-
 ## Who does what
 
 | Role | Account | Does |
@@ -56,9 +45,11 @@ missing and who fixes it, so you can also start and let it tell you.
   `firewalld`, `policycoreutils`, `policycoreutils-python-utils`,
   `libselinux-utils`, `shadow-utils`, `shadow-utils-subid`, `acl`,
   `util-linux`, `openssl` and `sudo`. Nothing is downloaded during installation.
-- **fapolicyd setting:** `subj_cache_size = 16381` or more in
-  `/etc/fapolicyd/fapolicyd.conf` (the security administrator; see "If a
-  command stops"). This is the size of fapolicyd's cache of running
+- **fapolicyd setting:** `subj_cache_size = 16381` or more. A new server normally
+  has `4099`, so change it before you begin (the security administrator):
+  `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`
+  (see "Change a line with vi"), then `sudo systemctl restart fapolicyd`.
+  This is the size of fapolicyd's cache of running
   processes; if it is too small, fapolicyd can deny Podman when a service
   starts. It changes no rule. fapolicyd 1.4.5 can still do so at this size.
   Version 2.0.1 has added protection; it may be used but is not required.
@@ -114,16 +105,20 @@ for that place, not both.**
 **Copied to the server:** each delivery has a new directory of its own that only
 the administrator can open, since it can hold private keys.
 
-1. On the server, make the directory: `mkdir -m 700 "$HOME/delivery"`. If that
-   says `File exists`, use another name without spaces, for example `delivery2`,
-   here and in all the lines below; never copy into an earlier delivery's directory.
-2. On the laptop, go to the place that holds the supplier's folder. If the folder
+1. Log in to the server with your own account: at the console, or from a laptop with
+   `ssh admin@server1.example.org`. A line there about `post-quantum key exchange`
+   is about `ssh` itself, not this product. Make the directory:
+   `mkdir -m 700 "$HOME/delivery"`. If that says `File exists`, use another name
+   without spaces, for example `delivery2`, here and in all the lines below; never
+   copy into an earlier delivery's directory.
+2. Type `exit` to leave the server, or open a second window on the laptop. On the
+   laptop, go to the place that holds the supplier's folder. If the folder
    is called `from-supplier`, and with your own account instead of `admin`, type
    `scp -r from-supplier admin@server1.example.org:delivery/`. If it prints an
    error or is interrupted, the copy is not complete: do not install from it.
    Start again from 1 with another name, and delete the incomplete copy the way
-   step 4 of this manual shows.
-3. On the server, go into the copied folder with
+   the end of step 7 shows.
+3. Log in to the server again as in 1, and go into the copied folder with
    `cd "$HOME/delivery/from-supplier"` and list the files with `ls`: the RPM files
    must be there. Stay in that directory until step 3 of this manual is done.
 
@@ -214,8 +209,9 @@ with `PASS` or `ERROR:`; it can read the delivery again while it runs. It
 checks the delivered files first, then asks its questions, then runs
 preflight, and only then installs or prepares anything.
 
-The first time it asks two questions; later it asks nothing, because it
-reads them from the host (the port from `/etc/myproduct/host.conf`):
+Until the server is prepared it asks two questions, also when an earlier run
+stopped; later it asks nothing, because it reads the answers from the host (the
+port from `/etc/myproduct/host.conf`):
 
 ```text
 Runtime account (an existing login account without sudo): produser
@@ -242,7 +238,8 @@ PASS: myproduct-admin completed
 ```
 
 Lines beginning with `HOST-PHASE:` name the part of the server it is preparing,
-and come on every run. The first time it can also print
+and come on every run; `running` and `success` between them are the firewall's
+answers. The first time it can also print
 `[OK] persistent journal enabled for the whole host`: the server then keeps the
 system log of all its programs across reboots, not only this product's.
 
@@ -278,19 +275,8 @@ installed, the command of step 7 is
 sudo umount /mnt
 ```
 
-**A copied delivery** has nothing to unmount. Keep it until the runtime user's
-step 7 has ended with `PASS`, and to remove old releases right after an upgrade,
-until that is done (step 8). It can hold private keys, so then delete it, unless
-your organisation keeps deliveries. As the administrator, with the name you gave
-the directory in step 1:
-
-1. Type `cd` alone, to go to your home directory.
-2. Type `ls delivery`. It must show the supplier's folder and nothing else.
-3. Type `rm -r --interactive=once delivery`. It asks
-   `rm: remove 1 argument recursively?`. Answer `y` to delete the directory and
-   everything in it; this cannot be undone. If it asks something else, or you are
-   in doubt, answer `n`: nothing is deleted. After your `y` it can ask about single
-   files (`remove write-protected ...`); answer `y` to those in `delivery/`.
+**A copied delivery** has nothing to unmount. Keep it for now: you delete it at the
+end of step 7.
 
 **Alternative for credentials without a medium:** the runtime user copies the credential
 folders from a laptop, one `scp -r` per component folder, run in the laptop
@@ -382,14 +368,33 @@ The public address is what users type in the browser; it must match the web
 certificate. The suggestion is the server's own name, which can be another one.
 Press Enter only if a suggestion is right; otherwise type the right value.
 **Expected:** the installation of each component, with many lines such as
-`Getting image source signatures` and `Copying blob ...` first, then
-`[OK] <component> <version> build <build> installed`, then a status table in which every component is `active` and `installed`,
-`Pending: none`, and finally `PASS: myproduct completed`. The first
+`Getting image source signatures` and `Copying blob ...`, tables of containers and
+lines that name `./deploy.sh`, then
+`[OK] <component> <version> build <build> installed`, then a status table in which
+every component is `active` and `installed`, `Pending: none`, and finally
+`PASS: myproduct completed`. Only that last line means that the command has
+succeeded; `PASS: ./deploy.sh ...` is one part of it. The first
 installation takes a few minutes. If a line just above `PASS` begins with
 `WARNING:`, delivered credentials are still waiting: run the command it names.
 
 Open `https://server1.example.org:8443/` in a browser on a computer that
 trusts your organisation's certificates to check it from the user's side.
+
+### Delete a copied delivery
+
+**Server, administrator.** Only for a delivery copied to the server, when the
+runtime user's command has ended with `PASS: myproduct completed`. To remove old
+releases right after an upgrade, do that first (step 8). The copy can hold private
+keys, so delete it, unless your organisation keeps deliveries. Use the name you
+gave the directory in step 1:
+
+1. Type `cd` alone, to go to your home directory.
+2. Type `ls delivery`. It must show the supplier's folder and nothing else.
+3. Type `rm -r --interactive=once delivery`. It asks
+   `rm: remove 1 argument recursively?`. Answer `y` to delete the directory and
+   everything in it; this cannot be undone. If it asks something else, or you are
+   in doubt, answer `n`: nothing is deleted. After your `y` it can ask about single
+   files (`remove write-protected ...`); answer `y` to those in `delivery/`.
 
 ## 8. Everyday tasks
 
@@ -397,8 +402,8 @@ trusts your organisation's certificates to check it from the user's side.
 | --- | --- | --- |
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
 | After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user (with an environment file: `myproduct --environment prod1`); if they were down, that login normally starts them again. |
-| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
-| New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
+| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7, with the deletion of a copied delivery at the end. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
+| New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. Then delete a copied delivery (end of step 7). If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. If that delivery also holds credentials, do not repeat it: step 3 would deliver them once more. The next delivery then removes the old releases. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
@@ -410,7 +415,9 @@ A delivery never removes a component: it keeps running until you remove it.
 Its address in the browser and its sign-in registration then stop working. If
 other components need it, the command names them and stops nothing; remove
 those first. Removing the component that receives the browser traffic
-(`platform`) makes the whole product unreachable.
+(`platform`) makes the whole product unreachable. Removing another component, or
+installing it again, normally restarts `platform` too: users of the other
+components then lose the connection for a moment.
 
 **Choose before you start** what happens to its data:
 
@@ -422,10 +429,10 @@ those first. Removing the component that receives the browser traffic
   cannot be undone. A database on another server is not deleted.
 
 These commands need tools `0.3.24` or newer. **Administrator:** check with
-`rpm -q myproduct-tools`. If they are older, ask the supplier for the newer
-`myproduct-tools.rpm` alone as a delivery of its own, and run step 3 with
-it; the running components are not changed. A
-later delivery must not contain older tools than those.
+`rpm -q myproduct-tools`; compare number by number, so `0.3.37` is newer. If they
+are older, ask the supplier for the newer `myproduct-tools.rpm` alone as a delivery
+of its own, and run step 3 with it; the running components are not changed. A later
+delivery must not contain older tools than those.
 
 The administrator and the runtime user must not run commands for this product
 at the same time. Use only the commands in this manual: a release's own
@@ -444,7 +451,13 @@ Later runs of `myproduct` leave the component out (`[OK] <component> was
 uninstalled`). After an interruption, run the same command again, with
 `--delete-data` if you gave it.
 
-**With an environment file**, afterwards:
+**To install it again**, run `myproduct <component>`. This also restores its
+registration for sign-in. After removing several components, install them again one
+at a time: `platform` first, then `identity`, then the others. If you kept the data
+and now want it deleted, install the component again first, then remove it with
+`--delete-data`.
+
+**With an environment file**, after the removal:
 
 - Other components are left: copy `/var/lib/myproduct/state/prod1.yaml` to a
   safe place first, outside that directory. Then delete:
@@ -461,17 +474,12 @@ uninstalled`). After an interruption, run the same command again, with
 - No other component is left in the file: change nothing, and do not use
   `--environment` until you install one again. `components:` can never be empty.
 
-To install it again, run `myproduct <component>`. With an environment file,
-first put back what you deleted from it, both the line and the overrides, then
-run `myproduct --environment prod1 <component>`. This also restores its
-registration for sign-in. After removing several components, install them again
-one at a time: `platform` first, then `identity`, then the others. With an
-environment file, put back only the component you install next: its line and its
-overrides from the copy. Its API lines in the part of `identity` belong to it, not
-to `identity`: leave them out when you put back `identity`, and put them back with
-the component they name. If you kept the data and now want it
-deleted, install the component again first, then remove it with
-`--delete-data`.
+**To install it again with an environment file**, first put back what you deleted
+from it, both the line and the overrides, then run
+`myproduct --environment prod1 <component>`. Put back only the component you install
+next: its line and its overrides from the copy. Its API lines in the part of
+`identity` belong to it, not to `identity`: leave them out when you put back
+`identity`, and put them back with the component they name.
 
 If `myproduct` stops with `uninstall <component> first`, remove that component
 this way first, then run the same `myproduct` command again.
@@ -536,7 +544,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 
 | Message (beginning) | Who | What to do, then repeat the same command |
 | --- | --- | --- |
-| `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. |
+| `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. The line can come twice. |
 | `... No space left on device`, `... disk is full` or `... more space needed on the ... filesystem`, also in a line above `ERROR:` | administrator | The disk is full. What was finished is kept. `df -h /var/lib/myproduct /var/tmp` shows the two file systems the product writes most to, and which one is full. Free space there, but delete nothing in `/var/lib/myproduct`, and use no `podman` command to delete: the product's data and databases are there. If that file system holds nothing else, ask the one who manages the server's storage to make it larger. |
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
 | dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. The tools were not installed, so step 2 can be repeated. |
@@ -695,8 +703,9 @@ not try other options.
 ## Asking for help
 
 Send the step number, the command and the `[OK]`, `WARNING:` and `ERROR:`
-lines it printed. This product's own lines name files and settings, not
-passwords or keys, but read every line before you send it: leave out anything
+lines it printed. Below `Preflight stopped before any change:`, send also the lines
+that begin with `-`: they hold the reason. This product's own lines name files and
+settings, not passwords or keys, but read every line before you send it: leave out anything
 private, and lines from other programs that you do not understand. If a
 message says that something is not shown, do not add it. The administrator
 can add the product's start and result lines:
@@ -706,11 +715,11 @@ can add the product's start and result lines:
 sudo journalctl -t myproduct -n 30 --no-pager
 ```
 
-Send only the lines about a command, such as `myproduct-admin /mnt: completed`. They
-end in `started`, `completed`, `failed` or `interrupted`, sometimes with
-`(exit 1)` or another number after it. Such a line can still name your server,
-accounts, directories and environment: replace those names first. If you are in
-doubt, leave the journal out.
+Each line names a command, or a part of one such as `prepare-host` or `install`, and
+then `started`, `completed`, `failed` or `interrupted`, sometimes with more after it;
+send only such lines. If the command is not among them, write a larger number than
+`30`. Every line names your server, and some name accounts, directories or the
+environment: replace those names first. If you are in doubt, leave the journal out.
 
 Do not send `config.yaml`, credential files, the output of `podman inspect`,
 the contents of a file a message names, or a complete journal.

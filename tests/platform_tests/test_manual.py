@@ -197,12 +197,16 @@ class CopiedDeliveryTests(unittest.TestCase):
         self.assertEqual(self.line("ls delivery"), "ls delivery")
         self.assertEqual(self.line("rm -r --"), "rm -r --interactive=once delivery")
 
-    def test_the_copy_is_kept_until_old_releases_are_removed(self):
+    def test_the_copy_is_deleted_only_after_the_last_step_that_needs_it(self):
         manual = MANUAL.read_text()
         (row,) = [r for r in manual.splitlines() if r.startswith("| Remove old rel")]
         self.assertIn("do not delete its copy before that", row)
-        text = manual[manual.index("## 4.") : manual.index("## 5.")]
-        self.assertLess(text.index("old releases"), text.index("`rm -r "))
+        deletion = manual.index("`rm -r --")
+        self.assertLess(manual.index("\n## 7."), deletion)
+        self.assertLess(deletion, manual.index("\n## 8."))
+        text = manual[manual.index("### Delete a copied delivery") : deletion]
+        self.assertIn("PASS: myproduct completed", text)
+        self.assertIn("old\nreleases", text)
 
 
 class ManualTests(unittest.TestCase):
