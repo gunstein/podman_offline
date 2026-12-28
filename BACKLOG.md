@@ -433,24 +433,20 @@ git diff --check
 
 ## 115. Two refusals with a misleading next step
 
-**Open. Found by 108.4 on 2026-12-28.** Neither loses data, and both have a way out.
+**Fixed 2026-12-28 in tools 0.3.36, not run in the lab.** Found by 108.4. Neither
+lost data.
 
-1. **Two uninstalled components in one environment file.** `myproduct --environment
-   prod1 platform` stops with `identity was uninstalled but is in components: ...; remove
-   it there, or run myproduct --environment prod1 identity`. That command stops too,
-   and names `platform`. Only the first half of the advice works
-   (`tools/runtime.py`, `environment_releases`). The manual now says to put back one
-   component at a time. Wanted: the message never names a command that is refused
-   for the same cause.
-2. **Full disk while `myproduct-admin` copies credentials.** The operator gets a Python
-   traceback after `ERROR:`, ending in `No space left on device`: the code that runs as
-   the runtime account catches no `OSError` (`tools/admin.py`, `WRITE_INCOMING`). The
-   manual gives a Python error as the sign of damaged tools. Reproduced on a
-   full file system. No incomplete file gets its final name, and the repeat works.
-   Wanted: one `ERROR:` line with the path and the cause.
+1. **Two uninstalled components in one environment file.** Each one's refusal named the
+   other one's command, which was refused too. One message now names them all, with
+   the order to put them back in, one at a time. A product test follows the
+   message literally to the end. No lab scenario covers it: `--recovery` uses no
+   environment file.
+2. **Full disk while `myproduct-admin` copies credentials.** The operator got a Python
+   traceback, which the manual gives as the sign of damaged tools. Now one `ERROR:`
+   line names the file and the cause. A product test makes a real write fail and
+   repeats it; `--recovery` `07-manual-admin-disk-full` does so with a full disk.
 
-Both change the tools RPM, so `tools/VERSION` must be raised. Add a regression test
-for each, and the second to `--recovery`.
+Close this item when `--recovery` has passed in the lab.
 
 ## 113. Optional simplifications from the quality review
 
@@ -1170,7 +1166,7 @@ records left nothing incomplete and succeeded when repeated.
 The manual lacked the way on from four of these refusals: a missing credential, a
 missing dependency in either form, and a full disk. It did not say that replacing the
 platform's packages takes a delivery with every other component. Both are added.
-Two defects in the product's own messages are tracked in
+Two defects in the product's own messages were found and fixed:
 [115](#115-two-refusals-with-a-misleading-next-step).
 
 The replacement is tried with data kept; the deliberate deletion follows in the same

@@ -1883,6 +1883,33 @@ class EnvironmentTests(RuntimeTests):
             ("worker", ["install", "--environment", "prod1"]), self.releases.calls
         )
 
+    def test_several_uninstalled_components_come_back_one_at_a_time(self):
+        """Followed literally, the message never leads to the same refusal again."""
+        self.place("prod1", "components: [worker, api, web]\n")
+        self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
+        directory = self.lib / "cedar/state/uninstalled"
+        directory.mkdir()
+        for name in ("api", "web"):
+            del self.releases.installed[name]
+            (directory / name).write_text("1.0.0\n1\n")
+        self.releases.calls.clear()
+        for named in ([], ["web"], ["api"]):
+            with self.subTest(named=named):
+                self.assertEqual(self.environment_run(*named), 1)
+                self.assertIn(
+                    "web, api were uninstalled but are in components: of "
+                    + str(self.lib / "cedar/state/prod1.yaml")
+                    + "; remove them there. To install them again, put back web alone "
+                    "and run cedar --environment prod1 web, then do the same for api",
+                    self.stderr.getvalue(),
+                )
+                self.assertEqual(self.releases.calls, [])
+        self.place("prod1", "components: [worker, web]\n")
+        self.assertEqual(self.environment_run("web"), 0, self.stderr.getvalue())
+        self.place("prod1", "components: [worker, api, web]\n")
+        self.assertEqual(self.environment_run("api"), 0, self.stderr.getvalue())
+        self.assertEqual(list(directory.iterdir()), [])
+
     def test_a_pending_operation_outside_the_environment_stops(self):
         self.place("prod1", "components: [web, api]\n")
         self.releases.pending = {

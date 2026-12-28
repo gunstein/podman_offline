@@ -444,7 +444,10 @@ def execute(run):
                 f"incoming/{WEB_KEY} already exist with other content; nothing was copied",
                 ("admin", {}))  # fmt: skip
         remove_wrong_key("07-remove-first-key")
-        recovered("07-manual-admin-credentials", "07-manual-admin-credentials-differ",
+        refused("07-manual-admin-disk-full", DISK_FULL_ROW,
+                r"incoming/\S+ could not be copied \(No space left on device\)",
+                after="07-manual-admin-credentials-differ", disk="disk-full")  # fmt: skip
+        recovered("07-manual-admin-credentials", "07-manual-admin-disk-full",
                   credentials_only(lambda: credentials))  # fmt: skip
     recovered("07-manual-runtime-platform", "07-manual-runtime-no-credentials",
               completed(["platform"], ["platform"]))  # fmt: skip

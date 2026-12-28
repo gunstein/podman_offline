@@ -945,7 +945,7 @@ refusal that is never followed up fails the run.
 
 | Steps | Refusal | Remedy |
 | --- | --- | --- |
-| `06`, `07` | identity was not delivered; no credentials; a wrong key was delivered first | Another delivery; the runtime user removes the wrong file |
+| `06`, `07` | identity was not delivered; no credentials; a wrong key was delivered first; full disk while the administrator copies credentials | Another delivery; the runtime user removes the wrong file; free space and the same command |
 | `08`, `09` | Full disk during the first installation: with room for the secrets but not the images, then with none; a lost connection | Free space; the same command. Generated secrets are complete and kept |
 | `11` | A credential in use is delivered with other content | The runtime user removes the delivered copy |
 | `12` | Full disk during an upgrade, for the administrator's packages and for the runtime user's records | Free space; the same command |
@@ -960,9 +960,7 @@ taking the space of the host's audit log. The file system is not there after a r
 so this scenario has none.
 
 Not covered: a full system disk (`/usr`, `/etc`, `/tmp`), a disk that fills between
-two writes of one installation, a full disk during an uninstall or while the
-administrator copies credentials (its message is a known defect, backlog 115), an
-environment file, app2 and app3, and fapolicyd P2. Local checks:
+two writes of one installation, a full disk during an uninstall, an environment file, app2 and app3, and fapolicyd P2. Local checks:
 `acceptance/test_recovery_run.py`.
 
 ## Starting states and their tests

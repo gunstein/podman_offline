@@ -4198,11 +4198,11 @@ def podman(*arguments):
     return result.stdout.splitlines()
 
 
-# Not the names of interrupted writes, which start with a dot.
+# Not the files of interrupted writes: a leading dot or, in incoming/, .partial.
 files = {}
 for folder in ("state", "incoming", "config/containers/systemd"):
     for path in (ROOT / folder).rglob("*"):
-        if path.is_file() and not path.name.startswith("."):
+        if path.is_file() and path.name[0] != "." and path.suffix != ".partial":
             data = path.read_bytes()
             files[str(path.relative_to(ROOT))] = [hashlib.sha256(data).hexdigest(), len(data)]
 containers = {}

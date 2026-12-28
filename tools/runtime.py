@@ -822,8 +822,19 @@ def environment_releases(product, args, found):
     if args.component and args.component not in components:
         raise ToolError(f"{args.component} is not in components: of {path}")
     removed = uninstalled(host.LIB / product / "state")
-    for name in components:
-        if name in removed and name != args.component:
+    listed = [name for name in components if name in removed]
+    if len(listed) > 1:
+        # Each one's own command would stop on the others.
+        order = install_order(product, {name: found[name] for name in components})
+        first, *others = [name for name in order if name in listed]
+        raise ToolError(
+            f"{', '.join([first] + others)} were uninstalled but are in components: of "
+            f"{path}; remove them there. To install them again, put back {first} alone "
+            f"and run {product} --environment {args.environment} {first}, then do the "
+            f"same for {', then '.join(others)}"
+        )
+    for name in listed:
+        if name != args.component:
             raise ToolError(
                 f"{name} was uninstalled but is in components: of {path}; remove it "
                 f"there, or run {product} --environment {args.environment} {name} to "

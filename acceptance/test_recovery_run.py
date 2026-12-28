@@ -272,6 +272,7 @@ class RemoteTests(unittest.TestCase):
             (root / "state/app1/password").write_text("synthetic-secret")
             (root / "state/app1/.generated-1").write_text("interrupted")
             (root / "incoming/app1/key").write_text("synthetic-secret")
+            (root / "incoming/app1/other.partial").write_text("interrupted")
             (root / "bin/podman").write_text("#!/bin/sh\n" + podman)
             (root / "bin/podman").chmod(0o755)
             return subprocess.run(
@@ -355,12 +356,14 @@ class ScenarioTests(unittest.TestCase):
         for cause in ("Missing", "requires identity", "other content", "INTERRUPTED",
                       "still required by", "packages are still installed"):  # fmt: skip
             self.assertIn(cause, reasons)
-        # A full disk: an installation at two levels, an upgrade as both roles.
+        # A full disk: delivered credentials, an installation at two levels, an
+        # upgrade as both roles.
         disks = {name: (command, options["disk"])
                  for name, (_, command, _, _, options) in refusals.items() if options.get("disk")}  # fmt: skip
         self.assertEqual(
             disks,
-            {"08-manual-runtime-disk-nearly-full": ("runtime", "disk-nearly-full"),
+            {"07-manual-admin-disk-full": ("admin", "disk-full"),
+             "08-manual-runtime-disk-nearly-full": ("runtime", "disk-nearly-full"),
              "09-manual-runtime-disk-full": ("runtime", "disk-full"),
              "12-manual-admin-disk-full": ("admin", "disk-full"),
              "12-manual-runtime-disk-full": ("runtime", "disk-full")},

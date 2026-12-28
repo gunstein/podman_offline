@@ -9,6 +9,7 @@ writer runs for real as the test user, and dnf remove runs the package's real
 %preun erase guard against the test's /run.
 """
 
+import base64
 import contextlib
 import copy
 import errno
@@ -17,6 +18,7 @@ import io
 import json
 import os
 import pwd
+import resource
 import shutil
 import stat
 import subprocess
@@ -1750,6 +1752,49 @@ class RunBoundedTests(unittest.TestCase):
             self.assertTrue(process.stdout.closed and process.stderr.closed)
             time.sleep(2.5)
             self.assertFalse(marker.exists())
+
+
+class WriteIncomingTests(unittest.TestCase):
+    def test_a_failed_copy_names_the_file_and_the_repeat_completes_it(self):
+        """The file size limit makes a real write fail, as a full disk does."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        incoming = Path(directory.name)
+        files = {"web/credentials/a": b"ok\n", "web/credentials/b": b"x" * 100}
+        payload = json.dumps(
+            {path: base64.b64encode(data).decode() for path, data in files.items()}
+        )
+
+        def copy(limit):
+            maximum = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+            return subprocess.run(
+                [sys.executable, "-I", "-B", "-c", admin.WRITE_INCOMING]
+                + [str(incoming)],
+                input=payload,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                check=False,
+                preexec_fn=lambda: resource.setrlimit(
+                    resource.RLIMIT_FSIZE, (limit or maximum, maximum)
+                ),
+            )
+
+        stopped = copy(10)
+        self.assertEqual(stopped.returncode, 1)
+        self.assertEqual(
+            stopped.stderr,
+            "ERROR: incoming/web/credentials/b could not be copied (File too large). "
+            "Files copied before it are kept. Fix the cause, then run the same command "
+            "again\n",
+        )
+        self.assertEqual(stopped.stdout, "[OK] incoming/web/credentials/a\n")
+        self.assertFalse((incoming / "web/credentials/b").exists())
+        repeated = copy(None)
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        for path, data in files.items():
+            self.assertEqual((incoming / path).read_bytes(), data)
+        self.assertEqual(list(incoming.rglob("*.partial")), [])
 
 
 class AdminSelectionTests(unittest.TestCase):
