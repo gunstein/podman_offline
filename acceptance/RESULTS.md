@@ -165,14 +165,19 @@ again after a reboot, with data, credentials and configuration kept.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-5d29efe` | 135 | CLEAN PASS |
+| `--recovery` | `recovery-9e3fe21` | 135 | CLEAN PASS |
 
 The run (2026-12-28, backlog 108.4) used a clean detached checkout of
-`5d29efe688ac7d157798fb01b4dc6f4b5099a269`, tools `0.3.36`, fapolicyd P1. What each
+`9e3fe211058fa0e6509a4dcec85356b51133e89a` (`main`), tools `0.3.37`, fapolicyd P1. It
+includes the stricter checks: a full disk only on the product's own file system, and
+anonymous volumes counted. Only its verdict and step count were collected. What each
 step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
 command gave its reason and changed nothing else, the manual's remedy was carried
 out, and exactly the same command then passed.
+
+The details below are from the run before it, `recovery-5d29efe` (tools `0.3.36`, 135
+steps, CLEAN PASS):
 
 - The full disk stopped, in this order: copying a delivered credential; `podman load`
   of identity's images; writing app1's settings; dnf; and, during the upgrade,
@@ -224,9 +229,9 @@ asserts is not so, so they show, on P1 and P2:
 Collected: the verdicts, step counts and that no step failed. Not collected: the OS,
 Podman and fapolicyd versions and the step logs, which are in the reports on the
 controller. Not covered: a real interruption of these commands, a physical medium and
-an operator who follows the manual unassisted. The rest of the matrix and `--recovery`
-were not run on this code; since `083cb1b` and `5d29efe` the installed product
-differs in messages only, and the build in the tools RPM's name in a delivery.
+an operator who follows the manual unassisted. The rest of the matrix was not run on
+this code; since `083cb1b` the installed product differs in messages only, and the
+build in the tools RPM's name in a delivery.
 
 ### Earlier runs of these scenarios
 

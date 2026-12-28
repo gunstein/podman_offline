@@ -1195,10 +1195,12 @@ The replacement is tried with data kept; the deliberate deletion follows in the 
 run, for app1 alone, not from the snapshot again. What the scenario does not cover is
 in its description.
 
-Changed after that run, with local tests only (tools 0.3.37): the warning about
-delivered credentials that wait comes below the status table, two packages of one
-build in one delivery have their own message and manual row, and the scenario accepts
-a full disk only on the product's own file system and counts anonymous volumes.
+Changed after that run (tools 0.3.37): the warning about delivered credentials that
+wait comes below the status table, two packages of one build in one delivery have
+their own message and manual row, and the scenario accepts a full disk only on the
+product's own file system and counts anonymous volumes. `--recovery` was CLEAN PASS
+again with these (`recovery-9e3fe21`). The message for two packages of one build has
+product tests only.
 
 For each expected operator-facing refusal in these journeys verify the
 reason, absence of unintended changes and the next action as the indicated
