@@ -116,6 +116,64 @@ class TypedCommandTests(unittest.TestCase):
         self.assertEqual(len(self.typed(pattern)), len(dnf) + 1 + 3)
 
 
+class CopiedDeliveryTests(unittest.TestCase):
+    """The lines for a copied delivery, run in a home directory of their own."""
+
+    def line(self, start):
+        """The one command in the text that begins with start."""
+        found = set(
+            re.findall(r"`(" + re.escape(start) + r"[^`]*)`", MANUAL.read_text())
+        )
+        self.assertEqual(len(found), 1, found)
+        return found.pop()
+
+    def test_the_delivery_is_copied_flat_into_a_new_private_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home, supplier = root / "home", root / "laptop/from-supplier"
+            home.mkdir()
+            (supplier / "platform/credentials/web").mkdir(parents=True)
+            (supplier / "platform/credentials/web/web.key").write_text("key\n")
+            (supplier / "myproduct-tools.rpm").write_text("")
+
+            def run(line, cwd=home):
+                return subprocess.run(
+                    ["bash", "-c", line],
+                    cwd=str(cwd),
+                    env={"PATH": "/usr/bin:/bin", "HOME": str(home)},
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    check=False,
+                )
+
+            make = self.line("mkdir -m 700 ")
+            self.assertEqual(run(make).returncode, 0)
+            delivery = home / "delivery"
+            self.assertEqual(delivery.stat().st_mode & 0o777, 0o700)
+            self.assertNotEqual(run(make).returncode, 0)  # never an earlier one
+            words = shlex.split(self.line("scp -r from-supplier"))
+            host, target = words[-1].split(":")
+            self.assertEqual(host, "admin@server1.example.org")
+            # cp in place of scp: the same source and target rules.
+            run(f"cp -r {words[2]} '{home / target}'", root / "laptop")
+            go = self.line('cd "')
+            listed = run(go + " && ls").stdout.decode().split()
+            self.assertEqual(listed, ["myproduct-tools.rpm", "platform"])
+
+    def test_the_deletion_names_only_the_delivery_directory(self):
+        # Compared, never run: a mistake in the text must not delete anything here.
+        made = shlex.split(self.line("mkdir -m 700 "))[-1]
+        self.assertEqual(made, "$HOME/delivery")
+        self.assertEqual(self.line('rm -r "'), f'rm -r "{made}"')
+
+    def test_the_copy_is_kept_until_old_releases_are_removed(self):
+        manual = MANUAL.read_text()
+        (row,) = [r for r in manual.splitlines() if r.startswith("| Remove old rel")]
+        self.assertIn("do not delete its copy before that", row)
+        text = manual[manual.index("## 4.") : manual.index("## 5.")]
+        self.assertLess(text.index("repeat step 3"), text.index("`rm -r "))
+
+
 class ManualTests(unittest.TestCase):
     def test_every_product_command_parses_with_the_real_parser(self):
         checked = []

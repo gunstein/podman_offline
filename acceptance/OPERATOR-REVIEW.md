@@ -1,5 +1,42 @@
 # Operator review baseline for backlog 65–67
 
+## Backlog 68 and 114: AI trial from a copied delivery (2026-12-28)
+
+A local AI agent followed the manual of `2cae26b` (tools `0.3.37`) on the lab's PROD,
+rolled back to `clean-agent`, with `produser` created and the OS settings as found. It
+had only the manual and a worksheet in a directory of its own, typed in a terminal
+over SSH and was told to stop rather than improvise. The delivery was copied to the
+server. **This is not the human trial: backlog 68 and 114 stay open.** The results are the
+agent's own report; no step log was checked. The first attempts stopped because the
+agent was started in the wrong directory, which says nothing about the manual.
+
+| Task | Result |
+| --- | --- |
+| Copy the first delivery | passed with a guess: the manual gave no copy command |
+| Install the tools; repeat the admin command | passed |
+| Admin command, preflight stop on `subj_cache_size` and its remedy | passed with a guess: no `vi` keys |
+| First `myproduct`, status, HTTPS page | passed; the Ctrl+C asked for came too late |
+| Delete the copy | **stuck**: no command for it |
+| Upgrade from a second copy, with Ctrl+C and the same command again | passed; same guess for the copy |
+| Remove the old release; uninstall and reinstall help | passed; data kept according to the command's output |
+| Find what to send when asking for help | passed; no example of a journal line |
+
+Changed in the manual after it, and not tried again by an operator:
+
+- the lines to copy what is inside the supplier's folder, and what to do when it
+  landed one level too deep;
+- how to delete the copy, and to keep it until the old releases are removed;
+- "Change a line with vi", which answers open finding 3 below;
+- what `Downloading Packages:`, `HOST-PHASE:`, the persistent journal and Podman's
+  lines mean, that the suggested public address can be the wrong name, and which
+  journal lines can be sent.
+
+A product test runs the printed lines for the directory and the copy (with `cp` in
+place of `scp`) and compares the deletion line without running it. Left as it is:
+Ctrl+C prints the same `ERROR: Interrupted` line twice, once from the release and once
+from `myproduct`; both are right. Not covered: an interrupted first installation, a
+medium, a console and paper.
+
 ## Backlog 107 part 3: AI walkthrough of step 9 (2026-12-23)
 
 Static reading of "Remove a component" and "Go back to an older version" in

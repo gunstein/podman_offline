@@ -92,7 +92,9 @@ of older tools. The interruption points of 114.2 are product-tested with the ret
 and a clean repeat (`test_admin.py`); a stop is only simulated there. The tools RPM's content is unchanged (0.3.37).
 [The five runs on `48b6f51`](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)
 (`--install-probe` and `--rpm-manual` on P1 and P2, `--renamed-product`) were CLEAN
-PASS. Still needed before closing: the comparison in the
+PASS. An [AI trial](acceptance/OPERATOR-REVIEW.md) of the printed commands from a
+copied delivery led to clearer copying, editing and deletion in the manual. Still
+needed before closing: the comparison in the
 [operator trial](#68-human-operator-trial-on-a-fresh-vm), as
 [114.4](#1144-evidence-required-before-closing) says.
 
@@ -9787,27 +9789,30 @@ Verified by an AI agent on `c5bab2f` (2026-11-08,
 `~/.config/podman-offline-acceptance/lab.env`. Build the delivery and print the
 manual from one commit.
 
+Steps 1 to 3 follow today's build. The delivery can also be copied to the server
+instead of an ISO, as in the [AI trial of 2026-12-28](acceptance/OPERATOR-REVIEW.md);
+the ISO files and the CD swap then fall away.
+
 1. **Delivery on DEV.** Roll DEV back to `clean-dev`. On the laptop:
    `git bundle create /tmp/trial.bundle HEAD` and copy it to DEV. On DEV:
    `git clone trial.bundle trial && cd trial && ./dev/build-images.sh &&
    ./dev/pull-images.sh`, then
-   `sudo dnf -y install rpm-build xorriso && ./build-bundle.sh --build 1`
-   (backlog 88), which ends with the release RPMs and the tools RPM in
-   `dist/rpm/` (backlog 95.3).
+   `sudo dnf -y install rpm-build xorriso &&
+   ./build-bundle.sh platform help --build 1`, which writes the RPMs to deliver to
+   `dist/delivery/`.
 2. **First medium.** The demo CA stays outside the medium; only the
    component folder goes in:
    `bash dev/generate-certificates.sh --root ~/pki platform <PROD_HOST> &&
    mkdir -m 700 ~/medium1 && cp -r ~/pki/platform ~/medium1/ &&
-   cp dist/rpm/myproduct-tools-*.rpm dist/rpm/myproduct-platform-*.rpm
-   dist/rpm/myproduct-help-*.rpm ~/medium1/ &&
+   cp dist/delivery/*.rpm ~/medium1/ &&
    xorriso -as mkisofs -R -J -o ~/delivery1.iso ~/medium1`.
    Check that `find ~/medium1 -type f` lists only the RPMs and
    `platform/credentials/...`. Keep `~/pki/PKI/private/ca.crt` (public) for
    the browser or `curl --cacert` check.
-3. **Upgrade medium** (help one patch version newer, no credentials): in a
-   second clone, `echo 0.4.14 > components/help/VERSION && ./dev/build-images.sh
-   && ./build-bundle.sh --build 1 help`; the tools and
-   help RPMs go into `~/medium2` and `~/delivery2.iso` the same way.
+3. **Upgrade medium** (help one patch version newer, no credentials), after step 2:
+   `podman tag localhost/demo-help:<version> localhost/demo-help:<newer> &&
+   ./build-bundle.sh help --build 1 --version help=<newer>`; the RPMs in
+   `dist/delivery/` go into `~/medium2` and `~/delivery2.iso` the same way.
 4. **Proxmox.** Upload both ISOs to the `local` storage in the web UI; the
    observer attaches and swaps the CD (*Hardware → CD/DVD Drive*): the lab
    token cannot.

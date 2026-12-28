@@ -112,11 +112,20 @@ Only the place differs. **Choose one place; in steps 2 and 3 type only the line
 for that place, not both.**
 
 **Copied to the server:** each delivery has a new directory of its own that only
-the administrator can open, since it can hold private keys. Make it before you
-copy: `mkdir -m 700 "$HOME/delivery"`. If that says `File exists`, use another
-name; never copy into an earlier delivery's directory. Then go there with
-`cd "$HOME/delivery"` and stay there until step 3 is done; `ls` shows the files.
-Keep the quotes: a name with a space, such as `"$HOME/delivery 2"`, needs them.
+the administrator can open, since it can hold private keys.
+
+1. On the server, make the directory: `mkdir -m 700 "$HOME/delivery"`. If that
+   says `File exists`, use another name, for example `delivery2`, here and in all
+   the lines below; never copy into an earlier delivery's directory.
+2. Copy what is **inside** the supplier's folder. From a laptop where that folder
+   is called `from-supplier`, with your own account instead of `admin`:
+   `scp -r from-supplier/. admin@server1.example.org:delivery/`. The `/.` means
+   "everything in it".
+3. On the server, go there with `cd "$HOME/delivery"` and list the files with
+   `ls`. Stay in that directory until step 3 of this manual is done.
+
+If `ls` shows only one folder, and the RPM files are in that one, go into it with
+`cd` too.
 
 **On a medium** (USB stick or DVD): insert it, then list the disks:
 
@@ -167,7 +176,8 @@ sudo dnf --disablerepo='*' install /mnt/myproduct-tools.rpm
 ```
 
 Type the star between the two quotes: it switches off every package
-repository, so nothing is downloaded. dnf shows what it will do and asks
+repository, so nothing is downloaded; dnf prints `Downloading Packages:` also
+for the file you gave it. dnf shows what it will do and asks
 `Is this ok [y/N]:`. Answer `y` only if `myproduct-tools` is the only package
 listed, and it is listed under
 
@@ -231,6 +241,11 @@ contents are never shown. Finally:
 PASS: myproduct-admin completed
 ```
 
+Lines beginning with `HOST-PHASE:` only name the part of the host it is checking,
+also on a repeat that changes nothing. The first time it can also print
+`[OK] persistent journal enabled for the whole host`: the server then keeps the
+system log of all its programs across reboots, not only this product's.
+
 If it prints `Preflight stopped before any change:`, nothing was changed.
 Each line below it names what is missing and who fixes it; when that is done,
 run the same command again.
@@ -263,9 +278,14 @@ installed, the command of step 7 is
 sudo umount /mnt
 ```
 
-A copied delivery has nothing to unmount. It can hold private keys, so the
-administrator deletes that directory once the runtime user's step 7 has ended
-with `PASS`, unless your organisation keeps deliveries.
+**A copied delivery** has nothing to unmount. Keep it until the runtime user's
+step 7 has ended with `PASS`. After an upgrade, first repeat step 3 from it if you
+want the old releases removed now. It can hold private keys, so then delete it,
+unless your organisation keeps deliveries. As the administrator, leave the
+directory with `cd`, check that `ls "$HOME/delivery"` shows this delivery, and
+delete that directory and everything in it: `rm -r "$HOME/delivery"`. This cannot
+be undone. Type the whole name between the quotes, exactly as you made it in
+step 1, before you press Enter.
 
 **Alternative for credentials without a medium:** the runtime user copies the credential
 folders from a laptop, one `scp -r` per component folder, run in the laptop
@@ -354,9 +374,11 @@ IP address the server listens on [192.0.2.10]:
 ```
 
 The public address is what users type in the browser; it must match the web
-certificate. Press Enter to accept a suggestion. **Expected:** the
-installation of each component, with `[OK] <component> <version> build <build> installed`,
-then a status table in which every component is `active` and `installed`,
+certificate. The suggestion is the server's own name, which can be another one.
+Press Enter only if a suggestion is right; otherwise type the right value.
+**Expected:** the installation of each component, with many lines such as
+`Getting image source signatures` and `Copying blob ...` first, then
+`[OK] <component> <version> build <build> installed`, then a status table in which every component is `active` and `installed`,
 `Pending: none`, and finally `PASS: myproduct completed`. The first
 installation takes a few minutes. If a line just above `PASS` begins with
 `WARNING:`, delivered credentials are still waiting: run the command it names.
@@ -373,9 +395,9 @@ trusts your organisation's certificates to check it from the user's side.
 | New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
 | New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
-| Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3. |
+| Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
-| Change a setting | runtime user | Edit `/var/lib/myproduct/state/<component>/config.yaml` (for example with `vi`), then `myproduct <component>`. After changing the gateway's public address, run `myproduct <component>` for every component, the gateway first. With an environment file, write `myproduct --environment prod1 <component>` each time. The HTTPS port cannot be changed after installation. |
+| Change a setting | runtime user | Edit `/var/lib/myproduct/state/<component>/config.yaml` (for example with `vi`; see "Change a line with vi"), then `myproduct <component>`. After changing the gateway's public address, run `myproduct <component>` for every component, the gateway first. With an environment file, write `myproduct --environment prod1 <component>` each time. The HTTPS port cannot be changed after installation. |
 
 ## 9. Remove a component
 
@@ -518,7 +540,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
-| `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
+| `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
 | `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |
 | `... is installed with other content ...` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
@@ -584,6 +606,21 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `WARNING: older releases kept ...` | administrator | Normal before the runtime user's first `myproduct`; a later step 3 removes them. If it repeats afterwards, ask for help with the reason it names; the releases are kept. |
 | `WARNING: ... holds delivered files that <component> does not use yet` | runtime user | Run the command it names, `myproduct <component>` (with an environment file, `myproduct --environment prod1 <component>`). |
 | `... is left after removing ...` or `... has no installed release package` | administrator, supplier | Files that no package owns remain in a release folder; every later step 3 stops here until it is resolved. Ask the supplier before deleting anything. |
+
+### Change a line with vi
+
+`vi` shows the file, but does not take text until you ask it to. With
+`subj_cache_size` as the example:
+
+1. Type `/subj_cache_size` and press Enter. The cursor goes to the first match; if
+   that is not the line to change, type `n` for the next one.
+2. Type `cc`. The line is emptied. Type the new line, `subj_cache_size = 16381`.
+   If no line matched, type `G` and then `o` instead, for a new line at the end.
+3. Press Esc, type `:wq` and press Enter. The file is saved, and you are back at
+   the command line.
+
+If something went wrong, press Esc, type `:q!` and press Enter: nothing is saved,
+and you can start again.
 
 ### Repair the tools
 
@@ -660,6 +697,12 @@ can add the product's start and result lines:
 ```sh
 sudo journalctl -t myproduct -n 30 --no-pager
 ```
+
+A line you can send ends like `myproduct-admin /mnt: started` or
+`myproduct-admin /mnt: completed`; leave out the server name before it.
+Send only lines that end in `started`, `completed`, `failed` or `interrupted`,
+with what may follow, for example `(exit 1)`. If you are in doubt, leave the
+journal out.
 
 Do not send `config.yaml`, credential files, the output of `podman inspect`,
 the contents of a file a message names, or a complete journal.
