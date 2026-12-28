@@ -82,6 +82,7 @@ class FakeHost:
         self.damaged = set()
         self.authorization_modes = []  # erase-authorization's mode at each guard
         self.selinux = "Enforcing"
+        self.rpm_plugin = True  # rpm-plugin-fapolicyd is installed
         self.sudo = "User {} is not allowed to run sudo on lab."
         self.trusted = True
         self.prepare_status = 0
@@ -132,6 +133,8 @@ class FakeHost:
         if args[:3] == ["rpm", "-e", "--test"]:
             return done(status=1 if self.needed else 0, stderr=self.needed)
         if args == ["rpm", "-q", "rpm-plugin-fapolicyd"]:
+            if not self.rpm_plugin:
+                return done("package rpm-plugin-fapolicyd is not installed\n", 1)
             return done("rpm-plugin-fapolicyd-1.3.3-1.el9.x86_64\n")
         if args[: len(admin.DNF)] == admin.DNF:
             operation, files = args[len(admin.DNF)], args[len(admin.DNF) + 1 :]
@@ -591,9 +594,12 @@ class AdminFixture(ProductFixture):
                 ROOT_UID=self.root.stat().st_uid,
             )
         )
+        self.resolv_conf = self.root / "resolv.conf"
+        self.resolv_conf.write_text("")  # empty, as on a server without DNS
         self.stack.enter_context(
             mock.patch.multiple(
                 admin,
+                RESOLV_CONF=self.resolv_conf,
                 JOURNAL=self.root / "journal",
                 OS_RELEASE=self.root / "os-release",
                 FAPOLICYD_CONF=self.fapolicyd,
@@ -929,6 +935,47 @@ class AdminInstallTests(AdminFixture):
             "semanage is missing; install the OL9 package policycoreutils-python-utils",
             self.stderr.getvalue(),
         )
+
+    def test_missing_fapolicyd_packages_are_named_together(self):
+        """Not as a service to start, or as an error about its settings file."""
+        self.host.rpm_plugin = False
+        self.fapolicyd.unlink()
+
+        def which(name):
+            return None if name == "fapolicyd" else "/usr/bin/" + name
+
+        with mock.patch.object(admin.shutil, "which", side_effect=which):
+            self.assertEqual(
+                self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
+            )
+        errors = self.stderr.getvalue()
+        self.assertIn(
+            "- fapolicyd is missing; install the OL9 package fapolicyd", errors
+        )
+        self.assertIn("- rpm-plugin-fapolicyd is missing; install this", errors)
+        self.assertNotIn("Errno", errors)
+        self.assertEqual((self.host.transactions, self.host.prepared), ([], []))
+
+    def test_a_missing_resolv_conf_stops_before_any_change(self):
+        """Also a link to nothing; an empty file, as in every other test, passes."""
+        self.resolv_conf.unlink()
+        self.host.selinux = "Permissive"
+        for link in (False, True):
+            with self.subTest(link=link):
+                if link:
+                    self.resolv_conf.symlink_to(self.root / "absent")
+                self.assertEqual(
+                    self.admin(self.delivery, "--user", "operator-a", "--port", "8443"),
+                    1,
+                )
+                errors = self.stderr.getvalue()
+                self.assertIn(f"- {self.resolv_conf} is missing, and Podman", errors)
+                self.assertIn("- SELinux is Permissive", errors)
+                self.assertEqual((self.host.transactions, self.host.prepared), ([], []))
+        self.resolv_conf.unlink()
+        self.resolv_conf.write_text("")
+        self.host.selinux = "Enforcing"
+        self.first_install()
 
     def test_unknown_account_and_privileged_group_are_refused(self):
         self.assertEqual(

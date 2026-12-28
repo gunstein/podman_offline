@@ -576,6 +576,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
+| `- /etc/resolv.conf is missing ...` | system administrator | The server has no DNS server set. Set the site's DNS server in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
 | `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |
 | `... is installed with other content ...` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |

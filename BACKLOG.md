@@ -120,8 +120,7 @@ Do not ask the operator to repeat that work by hand.
 **Status 2026-12-28: walked through once by an AI agent on an emulated VM.**
 Open: the site's real media, hardware and accounts, a console, a delivery on a
 medium and the decisions below. Evidence and limits:
-[results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd). The product
-and the manual are unchanged.
+[results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd).
 
 What a "Minimal Install" of OL9.8 (393 packages) has, and what it lacks. The
 baseline column follows from the
@@ -139,19 +138,19 @@ was not inspected:
 | SELinux, firewalld, sshd, chronyd, sudo | enforcing and active | the same | the OS installation |
 | Persistent journal, subordinate IDs, port, directories, linger | absent | absent or set by the harness | the product (step 3) |
 
-Problems found, not fixed:
+Problems found:
 
-1. **Without `/etc/resolv.conf` step 7 fails** in Podman (`failed to stat
-   resolv.conf path`). The preflight passes, the message names only the journal, and
-   the manual says nothing. With DHCP or a static address, with or without a
+1. **Fixed in tools 0.3.38.** Without `/etc/resolv.conf` step 7 failed in Podman (`failed to stat
+   resolv.conf path`) after a preflight that passed. The preflight now stops on it and
+   the manual's error table has the remedy. With DHCP or a static address, with or without a
    gateway, NetworkManager made no file until a DNS server was set. An empty file
    was enough, also after a reboot.
 2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
    name everything as the manual promises. It then took more than one round:
    missing programs hide all other checks.
-3. A server without fapolicyd is told to start and enable it, and gets
-   `[Errno 2] No such file or directory: '/etc/fapolicyd/fapolicyd.conf'`. No line
-   names the package. The missing `rpm-plugin-fapolicyd` is hidden until then.
+3. **Fixed in tools 0.3.38.** A server without fapolicyd was told to start it and got
+   a raw `[Errno 2]` for its settings file. The preflight now names `fapolicyd` and
+   `rpm-plugin-fapolicyd` with the other missing packages.
 4. The manual says to install OS packages from the media, and that fapolicyd must be
    running, but gives no command for either.
 
@@ -184,12 +183,9 @@ where dependencies may conflict.
 | Certificate and key for that public name | the site's certificate authority, through the supplier |
 | Approval of `subj_cache_size` and of the unsigned RPMs | security administrator |
 
-**Decide next:** (a) let the ordinary preflight require `/etc/resolv.conf`. This is
-the most urgent: today the product cannot start on such a server. The remedy to
-name is the site's DNS server, or an empty file where there is none. (b) Let the
-preflight name the missing fapolicyd packages and report everything in one round.
-Both improve the existing check and do not need `--check` (116.2). (c) Put the
-procedure and the worksheet in the manual.
+**Decide next:** (a) whether the preflight should also run the other checks when
+packages are missing, so that one round names everything. (b) Put the procedure and
+the worksheet in the manual. Neither needs `--check` (116.2).
 
 ### 116.2 Offer a read-only readiness check
 

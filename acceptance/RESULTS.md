@@ -219,6 +219,12 @@ VM. Commands were typed over SSH with a pseudo-terminal, from a copied delivery.
 | A DNS server set in NetworkManager instead | file written; services restarted; HTTPS 200 |
 | A second copy: only PyYAML, then also Podman and `semanage` | preflight named two missing programs, then a raw `[Errno 2]` for the missing fapolicyd |
 
+The second copy was then used for the changed preflight (tools `0.3.38`, built from the
+working tree of that change, the same releases). It named `fapolicyd` and
+`rpm-plugin-fapolicyd` together, and after their installation the cache size and the
+missing `/etc/resolv.conf` together. After the manual's remedy steps 3 and 7
+passed; HTTPS 200. The acceptance scenarios were not run on `0.3.38`.
+
 fapolicyd `1.4.5-1.1.el9_8` (P1), Podman 5.8.2 and systemd 252, the versions of the
 lab, and SELinux enforcing. The cache size was changed with `sed`, not `vi`. Not covered:
 an operator at a console, a delivery on a medium, other installation profiles, a server

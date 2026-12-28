@@ -101,6 +101,7 @@ JOURNAL = Path("/var/log/journal")
 RUN = Path("/run")
 OS_RELEASE = Path("/etc/os-release")
 FAPOLICYD_CONF = Path("/etc/fapolicyd/fapolicyd.conf")
+RESOLV_CONF = Path("/etc/resolv.conf")
 
 DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
@@ -137,6 +138,7 @@ REQUIRED = {
     "journalctl": "systemd",
     "loginctl": "systemd",
     "firewall-cmd": "firewalld",
+    "fapolicyd": "fapolicyd",
     "newuidmap": "shadow-utils-subid",
     "openssl": "openssl",
     "newgidmap": "shadow-utils-subid",
@@ -332,10 +334,15 @@ def check_fapolicyd():
             f"Set subj_cache_size = 16381 in {FAPOLICYD_CONF} and restart fapolicyd "
             "(security administrator); a smaller cache denies Podman at start"
         )
-    if run(["rpm", "-q", "rpm-plugin-fapolicyd"], check=False).returncode != 0:
+
+
+def check_resolv_conf():
+    """Podman starts no container without the file; an empty one is enough."""
+    if not RESOLV_CONF.exists():
         raise ToolError(
-            "Install rpm-plugin-fapolicyd from the OS media (system administrator); "
-            "without it fapolicyd does not trust newly installed RPM files"
+            f"{RESOLV_CONF} is missing, and Podman starts no container without it; "
+            "the system administrator sets the server's DNS server, or creates an "
+            "empty file that everyone can read if the site has none"
         )
 
 
@@ -410,6 +417,12 @@ def preflight(account):
         for executable, package in REQUIRED.items()
         if shutil.which(executable) is None
     ]
+    # This package has no executable to look for.
+    if run(["rpm", "-q", "rpm-plugin-fapolicyd"], check=False).returncode != 0:
+        missing.append(
+            "rpm-plugin-fapolicyd is missing; install this OL9 package from the OS "
+            "media (without it fapolicyd does not trust newly installed RPM files)"
+        )
     if missing:
         raise ToolError(
             "Preflight stopped before any change:\n- " + "\n- ".join(missing)
@@ -420,6 +433,7 @@ def preflight(account):
         check_selinux,
         check_services,
         check_fapolicyd,
+        check_resolv_conf,
         check_journal,
         lambda: check_account(account),
     ):
