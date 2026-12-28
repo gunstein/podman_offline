@@ -141,15 +141,15 @@ was not inspected:
 
 Problems found:
 
-1. **Fixed in tools 0.3.38.** Without `/etc/resolv.conf` step 7 failed in Podman (`failed to stat
-   resolv.conf path`) after a preflight that passed. The preflight now stops on it and
-   the manual's error table has the remedy. With DHCP or a static address, with or without a
+1. **Fixed in tools 0.3.39.** Without `/etc/resolv.conf` step 7 failed in Podman (`failed to stat
+   resolv.conf path`) after a preflight that passed. The preflight now stops when
+   the runtime account cannot read the file, and the manual's error table has the remedy. With DHCP or a static address, with or without a
    gateway, NetworkManager made no file until a DNS server was set. An empty file
    was enough, also after a reboot.
 2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
    name everything. The manual now says so and prepares the packages first. Still open:
    missing packages hide the preflight's other checks.
-3. **Fixed in tools 0.3.38.** A server without fapolicyd was told to start it and got
+3. **Fixed in tools 0.3.39.** A server without fapolicyd was told to start it and got
    a raw `[Errno 2]` for its settings file. The preflight now names `fapolicyd` and
    `rpm-plugin-fapolicyd` with the other missing packages.
 4. **Fixed.** The manual gave no command for installing the packages or starting

@@ -21,7 +21,8 @@ step only after the previous one succeeded:
 
 1. Ask for the runtime account and HTTPS port the first time; later they come
    from the host (the owner of /var/lib/<product>/state, /etc/<product>/host.conf).
-2. Preflight: stop before any change and say who must act.
+2. Preflight: stop before any component or server setting changes, and say who
+   must act. After step 4 the new tools run it again.
 3. Decide from the private copies: the newest version per component; refuse
    one older than installed, or one installed under the same name and version
    with other content; reinstall an identical one that fails rpm -V.
@@ -111,6 +112,10 @@ CHECK_WAIT = 90  # seconds for removal_check.py in the account's user manager
 CHECK = ["/usr/bin/python3", "-E", "-s", "-B"]  # how removal_check.py is started
 CREDENTIAL_LIMIT = 1024 * 1024  # bytes per credential file
 PRIVILEGED_GROUPS = {"root", "wheel", "adm", "systemd-journal"}
+# Newer tools may already be installed: they are what runs this preflight.
+PREFLIGHT_STOP = (
+    "Preflight stopped before any component or server setting was changed:\n- "
+)
 
 # The RPMs are unsigned, so this is the one place that turns dnf's
 # signature check off. No repository is contacted, and an erase never takes
@@ -336,13 +341,26 @@ def check_fapolicyd():
         )
 
 
-def check_resolv_conf():
-    """Podman starts no container without the file; an empty one is enough."""
-    if not RESOLV_CONF.exists():
+def check_resolv_conf(name):
+    """Podman, run as the account, starts no container unless it can read the file.
+
+    An empty file is enough, and so is a link to one.
+    """
+    remedy = "; Podman starts no container without it (system administrator)"
+    if not RESOLV_CONF.is_file():
         raise ToolError(
-            f"{RESOLV_CONF} is missing, and Podman starts no container without it; "
-            "the system administrator sets the server's DNS server, or creates an "
-            "empty file that everyone can read if the site has none"
+            f"{RESOLV_CONF} is missing or not a file; set the server's DNS server, "
+            "or create an empty file if the site has none" + remedy
+        )
+    try:
+        account = pwd.getpwnam(name)
+    except KeyError:
+        return  # check_account names it
+    readable = as_account(account) + ["test", "-r", str(RESOLV_CONF)]
+    if run(readable, check=False).returncode != 0:
+        raise ToolError(
+            f"{RESOLV_CONF} cannot be read by {name}; run chmod 644 {RESOLV_CONF}"
+            + remedy
         )
 
 
@@ -411,7 +429,7 @@ def check_account(name):
 
 
 def preflight(account):
-    """Every check before any change; all failures at once, each naming who acts."""
+    """Every check before a component or server setting changes, naming who acts."""
     missing = [
         f"{executable} is missing; install the OL9 package {package} from the OS media"
         for executable, package in REQUIRED.items()
@@ -424,16 +442,14 @@ def preflight(account):
             "media (without it fapolicyd does not trust newly installed RPM files)"
         )
     if missing:
-        raise ToolError(
-            "Preflight stopped before any change:\n- " + "\n- ".join(missing)
-        )
+        raise ToolError(PREFLIGHT_STOP + "\n- ".join(missing))
     errors = []
     for check in (
         check_os,
         check_selinux,
         check_services,
         check_fapolicyd,
-        check_resolv_conf,
+        lambda: check_resolv_conf(account),
         check_journal,
         lambda: check_account(account),
     ):
@@ -442,9 +458,7 @@ def preflight(account):
         except (ToolError, OSError) as error:
             errors.append(str(error))
     if errors:
-        raise ToolError(
-            "Preflight stopped before any change:\n- " + "\n- ".join(errors)
-        )
+        raise ToolError(PREFLIGHT_STOP + "\n- ".join(errors))
     log.info("[OK] preflight")
 
 

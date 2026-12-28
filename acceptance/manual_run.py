@@ -369,7 +369,8 @@ def require(condition, message):
 
 def check_preflight_stop(output, account):
     """The missing account stops admin before any change, naming the remedy."""
-    require("Preflight stopped before any change:" in output, "no preflight stop")
+    require("Preflight stopped before any component or server setting was changed:"
+        in output, "no preflight stop")
     require(
         f"- Account {account} does not exist; create it" in output,
         "the stop does not name the missing account",

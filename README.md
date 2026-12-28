@@ -641,7 +641,8 @@ Where the server requires signed packages, the first line stops on the unsigned
 tools. The manual gives the line with `--setopt=localpkg_gpgcheck=0` only there,
 for a site that has accepted the exception.
 
-`myproduct-admin <directory>` stops before any change when the host lacks
+`myproduct-admin <directory>` stops before any component or server setting is
+changed when the host lacks
 something (Oracle Linux 9, SELinux Enforcing, firewalld, fapolicyd with
 `rpmdb` trust, `rpm-plugin-fapolicyd` and `subj_cache_size >= 16381`,
 journald, an ordinary runtime account without sudo or privileged groups) and

@@ -226,7 +226,23 @@ The second copy was then used for the changed preflight (tools `0.3.38`, built f
 working tree of that change, the same releases). It named `fapolicyd` and
 `rpm-plugin-fapolicyd` together, and after their installation the cache size and the
 missing `/etc/resolv.conf` together. After the manual's remedy steps 3 and 7
-passed; HTTPS 200. The acceptance scenarios were not run on `0.3.38`.
+passed; HTTPS 200.
+
+After a review it was used once more, for tools `0.3.39` (also built from the working
+tree):
+
+- With `/etc/resolv.conf` at mode `0600` platform did not start (`failed to get the
+  default /etc/resolv.conf`), and the preflight of `0.3.38` let it pass. Its upgrade to
+  `0.3.39` installed the new tools, whose preflight then stopped and named the file.
+- A directory with that name stopped it too. With a link to an empty readable file the
+  same command passed; HTTPS 200.
+- With `gpgcheck=0` in the server's `dnf.conf` and no key imported, dnf installed a
+  package from the image without checking it. With `--setopt=gpgcheck=1`, as the manual
+  now has it, the package was refused.
+
+The acceptance scenarios were not run on `0.3.38` or `0.3.39`. The manual's final text
+was not followed from the start; its commands were tried one by one, `vi` and a
+full-size image file excepted.
 
 fapolicyd `1.4.5-1.1.el9_8` (P1), Podman 5.8.2 and systemd 252, the versions of the
 lab, and SELinux enforcing. The cache size was changed with `sed`, not `vi`. Not covered:

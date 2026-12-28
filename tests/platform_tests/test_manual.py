@@ -3,7 +3,8 @@
 docs/PRODUCTION-INSTALL.md is printed and followed literally.
 These checks catch a renamed option, a changed prompt or a changed "next"
 line in tools/ that the manual does not follow. They do not run the
-procedure; the --rpm-manual lab scenario runs its blocks literally.
+procedure; the --rpm-manual lab scenario runs the blocks with an operator ID
+literally. Nothing automated runs the ones that prepare a new server.
 """
 
 import re
@@ -26,6 +27,14 @@ import runtime  # pyright: ignore[reportMissingImports] - tools/ is added above
 
 MANUAL = ROOT / "docs/PRODUCTION-INSTALL.md"
 PRODUCT = "myproduct"  # the manual's example product name
+# What a minimal installation lacked; dnf adds what these need.
+OS_PACKAGES = [
+    "python3-pyyaml",
+    "podman",
+    "fapolicyd",
+    "rpm-plugin-fapolicyd",
+    "policycoreutils-python-utils",
+]
 
 
 def blocks(kind):
@@ -261,26 +270,39 @@ class ShortVersionTests(unittest.TestCase):
 
 
 class ManualTests(unittest.TestCase):
-    def test_both_ways_to_install_the_os_packages_name_the_same_ones(self):
-        typed = [shlex.split(line) for line in commands()]
-        repository, medium = (
+    def test_the_os_packages_come_from_a_repository_or_the_signed_image(self):
+        lines = [shlex.split(line) for line in commands()]
+        repository, image = (
             words
-            for words in typed
-            if words[:2] == ["sudo", "dnf"] and "python3-pyyaml" in words
+            for words in lines
+            if words[:2] == ["sudo", "dnf"] and OS_PACKAGES[0] in words
         )
-        packages = repository[repository.index("install") + 1 :]
-        self.assertEqual(medium[medium.index("install") + 1 :], packages)
-        # Only the medium's two directories, and the signature check stays on.
-        self.assertIn("--repo=os1,os2", medium)
-        for words in (repository, medium):
-            self.assertNotIn("gpgcheck", " ".join(words))
+        self.assertEqual(repository, ["sudo", "dnf", "install", *OS_PACKAGES])
+        self.assertEqual(
+            image,
+            [
+                "sudo",
+                "dnf",
+                "--setopt=gpgcheck=1",
+                "--repofrompath=os1,/media/BaseOS",
+                "--repofrompath=os2,/media/AppStream",
+                "--repo=os1,os2",
+                "install",
+                *OS_PACKAGES,
+            ],
+        )
+        # The key comes from the installed system, not from the image, and first.
+        self.assertEqual(
+            lines[lines.index(image) - 1],
+            ["sudo", "rpm", "--import", "/etc/pki/rpm-gpg/RPM-GPG-KEY-oracle"],
+        )
+
+    def test_the_manual_lists_every_package_the_preflight_requires(self):
         manual = MANUAL.read_text()
         listed = manual[manual.index("- **OS packages**") :].split("\n- **")[0]
-        for package in packages:
+        always = {"rpm", "dnf", "systemd"}  # part of every server
+        for package in set(OS_PACKAGES) | set(admin.REQUIRED.values()) - always:
             self.assertIn(f"`{package}`", listed)
-        for package in admin.REQUIRED.values():
-            if package not in ("rpm", "dnf", "systemd"):  # part of every server
-                self.assertIn(f"`{package}`", listed)
 
     def test_every_product_command_parses_with_the_real_parser(self):
         checked = []

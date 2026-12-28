@@ -21,7 +21,7 @@ that is the administrator.
 ## The example used in this manual
 
 Replace these example values with your own wherever they appear. Nothing else
-in the commands changes.
+in the commands changes, except where a step says so.
 
 | Example | Meaning |
 | --- | --- |
@@ -71,16 +71,13 @@ are installed, and it checks the rest.
   `libselinux-utils`, `shadow-utils`, `shadow-utils-subid`, `acl`,
   `util-linux`, `openssl` and `sudo`. Nothing is downloaded during installation.
 - **fapolicyd setting:** `subj_cache_size = 16381` or more. A new server normally
-  has `4099`, so change it before you begin (the security administrator):
-  `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`
-  (see "Change a line with vi"), then `sudo systemctl restart fapolicyd`.
-  This is the size of fapolicyd's cache of running
+  has `4099`; "Prepare a new server" below shows how to change it. This is the size of fapolicyd's cache of running
   processes; if it is too small, fapolicyd can deny Podman when a service
   starts. It changes no rule. fapolicyd 1.4.5 can still do so at this size.
   Version 2.0.1 has added protection; it may be used but is not required.
 - **DNS:** the file `/etc/resolv.conf`. It is there when a DNS server is set in the
-  server's network settings. Without it no component can start; if your site has no
-  DNS server, see `/etc/resolv.conf is missing` under "If a command stops".
+  server's network settings. Without it no component can start. A site without a DNS
+  server uses an empty file.
 - **Runtime user:** an ordinary login account (UID 1000 or higher, a login
   shell), with no `sudo` rights and not a member of `wheel`, `adm` or
   `systemd-journal`. Create it with your organisation's normal procedure; its
@@ -141,67 +138,88 @@ Get these values before you start, and write them on the printed page:
 
 ### Prepare a new server
 
-**Server, administrator.** Skip this if your organisation has already installed the
-packages and started `fapolicyd`. A minimal installation of Oracle Linux 9 lacks the
-five packages named in the commands; the others in the list above are normally there.
-Type each command as one line, also where the paper breaks it.
+**Server, administrator.** Do these in order. If your organisation has already
+installed the packages, begin with number 2. Type each command as one line, also where
+the paper breaks it.
 
-**1. Install the packages.** Choose one way:
+**1. Install the packages.** On a minimal installation of Oracle Linux 9.8 the five
+packages in the commands were enough, together with those dnf adds by itself. Use one
+of these two ways.
 
-**From your organisation's package repository**, when the server is set up to use one:
+**With your organisation's package repository**, if the system administrator says that
+the server is set up to use one and that it checks signatures:
 
 ```sh
 sudo dnf install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
 ```
 
 If dnf asks whether to import a key, answer `y` only when the system administrator
-has confirmed it.
+has confirmed it. Go on with "What dnf asks" below.
 
-**Without a repository**, from the full Oracle Linux 9 installation image: on a USB
-stick, on a DVD, connected through the server's remote console, or as a file. Its name
-ends in `-dvd.iso`; the smaller one ending in `-boot.iso` is not enough. Use the same
-release as the server has (`cat /etc/oracle-release`) or a newer one. Find the medium:
+**Without a repository**, use the full Oracle Linux 9 installation image. Its name ends
+in `-dvd.iso`; the smaller one ending in `-boot.iso` is not enough. Use the same release
+as the server has, which `cat /etc/oracle-release` shows. Mount it at `/media`, since
+`/mnt` is for the delivery. Type only the line for what you have:
+
+**The image as a file on the server**, with the file's own path:
 
 ```sh
-lsblk -f
+sudo mount -o loop,ro /home/admin/OL9-dvd.iso /media
 ```
 
-It is the line with `iso9660` and a label that begins with `OL-9`: often `sr0` for a DVD
-or a remote console, and for a USB stick a name ending in `1`, for example `sda1`. Mount
-it at `/media`, since `/mnt` is for the delivery:
+**A USB stick, a DVD, or the image connected in the server's remote console** (the
+system administrator knows how to connect it there). Type `lsblk -f` and find the
+line with `iso9660` and a label that begins with `OL-9`. The first word is its name.
+A USB stick has two such lines; take the one ending in `1`. For a USB stick called
+`sda1`:
+
+```sh
+sudo mount -o ro /dev/sda1 /media
+```
+
+For a DVD or a remote console, often called `sr0`:
 
 ```sh
 sudo mount -o ro /dev/sr0 /media
-ls /media
 ```
 
-For a file, mount it with `sudo mount -o loop,ro` followed by the file's path and
-`/media`. **Expected:** `AppStream` and `BaseOS` are in the list. Then install:
+Type `ls /media`. **Expected:** `AppStream` and `BaseOS` are in the list. Then install:
 
 ```sh
 sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
-sudo dnf --repofrompath=os1,/media/BaseOS --repofrompath=os2,/media/AppStream --repo=os1,os2 install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
-sudo umount /media
+sudo dnf --setopt=gpgcheck=1 --repofrompath=os1,/media/BaseOS --repofrompath=os2,/media/AppStream --repo=os1,os2 install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
 ```
 
-The first line lets the server check Oracle's signatures, with the key that came with
-the installed system. The second uses only the medium, and only for this command: the
-server's repository settings are not changed. Do not copy `media.repo` from the medium
-to the server; it turns the signature check off.
+The first line gives the server Oracle's key, which came with the installed system. The
+second checks the signatures with it and uses only the image, for this command only.
+Do not copy `media.repo` from the image to the server; it turns the check off.
 
-**For both ways:** dnf lists the packages, with others they need, and asks
-`Is this ok [y/N]:`. Answer `y`, but `N` if it also lists packages under `Removing:` or
-`Downgrading:`; then ask the system administrator. **Expected:** `Complete!`.
+**What dnf asks:** it lists the packages, with others they need, and asks
+`Is this ok [y/N]:`. Answer `y` if they are all under `Installing`. Answer `N` if any
+is under `Upgrading:`, `Downgrading:` or `Removing:`: that changes programs the server
+already uses. The system administrator decides whether that is right; an image of
+another release than the server's is a common cause. **Expected:** `Complete!`. Then
+unmount the image, if you used one: `sudo umount /media`.
 
-**2. Start fapolicyd.** It is installed but not started:
+**2. Set up fapolicyd.** If the security administrator has rules of their own for it,
+they come first. Then set the size of its cache, `subj_cache_size = 16381` or more
+(see "Change a line with vi"):
 
 ```sh
-sudo systemctl enable --now fapolicyd
+sudo vi /etc/fapolicyd/fapolicyd.conf
 ```
 
-If the security administrator has rules of their own for it, they come first.
+Start it, now and at every start of the server:
 
-**3.** Set `subj_cache_size`, and have the runtime user created, as described above.
+```sh
+sudo systemctl enable fapolicyd
+sudo systemctl restart fapolicyd
+```
+
+**3. Check DNS.** Type `cat /etc/resolv.conf`. If it says `No such file or directory`,
+do what the line about `/etc/resolv.conf` under "If a command stops" says.
+
+**4. Have the runtime user created**, as described above.
 
 ## 1. Go to the delivery
 
@@ -350,7 +368,8 @@ answers. The first time it can also print
 `[OK] persistent journal enabled for the whole host`: the server then keeps the
 system log of all its programs across reboots, not only this product's.
 
-If it prints `Preflight stopped before any change:`, nothing was changed.
+If it prints `Preflight stopped before any component or server setting was
+changed:`, only the tools themselves can be newer than before.
 Each line below it names what is missing and who fixes it; when that is done,
 run the same command again.
 
@@ -659,12 +678,13 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | dnf cannot open or find `myproduct-tools.rpm` (step 2) | administrator, supplier | Nothing was installed. You are probably in another directory, or the medium is not mounted: go back to step 1 and look for the file with `ls`. If the delivery has RPM files but not this one, it is incomplete; ask the supplier. A delivery of credentials only never has it. |
 | dnf: `Package myproduct-tools.rpm is not signed` (step 2) | security administrator | Nothing was installed. This server requires signed packages, and these are not signed yet. Stop unless the security administrator has accepted the exception under "Before you begin"; then see "Unsigned packages where signing is required" below. |
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
-| `Preflight stopped before any change:` | the person named in each line | Fix each line. |
+| `Preflight stopped before any component or server setting was changed:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. |
 | `- fapolicyd is inactive ...` | system administrator | `sudo systemctl enable --now fapolicyd` |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
-| `- /etc/resolv.conf is missing ...` | system administrator | The server has no DNS server set. Set the site's DNS server in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. |
+| `- /etc/resolv.conf is missing or not a file ...` | system administrator | Usually the server has no DNS server set. Set the site's DNS server in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. |
+| `- /etc/resolv.conf cannot be read by ...` | system administrator | `sudo chmod 644 /etc/resolv.conf` |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
 | `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |
 | `... is installed with other content ...` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
@@ -814,7 +834,7 @@ not try other options.
 ## Asking for help
 
 Send the step number, the command and the `[OK]`, `WARNING:` and `ERROR:`
-lines it printed. Below `Preflight stopped before any change:`, send also the lines
+lines it printed. Below `Preflight stopped before any component or server setting was changed:`, send also the lines
 that begin with `-`: they hold the reason. This product's own lines name files and
 settings, not passwords or keys, but read every line before you send it: leave out anything
 private, and lines from other programs that you do not understand. If a

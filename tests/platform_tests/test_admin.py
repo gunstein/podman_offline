@@ -89,6 +89,7 @@ class FakeHost:
         self.transactions = []
         self.prepared = []
         self.trust_runs = []
+        self.read_checks = []  # test -r as the account
         # deploy.sh status --json: a report, raw text, or None for a failing status.
         self.status = None  # type: dict | str | None
         self.status_exit = 1  # type: int | None
@@ -196,6 +197,11 @@ class FakeHost:
                 if self.trusted:
                     return done("Usage: ./deploy.sh ...\n")
                 return done(status=1, stderr="PermissionError: [Errno 1] denied")
+            if rest[0] == "test":
+                # The tests may run as root, who can read everything.
+                self.read_checks.append(args)
+                mode = os.stat(rest[2]).st_mode
+                return done(status=0 if mode & stat.S_IROTH else 1)
             if rest[0] == "python3":
                 return real(rest, stdin=stdin)
         raise AssertionError("Unexpected host command: " + str(args))
@@ -596,6 +602,7 @@ class AdminFixture(ProductFixture):
         )
         self.resolv_conf = self.root / "resolv.conf"
         self.resolv_conf.write_text("")  # empty, as on a server without DNS
+        self.resolv_conf.chmod(0o644)
         self.stack.enter_context(
             mock.patch.multiple(
                 admin,
@@ -914,7 +921,7 @@ class AdminInstallTests(AdminFixture):
         )
         errors = self.stderr.getvalue()
         for expected in (
-            "ERROR: Preflight stopped before any change:",
+            "ERROR: Preflight stopped before any component or server setting was changed:",
             "- SELinux is Permissive; the system administrator sets it to Enforcing",
             "- fapolicyd does not trust the RPM database (trust = file",
             "- operator-a may use sudo",
@@ -956,25 +963,53 @@ class AdminInstallTests(AdminFixture):
         self.assertNotIn("Errno", errors)
         self.assertEqual((self.host.transactions, self.host.prepared), ([], []))
 
-    def test_a_missing_resolv_conf_stops_before_any_change(self):
-        """Also a link to nothing; an empty file, as in every other test, passes."""
-        self.resolv_conf.unlink()
+    def test_an_unusable_resolv_conf_stops_before_any_change(self):
+        """Podman reads it as the account; an empty file, or a link to one, is enough."""
+        path, real_file = self.resolv_conf, self.root / "elsewhere"
+        real_file.write_text("")
+        real_file.chmod(0o644)
         self.host.selinux = "Permissive"
-        for link in (False, True):
-            with self.subTest(link=link):
-                if link:
-                    self.resolv_conf.symlink_to(self.root / "absent")
+        missing, unreadable = "is missing or not a file", "cannot be read by operator-a"
+        for name, make, expected in (
+            ("missing", lambda: None, missing),
+            ("broken link", lambda: path.symlink_to(self.root / "absent"), missing),
+            ("directory", path.mkdir, missing),
+            ("unreadable", lambda: path.touch(mode=0o600), unreadable),
+        ):
+            with self.subTest(name):
+                if path.is_dir():
+                    path.rmdir()
+                elif path.exists() or path.is_symlink():
+                    path.unlink()
+                make()
                 self.assertEqual(
                     self.admin(self.delivery, "--user", "operator-a", "--port", "8443"),
                     1,
                 )
                 errors = self.stderr.getvalue()
-                self.assertIn(f"- {self.resolv_conf} is missing, and Podman", errors)
+                self.assertIn(f"- {path} {expected}", errors)
                 self.assertIn("- SELinux is Permissive", errors)
                 self.assertEqual((self.host.transactions, self.host.prepared), ([], []))
-        self.resolv_conf.unlink()
-        self.resolv_conf.write_text("")
+        self.assertIn("--reuid=1000", self.host.read_checks[-1])
+        path.unlink()
+        path.symlink_to(real_file)
         self.host.selinux = "Enforcing"
+        self.first_install()
+
+    def test_a_preflight_stop_after_a_tools_upgrade_does_not_deny_it(self):
+        """The new tools run the preflight; it may stop where the old one passed."""
+        self.host.installed.clear()
+        with self.assertRaises(Restarted):
+            self.admin(self.delivery, "--user", "operator-a", "--port", "8443")
+        self.resolv_conf.unlink()
+        self.assertEqual(
+            self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
+        )
+        errors = self.stderr.getvalue()
+        self.assertIn("before any component or server setting was changed", errors)
+        self.assertEqual(self.host.transactions, [("install", [self.tools_rpm.name])])
+        self.resolv_conf.write_text("")
+        self.resolv_conf.chmod(0o644)
         self.first_install()
 
     def test_unknown_account_and_privileged_group_are_refused(self):
