@@ -209,6 +209,57 @@ class CopiedDeliveryTests(unittest.TestCase):
         self.assertIn("old\nreleases", text)
 
 
+class ShortVersionTests(unittest.TestCase):
+    """The table first in the manual repeats the steps; it must not differ from them."""
+
+    def setUp(self):
+        manual = MANUAL.read_text()
+        start = manual.index("## The short version")
+        end = manual.index("## Before you begin")
+        self.short, self.steps = manual[start:end], manual[end:]
+
+    def step(self, number):
+        start = self.steps.index(f"\n## {number}. ")
+        return self.steps[start : self.steps.index(f"\n## {number + 1}. ")]
+
+    def test_every_line_to_type_is_the_line_of_its_step(self):
+        printed = operator_blocks()
+        rows = [
+            [cell.strip() for cell in row.strip("|").split(" | ")]
+            for row in self.short.splitlines()
+            if re.match(r"\| \d", row)
+        ]
+        typed = [(row[0], re.findall(r"`([^`]+)`", row[2])) for row in rows]
+        self.assertEqual(
+            [entry for entry in typed if entry[0][0] != "1"],
+            [
+                ("2, **new server only**", [printed["tools-copy"]]),
+                ("3", [printed["admin-copy"]]),
+                ("5 and 7", [printed["runtime"]]),
+                ("7", []),
+            ],
+        )
+        copying = [line for number, lines in typed if number == "1" for line in lines]
+        self.assertEqual(len(copying), 4)
+        for line in copying:
+            self.assertIn(f"`{line}`", self.step(1))
+        self.assertIn(f"`{printed['runtime-environment']}`", self.short)
+
+    def test_each_result_is_what_its_step_says(self):
+        for number, result in (
+            (2, "Complete!"),
+            (3, "PASS: myproduct-admin completed"),
+            (7, "PASS: myproduct completed"),
+        ):
+            with self.subTest(number=number):
+                self.assertIn(f"`{result}` |", self.short)
+                self.assertIn(result, self.step(number))
+
+    def test_the_sections_it_names_exist(self):
+        for heading in re.findall(r'"([A-Z][a-z ]+)"', self.short):
+            self.assertIn(f"\n## {heading}\n", "\n" + self.steps)
+
+
 class ManualTests(unittest.TestCase):
     def test_every_product_command_parses_with_the_real_parser(self):
         checked = []

@@ -19,6 +19,7 @@ not tried again by an operator:
 - a copied delivery is deleted at the end of step 7 instead of in step 4;
 - only `PASS: myproduct completed` means finished; `PASS: ./deploy.sh ...` does not;
 - `platform` restarts when another component is removed or installed again;
+- a short version of installation and upgrade stands first, since the manual is long;
 - the paragraph about backlog and lab status is gone from the manual, and smaller
   clarifications (journal lines, `running`/`success`, installing again).
 

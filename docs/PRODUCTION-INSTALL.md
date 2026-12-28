@@ -33,6 +33,28 @@ in the commands changes.
 | `/dev/sdb1` | the delivery medium (USB stick or DVD); step 1 shows how to find it |
 | `/mnt` | where a delivery on a medium is; for a copied delivery see step 1 |
 
+## The short version
+
+An installation or an upgrade when nothing unusual happens. The first time, read
+the steps themselves too. On a new server, first do what "Before you begin" says.
+
+| Step | Where, who | Type | Right when |
+| --- | --- | --- | --- |
+| 1 | server, administrator | `mkdir -m 700 "$HOME/delivery"` | it prints nothing |
+| 1 | laptop | `scp -r from-supplier admin@server1.example.org:delivery/` | every file reaches `100%`, no error |
+| 1 | server, administrator | `cd "$HOME/delivery/from-supplier"`, then `ls` | the RPM files are listed |
+| 2, **new server only** | same place | `sudo dnf --disablerepo='*' install ./myproduct-tools.rpm` | `Complete!` |
+| 3 | same place | `sudo myproduct-admin .` | `PASS: myproduct-admin completed` |
+| 5 and 7 | server, runtime user | `myproduct` | `PASS: myproduct completed` |
+| 7 | server, administrator | the deletion at the end of step 7 | the copy is gone |
+
+- **From a medium:** in step 1 mount it instead, in steps 2 and 3 use the lines with
+  `/mnt`, and unmount it in step 4. There is no copy to delete.
+- **With an environment file:** step 6, and in step 7
+  `myproduct --environment prod1` instead of `myproduct`.
+- **If it asks something:** step 2, 3 or 7 shows the question and the answer.
+- **If the last line is another one:** stop, and read "If a command stops".
+
 ## Before you begin
 
 The administrator's preflight (step 3) checks all of this and names what is
