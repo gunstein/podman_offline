@@ -4230,8 +4230,17 @@ for line in podman("ps", "--all", "--no-trunc", "--format", "{{.Names}} {{.ID}} 
     name, rest = line.split(" ", 1)
     containers[name] = rest
 directories = [path.name for path in (ROOT / "state").glob("*") if path.is_dir()]
+# An image can declare a volume its container does not mount. Podman then makes one
+# without a name, for that container alone, and removes it with the container.
+volumes = []
+for line in podman("volume", "ls", "--format", "{{.Anonymous}} {{.Name}}"):
+    anonymous, name = line.split()
+    if anonymous == "true":
+        users = podman("ps", "--all", "--filter", "volume=" + name, "--format", "{{.Names}}")
+        name = " ".join(sorted(users)) + " (anonymous)" if users else name
+    volumes.append(name)
 print(json.dumps({"files": files, "directories": directories, "containers": containers,
-                  "volumes": podman("volume", "ls", "--format", "{{.Name}}")}))
+                  "volumes": sorted(volumes)}))
 RECOVERY_STATE
     ;;
 rpm-strict-umask)

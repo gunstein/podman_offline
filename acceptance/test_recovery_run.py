@@ -189,6 +189,13 @@ class CheckTests(Checks):
         now["directories"] = ["identity", "installed"]
         check = recovery_run.check_deleted
         check(host_state(), now, "app1")
+        # The volumes without a name of its containers went with them.
+        before = host_state()
+        before["volumes"].append("app1-todo-seed-database (anonymous)")
+        check(before, now, "app1")
+        for name in ("identity-app (anonymous)", "abc2"):
+            before["volumes"] = [*host_state()["volumes"], name]
+            self.fails("other data changed: " + name, check, before, now, "app1")
         for cause, change in (
             ("app1 still has state/app1", lambda s: s["directories"].append("app1")),
             ("app1 still has app1-data", lambda s: s["volumes"].append("app1-data")),
@@ -522,7 +529,8 @@ as_product() {{ [[ $1 != env ]] || {{ echo "sh: {probe}"; [[ -z "{probe}" ]]; }}
     def test_the_answer_holds_what_the_checks_read(self):
         result = self.answer(
             'case "$1 $*" in ps*State*Started*) echo "app1-web c1 running 2026-01-01 10:00";;'
-            " volume*) echo app1-data;; esac\n"
+            " ps*volume=abc1*) echo app1-todo-seed-database;; ps*volume=*) ;;"
+            ' volume*Anonymous*) printf "false app1-data\\ntrue abc1\\ntrue abc2\\n";; esac\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         state = json.loads(result.stdout)
@@ -536,7 +544,11 @@ as_product() {{ [[ $1 != env ]] || {{ echo "sh: {probe}"; [[ -z "{probe}" ]]; }}
         self.assertEqual(
             state["containers"], {"app1-web": "c1 running 2026-01-01 10:00"}
         )
-        self.assertEqual(state["volumes"], ["app1-data"])
+        # One without a name goes by its container; one nobody uses keeps its own.
+        self.assertEqual(
+            state["volumes"],
+            ["abc2", "app1-data", "app1-todo-seed-database (anonymous)"],
+        )
         self.assertNotIn("synthetic-secret", result.stdout + result.stderr)
 
     def test_podman_that_cannot_answer_is_not_an_empty_host(self):
