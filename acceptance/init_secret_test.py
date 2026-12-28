@@ -366,7 +366,7 @@ def run(probe_image=None):
                     (rpm,) = [
                         path
                         for path in (source / "dist/delivery").iterdir()
-                        if "-tools-" not in path.name
+                        if not path.name.endswith("-tools.rpm")
                     ]
                     unpacked = root / "unpacked"
                     unpacked.mkdir()

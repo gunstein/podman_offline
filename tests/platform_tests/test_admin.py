@@ -735,6 +735,70 @@ class AdminInstallTests(AdminFixture):
             b"replaced after the copy",
         )
 
+    def test_the_tools_have_one_exact_path_beside_a_component_named_like_them(self):
+        """The administrator types this path; a pattern could match a release."""
+        product = {"tools-api": copy.deepcopy(WORKER["worker"])}
+        shutil.rmtree(str(self.source / "components"))
+        self.write_product(product, version="1.2.3")
+        delivery = self.source / "dist/delivery"
+        archive = self.source / "dist/rpm"
+        version = (self.source / "tools/VERSION").read_text().strip()
+        archived = archive / f"cedar-tools-{version}-1.noarch.rpm"
+        (release,) = bundle.build(git_hash="abc1234")
+        self.assertEqual(
+            sorted(path.name for path in delivery.iterdir()),
+            ["cedar-tools-api-1.2.3-1-1.2.3-1.noarch.rpm", "cedar-tools.rpm"],
+        )
+        tools = delivery / "cedar-tools.rpm"
+        self.assertFalse(tools.is_symlink())
+        self.assertEqual(tools.read_bytes(), archived.read_bytes())
+        names = [
+            real(["rpm", "-qp", "--queryformat", "%{NAME}", str(path)]).stdout
+            for path in (tools, delivery / release.name)
+        ]
+        self.assertEqual(names, ["cedar-tools", "cedar-tools-api-1.2.3-1"])
+        # The tools alone get the same path; the build still names the archive.
+        self.assertEqual(bundle.build_tools(), [archived])
+        self.assertEqual([path.name for path in delivery.iterdir()], [tools.name])
+        self.assertEqual(tools.read_bytes(), archived.read_bytes())
+
+    def test_the_copied_delivery_is_installed_from_its_own_directory(self):
+        """The administrator stands in the copy and types a dot."""
+        copied = self.root / "delivery from supplier"
+        shutil.copytree(str(self.delivery), str(copied))
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(str(copied))
+        answers = ("--user", "operator-a", "--port", "8443")
+        self.assertEqual(self.admin(".", *answers), 0, self.stderr.getvalue())
+        self.assertEqual(self.host.transactions, [("install", [self.release_rpm.name])])
+        self.assertEqual(self.admin("."), 0, self.stderr.getvalue())
+        self.assertEqual(len(self.host.transactions), 1)
+
+    def test_newer_tools_restart_in_the_same_copied_directory(self):
+        (self.source / "tools/VERSION").write_text("9.9.9\n")
+        release, tools = self.build_rpms(build=2)
+        copied = self.root / "delivery from supplier"
+        copied.mkdir()
+        for path in (release, tools):
+            shutil.copyfile(str(path), str(copied / path.name))
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(str(copied))
+        with self.assertRaises(Restarted):
+            self.admin(".", "--user", "operator-a", "--port", "8443", "--verbose")
+        self.assertEqual(self.host.transactions, [("install", ["cedar-tools.rpm"])])
+        (command, argv), _ = admin.os.execv.call_args
+        self.assertEqual(command, argv[0])
+        self.assertEqual(
+            argv[1:],
+            [".", "--user", "operator-a", "--port", "8443", "--verbose"],
+        )
+        self.assertEqual(os.getcwd(), str(copied))
+        # The new process continues with the release only.
+        self.assertEqual(self.admin(*argv[1:]), 0, self.stderr.getvalue())
+        self.assertEqual(self.host.transactions[1:], [("install", [release.name])])
+
     def test_first_run_asks_for_the_account_and_port(self):
         terminal = mock.Mock(isatty=mock.Mock(return_value=True))
         with mock.patch.object(admin.sys, "stdin", terminal), mock.patch(

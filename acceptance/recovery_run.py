@@ -421,7 +421,7 @@ def execute(run):
     def rpm(component, build=BUILD):
         """The file name of a release RPM, or of the tools RPM."""
         if component == "tools":
-            return next(iter(upgrade_run.rpm_names(product, tools, {}, build)))
+            return product + "-tools.rpm"
         return next(iter(upgrade_run.rpm_names(product, "", only(component), build)))
 
     # What DEV made. digests: {folder: {RPM name: SHA-256}}, as the replacement has

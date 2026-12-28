@@ -80,7 +80,18 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 114. Simplify the first offline installation for administrators
 
-**High priority, open (2026-12-27).** Revisit the first command in
+**High priority, open. Implemented 2026-12-28; not lab-run, no operator trial.**
+The delivery holds the tools as `<product>-tools.rpm` (`dist/rpm/` keeps the
+versioned name), the manual prints one form for a copied delivery and one for
+a medium, and the setting that turns dnf's signature check off is only in the
+lines for an accepted exception and for repair. `--rpm-manual` now also installs
+and upgrades from copied directories on a reset server without tools;
+`--install-probe` requires the refusal where signing is required and the refusal
+of older tools. The tools RPM's content is unchanged (0.3.37). Still needed: the runs in
+[114.4](#1144-evidence-required-before-closing) and the
+[operator trial](#68-human-operator-trial-on-a-fresh-vm).
+
+Revisit the first command in
 [106](#106-one-installation-command-per-role). Keep the existing procedure
 until a replacement is chosen and verified.
 

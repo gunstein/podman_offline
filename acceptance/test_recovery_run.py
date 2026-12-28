@@ -739,7 +739,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertGreaterEqual(len(images), 7)
         for name, files in images.items():
             packages = [file for file in files if file.endswith(".rpm")]
-            tools = [file for file in packages if file.startswith("myproduct-tools-")]
+            tools = [file for file in packages if file == "myproduct-tools.rpm"]
             self.assertEqual(len(tools), 1 if packages else 0, name)
 
     def test_the_refused_admin_commands_have_their_medium(self):

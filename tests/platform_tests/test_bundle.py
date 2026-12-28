@@ -47,7 +47,7 @@ class BundleTests(BundleFixture):
         # The delivery: exactly this run's release RPM and the tools RPM.
         self.assertEqual(
             sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
-            [path.name, "myproduct-tools-1.0.0-1.noarch.rpm"],
+            [path.name, "myproduct-tools.rpm"],
         )
         podman = [c for c in self.process.call_args_list if c[0][0][0] == "podman"]
         self.assertEqual(len(podman), 1)
@@ -518,7 +518,7 @@ data: {image: ignored}
             selected = [
                 "myproduct-app1-1.2.3-1-1.2.3-1.noarch.rpm",
                 "myproduct-help-1.2.3-1-1.2.3-1.noarch.rpm",
-                "myproduct-tools-1.0.0-1.noarch.rpm",
+                "myproduct-tools.rpm",
             ]
             self.assertCountEqual(
                 [p.name for p in delivery.iterdir()],
@@ -571,7 +571,7 @@ data: {image: ignored}
         self.assertEqual(bundle.main(["--tools"]), 0)
         self.assertEqual(
             [p.name for p in (bundle.DIST / "delivery").iterdir()],
-            ["myproduct-tools-1.0.0-1.noarch.rpm"],
+            ["myproduct-tools.rpm"],
         )
         self.assertEqual(
             [c[0][0][0] for c in self.process.call_args_list], ["rpmbuild"]
@@ -808,9 +808,7 @@ data: {image: ignored}
         )
         self.assertEqual(
             sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
-            sorted(
-                [rpm.name for rpm in built] + ["myproduct-tools-1.0.0-1.noarch.rpm"]
-            ),
+            sorted([rpm.name for rpm in built] + ["myproduct-tools.rpm"]),
         )
 
     def test_selected_components_build_only_those_bundles(self):
@@ -832,7 +830,7 @@ data: {image: ignored}
             sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
             [
                 "myproduct-app1-1.2.4-1-1.2.4-1.noarch.rpm",
-                "myproduct-tools-1.0.0-1.noarch.rpm",
+                "myproduct-tools.rpm",
             ],
         )
         self.assertTrue(self.release_rpm("myproduct-app2-1.2.3-1").is_file())

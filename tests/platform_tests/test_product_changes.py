@@ -86,7 +86,7 @@ class ProductNameTests(ProductFixture):
         self.assertEqual(
             self.delivered(),
             [
-                "hubbabubba-tools-" + self.tools_version() + "-1.noarch.rpm",
+                "hubbabubba-tools.rpm",
                 "hubbabubba-worker-1.0.0-1-1.0.0-1.noarch.rpm",
             ],
         )

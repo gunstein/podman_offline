@@ -463,8 +463,12 @@ def tools_rpm(product, root, dist):
     )
 
 
-def write_delivery(rpms, dist):
+def write_delivery(files, dist):
     """dist/delivery/: exactly the RPMs of this run, published only when complete.
+
+    files: (RPM, its name in the delivery) pairs. The tools RPM gets a name without
+    a version, so the first command of an installation can be printed once and names
+    one file; a component can be called tools-api, which a pattern would match too.
 
     The administrator command installs every product RPM of the directory it
     is given, so the supplier delivers this one, never dist/rpm/, which keeps
@@ -479,8 +483,8 @@ def write_delivery(rpms, dist):
     umask = os.umask(0)
     os.umask(umask)
     try:
-        for rpm in rpms:
-            shutil.copy2(str(rpm), str(partial / rpm.name))
+        for rpm, name in files:
+            shutil.copy2(str(rpm), str(partial / name))
         partial.chmod(0o777 & ~umask)
         partial.rename(delivery)
     finally:

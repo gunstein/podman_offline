@@ -603,7 +603,7 @@ same command again.
 `./build-bundle.sh` wraps each release it builds as a release RPM (or
 reuses one that already wraps the same content) and writes `dist/delivery/`
 with exactly that run's RPMs and the tools RPM: the directory the supplier
-delivers, with all components (`./build-bundle.sh`) or only those
+delivers as it is, with the tools as `<product>-tools.rpm`, with all components (`./build-bundle.sh`) or only those
 a customer needs (`./build-bundle.sh platform help`). A delivery
 that mixes builds of different runs is assembled from `dist/rpm/` by the
 build system that delivers it (backlog 95 decision 8).

@@ -376,8 +376,11 @@ def build(selected=(), build=None, versions=None, git_hash=None):
         for descriptor in chosen:
             release = build_release(descriptor, git_hash, built_at, Path(stage))
             built.append(rpms.release_rpm(release, descriptor, DIST))
-    tools = rpms.tools_rpm(catalog.product_name(ROOT), ROOT, DIST)
-    rpms.write_delivery(built + [tools], DIST)
+    product = catalog.product_name(ROOT)
+    tools = rpms.tools_rpm(product, ROOT, DIST)
+    rpms.write_delivery(
+        [(path, path.name) for path in built] + [(tools, product + "-tools.rpm")], DIST
+    )
     return built
 
 
@@ -385,9 +388,10 @@ def build_tools():
     """./build-bundle.sh --tools: only the tools RPM, and dist/delivery/ with it."""
     rpms.clear_delivery(DIST)
     rpms.require_rpmbuild()
-    built = [rpms.tools_rpm(catalog.product_name(ROOT), ROOT, DIST)]
-    rpms.write_delivery(built, DIST)
-    return built
+    product = catalog.product_name(ROOT)
+    tools = rpms.tools_rpm(product, ROOT, DIST)
+    rpms.write_delivery([(tools, product + "-tools.rpm")], DIST)
+    return [tools]
 
 
 def version_option(value):

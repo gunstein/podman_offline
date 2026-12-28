@@ -11,8 +11,9 @@ with typed answers, a real SSH login, its stops, an interruption, an upgrade
 and the tools repair; it passed on the default and the strict fapolicyd
 profile. Each delivery is a read-only ISO image mounted `noexec` at `/mnt`
 and removed with this manual's `umount` line; the lab mounts the image
-itself instead of the device and mount lines. The AI
-walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
+itself instead of the device and mount lines. The commands for a delivery
+copied to the server, and the first command as it is now, have not been run
+in the lab yet. The AI walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
 following this manual alone is still outstanding (backlog 68).
 
 ## Who does what
@@ -41,7 +42,7 @@ in the commands changes.
 | `192.0.2.10` | the server's IP address |
 | `8443` | the HTTPS port |
 | `/dev/sdb1` | the delivery medium (USB stick or DVD); step 1 shows how to find it |
-| `/mnt` | where the delivery is; a directory the delivery was copied to works too |
+| `/mnt` | where a delivery on a medium is; for a copied delivery see step 1 |
 
 ## Before you begin
 
@@ -69,8 +70,8 @@ missing and who fixes it, so you can also start and let it tell you.
   packages.
 - **The delivery** from the supplier, on a medium or copied to the server.
   A delivery with RPM files holds:
-  - exactly one `myproduct-tools-<version>-1.noarch.rpm` (the commands), the
-    newest the supplier has,
+  - exactly one `myproduct-tools.rpm` (the commands), the newest the supplier
+    has,
   - one `myproduct-<component>-<version>-<build>-<version>-<build>.noarch.rpm`
     per component that this server needs (not necessarily every component of
     the product); `<build>` is the supplier's build number of that version, and
@@ -87,22 +88,35 @@ missing and who fixes it, so you can also start and let it tell you.
     Some keys are not delivered: step 7 makes them on this server the first
     time and keeps them from then on.
 
+  The delivery holds the files and folders themselves, no links, and nothing
+  from an earlier delivery.
+
   A delivery of **credentials only** holds only those credential folders. It
   is for components whose RPM files step 3 has already installed on this
   server, also when the runtime user's step 7 then stopped because
   credentials are missing; it installs and repairs nothing.
 
 **Security in phase 1:** the RPMs are not signed yet. Whoever can change a
-delivery can run code on the server as administrator. Accept deliveries only
-on media from the supplier that stayed in trusted hands. If your organisation
-requires signed packages on this server (`localpkg_gpgcheck=1` in
-`/etc/dnf/dnf.conf`), the commands in steps 2 and 3 install these unsigned
-packages anyway: install only with the security administrator's acceptance
-of that exception.
+delivery can run code on the server as administrator. Accept only a delivery
+that stayed in trusted hands all the way from the supplier, the copy on the
+server included. If your organisation requires signed packages on this server
+(`localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf`), step 2 stops, but step 3 would
+install these unsigned packages anyway: do not begin until the security
+administrator has accepted that exception for the whole installation. Do not
+change the server's settings.
 
-## 1. Mount the delivery
+## 1. Go to the delivery
 
-**Server, administrator.** Insert the medium, then list the disks:
+**Server, administrator.** Use the form that fits how the delivery came.
+Only the place differs; the commands are the same.
+
+**Copied to the server:** the delivery has a directory of its own, for example
+`/home/admin/delivery`. Copy each delivery to a new, empty directory that only
+the administrator can open, never into an earlier one. Go there with
+`cd /home/admin/delivery` and stay there until step 3 is done; `ls` shows the
+files. If the directory's name has a space, put quotes around it.
+
+**On a medium** (USB stick or DVD): insert it, then list the disks:
 
 <!-- operator: find-medium -->
 ```sh
@@ -120,34 +134,54 @@ ls /mnt
 
 If `mount` says the medium is already mounted, continue when `ls /mnt` shows
 the delivery.
-**Expected:** the RPM files and any component folders with credentials; a
-delivery of credentials only shows just the component folders, for example
-`platform`. If the delivery was copied to the server instead (for example with `scp`), use
-that directory wherever this manual says `/mnt`.
+
+**Expected, for both:** `myproduct-tools.rpm`, the other RPM files and any
+component folders with credentials; a delivery of credentials only shows just
+the component folders, for example `platform`.
 
 ## 2. Install the tools (new server only)
 
 **Server, administrator**, only on a server where the tools are not installed
 yet. **Never run this line where the tools are installed:** it can replace
-newer tools with older ones without asking. Later deliveries update the tools
+newer tools with older ones. Later deliveries update the tools
 by themselves in step 3. The one exception is "Repair the tools", which sends
-you here only after `rpm -q` showed an older version than the file in `/mnt`.
+you here only after `rpm -q` showed an older version than the delivered file.
 If you are
 not sure, go on with step 3: on a new server its command stops with
 `command not found`, and you come back here.
 
-<!-- operator: tools -->
+In the directory of a copied delivery:
+
+<!-- operator: tools-copy -->
 ```sh
-sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install /mnt/myproduct-tools-*.rpm
+sudo dnf --disablerepo='*' install ./myproduct-tools.rpm
 ```
 
-Answer `y` when dnf asks. **Expected:** `Complete!`. If dnf names a missing
-package, install that package from the OS media and repeat this command.
-`--setopt=localpkg_gpgcheck=0` is needed because phase 1 RPMs are unsigned.
+From a medium:
+
+<!-- operator: tools -->
+```sh
+sudo dnf --disablerepo='*' install /mnt/myproduct-tools.rpm
+```
+
+Type the star between the two quotes: it switches off every package
+repository, so nothing is downloaded. dnf shows what it will do and asks
+`Is this ok [y/N]:`. Answer `y` only if `myproduct-tools` is the only package
+listed, under `Installing:`. If it lists another package, or `Upgrading:`,
+`Downgrading:`, `Reinstalling:` or `Removing:`, answer `N` and see "Repair the
+tools". **Expected:** `Complete!`. Wait for it before you type the next command.
 
 ## 3. Install the delivery (every delivery)
 
-**Server, administrator.**
+**Server, administrator.** In the directory of a copied delivery (the dot
+means "this directory"):
+
+<!-- operator: admin-copy -->
+```sh
+sudo myproduct-admin .
+```
+
+From a medium:
 
 <!-- operator: admin -->
 ```sh
@@ -157,7 +191,7 @@ sudo myproduct-admin /mnt
 On a new server, sudo may print `sudo: myproduct-admin: command not found`.
 Then install the tools once (step 2) and repeat this command.
 
-Leave the medium mounted and the delivery unchanged until the command ends
+Leave the delivery where it is, unchanged, until the command ends
 with `PASS` or `ERROR:`; it can read the delivery again while it runs. It
 checks the delivered files first, then asks its questions, then runs
 preflight, and only then installs or prepares anything.
@@ -214,15 +248,15 @@ installed, the command of step 7 is
 
 ## 4. Remove the medium
 
-**Server, administrator.**
+**Server, administrator.** From a medium:
 
 <!-- operator: umount -->
 ```sh
 sudo umount /mnt
 ```
 
-If the delivery was copied to the server instead, there is nothing to
-unmount.
+A copied delivery has nothing to unmount. It can hold private keys, so delete
+the copy when step 7 has passed, unless your organisation keeps it.
 
 **Alternative for credentials without a medium:** the runtime user copies the credential
 folders from a laptop, one `scp -r` per component folder, run in the laptop
@@ -353,8 +387,8 @@ those first. Removing the component that receives the browser traffic
 
 These commands need tools `0.3.24` or newer. **Administrator:** check with
 `rpm -q myproduct-tools`. If they are older, ask the supplier for the newer
-`myproduct-tools-....rpm` alone in a directory of its own, and run step 3 with
-that directory instead of `/mnt`; the running components are not changed. A
+`myproduct-tools.rpm` alone as a delivery of its own, and run step 3 with
+it; the running components are not changed. A
 later delivery must not contain older tools than those.
 
 The administrator and the runtime user must not run commands for this product
@@ -470,6 +504,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... No space left on device`, `... disk is full` or `... more space needed on the ... filesystem`, also in a line above `ERROR:` | administrator | The disk is full. What was finished is kept. `df -h /var/lib/myproduct /var/tmp` shows the two file systems the product writes most to, and which one is full. Free space there, but delete nothing in `/var/lib/myproduct`, and use no `podman` command to delete: the product's data and databases are there. If that file system holds nothing else, ask the one who manages the server's storage to make it larger. |
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
 | dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. The tools were not installed, so step 2 can be repeated. |
+| dnf cannot open or find `myproduct-tools.rpm` (step 2) | administrator, supplier | Nothing was installed. You are probably in another directory, or the medium is not mounted: go back to step 1 and look for the file with `ls`. If the delivery has RPM files but not this one, it is incomplete; ask the supplier. A delivery of credentials only never has it. |
+| dnf: `... is not signed` or `GPG check FAILED` (step 2) | security administrator | Nothing was installed. This server requires signed packages, and these are not signed yet. Stop unless the security administrator has accepted the exception under "Before you begin"; then see "Unsigned packages where signing is required" below. For any other message about keys or signatures, stop and ask the security administrator. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381`, save, then `sudo systemctl restart fapolicyd`. |
@@ -484,7 +520,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... already exist with other content; nothing was copied` (step 3) | credential provider | Nothing was copied or retired. Confirm which file is right. The file in `incoming/` has not been used yet: if the delivered file is right, the runtime user removes the old one, for example `rm /var/lib/myproduct/incoming/platform/credentials/web/web.key`, and the repeat continues. |
 | `...: names ending in .partial are reserved for unfinished copies; nothing was copied ...` (step 3) | credential provider | The delivery holds a file or directory whose name ends in `.partial`, usually an unfinished copy made while the delivery was prepared. Remove it, or give the file its right name, and check that the delivery is complete. The administrator then runs the same command again. |
 | `... is an unfinished copy ...` (step 7) | administrator, then runtime user | The administrator's step 3 was interrupted. Follow the message: first step 3 again, then step 7. |
-| `/mnt holds no myproduct RPM file and no <component>/credentials/ directory` or `/mnt is not a directory` (step 3) | administrator, supplier | Check that the medium is mounted (step 1). If it is, the delivery is not in the layout under "Before you begin"; ask the supplier. |
+| `/mnt holds no myproduct RPM file and no <component>/credentials/ directory` or `/mnt is not a directory` (step 3; for a copied delivery it begins with `.`) | administrator, supplier | Check that you are in the delivery's directory, or that the medium is mounted (step 1). If it is, the delivery is not in the layout under "Before you begin"; ask the supplier. |
 | `/mnt/... is not a readable RPM package` (step 3) | supplier | Nothing was changed. The file is damaged; ask the supplier for a new copy of the delivery. |
 | `/mnt/... is a link; deliver the files and folders themselves` (step 3) | supplier | Nothing was changed. A delivery holds its files and folders themselves; ask the supplier for a delivery without links. |
 | `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
@@ -543,30 +579,61 @@ The message starts with `ERROR:` and says what to do. The common ones:
 
 Only when `sudo myproduct-admin` itself does not start (for example
 `command not found`, or a Python error instead of `ERROR:`), or when step 2
-was interrupted. With the
-delivery mounted (step 1):
+was interrupted or listed something unexpected. First go to the delivery
+(step 1). The commands below are for a medium; for a copied delivery write
+`./myproduct-tools.rpm` instead of `/mnt/myproduct-tools.rpm`. What is
+installed:
 
 <!-- operator: tools-version -->
 ```sh
 rpm -q myproduct-tools
 ```
 
-| It prints | Then |
+What was delivered:
+
+<!-- operator: tools-file-version -->
+```sh
+rpm -qp /mnt/myproduct-tools.rpm
+```
+
+Both print a name with the version in it. If both print
+`myproduct-tools-1.4.0-1.noarch`, for example, they are the same version;
+`myproduct-tools-1.10.0-1.noarch` is newer than that, since 10 is more than 4.
+
+| What is installed | Then |
 | --- | --- |
 | `package myproduct-tools is not installed` | step 2 |
-| the same version as the file in `/mnt` | the command below |
-| an older version than the file in `/mnt` | step 2: this checked case is the exception to its warning (it upgrades them) |
-| two lines, or a newer version than the file in `/mnt` | stop; ask the supplier |
+| the same line as for the delivered file | the command below |
+| an older version than the delivered file | step 2: this checked case is the exception to its warning (it upgrades them, so dnf lists `myproduct-tools` under `Upgrading:`) |
+| two lines, or a newer version than the delivered file | stop; ask the supplier |
+| anything else, or either command prints an error or another name than `myproduct-tools` | stop; ask for help |
 
 Step 2 does not repair tools of the same version (dnf reports `Nothing to
 do`); the command below does:
 
 <!-- operator: tools-reinstall -->
 ```sh
-sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 reinstall /mnt/myproduct-tools-*.rpm
+sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 reinstall /mnt/myproduct-tools.rpm
 ```
 
-Answer `y`. Then repeat step 3.
+`--setopt=localpkg_gpgcheck=0` lets dnf take the unsigned file also where
+signing is required; there it needs the same acceptance as below. Answer `y`
+if `myproduct-tools` is the only package listed. Then repeat step 3.
+
+### Unsigned packages where signing is required
+
+Only when dnf stopped in step 2 because the package is not signed, **and** the
+security administrator has accepted unsigned packages for this whole
+installation. Use this line instead of the one in step 2, on a new server or
+where the table above sends you to step 2:
+
+<!-- operator: tools-exception -->
+```sh
+sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install /mnt/myproduct-tools.rpm
+```
+
+If the package is still refused, stop and ask the security administrator. Do
+not try other options.
 
 ## Asking for help
 

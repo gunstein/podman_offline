@@ -314,7 +314,7 @@ class GeneratorTests(unittest.TestCase):
             "version=$(sed -n \"s/^version: '\\\\(.*\\\\)'$/\\\\1/p\" "
             "../../components/$1/component.yaml)\n"
             'touch "shop-$1-$version-1-$version-1.noarch.rpm"\n'
-            'touch "shop-tools-$(cat ../../tools/VERSION)-1.noarch.rpm"\n'
+            'touch shop-tools.rpm\n'
         )
         stubs = self.target.parent / "stubs"
         stubs.mkdir()
@@ -457,7 +457,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse((self.target / "components/manual").exists())
         delivered = sorted(p.name for p in (self.target / "dist/delivery").iterdir())
         self.assertEqual(len(delivered), 5)
-        self.assertTrue(delivered[-1].startswith("shop-tools-"), delivered)
+        self.assertEqual(delivered[-1], "shop-tools.rpm")
 
     def test_delivered_releases_follow_dependency_order(self):
         """The harness installs in this order: login-service before inventory.
@@ -469,7 +469,7 @@ class GeneratorTests(unittest.TestCase):
         delivery.mkdir(parents=True)
         for name in sorted(RENAMED_ORDER):
             (delivery / rpm_name("shop", name, "1.0.0")).touch()
-        tools = delivery / "shop-tools-1.0.0-1.noarch.rpm"
+        tools = delivery / "shop-tools.rpm"
         tools.touch()
 
         def listing():
@@ -787,7 +787,7 @@ class ScenarioTests(unittest.TestCase):
             rpm_name("shop", "orders", "1.2"),  # no supported version
             "shop-orders-1.2.3-1-1.2.4-1.noarch.rpm",  # another RPM version
             "shop-orders-1.2.3-rc.2-1-1.2.3-rc.2-1.noarch.rpm",  # no ~
-            "shop-tools-1.0.0-1.noarch.rpm",  # delivered_releases omits it
+            "shop-tools.rpm",  # delivered_releases omits it
             "truncated-entry",  # not an RPM name
             "build failed",
         ):

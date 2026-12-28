@@ -278,6 +278,18 @@ admin command made it `root 755` again. This tests the repair on the old
 directory state, without installing an older tools RPM first. The actual
 upgrade from tools 0.3.11 requires a separate check.
 
+The `12-*` and `13-*` steps repeat the installation and an upgrade as an
+administrator who copied the delivery to the server. After its own audit check
+(`12-prod-audit`; the reset removes that evidence) PROD is reset and gets an
+enabled repository that nothing can read and an empty dnf cache. The delivery,
+credentials included on both profiles, is copied from its image to a new private
+directory whose path has a space, and the administrator types the manual's
+`./<product>-tools.rpm` and `.` forms there. `06-only-tools` and `12-only-tools`
+check that the first command installed the tools and nothing else of the product;
+both start from a server where `rpm -q` finds no tools. An upgrade
+copied to a second directory (`13-*`) makes the newer tools restart in it.
+Not covered: the manual's `tools-exception` block, which `--install-probe` runs.
+
 DEV builds the bundles, the platform, help and tools RPMs, the demo
 supplier's web certificate in the delivery layout and a tools RPM one patch
 version older than `tools/VERSION` (a clone of the checkout with only that
@@ -287,7 +299,8 @@ the image file itself `0600` in a `0700` folder on DEV, the controller and
 PROD, as it holds the private key) and mounted by the lab at `/mnt` with `ro,noexec,nosuid,nodev`, so nothing
 on a medium can run; the manual's own device and mount lines are
 substituted, its `umount` line runs before the next medium is inserted.
-The first medium holds the releases and the older tools, and on P1 also
+The tools RPM is `<product>-tools.rpm` on each, so `rpm` tells its version, not
+its name. The first medium holds the releases and the older tools, and on P1 also
 `platform/credentials/`; a second medium holds only the credentials; the
 upgrade medium holds the newer help release and this checkout's tools.
 Each image must hold exactly the entries, with their types, that the
@@ -373,10 +386,12 @@ files.
 | `06-p4-admin-without-tools` | `sudo -n <product>-admin /mnt/probe` | no tools before or after; the message is recorded |
 | `06-p1-direct-script`, `06-p2-sh-script` | `sudo -n /mnt/probe/install.sh`, `sudo -n sh /mnt/probe/install.sh` | no tools after; result and events recorded |
 | `07-p3-none`, `-same`, `-newer-installed`, `-older-installed` | the manual's tools line for `/mnt/probe` with `sudo -n` and `-y` (`tools_line`) | none and same: exit 0, the delivered version; older: exit 0, upgraded to it; newer: the version left and the exit status recorded; no events in any |
+| `07-p3-admin-newer` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` over the newer fixture, after `07-account` | exit 1, the newer version left, the `ERROR:` line that names the older file, no events |
 | `07-p3-setup-newer`, `-setup-older` | the newer fixture installed over the delivered version, then `dnf downgrade` to the older one from the version `-newer-installed` left | exit 0, the fixture's version |
-| `08-p5-admin` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` after `admin-baseline` | starts from the delivered version; exit 0, `PASS:`, no events |
+| `08-p5-admin` | `sudo -n <product>-admin /mnt/probe --user <account> --port <port>` with the account of `07-account` | starts from the delivered version; exit 0, `PASS:`, no events |
 | `10-gpgcheck-on` | `localpkg_gpgcheck=1` in `/etc/dnf/dnf.conf` | dnf's own configuration API reports it in effect |
-| `10-p6-without-setopt`, `10-p6-with-setopt` | after `09-reset-prod` and the same preparation: the tools line without and with its `--setopt` | both start without tools, otherwise recorded only; if the first installs the tools, the run stops at the second |
+| `10-p6-refused` | after `09-reset-prod` and the same preparation: the manual's tools line | starts without tools; exit 1 with `is not signed` (another error fails the case), still no tools, no events |
+| `10-p6-exception` | the manual's line for an accepted exception (`tools-exception`) | starts without tools; exit 0, the delivered version |
 
 Recorded cases fail only when the probe cannot record or the state the next
 case starts from changed. Because P-1 and P-2 may be denied on purpose, the

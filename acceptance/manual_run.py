@@ -61,7 +61,9 @@ STEPS = {
     "find-medium": "substitute",
     "mount": "substitute",
     "tools": "admin",
+    "tools-copy": "admin",
     "admin": "admin",
+    "admin-copy": "admin",
     "umount": "admin",
     "credentials-scp": "laptop",  # the controller is the runtime user's laptop
     "environment-scp": "laptop",  # the operator's environment file
@@ -70,7 +72,9 @@ STEPS = {
     "uninstall": "runtime",
     "remove": "admin",
     "tools-version": "admin",
+    "tools-file-version": "admin",
     "tools-reinstall": "admin",
+    "tools-exception": "admin",
     "help-journal": "admin",
 }
 
@@ -249,6 +253,7 @@ def run_step(
     component=None,
     fill=None,
     block=None,
+    directory="",
 ):
     """Run one manual step as its role; return the printed output.
 
@@ -257,7 +262,8 @@ def run_step(
     `myproduct <component>` form of a runtime step for that component. fill
     replaces the block's own placeholders the manual tells the operator to
     replace (step 9: <component>); each must be in the block. block runs the
-    step as an earlier edition of the manual has it.
+    step as an earlier edition of the manual has it. directory, below the login
+    directory, is where the operator stands (a delivery copied to the server).
 
     The journal can hold text nobody expects, so of the help-journal step only
     the recognized entries are saved; the complete output is returned.
@@ -272,6 +278,9 @@ def run_step(
         if placeholder not in line:
             raise ValueError(step + " has no " + placeholder)
         line = line.replace(placeholder, value)
+    if directory:
+        # In the same shell: each step is a login of its own.
+        line = f'cd "$HOME"/{shlex.quote(directory)} && {line}'
     role = STEPS[step]
     if role == "runtime":
         target = run.operator_ssh
@@ -630,7 +639,8 @@ def runtime_login(run, values):
     as the account administrator would); no product state is created here.
     """
     key = run.private / "runtime-key"
-    run.command(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key])
+    if not key.exists():  # a scenario that resets PROD installs the same key again
+        run.command(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key])
     public = Path(str(key) + ".pub").read_text().strip()
     run.ssh(
         "PROD",
@@ -716,7 +726,7 @@ for version in {" ".join(versions)}; do
     git clone -q "$base/src" "$tree"
     printf '%s\\n' "$version" > "$tree/tools/VERSION"
     (cd "$tree" && ./build-bundle.sh --tools)
-    cp "$tree/dist/delivery/{product}-tools-$version-1.noarch.rpm" "$base"/{shlex.quote(target)}/
+    cp "$tree/dist/rpm/{product}-tools-$version-1.noarch.rpm" "$base"/{shlex.quote(target)}/
 done
 ls -l "$base"/{shlex.quote(target)}
 """
@@ -725,6 +735,8 @@ ls -l "$base"/{shlex.quote(target)}
 def image_script(base, name, sources):
     """The ISO image base/media/<name>.iso of sources (paths below base).
 
+    A source that gets another name on the medium is a (path, name) pair.
+
     Root-owned on the medium; the RPMs readable by every account, the
     credential folders and files private. The image file itself holds the
     private key, so it is private to the lab account (IMAGE line). Prints one
@@ -732,7 +744,8 @@ def image_script(base, name, sources):
     """
     # Unquoted: a source may end in a glob; the harness builds them from
     # product names and versions, which hold no spaces.
-    copies = "".join(f'cp -R -- "$base"/{source} "$root/"\n' for source in sources)
+    pairs = [(s, "") if isinstance(s, str) else s for s in sources]
+    copies = "".join(f'cp -R -- "$base"/{path} "$root/{to}"\n' for path, to in pairs)
     return f"""set -euo pipefail
 base={shlex.quote(base)}
 root="$base/media/{name}"
@@ -755,6 +768,59 @@ chmod 0600 "$root.iso"
 echo "IMAGE $(stat -c %a "$root.iso")"
 (cd "$root" && find . -mindepth 1 -printf 'CONTENT %P %y\\n' | LC_ALL=C sort)
 """
+
+
+def copy_script(base, name, directory):
+    """Put the delivery of base/media/<name>.iso in directory, as files an
+    administrator copied to the server: a new directory only they can open.
+
+    The image is mounted only for the copy. Prints one ENTRY line per entry.
+    """
+    return f"""set -euo pipefail
+image="$HOME"/{shlex.quote(base)}/media/{name}.iso
+target="$HOME"/{shlex.quote(directory)}
+source=$(mktemp -d)
+mkdir -m 0700 "$target"
+sudo -n mount -o loop,ro,noexec,nosuid,nodev -t iso9660 "$image" "$source"
+sudo -n cp -r "$source/." "$target/"
+sudo -n umount "$source"
+rmdir "$source"
+sudo -n chown -R "$(id -u):$(id -g)" "$target"
+chmod 0700 "$target"
+(cd "$target" && find . -mindepth 1 -printf 'ENTRY %P %y\\n' | LC_ALL=C sort)
+"""
+
+
+def check_copy(output, content):
+    """The copied directory holds exactly the image's content (path: type)."""
+    entries = [line.split()[1:] for line in lines(output) if line.startswith("ENTRY ")]
+    require(dict(entries) == content, "the copy holds " + ", ".join(map(str, entries)))
+
+
+# A repository nobody can read, enabled and required, and no cached metadata: a dnf
+# that asked for any repository would fail.
+UNREADABLE_REPOSITORY = """set -euo pipefail
+sudo -n tee /etc/yum.repos.d/lab-unreadable.repo >/dev/null <<'REPOSITORY'
+[lab-unreadable]
+name=Unreadable lab repository
+baseurl=file:///nonexistent/lab-repository
+enabled=1
+gpgcheck=0
+skip_if_unavailable=0
+REPOSITORY
+sudo -n dnf -q clean all
+if sudo -n dnf -q --disablerepo='*' --enablerepo=lab-unreadable makecache >/dev/null 2>&1; then
+    echo "FAIL: the lab repository can be read"
+    exit 1
+fi
+echo "PASS: an enabled repository cannot be read"
+"""
+
+
+def check_only_tools(output, product, version):
+    """rpm -qa: of the product, the tools of this version and nothing else."""
+    found = [line for line in lines(output) if line]
+    require(found == [f"{product}-tools {version}"], "installed: " + "; ".join(found))
 
 
 def image_content(output):
@@ -845,9 +911,13 @@ def execute(run, strict=False):
     port_answer = "" if values["port"] == "8443" else values["port"]
     origin = f"https://{values['host']}:{values['port']}"
 
-    def admin(name, check=None, answers=(), expect=0, step="admin", fill=None):
+    def admin(
+        name, check=None, answers=(), expect=0, step="admin", fill=None, directory=""
+    ):
         def action():
-            output = run_step(run, step, values, answers, expect=expect, fill=fill)
+            output = run_step(
+                run, step, values, answers, expect=expect, fill=fill, directory=directory
+            )
             if check:
                 check(output)
 
@@ -889,14 +959,19 @@ def execute(run, strict=False):
     # hands them over. On P2 the credentials come later on a medium of their
     # own, and the runtime command stops on them first.
     apart = strict
+    tools_rpm = product + "-tools.rpm"
+    strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
     media = {
         "first": [f"src/dist/delivery/{rpm_file(c, v)}" for c, v in first.items()]
-        + [f"tools-fixtures/{product}-tools-{older_tools}-1.noarch.rpm"]
+        + [(f"tools-fixtures/{product}-tools-{older_tools}-1.noarch.rpm", tools_rpm)]
         + ([] if apart else ["medium/platform"]),
         "credentials": ["medium/platform"],
-        "help-upgrade": [f"src/dist/release-help-{new}-{BUILD}/*.rpm"],
+        "help-upgrade": [f"src/dist/release-help-{new}-{BUILD}/{rpm_file('help', new)}",
+                         (f"src/dist/rpm/{product}-tools-{tools}-1.noarch.rpm", tools_rpm)],
         "platform-other": [f"other-platform/dist/rpm/{rpm_file('platform', platform)}"],
-    }
+    }  # fmt: skip
+    # Everything a new server needs in one delivery, on both profiles.
+    media["complete"] = [*media["first"], *(["medium/platform"] if apart else [])]
     # What each medium must hold, from the declared delivery: the RPM files
     # (exactly one tools RPM where there are RPMs) and the credential tree.
     medium_credentials = {"platform": "d", "platform/credentials": "d",
@@ -907,12 +982,13 @@ def execute(run, strict=False):
 
     declared = {
         "first": rpms(*(rpm_file(c, v) for c, v in first.items()),
-                      f"{product}-tools-{older_tools}-1.noarch.rpm")
+                      tools_rpm)
         | ({} if apart else medium_credentials),
         "credentials": medium_credentials,
-        "help-upgrade": rpms(rpm_file("help", new), f"{product}-tools-{tools}-1.noarch.rpm"),
+        "help-upgrade": rpms(rpm_file("help", new), tools_rpm),
         "platform-other": rpms(rpm_file("platform", platform)),
     }  # fmt: skip
+    declared["complete"] = declared["first"] | medium_credentials
     content = {}
 
     def image(step, name):
@@ -933,6 +1009,7 @@ def execute(run, strict=False):
 
     image("04-image-first", "first")
     image("04-image-credentials", "credentials")
+    image("04-image-complete", "complete")
     run.step("05-transfer-first", lambda: run.transfer_image("first"))
     run.step("05-transfer-credentials", lambda: run.transfer_image("credentials"))
     run.step("05-transfer-medium", run.transfer_medium)
@@ -941,10 +1018,22 @@ def execute(run, strict=False):
     run.step("05-strict-umask", lambda: run.guest("PROD", "rpm-strict-umask"))
     if strict:
         # Lab infrastructure: the strict P2 fapolicyd policy, applied after the reset.
-        strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
         run.step("06-fapolicyd-p2", lambda: run.command(
             ["ssh"] + SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"], strict_policy))  # fmt: skip
     insert("06-insert-first", "first")
+    # Neither the tools nor their command are there before the first line.
+    def no_tools(name, directory=""):
+        admin(name, lambda out: require(
+                  f"package {product}-tools is not installed" in lines(out),
+                  "the server is not without tools"),
+              expect=1, step="tools-version", directory=directory)  # fmt: skip
+
+    def only_tools(name, version):
+        """The first command installed the tools, and no component with them."""
+        query = f"rpm -qa --queryformat '%{{NAME}} %{{VERSION}}\\n' '{product}-*'"
+        run.step(name, lambda: check_only_tools(run.ssh("PROD", query), product, version))  # fmt: skip
+
+    no_tools("06-manual-tools-absent")
     # A new server: the admin command of step 3 is not there yet, the stop
     # that sends the operator to step 2.
     admin("06-manual-admin-no-tools",
@@ -954,6 +1043,7 @@ def execute(run, strict=False):
     # Step 2 of the manual; dnf asks before it installs.
     admin("06-manual-tools", lambda out: require("Complete!" in out, "dnf did not complete"),
           answers=[("Is this ok", "y")], step="tools")  # fmt: skip
+    only_tools("06-only-tools", older_tools)
     # The runtime account is missing: the documented stop, then its remedy.
     admin("06-manual-admin-no-account",
           lambda out: check_preflight_stop(out, values["account"]),
@@ -1160,6 +1250,9 @@ def execute(run, strict=False):
           expect=2)  # fmt: skip
     admin("10-manual-tools-version", lambda out: check_tools_version(out, values, tools),
           step="tools-version")  # fmt: skip
+    # The file's name does not say its version; the manual compares these two.
+    admin("10-manual-tools-file-version", lambda out: check_tools_version(out, values, tools),
+          step="tools-file-version")  # fmt: skip
     admin("10-manual-tools-reinstall", lambda out: require("Complete!" in out, "no reinstall"),
           answers=[("Is this ok", "y")], step="tools-reinstall")  # fmt: skip
     admin("10-manual-admin-repaired",
@@ -1265,4 +1358,63 @@ def execute(run, strict=False):
             component="platform")  # fmt: skip
     run.step("11-replacement-runs", lambda: run.guest("PROD", "rpm-other-content"))
     admin("11-manual-umount-replacement", step="umount")
+
+    # The same on a new server, from deliveries copied to it: the administrator
+    # stands in the copy, whose path has a space, and types the manual's other form.
+    # First the audit check every run ends with: the reset removes its evidence.
+    run.step("12-prod-audit", lambda: run.guest("PROD", "audit-check"))
+    run.step("12-reset-prod", lambda: run.reset("PROD"))
+    run.step("12-isolate-prod", lambda: run.guest("PROD", "isolate"))
+    run.step("12-strict-umask", lambda: run.guest("PROD", "rpm-strict-umask"))
+    if strict:
+        run.step("12-fapolicyd-p2", lambda: run.command(
+            ["ssh"] + SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"], strict_policy))  # fmt: skip
+    run.step("12-account-created", lambda: run.guest("PROD", "admin-baseline"))
+    run.step("12-runtime-login-key", lambda: runtime_login(run, values))
+    run.step("12-unreadable-repository",
+             lambda: run.ssh("PROD", UNREADABLE_REPOSITORY))  # fmt: skip
+
+    def copied(step, name):
+        """Transfer a delivery and copy it to a new directory; return that."""
+        directory = f"{base}/copied {name}"
+        run.step(step + "-transfer-" + name, lambda: run.transfer_image(name))
+        run.step(step + "-copy-" + name, lambda: check_copy(
+            run.ssh("PROD", copy_script(base, name, directory)), content[name]))  # fmt: skip
+        return directory
+
+    here = copied("12", "complete")
+    no_tools("12-manual-tools-absent", directory=here)
+    admin("12-manual-admin-no-tools",
+          lambda out: require(f"sudo: {product}-admin: command not found" in out,
+                              "not the documented stop of a server without tools"),
+          expect=1, step="admin-copy", directory=here)  # fmt: skip
+    admin("12-manual-tools", lambda out: require("Complete!" in out, "dnf did not complete"),
+          answers=[("Is this ok", "y")], step="tools-copy", directory=here)  # fmt: skip
+    only_tools("12-only-tools", older_tools)
+    admin("12-manual-admin",
+          lambda out: (check_admin_first(out, values, first),
+                       check_credentials(out, values, credentials)),
+          answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)],
+          step="admin-copy", directory=here)  # fmt: skip
+    admin("12-manual-admin-repeat",
+          lambda out: (check_admin_repeat(out, values, first),
+                       check_credentials(out, values, credentials, repeat=True)),
+          step="admin-copy", directory=here)  # fmt: skip
+    runtime("12-manual-runtime",
+            lambda out: check_runtime(out, values, {"platform": platform, "help": old}, first,
+                                      asked=True),
+            answers=[("Public address", origin), ("IP address", values["ip"])])  # fmt: skip
+    here = copied("13", "help-upgrade")
+    # The tools restart themselves in the same directory, named by the dot.
+    admin("13-manual-admin-upgrade",
+          lambda out: (check_tools_upgrade(out, values, tools, [release(values, "help", new)]),
+                       check_admin_upgrade(out, values, new, old)),
+          step="admin-copy", directory=here)  # fmt: skip
+    runtime("13-manual-runtime-upgrade",
+            lambda out: check_runtime(out, values, {"help": new}, upgraded))  # fmt: skip
+    run.step("13-tools-intact", lambda: run.guest("PROD", "rpm-tools-intact"))
+    # The journal names the directory as it was typed.
+    run.step("13-manual-help-journal", lambda: check_journal(
+        run_step(run, "help-journal", dict(values, delivery=".")),
+        dict(values, delivery=".")))  # fmt: skip
     run.finished = True

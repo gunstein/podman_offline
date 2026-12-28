@@ -136,12 +136,15 @@ done
 
 
 def rpm_names(product, tools, versions, build):
-    """The file names a delivery of versions ({component: version}) must hold."""
+    """The file names a delivery of versions ({component: version}) must hold.
+
+    tools: the tools RPM's name there, or "" without one.
+    """
     names = {
         f"{product}-{component}-{version}-{build}-{version.replace('-', '~')}-{build}.noarch.rpm"
         for component, version in versions.items()
     }
-    return names | ({f"{product}-tools-{tools}-1.noarch.rpm"} if tools else set())
+    return names | ({tools} if tools else set())
 
 
 def digests(output, expected):
@@ -330,8 +333,12 @@ def execute(run, earlier):
     tools = (ROOT / "tools/VERSION").read_text().strip()
     old_builds = dict.fromkeys(COMPONENTS, BUILD)
     new_builds = dict.fromkeys(COMPONENTS, CANDIDATE_BUILD)
-    old_rpms = rpm_names(product, old_tools, old, BUILD)
-    new_rpms = rpm_names(product, tools, new, CANDIDATE_BUILD)
+    # The earlier sources deliver the tools under their versioned name.
+    old_rpms = rpm_names(
+        product, f"{product}-tools-{old_tools}-1.noarch.rpm", old, BUILD
+    )
+    tools_rpm = product + "-tools.rpm"
+    new_rpms = rpm_names(product, tools_rpm, new, CANDIDATE_BUILD)
     run.meta["upgrade_from"] = {
         "revision": earlier["revision"],
         "tools": [old_tools, tools],
@@ -454,7 +461,6 @@ def execute(run, earlier):
         old_rpms,
         with_credentials=True,
     )
-    tools_rpm = f"{product}-tools-{tools}-1.noarch.rpm"
     image("tools", ["src/dist/delivery/" + tools_rpm], {tools_rpm})
     app1_rpms = rpm_names(product, "", {"app1": new["app1"]}, CANDIDATE_BUILD)
     image("app1", ["src/dist/delivery/" + name for name in app1_rpms], app1_rpms)

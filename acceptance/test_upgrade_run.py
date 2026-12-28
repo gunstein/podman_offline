@@ -151,15 +151,15 @@ class BaselineTests(unittest.TestCase):
 
 class DeliveryTests(unittest.TestCase):
     def test_the_build_must_deliver_exactly_what_the_scenario_expects(self):
-        expected = upgrade_run.rpm_names("oak", "0.3.9", {"app1": "1.2.0-rc.1"}, "2")
+        expected = upgrade_run.rpm_names("oak", "oak-tools.rpm", {"app1": "1.2.0-rc.1"}, "2")
         self.assertEqual(expected, {
             "oak-app1-1.2.0-rc.1-2-1.2.0~rc.1-2.noarch.rpm",
-            "oak-tools-0.3.9-1.noarch.rpm",
+            "oak-tools.rpm",
         })  # fmt: skip
         output = "building\n" + "".join(f"RPM {'a' * 64}  {n}\n" for n in expected)
         self.assertEqual(set(upgrade_run.digests(output, expected)), expected)
         for wrong in (
-            output.replace("tools-0.3.9", "tools-0.3.8"),
+            output.replace("oak-tools.rpm", "oak-tools-0.3.9-1.noarch.rpm"),
             output + f"RPM {'a' * 64}  oak-help-1.0.0-2-1.0.0-2.noarch.rpm\n",
             "building\n",
         ):

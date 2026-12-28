@@ -88,8 +88,19 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(set(manual_run.examples()), set(manual_run.EXAMPLE))
         self.assertEqual(
             manual_run.command("tools", VALUES),
+            "sudo dnf --disablerepo='*' install /srv/delivery/myproduct-tools.rpm",
+        )
+        self.assertEqual(
+            manual_run.command("tools-copy", dict(VALUES, product="cedar")),
+            "sudo dnf --disablerepo='*' install ./cedar-tools.rpm",
+        )
+        self.assertEqual(
+            manual_run.command("admin-copy", VALUES), "sudo myproduct-admin ."
+        )
+        self.assertEqual(
+            manual_run.command("tools-exception", VALUES),
             "sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install "
-            "/srv/delivery/myproduct-tools-*.rpm",
+            "/srv/delivery/myproduct-tools.rpm",
         )
         self.assertEqual(
             manual_run.command("credentials-scp", VALUES),
@@ -453,6 +464,13 @@ class OutputCheckTests(unittest.TestCase):
             "Nov 07 20:26:40 prod myproduct: prepare-host --user myproduct-ops --port 9443: started\n"
         )
         manual_run.check_journal(journal, VALUES)
+        # A copied delivery is named as it was typed; the dot is no pattern.
+        copied = dict(VALUES, delivery=".")
+        manual_run.check_journal(journal.replace("/srv/delivery", "."), copied)
+        for typed in ("x", "/srv/delivery"):
+            self.fails(
+                manual_run.check_journal, journal.replace("/srv/delivery", typed), copied
+            )
         # journalctl in a terminal prints logger's notice-level lines in bold;
         # run_step removes that before the checks.
         bold = journal.replace(
@@ -570,13 +588,13 @@ class MediumTests(unittest.TestCase):
         "IMAGE 600\n"
         "MOUNT iso9660 ro,nosuid,nodev,noexec,relatime\n"
         "ENTRY  root 755 d\n"
-        "ENTRY myproduct-tools-0.3.13-1.noarch.rpm root 644 f\n"
+        "ENTRY myproduct-tools.rpm root 644 f\n"
         "ENTRY platform root 700 d\n"
         "ENTRY platform/credentials root 700 d\n"
         "ENTRY platform/credentials/web.key root 600 f\n"
     )
     CONTENT: typing.ClassVar = {
-        "myproduct-tools-0.3.13-1.noarch.rpm": "f",
+        "myproduct-tools.rpm": "f",
         "platform": "d",
         "platform/credentials": "d",
         "platform/credentials/web.key": "f",
@@ -610,7 +628,7 @@ class MediumTests(unittest.TestCase):
         self.assertIn("holds", self.fails(self.MOUNTED, fewer))
         # The declared type counts: an RPM that is a directory, a credential
         # that is a link, even with the expected mode.
-        for old, new in (("noarch.rpm root 644 f", "noarch.rpm root 644 d"),
+        for old, new in (("tools.rpm root 644 f", "tools.rpm root 644 d"),
                          ("web.key root 600 f", "web.key root 600 l")):  # fmt: skip
             with self.subTest(new=new):
                 self.assertIn("holds", self.fails(self.MOUNTED.replace(old, new)))
@@ -619,7 +637,7 @@ class MediumTests(unittest.TestCase):
         )
         for old, new, cause in (
             ("web.key root 600", "web.key root 644", "web.key is root 644"),
-            ("noarch.rpm root 644", "noarch.rpm root 600", ".rpm is root 600"),
+            ("tools.rpm root 644", "tools.rpm root 600", ".rpm is root 600"),
             ("platform root 700", "platform root 755", "platform is root 755"),
             ("web.key root 600", "web.key oper 600", "web.key is oper 600"),
             ("ENTRY  root 755 d", "ENTRY  root 700 d", "not root 755"),
@@ -658,11 +676,53 @@ class MediumTests(unittest.TestCase):
     def test_the_insert_and_fixture_scripts_are_valid_bash(self):
         for script in (
             manual_run.insert_script("a/b", "first"),
+            manual_run.copy_script("a/b", "first", "a/copied first"),
+            manual_run.UNREADABLE_REPOSITORY,
             manual_run.tools_fixtures_script(
                 "a/b", "cedar", ["0.3.12"], "tools-fixtures"
             ),
         ):
             subprocess.run(["bash", "-n", "-c", script], check=True)
+
+    def test_the_copy_is_a_new_private_directory_with_the_image_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            tree = Path(directory) / "tree"
+            (home / "run/media").mkdir(parents=True)
+            (home / "run/media/first.iso").write_text("")
+            (tree / "platform/credentials").mkdir(parents=True)
+            (tree / "platform/credentials/web.key").write_text("key\n")
+            (tree / "cedar-tools.rpm").write_text("")
+            bin_dir = Path(directory) / "bin"
+            bin_dir.mkdir()
+            for name, text in {
+                "sudo": '[[ $1 == -n ]] && shift; exec "$@"',
+                "mount": f'cp -a {tree}/. "${{@: -1}}/"',
+                "umount": 'rm -rf "$1"; mkdir "$1"',
+            }.items():
+                (bin_dir / name).write_text("#!/bin/bash\n" + text + "\n")
+                (bin_dir / name).chmod(0o755)
+
+            def copy():
+                script = manual_run.copy_script("run", "first", "run/copied first")
+                return subprocess.run(
+                    ["bash", "-c", "umask 077\n" + script], capture_output=True, text=True,
+                    env=dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:{os.environ['PATH']}"),
+                    check=False,
+                )  # fmt: skip
+
+            result = copy()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            content = {"cedar-tools.rpm": "f", "platform": "d", "platform/credentials": "d",
+                       "platform/credentials/web.key": "f"}  # fmt: skip
+            manual_run.check_copy(result.stdout, content)
+            with self.assertRaisesRegex(RuntimeError, "the copy holds"):
+                manual_run.check_copy(result.stdout, content | {"other.rpm": "f"})
+            self.assertEqual(
+                (home / "run/copied first").stat().st_mode & 0o777, 0o700
+            )
+            # Never into an earlier delivery's directory.
+            self.assertNotEqual(copy().returncode, 0)
 
     def test_the_image_holds_its_sources_with_private_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -682,11 +742,15 @@ class MediumTests(unittest.TestCase):
                 (bin_dir / name).chmod(0o755)
             (base / "src/dist/delivery").mkdir(parents=True)
             (base / "src/dist/delivery/cedar-help-1-1.noarch.rpm").write_text("")
+            (base / "tools-fixtures").mkdir()
+            (base / "tools-fixtures/cedar-tools-0.3.1-1.noarch.rpm").write_text("older")
             (base / "medium/platform/credentials").mkdir(parents=True)
             (base / "medium/platform/credentials/web.key").write_text("key\n")
             script = manual_run.image_script(
-                str(base), "first", ["src/dist/delivery/*.rpm", "medium/platform"]
-            )
+                str(base), "first",
+                ["src/dist/delivery/*.rpm", "medium/platform",
+                 ("tools-fixtures/cedar-tools-0.3.1-1.noarch.rpm", "cedar-tools.rpm")],
+            )  # fmt: skip
 
             def make(dnf):
                 env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", DNF=dnf)
@@ -698,11 +762,12 @@ class MediumTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(manual_run.image_content(result.stdout), {
                 "cedar-help-1-1.noarch.rpm": "f", "platform": "d", "platform/credentials": "d",
-                "platform/credentials/web.key": "f"})  # fmt: skip
+                "platform/credentials/web.key": "f", "cedar-tools.rpm": "f"})  # fmt: skip
             # The image file holds the private key: private, in a private folder.
             self.assertEqual((base / "media/first.iso").stat().st_mode & 0o777, 0o600)
             self.assertEqual((base / "media").stat().st_mode & 0o777, 0o700)
             tree = base / "media/first.iso.tree"
+            self.assertEqual((tree / "cedar-tools.rpm").read_text(), "older")
             for path, mode in (("", 0o755), ("cedar-help-1-1.noarch.rpm", 0o644),
                                ("platform", 0o700), ("platform/credentials/web.key", 0o600)):  # fmt: skip
                 self.assertEqual((tree / path).stat().st_mode & 0o777, mode, path)
@@ -747,7 +812,8 @@ class ScenarioTests(unittest.TestCase):
         manual = [name for name in names if "-manual-" in name]
         # Each ordinary manual step runs, including the stops and the repair.
         for expected in (
-            "06-manual-admin-no-tools", "06-manual-tools", "06-manual-admin-no-account",
+            "06-manual-tools-absent", "06-manual-admin-no-tools", "06-manual-tools",
+            "06-manual-admin-no-account", "10-manual-tools-file-version",
             "06-manual-admin",
             "07-manual-runtime-no-credentials", "07-manual-umount-first",
             "07-manual-admin-credentials-only",
@@ -851,7 +917,22 @@ class ScenarioTests(unittest.TestCase):
                     "11-manual-runtime-replacement", "11-replacement-runs",
                     "11-manual-umount-replacement",
                 ])  # fmt: skip
-                self.assertEqual(names[-1], order[-1])
+                # Then the copied deliveries on a server without the product,
+                # after the audit check of all that the reset removes.
+                last = names[names.index(order[-1]) + 1 :]
+                self.assertEqual(last, [
+                    "12-prod-audit", "12-reset-prod", "12-isolate-prod",
+                    "12-strict-umask", *(["12-fapolicyd-p2"] if strict else []),
+                    "12-account-created", "12-runtime-login-key",
+                    "12-unreadable-repository",
+                    "12-transfer-complete", "12-copy-complete",
+                    "12-manual-tools-absent", "12-manual-admin-no-tools",
+                    "12-manual-tools", "12-only-tools", "12-manual-admin",
+                    "12-manual-admin-repeat", "12-manual-runtime",
+                    "13-transfer-help-upgrade", "13-copy-help-upgrade",
+                    "13-manual-admin-upgrade", "13-manual-runtime-upgrade",
+                    "13-tools-intact", "13-manual-help-journal",
+                ])  # fmt: skip
 
     def test_the_help_release_that_was_built_is_the_one_checked(self):
         """The checks compare with the built version, not with a value of their own."""
@@ -879,15 +960,19 @@ class ScenarioTests(unittest.TestCase):
         first = self.image_sources(actions, run, "04-image-first")
         # The first medium: the delivered releases, the older tools, and on
         # P1 the credentials; never the checkout's own tools.
-        self.assertIn(f"tools-fixtures/myproduct-tools-{older}-1.noarch.rpm", first)
+        tools_rpm = "myproduct-tools.rpm"
+        self.assertIn(
+            (f"tools-fixtures/myproduct-tools-{older}-1.noarch.rpm", tools_rpm), first
+        )
         self.assertIn("medium/platform", first)
-        self.assertFalse([s for s in first if f"tools-{tools}-" in s])
-        # The upgrade comes from its own directory, never dist/rpm/ with every
-        # earlier RPM and its .bundle.sha256 record.
+        self.assertFalse([s for s in first if f"tools-{tools}-" in str(s)])
+        self.assertNotIn("src/dist/delivery/" + tools_rpm, first)
+        # The upgrade names its two files: dist/rpm/ holds every earlier RPM.
         old = manual_run.demo_version("help").split(".")
         new = ".".join(old[:2] + [str(int(old[2]) + 1)])
         self.assertEqual(self.image_sources(actions, run, "08-image-help-upgrade"),
-                         [f"src/dist/release-help-{new}-1/*.rpm"])  # fmt: skip
+                         [f"src/dist/release-help-{new}-1/myproduct-help-{new}-1-{new}-1.noarch.rpm",
+                          (f"src/dist/rpm/myproduct-tools-{tools}-1.noarch.rpm", tools_rpm)])  # fmt: skip
         actions["08-transfer-upgrade"]()
         run.transfer_image.assert_called_with("help-upgrade")
 
@@ -900,7 +985,7 @@ class ScenarioTests(unittest.TestCase):
         declared = [
             (f"myproduct-platform-{platform}-1-{platform}-1.noarch.rpm", "f"),
             (f"myproduct-help-{'.'.join(old)}-1-{'.'.join(old)}-1.noarch.rpm", "f"),
-            (f"myproduct-tools-{older}-1.noarch.rpm", "f"),
+            (tools_rpm, "f"),
             ("platform", "d"), ("platform/credentials", "d"),
             ("platform/credentials/web", "d"),
             ("platform/credentials/web/web.crt", "f"),
@@ -993,6 +1078,63 @@ class ScenarioTests(unittest.TestCase):
                         ):
                             manual_run.run_step(run, step, VALUES, expect=1)
                         self.assertNotIn("manual-ran", run.log_streams.call_args[0][0])
+
+    def test_the_copied_delivery_steps_run_in_the_copy_with_the_dot(self):
+        for strict in (False, True):
+            _, actions, run = self.scenario(strict)
+            directory = "podman-offline-acceptance/rpm-manual-1/copied "
+            for step, name, block in (
+                ("12-manual-admin-no-tools", "complete", "admin-copy"),
+                ("12-manual-tools", "complete", "tools-copy"),
+                ("12-manual-admin", "complete", "admin-copy"),
+                ("12-manual-admin-repeat", "complete", "admin-copy"),
+                ("13-manual-admin-upgrade", "help-upgrade", "admin-copy"),
+            ):
+                with (
+                    self.subTest(strict=strict, step=step),
+                    mock.patch.object(
+                        manual_run, "run_step", side_effect=InterruptedError
+                    ) as typed,
+                ):
+                    with self.assertRaises(InterruptedError):
+                        actions[step]()
+                    self.assertEqual(typed.call_args.args[1], block)
+                    self.assertEqual(
+                        typed.call_args.kwargs["directory"], directory + name
+                    )
+            # The complete delivery has the credentials on P2 as well.
+            sources = self.image_sources(actions, run, "04-image-complete")
+            self.assertEqual(sources.count("medium/platform"), 1)
+
+    def test_a_step_runs_in_the_directory_it_is_given(self):
+        run = mock.Mock()
+        with (
+            mock.patch.object(manual_run.subprocess, "run") as ssh,
+            mock.patch.object(manual_run, "driver_script", return_value="") as driver,
+        ):
+            ssh.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            manual_run.run_step(run, "admin-copy", VALUES, directory="run/copied it's")
+        line = driver.call_args.args[0]
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home) / "run/copied it's").mkdir(parents=True)
+            shown = subprocess.run(
+                ["bash", "-c", 'sudo() { pwd; printf "%s\\n" "$@"; }\n' + line],
+                env=dict(os.environ, HOME=home), capture_output=True, text=True, check=True,
+            ).stdout  # fmt: skip
+            self.assertEqual(
+                shown.splitlines(),
+                [str(Path(home).resolve() / "run/copied it's"), "myproduct-admin", "."],
+            )
+
+    def test_only_the_product_tools_may_follow_the_first_command(self):
+        manual_run.check_only_tools("cedar-tools 0.3.1\n", "cedar", "0.3.1")
+        for output in ("", "cedar-tools 0.3.2\n",
+                       "cedar-help-1.0.0-1 1.0.0\ncedar-tools 0.3.1\n"):  # fmt: skip
+            with (
+                self.subTest(output=output),
+                self.assertRaisesRegex(RuntimeError, "installed: "),
+            ):
+                manual_run.check_only_tools(output, "cedar", "0.3.1")
 
     def test_only_the_runtime_step_takes_a_component(self):
         run = mock.Mock()
