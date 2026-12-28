@@ -230,6 +230,14 @@ def driver_script(line, answers=(), stop=""):
     )
 
 
+class UnexpectedExit(RuntimeError):
+    """A manual step ended with another status than required; output is what it printed."""
+
+    def __init__(self, message, output):
+        super().__init__(message)
+        self.output = output
+
+
 def run_step(
     run,
     step,
@@ -306,8 +314,9 @@ def run_step(
         run.log_streams(result.stdout, result.stderr)
     run.write(f"exit={result.returncode}\n")
     if result.returncode != expect:
-        raise RuntimeError(
-            f"Manual step {step} exited {result.returncode}, expected {expect}"
+        raise UnexpectedExit(
+            f"Manual step {step} exited {result.returncode}, expected {expect}",
+            terminal_text(result.stdout),
         )
     return terminal_text(result.stdout)
 

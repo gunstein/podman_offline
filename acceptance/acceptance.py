@@ -20,6 +20,7 @@ from pathlib import Path
 import fapolicyd_evidence
 import install_probe
 import manual_run
+import recovery_run
 import upgrade_run
 from manual_run import COMPONENT_VERSION
 from pve import Proxmox, env_file
@@ -144,6 +145,7 @@ class Run:
         self.rpm_manual = False
         self.install_probe = False
         self.upgrade_from = None
+        self.recovery = False
         self.strict_fapolicyd = False
         self.config_file = config
         self.folder = RUNS / run_id
@@ -315,7 +317,9 @@ class Run:
         self.cfg = env_file(self.config_file)
         validate(self.cfg)
         programs = ("git", "ssh", "scp") + (
-            ("ssh-keygen",) if self.rpm_manual or self.upgrade_from is not None else ()
+            ("ssh-keygen",)
+            if self.rpm_manual or self.recovery or self.upgrade_from is not None
+            else ()
         )
         for program in programs:
             if not shutil.which(program):
@@ -331,6 +335,7 @@ class Run:
             status_retry=self.status_retry,
             whoami=self.whoami,
             rpm_manual=self.rpm_manual,
+            recovery=self.recovery,
             install_probe=self.install_probe,
             strict_fapolicyd=self.strict_fapolicyd,
             dev=self.cfg["DEV_IP"],
@@ -1012,6 +1017,9 @@ class Run:
         if self.upgrade_from is not None:
             upgrade_run.execute(self, self.earlier)
             return
+        if self.recovery:
+            recovery_run.execute(self)
+            return
         for action in self.dev_actions():
             self.step("03-" + action, lambda a=action: self.guest("DEV", a))
         self.step("04-bundle", lambda: self.guest("DEV", "bundle"))
@@ -1592,6 +1600,11 @@ def main():
         help="Install the delivery of an earlier commit and upgrade it to this checkout's",
     )
     parser.add_argument(
+        "--recovery",
+        action="store_true",
+        help="Follow the manual from each refusal, a full disk included, to a working end",
+    )
+    parser.add_argument(
         "--strict-fapolicyd",
         action="store_true",
         help="With --rpm-manual or --install-probe: apply the strict fapolicyd profile P2 first",
@@ -1607,6 +1620,8 @@ def main():
         args.status_retry or args.first_app != "app1"
     ):
         parser.error("--upgrade-from is a separate focused scenario with app1")
+    if args.recovery and (args.status_retry or args.first_app != "app1"):
+        parser.error("--recovery is a separate focused scenario with app1")
     if args.strict_fapolicyd and not (args.rpm_manual or args.install_probe):
         parser.error(
             "--strict-fapolicyd applies only to --rpm-manual or --install-probe"
@@ -1624,6 +1639,7 @@ def main():
                 args.rpm_manual,
                 args.install_probe,
                 args.upgrade_from is not None,
+                args.recovery,
             )
         )
         > 1
@@ -1642,6 +1658,7 @@ def main():
     run.rpm_manual = args.rpm_manual
     run.install_probe = args.install_probe
     run.upgrade_from = args.upgrade_from
+    run.recovery = args.recovery
     run.strict_fapolicyd = args.strict_fapolicyd
     try:
         run.execute()

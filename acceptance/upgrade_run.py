@@ -124,12 +124,12 @@ test "$(git -C earlier rev-parse HEAD)" = {shlex.quote(revision)}
 """
 
 
-def credentials_script(base, host):
-    """The demo supplier's credentials, made on DEV by the earlier revision's script."""
+def credentials_script(base, host, tree="earlier"):
+    """The demo supplier's credentials, made on DEV by the script in tree."""
     return f"""set -euo pipefail
 cd {shlex.quote(base)}
 for component in {" ".join(CREDENTIALS)}; do
-    bash earlier/dev/generate-certificates.sh --root "$PWD/medium" "$component" {shlex.quote(host)}
+    bash {tree}/dev/generate-certificates.sh --root "$PWD/medium" "$component" {shlex.quote(host)}
 done
 (cd medium && find . -type f | LC_ALL=C sort)
 """

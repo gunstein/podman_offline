@@ -4139,6 +4139,80 @@ except Exception as error:
     raise SystemExit("FAIL: the installed state could not be read (" + type(error).__name__ + ")")
 UPGRADE_STATE
     ;;
+own-filesystem)
+    # Lab infrastructure, before the first installation: the product's directory is a
+    # file system of its own, as an organisation can make it. disk-full fills it
+    # without taking the space of the host's audit log.
+    sudo -n test ! -e "$install_root" || { echo "FAIL: $install_root exists"; exit 1; }
+    image=/var/lib/podman-offline-lab.img
+    sudo -n truncate -s 12G "$image"
+    sudo -n mkfs.xfs -q "$image"
+    sudo -n mkdir -m 0755 "$install_root"
+    sudo -n mount -o loop "$image" "$install_root"
+    sudo -n restorecon "$install_root"
+    [[ $(stat -c '%U %a' "$install_root") == "root 755" ]] || { echo "FAIL: $install_root is not root 755"; exit 1; }
+    df -h "$install_root"
+    ;;
+disk-full|disk-nearly-full)
+    # Fill the product's own file system: completely, or but for 32 MiB, which holds
+    # settings and secrets but no image. disk-free gives the space back.
+    mountpoint -q "$install_root" || { echo "FAIL: $install_root is not a file system of its own"; exit 1; }
+    free=$(df --output=avail -B1M "$install_root" | tail -n 1)
+    sudo -n fallocate -l "$((free - 32))M" "$install_root/lab-fill"
+    if [[ $action == disk-full ]]; then
+        # Ends with "No space left on device": the last blocks, whatever their size.
+        sudo -n dd if=/dev/zero of="$install_root/lab-fill-rest" bs=4k conv=fsync status=none || true
+        if as_product sh -c 'printf x > "$PRODUCT_ROOT/config/.lab-probe"' 2>/dev/null; then
+            echo "FAIL: the account can still write"
+            exit 1
+        fi
+        as_product rm -f "$install_root/config/.lab-probe"
+    fi
+    df -B1K "$install_root"
+    ;;
+disk-free)
+    sudo -n rm -f "$install_root/lab-fill" "$install_root/lab-fill-rest"
+    df -h "$install_root"
+    ;;
+recovery-state)
+    # The account's files, containers and volumes, also before anything is installed,
+    # for the controller to compare in memory. It holds digests of private files, so
+    # the controller must not log this output.
+    as_product python3 - <<'RECOVERY_STATE'
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+
+ROOT = pathlib.Path(os.environ["PRODUCT_ROOT"])
+
+
+def podman(*arguments):
+    """The lines of a podman query; its text is never printed."""
+    result = subprocess.run(["podman"] + list(arguments), stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, universal_newlines=True,
+                            check=False, timeout=60)
+    if result.returncode:
+        raise SystemExit("FAIL: podman " + arguments[0] + " exited with " + str(result.returncode))
+    return result.stdout.splitlines()
+
+
+# Not the names of interrupted writes, which start with a dot.
+files = {}
+for folder in ("state", "incoming", "config/containers/systemd"):
+    for path in (ROOT / folder).rglob("*"):
+        if path.is_file() and not path.name.startswith("."):
+            data = path.read_bytes()
+            files[str(path.relative_to(ROOT))] = [hashlib.sha256(data).hexdigest(), len(data)]
+containers = {}
+for line in podman("ps", "--all", "--no-trunc", "--format", "{{.Names}} {{.ID}} {{.StartedAt}}"):
+    name, rest = line.split(" ", 1)
+    containers[name] = rest
+print(json.dumps({"files": files, "containers": containers,
+                  "volumes": podman("volume", "ls", "--format", "{{.Name}}")}))
+RECOVERY_STATE
+    ;;
 rpm-strict-umask)
     # On this disposable VM, configure SSH sessions and the user manager.
     # Do not relax 077 for accounts with a private primary group. Check the

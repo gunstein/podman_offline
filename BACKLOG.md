@@ -431,6 +431,27 @@ git diff --check
   person installing and what the supplier or site now has to maintain.
   Keep 114 open if the original typing problem remains.
 
+## 115. Two refusals with a misleading next step
+
+**Open. Found by 108.4 on 2026-12-28.** Neither loses data, and both have a way out.
+
+1. **Two uninstalled components in one environment file.** `myproduct --environment
+   prod1 platform` stops with `identity was uninstalled but is in components: ...; remove
+   it there, or run myproduct --environment prod1 identity`. That command stops too,
+   and names `platform`. Only the first half of the advice works
+   (`tools/runtime.py`, `environment_releases`). The manual now says to put back one
+   component at a time. Wanted: the message never names a command that is refused
+   for the same cause.
+2. **Full disk while `myproduct-admin` copies credentials.** The operator gets a Python
+   traceback after `ERROR:`, ending in `No space left on device`: the code that runs as
+   the runtime account catches no `OSError` (`tools/admin.py`, `WRITE_INCOMING`). The
+   manual gives a Python error as the sign of damaged tools. Reproduced on a
+   full file system. No incomplete file gets its final name, and the repeat works.
+   Wanted: one `ERROR:` line with the path and the cause.
+
+Both change the tools RPM, so `tools/VERSION` must be raised. Add a regression test
+for each, and the second to `--recovery`.
+
 ## 113. Optional simplifications from the quality review
 
 **Proposed, not scheduled.** These are maintenance proposals from
@@ -1136,6 +1157,25 @@ Prove that two successive runs use the retained state. Exercise destructive
 variants on disposable clones. Never reset an unrelated host.
 
 ### 108.4. Follow each refusal through recovery
+
+**Implemented 2026-12-28, not run in the lab.** [`--recovery`](acceptance/README.md#recovery-from-each-refusal)
+refuses each command, checks the reason, the manual's row and that nothing changed,
+carries out the remedy and repeats exactly the same command. A remedy that repeats
+the same refusal, a refusal never followed up, a lost package, a changed file and an
+incomplete generated secret each have a local negative test. Checked without a lab:
+the deliveries were built with real `rpmbuild` and stand-in images, and the full disk
+was made on a real XFS file system, where the product's writers of secrets and
+records left nothing incomplete and succeeded when repeated.
+
+The manual lacked the way on from four of these refusals: a missing credential, a
+missing dependency in either form, and a full disk. It did not say that replacing the
+platform's packages takes a delivery with every other component. Both are added.
+Two defects in the product's own messages are tracked in
+[115](#115-two-refusals-with-a-misleading-next-step).
+
+The replacement is tried with data kept; the deliberate deletion follows in the same
+run, for app1 alone, not from the snapshot again. Outstanding: the lab run, and what
+the scenario's description lists as not covered.
 
 For each expected operator-facing refusal in these journeys verify the
 reason, absence of unintended changes and the next action as the indicated
