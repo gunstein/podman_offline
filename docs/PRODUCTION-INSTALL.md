@@ -12,8 +12,8 @@ and the tools repair; it passed on the default and the strict fapolicyd
 profile. Each delivery is a read-only ISO image mounted `noexec` at `/mnt`
 and removed with this manual's `umount` line; the lab mounts the image
 itself instead of the device and mount lines. The commands for a delivery
-copied to the server, and the first command as it is now, have not been run
-in the lab yet. The AI walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
+copied to the server are run the same way, from a copied directory. The AI
+walkthrough is in `acceptance/OPERATOR-REVIEW.md`. A test with a person
 following this manual alone is still outstanding (backlog 68).
 
 ## Who does what
