@@ -1670,10 +1670,13 @@ class HostCheckTests(unittest.TestCase):
     def test_the_uninstall_is_interrupted_only_after_it_began(self):
         # A stand-in for <product>: records the uninstall, then waits to be stopped.
         text = (
-            "#!/usr/bin/env python3\nimport json, os, sys, time\n"
-            "if os.environ['BEGINS'] == '1':\n"
-            "    open(os.environ['PENDING'], 'w').write(json.dumps({'operation': 'uninstall'}))\n"
-            "try:\n    time.sleep(60 if os.environ['BEGINS'] == '1' else 0)\n"
+            "#!/usr/bin/env python3\nimport json, os, signal, sys, time\n"
+            # Tests started in the background inherit an ignored Ctrl+C.
+            "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+            "try:\n    if os.environ['BEGINS'] == '1':\n"
+            "        with open(os.environ['PENDING'], 'w') as record:\n"
+            "            json.dump({'operation': 'uninstall'}, record)\n"
+            "        time.sleep(60)\n"
             "except KeyboardInterrupt:\n    sys.exit(130)\n"
         )
         setup = (

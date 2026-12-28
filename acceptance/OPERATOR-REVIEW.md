@@ -23,16 +23,18 @@ agent was started in the wrong directory, which says nothing about the manual.
 
 Changed in the manual after it, and not tried again by an operator:
 
-- the lines to copy what is inside the supplier's folder, and what to do when it
-  landed one level too deep;
-- how to delete the copy, and to keep it until the old releases are removed;
+- the lines to copy the supplier's folder into the private directory. The `/.` form
+  the agent guessed gives that directory the folder's mode, for example `0755`;
+- how to delete the copy, with a confirmation, and to keep it until the old releases
+  are removed;
 - "Change a line with vi", which answers open finding 3 below;
 - what `Downloading Packages:`, `HOST-PHASE:`, the persistent journal and Podman's
   lines mean, that the suggested public address can be the wrong name, and which
   journal lines can be sent.
 
-A product test runs the printed lines for the directory and the copy (with `cp` in
-place of `scp`) and compares the deletion line without running it. Left as it is:
+A product test runs the printed lines for the directory and the copy with OpenSSH's
+own `scp` and SFTP server on one machine (skipped where they are missing), and
+compares the deletion line without running it. Left as it is:
 Ctrl+C prints the same `ERROR: Interrupted` line twice, once from the release and once
 from `myproduct`; both are right. Not covered: an interrupted first installation, a
 medium, a console and paper.

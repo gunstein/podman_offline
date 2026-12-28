@@ -115,17 +115,17 @@ for that place, not both.**
 the administrator can open, since it can hold private keys.
 
 1. On the server, make the directory: `mkdir -m 700 "$HOME/delivery"`. If that
-   says `File exists`, use another name, for example `delivery2`, here and in all
-   the lines below; never copy into an earlier delivery's directory.
-2. Copy what is **inside** the supplier's folder. From a laptop where that folder
-   is called `from-supplier`, with your own account instead of `admin`:
-   `scp -r from-supplier/. admin@server1.example.org:delivery/`. The `/.` means
-   "everything in it".
-3. On the server, go there with `cd "$HOME/delivery"` and list the files with
-   `ls`. Stay in that directory until step 3 of this manual is done.
-
-If `ls` shows only one folder, and the RPM files are in that one, go into it with
-`cd` too.
+   says `File exists`, use another name without spaces, for example `delivery2`,
+   here and in all the lines below; never copy into an earlier delivery's directory.
+2. On the laptop, go to the place that holds the supplier's folder. If the folder
+   is called `from-supplier`, and with your own account instead of `admin`, type
+   `scp -r from-supplier admin@server1.example.org:delivery/`. If it prints an
+   error or is interrupted, the copy is not complete: do not install from it.
+   Start again from 1 with another name, and delete the incomplete copy the way
+   step 4 of this manual shows.
+3. On the server, go into the copied folder with
+   `cd "$HOME/delivery/from-supplier"` and list the files with `ls`: the RPM files
+   must be there. Stay in that directory until step 3 of this manual is done.
 
 **On a medium** (USB stick or DVD): insert it, then list the disks:
 
@@ -241,8 +241,8 @@ contents are never shown. Finally:
 PASS: myproduct-admin completed
 ```
 
-Lines beginning with `HOST-PHASE:` only name the part of the host it is checking,
-also on a repeat that changes nothing. The first time it can also print
+Lines beginning with `HOST-PHASE:` name the part of the server it is preparing,
+and come on every run. The first time it can also print
 `[OK] persistent journal enabled for the whole host`: the server then keeps the
 system log of all its programs across reboots, not only this product's.
 
@@ -279,13 +279,18 @@ sudo umount /mnt
 ```
 
 **A copied delivery** has nothing to unmount. Keep it until the runtime user's
-step 7 has ended with `PASS`. After an upgrade, first repeat step 3 from it if you
-want the old releases removed now. It can hold private keys, so then delete it,
-unless your organisation keeps deliveries. As the administrator, leave the
-directory with `cd`, check that `ls "$HOME/delivery"` shows this delivery, and
-delete that directory and everything in it: `rm -r "$HOME/delivery"`. This cannot
-be undone. Type the whole name between the quotes, exactly as you made it in
-step 1, before you press Enter.
+step 7 has ended with `PASS`, and to remove old releases right after an upgrade,
+until that is done (step 8). It can hold private keys, so then delete it, unless
+your organisation keeps deliveries. As the administrator, with the name you gave
+the directory in step 1:
+
+1. Type `cd` alone, to go to your home directory.
+2. Type `ls delivery`. It must show the supplier's folder and nothing else.
+3. Type `rm -r --interactive=once delivery`. It asks
+   `rm: remove 1 argument recursively?`. Answer `y` to delete the directory and
+   everything in it; this cannot be undone. If it asks something else, or you are
+   in doubt, answer `n`: nothing is deleted. After your `y` it can ask about single
+   files (`remove write-protected ...`); answer `y` to those in `delivery/`.
 
 **Alternative for credentials without a medium:** the runtime user copies the credential
 folders from a laptop, one `scp -r` per component folder, run in the laptop
@@ -395,7 +400,7 @@ trusts your organisation's certificates to check it from the user's side.
 | New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
 | New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
-| Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. |
+| Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. If that delivery also holds credentials, do not repeat it: step 3 would deliver them once more. The next delivery then removes the old releases. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
 | Change a setting | runtime user | Edit `/var/lib/myproduct/state/<component>/config.yaml` (for example with `vi`; see "Change a line with vi"), then `myproduct <component>`. After changing the gateway's public address, run `myproduct <component>` for every component, the gateway first. With an environment file, write `myproduct --environment prod1 <component>` each time. The HTTPS port cannot be changed after installation. |
 
@@ -612,10 +617,13 @@ The message starts with `ERROR:` and says what to do. The common ones:
 `vi` shows the file, but does not take text until you ask it to. With
 `subj_cache_size` as the example:
 
-1. Type `/subj_cache_size` and press Enter. The cursor goes to the first match; if
-   that is not the line to change, type `n` for the next one.
+1. Type `/subj_cache_size` and press Enter. The cursor goes to the first match. A
+   line that begins with `#` is only a comment; type `n` for the next match.
 2. Type `cc`. The line is emptied. Type the new line, `subj_cache_size = 16381`.
    If no line matched, type `G` and then `o` instead, for a new line at the end.
+   In a file whose name ends in `.yaml`, the spaces at the start of a line are part
+   of its meaning: note how many there are before `cc`, and make sure the new line
+   begins with just as many.
 3. Press Esc, type `:wq` and press Enter. The file is saved, and you are back at
    the command line.
 
@@ -698,11 +706,11 @@ can add the product's start and result lines:
 sudo journalctl -t myproduct -n 30 --no-pager
 ```
 
-A line you can send ends like `myproduct-admin /mnt: started` or
-`myproduct-admin /mnt: completed`; leave out the server name before it.
-Send only lines that end in `started`, `completed`, `failed` or `interrupted`,
-with what may follow, for example `(exit 1)`. If you are in doubt, leave the
-journal out.
+Send only the lines about a command, such as `myproduct-admin /mnt: completed`. They
+end in `started`, `completed`, `failed` or `interrupted`, sometimes with
+`(exit 1)` or another number after it. Such a line can still name your server,
+accounts, directories and environment: replace those names first. If you are in
+doubt, leave the journal out.
 
 Do not send `config.yaml`, credential files, the output of `podman inspect`,
 the contents of a file a message names, or a complete journal.

@@ -116,6 +116,19 @@ class TypedCommandTests(unittest.TestCase):
         self.assertEqual(len(self.typed(pattern)), len(dnf) + 1 + 3)
 
 
+SFTP_SERVER = next(
+    (
+        path
+        for path in (
+            "/usr/libexec/openssh/sftp-server",
+            "/usr/lib/openssh/sftp-server",
+        )
+        if Path(path).exists()
+    ),
+    None,
+)
+
+
 class CopiedDeliveryTests(unittest.TestCase):
     """The lines for a copied delivery, run in a home directory of their own."""
 
@@ -127,51 +140,69 @@ class CopiedDeliveryTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         return found.pop()
 
-    def test_the_delivery_is_copied_flat_into_a_new_private_directory(self):
+    def test_the_copy_lines_are_exactly_these(self):
+        # A source ending in /. would give the private directory the mode of the
+        # supplier's folder, and older scp refuses it.
+        for start, expected in (
+            ("mkdir -m 700 ", 'mkdir -m 700 "$HOME/delivery"'),
+            (
+                "scp -r from-supplier",
+                "scp -r from-supplier admin@server1.example.org:delivery/",
+            ),
+            ('cd "', 'cd "$HOME/delivery/from-supplier"'),
+        ):
+            with self.subTest(start=start):
+                self.assertEqual(self.line(start), expected)
+
+    @unittest.skipUnless(
+        shutil.which("scp") and SFTP_SERVER, "needs scp and OpenSSH's sftp-server"
+    )
+    def test_the_copy_keeps_the_directory_private(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             home, supplier = root / "home", root / "laptop/from-supplier"
             home.mkdir()
-            (supplier / "platform/credentials/web").mkdir(parents=True)
-            (supplier / "platform/credentials/web/web.key").write_text("key\n")
+            (supplier / "platform").mkdir(parents=True)
             (supplier / "myproduct-tools.rpm").write_text("")
+            supplier.chmod(0o755)
+            # In place of ssh: the server's side of scp, in the home directory.
+            ssh = root / "ssh"
+            ssh.write_text(
+                f"#!/bin/bash\ncd {shlex.quote(str(home))} || exit\n"
+                f'[[ " $* " != *" -s "* ]] || exec {SFTP_SERVER}\n'
+                'exec bash -c "${*: -1}"\n'
+            )
+            ssh.chmod(0o755)
 
-            def run(line, cwd=home):
+            def run(line, cwd):
                 return subprocess.run(
                     ["bash", "-c", line],
                     cwd=str(cwd),
                     env={"PATH": "/usr/bin:/bin", "HOME": str(home)},
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
-                    check=False,
+                    check=True,
                 )
 
-            make = self.line("mkdir -m 700 ")
-            self.assertEqual(run(make).returncode, 0)
-            delivery = home / "delivery"
-            self.assertEqual(delivery.stat().st_mode & 0o777, 0o700)
-            self.assertNotEqual(run(make).returncode, 0)  # never an earlier one
-            words = shlex.split(self.line("scp -r from-supplier"))
-            host, target = words[-1].split(":")
-            self.assertEqual(host, "admin@server1.example.org")
-            # cp in place of scp: the same source and target rules.
-            run(f"cp -r {words[2]} '{home / target}'", root / "laptop")
-            go = self.line('cd "')
-            listed = run(go + " && ls").stdout.decode().split()
+            run(self.line("mkdir -m 700 "), home)
+            copy = self.line("scp -r from-supplier")
+            run(copy.replace("scp ", f"scp -q -S {ssh} ", 1), supplier.parent)
+            self.assertEqual((home / "delivery").stat().st_mode & 0o777, 0o700)
+            listed = run(self.line('cd "') + " && ls", home).stdout.decode().split()
             self.assertEqual(listed, ["myproduct-tools.rpm", "platform"])
 
     def test_the_deletion_names_only_the_delivery_directory(self):
         # Compared, never run: a mistake in the text must not delete anything here.
-        made = shlex.split(self.line("mkdir -m 700 "))[-1]
-        self.assertEqual(made, "$HOME/delivery")
-        self.assertEqual(self.line('rm -r "'), f'rm -r "{made}"')
+        # Relative, so that a forgotten name is an error and not the home directory.
+        self.assertEqual(self.line("ls delivery"), "ls delivery")
+        self.assertEqual(self.line("rm -r --"), "rm -r --interactive=once delivery")
 
     def test_the_copy_is_kept_until_old_releases_are_removed(self):
         manual = MANUAL.read_text()
         (row,) = [r for r in manual.splitlines() if r.startswith("| Remove old rel")]
         self.assertIn("do not delete its copy before that", row)
         text = manual[manual.index("## 4.") : manual.index("## 5.")]
-        self.assertLess(text.index("repeat step 3"), text.index("`rm -r "))
+        self.assertLess(text.index("old releases"), text.index("`rm -r "))
 
 
 class ManualTests(unittest.TestCase):
