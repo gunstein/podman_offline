@@ -83,6 +83,8 @@ class FakeHost:
         self.authorization_modes = []  # erase-authorization's mode at each guard
         self.selinux = "Enforcing"
         self.rpm_plugin = True  # rpm-plugin-fapolicyd is installed
+        self.missing = set()  # executables that are not installed
+        self.inactive = set()  # services that do not run
         self.sudo = "User {} is not allowed to run sudo on lab."
         self.trusted = True
         self.prepare_status = 0
@@ -115,6 +117,8 @@ class FakeHost:
         def done(stdout="", status=0, stderr=""):
             return subprocess.CompletedProcess(args, status, stdout, stderr)
 
+        if args[0] in self.missing:
+            raise AssertionError("Started a missing program: " + args[0])
         if args[0] == "podman":
             return self.build_command(arguments, **kwargs)
         if args[0] == "rpmbuild" or args[:2] == ["rpm", "-qp"]:
@@ -148,6 +152,8 @@ class FakeHost:
         if args == ["getenforce"]:
             return done(self.selinux + "\n")
         if args[:2] == ["systemctl", "is-active"]:
+            if args[2] in self.inactive:
+                return done("inactive\n", 3)
             return done("active\n")
         if args[:2] == ["systemd-analyze", "cat-config"]:
             return done("# /etc/systemd/journald.conf\n[Journal]\n#Storage=auto\n")
@@ -631,7 +637,7 @@ class AdminFixture(ProductFixture):
             (admin.os, "getgrouplist", mock.Mock(return_value=[1000])),
             (admin.grp, "getgrgid", mock.Mock(return_value=grp.struct_group(
                 ("operator-a", "x", 1000, [])))),
-            (admin.shutil, "which", mock.Mock(return_value="/usr/bin/found")),
+            (admin.shutil, "which", self.which),
             (admin.os, "execv", mock.Mock(side_effect=Restarted)),
         ):  # fmt: skip
             self.stack.enter_context(mock.patch.object(target, name, value))
@@ -643,6 +649,9 @@ class AdminFixture(ProductFixture):
             self.source / "dist/delivery" / release.name
         }
         return release, tools
+
+    def which(self, name):
+        return None if name in self.host.missing else "/usr/bin/" + name
 
     def admin(self, *arguments):
         self.stdout.seek(0)
@@ -930,38 +939,88 @@ class AdminInstallTests(AdminFixture):
         self.assertEqual((self.host.transactions, self.host.prepared), ([], []))
         self.assertFalse((self.root / "journal").exists())
 
-    def test_a_missing_os_package_is_named(self):
-        def which(name):
-            return None if name == "semanage" else "/usr/bin/" + name
-
-        with mock.patch.object(admin.shutil, "which", side_effect=which):
-            self.assertEqual(
-                self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
-            )
-        self.assertIn(
-            "semanage is missing; install the OL9 package policycoreutils-python-utils",
-            self.stderr.getvalue(),
+    def preflight_stop(self):
+        """The lines of a stop that changed nothing."""
+        self.assertEqual(
+            self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
         )
-
-    def test_missing_fapolicyd_packages_are_named_together(self):
-        """Not as a service to start, or as an error about its settings file."""
-        self.host.rpm_plugin = False
-        self.fapolicyd.unlink()
-
-        def which(name):
-            return None if name == "fapolicyd" else "/usr/bin/" + name
-
-        with mock.patch.object(admin.shutil, "which", side_effect=which):
-            self.assertEqual(
-                self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
-            )
-        errors = self.stderr.getvalue()
-        self.assertIn(
-            "- fapolicyd is missing; install the OL9 package fapolicyd", errors
-        )
-        self.assertIn("- rpm-plugin-fapolicyd is missing; install this", errors)
-        self.assertNotIn("Errno", errors)
         self.assertEqual((self.host.transactions, self.host.prepared), ([], []))
+        self.assertFalse((self.root / "journal").exists())
+        heading, *lines = self.stderr.getvalue().splitlines()
+        self.assertIn("ERROR: Preflight stopped before any component", heading)
+        return lines
+
+    def assert_starts(self, lines, expected):
+        """Exactly these lines, in this order, each by its beginning."""
+        self.assertEqual(
+            [line[: len(start)] for line, start in zip(lines, expected)], expected
+        )
+        self.assertEqual(len(lines), len(expected), lines)
+
+    LATER = "- Some checks need the missing packages; the same command does them"
+
+    def test_a_missing_package_does_not_hide_the_other_problems(self):
+        """No check needs semanage, so none is said to be left."""
+        self.host.missing = {"semanage"}
+        self.host.selinux = "Permissive"
+        self.host.inactive = {"firewalld", "fapolicyd"}
+        self.fapolicyd.write_text("subj_cache_size = 4099\n")
+        self.resolv_conf.unlink()
+        self.host.sudo = "User {} may run the following commands on lab:\n    (ALL) ALL"
+        self.assert_starts(
+            self.preflight_stop(),
+            [
+                "- semanage is missing; install the OL9 package policycoreutils-python",
+                "- SELinux is Permissive",
+                "- firewalld is inactive",
+                "- fapolicyd is inactive",
+                "- Set subj_cache_size = 16381",
+                f"- {self.resolv_conf} is missing",
+                "- operator-a may use sudo",
+            ],
+        )
+
+    def test_missing_fapolicyd_is_named_once_among_the_other_problems(self):
+        """Not also as a service to start, or as an error about its settings file."""
+        self.host.missing = {"fapolicyd", "podman"}
+        self.host.rpm_plugin = False
+        self.host.inactive = {"fapolicyd", "firewalld"}
+        self.fapolicyd.unlink()
+        self.resolv_conf.unlink()
+        self.assert_starts(
+            self.preflight_stop(),
+            [
+                "- fapolicyd is missing; install the OL9 package fapolicyd",
+                "- podman is missing; install the OL9 package podman",
+                "- rpm-plugin-fapolicyd is missing; install this",
+                "- firewalld is inactive",
+                f"- {self.resolv_conf} is missing",
+                self.LATER,
+            ],
+        )
+
+    def test_checks_without_their_programs_are_skipped(self):
+        """FakeHost refuses to start a missing program."""
+        self.host.selinux = "Permissive"
+        self.host.inactive = {"fapolicyd", "firewalld"}
+        for name in admin.REQUIRED:
+            if name in ("rpm", "dnf"):  # the tools RPM needs them itself
+                continue
+            with self.subTest(name):
+                self.host.missing = {name}
+                lines = self.preflight_stop()
+                self.assertIn(f"- {name} is missing", lines[0])
+                self.assertEqual(
+                    "- SELinux is Permissive" in "\n".join(lines), name != "getenforce"
+                )
+                for service, package in (
+                    ("firewalld", "firewall-cmd"),
+                    ("fapolicyd", "fapolicyd"),
+                ):
+                    self.assertEqual(
+                        f"- {service} is inactive" in "\n".join(lines),
+                        name not in (package, "systemctl"),
+                    )
 
     def test_an_unusable_resolv_conf_stops_before_any_change(self):
         """Podman reads it as the account; an empty file, or a link to one, is enough."""

@@ -310,14 +310,13 @@ def check_selinux():
         )
 
 
-def check_services():
-    for service in ("firewalld", "fapolicyd"):
-        state = run(["systemctl", "is-active", service], check=False).stdout.strip()
-        if state != "active":
-            raise ToolError(
-                f"{service} is {state or 'not active'}; "
-                "the system administrator starts and enables it"
-            )
+def check_service(service):
+    state = run(["systemctl", "is-active", service], check=False).stdout.strip()
+    if state != "active":
+        raise ToolError(
+            f"{service} is {state or 'not active'}; "
+            "the system administrator starts and enables it"
+        )
 
 
 def check_fapolicyd():
@@ -429,34 +428,45 @@ def check_account(name):
 
 
 def preflight(account):
-    """Every check before a component or server setting changes, naming who acts."""
-    missing = [
-        f"{executable} is missing; install the OL9 package {package} from the OS media"
-        for executable, package in REQUIRED.items()
-        if shutil.which(executable) is None
+    """Every check before a component or server setting changes, naming who acts.
+
+    A check that needs a missing executable is skipped: it could only fail
+    because of the package that is already named.
+    """
+    missing = [name for name in REQUIRED if shutil.which(name) is None]
+    errors = [
+        f"{name} is missing; install the OL9 package {REQUIRED[name]} from the OS media"
+        for name in missing
     ]
     # This package has no executable to look for.
     if run(["rpm", "-q", "rpm-plugin-fapolicyd"], check=False).returncode != 0:
-        missing.append(
+        errors.append(
             "rpm-plugin-fapolicyd is missing; install this OL9 package from the OS "
             "media (without it fapolicyd does not trust newly installed RPM files)"
         )
-    if missing:
-        raise ToolError(PREFLIGHT_STOP + "\n- ".join(missing))
-    errors = []
-    for check in (
-        check_os,
-        check_selinux,
-        check_services,
-        check_fapolicyd,
-        lambda: check_resolv_conf(account),
-        check_journal,
-        lambda: check_account(account),
+    skipped = False
+    for needed, check in (
+        ((), check_os),
+        (("getenforce",), check_selinux),
+        (("systemctl", "firewall-cmd"), lambda: check_service("firewalld")),
+        (("systemctl", "fapolicyd"), lambda: check_service("fapolicyd")),
+        (("fapolicyd",), check_fapolicyd),
+        (("setpriv",), lambda: check_resolv_conf(account)),
+        (("systemd-analyze",), check_journal),
+        (("sudo",), lambda: check_account(account)),
     ):
+        if any(name in missing for name in needed):
+            skipped = True
+            continue
         try:
             check()
         except (ToolError, OSError) as error:
             errors.append(str(error))
+    if skipped:
+        errors.append(
+            "Some checks need the missing packages; the same command does them "
+            "when the packages are installed"
+        )
     if errors:
         raise ToolError(PREFLIGHT_STOP + "\n- ".join(errors))
     log.info("[OK] preflight")

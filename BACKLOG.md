@@ -96,8 +96,7 @@ image or mandatory extra command.
 with the OS prerequisites in place. Find out what it takes to get there.
 Today the tools RPM itself needs Python, PyYAML, util-linux, rpm and dnf
 ([rpms.py](rpms.py)). The installed administrator command therefore cannot
-diagnose every missing prerequisite on a bare machine. Its
-[preflight](tools/admin.py) stops at missing executables before other checks.
+diagnose every missing prerequisite on a bare machine.
 Keep the existing automation in [prepare-host.sh](scripts/prepare-host.sh)
 for directories, subordinate IDs, SELinux labels, systemd and the firewall.
 Do not ask the operator to repeat that work by hand.
@@ -147,8 +146,9 @@ Problems found:
    remedy. With DHCP or a static address, with or without a gateway, NetworkManager made no file until a DNS server was set. An empty file
    was enough, also after a reboot.
 2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
-   name everything. The manual now says so and prepares the packages first. Still open:
-   missing packages hide the preflight's other checks.
+   name everything. The manual now says so and prepares the packages first.
+   **Fixed in tools 0.3.40:** missing packages hid the preflight's other checks. It now
+   skips only the checks that need a missing program, and says that some are left.
 3. **Fixed in tools 0.3.39.** A server without fapolicyd was told to start it and got
    a raw `[Errno 2]` for its settings file. The preflight now names `fapolicyd` and
    `rpm-plugin-fapolicyd` with the other missing packages.
@@ -159,12 +159,14 @@ The package procedure and the worksheet are in the manual ("Before you begin"). 
 full installation image has all the packages, in both `BaseOS` and `AppStream`; a
 separately maintained package set is not needed. The image was tried as a DVD and as a
 USB stick; mounting an image file was tried with a small one. Not tried: an internal
-repository, a remote console, and a server updated beyond its image, where dependencies may conflict.
-
-**Decide next:** whether the preflight should also run the other checks when packages
-are missing, so that one round names everything. It does not need `--check` (116.2).
+repository, a remote console, and a server updated beyond its image, where
+dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
+
+The ordinary preflight already reports all problems it can check in one round, also when
+packages are missing, and changes no component or server setting. First decide what a
+separate command would add.
 
 Evaluate `sudo myproduct-admin --check` after tools installation, before a
 component delivery is available. Reuse the normal checks and account/port

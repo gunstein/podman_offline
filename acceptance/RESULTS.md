@@ -240,6 +240,18 @@ tree):
   package from the image without checking it. With `--setopt=gpgcheck=1`, as the manual
   now has it, the package was refused.
 
+A fourth, untouched copy was used for tools `0.3.40` (built from the working tree), whose
+preflight also runs when packages are missing. Only PyYAML and the tools were
+installed, and firewalld was stopped:
+
+- One stop named `semanage`, `fapolicyd`, `podman`, `rpm-plugin-fapolicyd`, firewalld,
+  `/etc/resolv.conf` and the missing account, and said that some checks were left.
+  Nothing was said about the fapolicyd service or its settings file.
+- Of 1852 files below `/etc`, `/var/lib`, `/usr/local`, `/root` and `/home`, the only one
+  with other content after a repeated stop was rsyslog's reading position.
+- With all of that corrected, the next stop named the two checks that had waited:
+  fapolicyd inactive and its cache size. After those, step 3 passed. Step 7 was not run.
+
 The manual's final text for preparing a server was not followed from the start; its
 commands were tried one by one, `vi` and a full-size image file excepted.
 
@@ -265,7 +277,7 @@ The first row is in the batch on `083cb1b` above, the others are described below
 
 ### First installation from one exact file name
 
-Four runs (2026-12-28, backlog 114 and 116.1, tools `0.3.39`), one after the other from
+Four runs (2026-12-28, backlog 114 and 116.1, tools `0.3.39`; not repeated on `0.3.40`), one after the other from
 a clean detached checkout of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb`: both
 `--rpm-manual` runs and both install probes, all CLEAN PASS and without FANOTIFY or AVC
 events. `renamed` last passed on `48b6f51` (tools `0.3.37`). Each step fails when what
@@ -283,7 +295,7 @@ it asserts is not so, so they show, on P1 and P2:
 - With newer tools installed, the admin command refused the delivered older ones.
   The dnf line run there does not have to refuse them; the manual warns against it.
 - The changed preflight passed on the lab's PROD, and without the runtime account it
-  stopped with its new heading before any component or server setting was changed
+  stopped with its heading before any component or server setting was changed
   (`06-manual-admin-no-account`, `06-nothing-changed`).
 
 Oracle Linux 9.8, Podman 5.8.2, systemd 252 and fapolicyd `1.4.5-1.1.el9_8`. Collected:

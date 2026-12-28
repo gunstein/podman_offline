@@ -60,8 +60,8 @@ the steps themselves too. On a new server, first do what "Before you begin" says
 On a new server, do "Prepare a new server" below first: step 2 cannot install the
 tools before some of the OS packages are there. After that the administrator's
 preflight (step 3) checks the server and the runtime user, and names what is missing
-and who fixes it. If packages are missing it names only those; repeat step 3 once they
-are installed, and it checks the rest.
+and who fixes it. A check that needs a missing package waits until it is installed;
+repeat step 3 then.
 
 - **Server:** Oracle Linux 9 with SELinux `Enforcing`, and `firewalld` and
   `fapolicyd` running.
@@ -71,9 +71,9 @@ are installed, and it checks the rest.
   `libselinux-utils`, `shadow-utils`, `shadow-utils-subid`, `acl`,
   `util-linux`, `openssl` and `sudo`. Nothing is downloaded during installation.
 - **fapolicyd setting:** `subj_cache_size = 16381` or more. A new server normally
-  has `4099`; "Prepare a new server" below shows how to change it. This is the size of fapolicyd's cache of running
-  processes; if it is too small, fapolicyd can deny Podman when a service
-  starts. It changes no rule. fapolicyd 1.4.5 can still do so at this size.
+  has `4099`; "Prepare a new server" below shows how to change it. This is
+  the size of fapolicyd's cache of running processes; if it is too small,
+  fapolicyd can deny Podman when a service starts. It changes no rule. fapolicyd 1.4.5 can still do so at this size.
   Version 2.0.1 has added protection; it may be used but is not required.
 - **DNS:** the file `/etc/resolv.conf`. It is there when a DNS server is set in the
   server's network settings. Without it no component can start. A site without a DNS
@@ -681,6 +681,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Preflight stopped before any component or server setting was changed:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. |
+| `- Some checks need the missing packages ...` | administrator | Nothing more to fix now. Fix the other lines and repeat step 3; it can then name something new. |
 | `- fapolicyd is inactive ...` | system administrator | `sudo systemctl enable --now fapolicyd` |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
 | `- /etc/resolv.conf is missing or not a file ...` | system administrator | Usually the server has no DNS server set. Set the site's DNS server in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. |
@@ -834,10 +835,11 @@ not try other options.
 ## Asking for help
 
 Send the step number, the command and the `[OK]`, `WARNING:` and `ERROR:`
-lines it printed. Below `Preflight stopped before any component or server setting was changed:`, send also the lines
-that begin with `-`: they hold the reason. This product's own lines name files and
-settings, not passwords or keys, but read every line before you send it: leave out anything
-private, and lines from other programs that you do not understand. If a
+lines it printed. Below
+`Preflight stopped before any component or server setting was changed:`, send also
+the lines that begin with `-`: they hold the reason. This product's own lines
+name files and settings, not passwords or keys, but read every line before you send
+it: leave out anything private, and lines from other programs that you do not understand. If a
 message says that something is not shown, do not add it. The administrator
 can add the product's start and result lines:
 
