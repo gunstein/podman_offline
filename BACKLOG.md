@@ -1060,6 +1060,10 @@ publish changed content under a new version or build.
 
 ### 108.1. Map starting states to tests
 
+**Done 2026-12-27.** The map is
+[Starting states and their tests](acceptance/README.md#starting-states-and-their-tests).
+Its last column is the list of gaps for 108.2 to 108.5.
+
 In [the acceptance README](acceptance/README.md), map each starting state and
 action to the expected outcome, test or lab step, evidence level and gaps.
 Include the following cases, combining rows where one test proves both.
@@ -1078,6 +1082,32 @@ Use fast tests for combinations and reserve the lab for host behavior and
 representative complete journeys. Record unsupported cases explicitly.
 
 ### 108.2. Upgrade from real historical deliveries
+
+**Lab-verified 2026-12-27 from two earlier deliveries; the production-approved one is
+missing.** Both runs on `31efa77` were CLEAN PASS
+([results](acceptance/RESULTS.md#upgrade-from-real-earlier-deliveries)).
+[`--upgrade-from <commit>`](acceptance/README.md#upgrade-from-a-real-earlier-delivery)
+builds the delivery of an earlier commit, installs it by that commit's manual, and
+upgrades the tools alone, one component and the whole product, followed by a reboot.
+Checked without a lab: the deliveries of `1393db2`, `7609ec8` and the checkout were
+built with real `rpmbuild` and stand-in images, and the packages coexist in an RPM
+database. Two independent reviews found checks that could pass on a wrong upgrade
+(another component's service container replaced, a container or component lost,
+another image under the same tag, one of two equal packages lost) or quote a damaged
+private file in a log; they are fixed with negative tests.
+
+There are no release tags, so the baselines are commits on `main`, by tools version:
+
+- Three versions back: `7609ec8` (tools 0.3.32), CLEAN PASS.
+- Older reference: `1393db2` (tools 0.3.25), CLEAN PASS; most code changed
+  since. No older tools version can be used.
+- The preceding version, `58bc443` (tools 0.3.34), is accepted but not planned:
+  little changed since.
+- Before tools 0.3.25, Identity is 0.4.15. Its upgrade needs a new signing credential
+  and a hand-edited `config.yaml` ([45b](#45b-provision-credentials-on-the-target)),
+  accepted because no customer had it: an unsupported path.
+- Last production-approved delivery: not recorded. The commit on the physical
+  server in the first regression above is needed to test it or to call it unsupported.
 
 Pin archived RPMs or rebuild from identified historical commits with their
 original inputs. Use the old tools, releases and corresponding instructions

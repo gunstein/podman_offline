@@ -287,6 +287,9 @@ class OutputCheckTests(unittest.TestCase):
             ("[OK] help 0.4.14-rc.2 build 42 installed\n" + repeat, {}, BOTH,
              "other components were installed"),
             (RUNTIME, {"help": "0.4.14"}, BOTH, "help 0.4.14 was not installed"),
+            # The right build does not excuse another build of the same component.
+            ("[OK] help 0.4.13 build 2 installed\n" + RUNTIME, installed, BOTH,
+             "other components were installed"),
             (RUNTIME.replace("Pending: none", "Pending: install help"), installed, BOTH,
              "pending work"),
             (RUNTIME.replace("Pending: none\n", ""), installed, BOTH, "pending work"),

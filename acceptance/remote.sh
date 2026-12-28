@@ -1060,6 +1060,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except yaml.YAMLError:
+        # Its message can quote the file, which holds Secrets.
+        raise SystemExit("FAIL: an installed YAML file is invalid (details withheld)") from None
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as error:
         raise SystemExit("FAIL: " + str(error))
 HEALTHY
@@ -4023,6 +4026,118 @@ release-rpm)
     mkdir -p "$delivery"
     cp "dist/rpm/$rpm_name" "$tools" "$delivery/"
     ls "$delivery"
+    ;;
+upgrade-lab-ca)
+    # Lab infrastructure: the supplier's public CA certificate where the checks of
+    # this file look for it. The product neither gets it from the medium nor uses it.
+    as_product install -d -m 0700 "$state/PKI" "$state/PKI/private"
+    as_product sh -c 'umask 077 && cat > "$1"' - "$state/PKI/private/ca.crt" \
+        < "$base/medium/PKI/private/ca.crt"
+    ;;
+upgrade-state)
+    # What is installed and running, for the controller to compare in memory. It
+    # holds digests of private files, so the controller must not log this output.
+    as_product python3 - "$release_root" <<'UPGRADE_STATE'
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tarfile
+
+import yaml
+
+PRODUCT = os.environ["PRODUCT_NAME"]
+ROOT = pathlib.Path(os.environ["PRODUCT_ROOT"])
+STATE = pathlib.Path(os.environ["PRODUCT_STATE"])
+UNITS = ROOT / "config/containers/systemd"
+
+
+def command(arguments, statuses=(0,)):
+    """The output of a host command; its text is never printed."""
+    result = subprocess.run(arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            universal_newlines=True, check=False, timeout=60)
+    if result.returncode not in statuses:
+        raise RuntimeError(" ".join(arguments[:2]) + " exited with " + str(result.returncode))
+    return result.stdout
+
+
+def delivered(component, version, build):
+    """What the component's installed release says must exist: its pods, and
+    {container name: image ID}, read from its own manifests and images.tar."""
+    release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, component, version, str(build))))
+    with tarfile.open(str(release / "images/images.tar")) as archive:
+        manifest = json.load(archive.extractfile("manifest.json"))
+    ids = {tag: image["Config"].split("/")[-1].replace(".json", "")
+           for image in manifest for tag in image.get("RepoTags") or []}
+    pods, containers = [], {}
+    for path in sorted((release / "components" / component / "manifests").glob("*.yaml")):
+        for document in yaml.safe_load_all(path.read_text()):
+            if not isinstance(document, dict) or document.get("kind") != "Pod":
+                continue
+            name, spec = document["metadata"]["name"], document["spec"]
+            pods.append(name)
+            # Podman keeps init containers of the type always, and removes others.
+            notes = document["metadata"].get("annotations") or {}
+            kept = notes.get("io.podman.annotations.init.container.type") == "always"
+            for container in spec["containers"] + (spec.get("initContainers", []) if kept else []):
+                if container["image"] not in ids:
+                    raise RuntimeError(component + "'s release lacks the image of " + container["name"])
+                containers[name + "-" + container["name"]] = ids[container["image"]]
+    return {"pods": pods, "containers": containers}
+
+
+def service_container(component):
+    """The name podman kube play gives the service container of the installed YAML."""
+    content = (UNITS / (PRODUCT + "-" + component + ".yaml")).read_bytes()
+    return hashlib.sha256(content).hexdigest()[:12] + "-service"
+
+
+def main():
+    """Print the state as one JSON object."""
+    # The installed platform's own release answers; status exits 1 when something
+    # is incomplete, and then its answer says what.
+    version, build = (STATE / "installed/platform").read_text().split()
+    release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, "platform", version, build)))
+    status = json.loads(command(["bash", str(release / "deploy.sh"), "status", "--json"], (0, 1)))
+    pods = dict(line.split() for line in command(
+        ["podman", "pod", "ps", "--no-trunc", "--format", "{{.Id}} {{.Name}}"]).splitlines())
+    expected, units = {}, {}
+    for row in status["components"]:
+        units[row["name"]] = command(
+            ["systemctl", "--user", "show", "-p", "InvocationID", "--value", row["unit"]]).strip()
+        if row["complete"]:
+            expected[row["name"]] = delivered(row["name"], row["version"], row["build"])
+    # The component of each pod, and of each service container, which has no pod.
+    owners = {pod: name for name in expected for pod in expected[name]["pods"]}
+    services = {service_container(name): name for name in expected}
+    containers = []
+    for row in json.loads(command(["podman", "inspect", "--format", "json"]
+                                  + command(["podman", "ps", "-aq"]).split())):
+        pod = pods[row["Pod"]] if row["Pod"] else ""
+        containers.append({
+            "id": row["Id"], "name": row["Name"], "pod": pod,
+            "kind": "service" if row["IsService"] else "infra" if row["IsInfra"] else "app",
+            "component": (services.get(row["Name"], "") if row["IsService"] else owners.get(pod, "")),
+            "started": row["State"]["StartedAt"], "image": row["Image"].replace("sha256:", "")})
+    # Not the names of interrupted writes, which start with a dot.
+    files = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+             for folder in (STATE, UNITS) for path in folder.rglob("*")
+             if path.is_file() and not path.name.startswith(".")}
+    print(json.dumps({"status": status, "containers": containers, "files": files,
+                      "units": units, "expected": expected}))
+
+
+try:
+    main()
+except RuntimeError as error:
+    # Only fixed texts, names and exit codes; see the raises above.
+    raise SystemExit("FAIL: the installed state could not be read: " + str(error))
+except Exception as error:
+    # Only the type: a parser's message can quote the file it read.
+    raise SystemExit("FAIL: the installed state could not be read (" + type(error).__name__ + ")")
+UPGRADE_STATE
     ;;
 rpm-strict-umask)
     # On this disposable VM, configure SSH sessions and the user manager.

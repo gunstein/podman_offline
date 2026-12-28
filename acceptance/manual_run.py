@@ -35,9 +35,14 @@ DEMO_VERSION = re.compile(rf"version: '({COMPONENT_VERSION})'")
 def demo_version(component):
     """Read the demo's fixed top-level line. DEV validates the complete YAML."""
     path = ROOT / "components" / component / "component.yaml"
+    return declared_version(path.read_text(encoding="utf-8"), path)
+
+
+def declared_version(text, path):
+    """The version in the text of a demo component.yaml, called path in errors."""
     lines = [
         line
-        for line in path.read_text(encoding="utf-8").splitlines()
+        for line in text.splitlines()
         if line.startswith(("version", "'version'", '"version"'))
     ]
     match = DEMO_VERSION.fullmatch(lines[0]) if len(lines) == 1 else None
@@ -201,11 +206,14 @@ def substitute(block, values):
     return result
 
 
-def command(step, values):
-    """The manual's block for one executed step, with the lab's values."""
+def command(step, values, block=None):
+    """The manual's block for one executed step, with the lab's values.
+
+    block: the same step's block in an earlier edition of the manual.
+    """
     if STEPS[step] == "substitute":
         raise ValueError(step + " is substituted, not executed")
-    return substitute(blocks()[step], values)
+    return substitute(blocks()[step] if block is None else block, values)
 
 
 def driver_script(line, answers=(), stop=""):
@@ -223,7 +231,15 @@ def driver_script(line, answers=(), stop=""):
 
 
 def run_step(
-    run, step, values, answers=(), stop="", expect=0, component=None, fill=None
+    run,
+    step,
+    values,
+    answers=(),
+    stop="",
+    expect=0,
+    component=None,
+    fill=None,
+    block=None,
 ):
     """Run one manual step as its role; return the printed output.
 
@@ -231,12 +247,13 @@ def run_step(
     stop, 129 for a deliberate interruption). component runs the documented
     `myproduct <component>` form of a runtime step for that component. fill
     replaces the block's own placeholders the manual tells the operator to
-    replace (step 9: <component>); each must be in the block.
+    replace (step 9: <component>); each must be in the block. block runs the
+    step as an earlier edition of the manual has it.
 
     The journal can hold text nobody expects, so of the help-journal step only
     the recognized entries are saved; the complete output is returned.
     """
-    line = command(step, values)
+    line = command(step, values, block)
     if component is not None:
         documented = "`" + blocks()[step] + " <component>`"
         if not step.startswith("runtime") or documented not in MANUAL.read_text():
@@ -342,15 +359,16 @@ def check_preflight_stop(output, account):
 
 # Every release of this scenario is build 1: its package and
 # release directory are <product>-<component>-<version>-1, and the commands
-# print "<version> build 1".
+# print "<version> build 1". The upgrade from an earlier delivery passes the
+# checks {component: build} for the components at another build.
 BUILD = "1"
 
 
-def release(values, component, version):
-    return f"{values['product']}-{component}-{version}-{BUILD}"
+def release(values, component, version, build=BUILD):
+    return f"{values['product']}-{component}-{version}-{build}"
 
 
-def check_admin_first(output, values, versions):
+def check_admin_first(output, values, versions, builds=None):
     """First admin run: preflight, each release installed and runnable, the next line.
 
     versions: {component: version} the scenario delivered.
@@ -358,7 +376,8 @@ def check_admin_first(output, values, versions):
     printed = lines(output)
     require("[OK] preflight" in printed, "no preflight line")
     for component, version in versions.items():
-        name = release(values, component, version)
+        build = (builds or {}).get(component, BUILD)
+        name = release(values, component, version, build)
         require(f"[OK] installed {name}" in printed, f"{component} was not installed")
         require(f"[OK] {values['account']} can run {name}" in printed,
                 f"{values['account']} cannot run {component}")  # fmt: skip
@@ -430,7 +449,9 @@ def check_credentials_only(output, values, files, repeat):
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
-def check_runtime(output, values, installed, status, asked=False, uninstalled=""):
+def check_runtime(
+    output, values, installed, status, asked=False, uninstalled="", builds=None
+):
     """<product>: the components installed now, status complete, PASS; prompts only first.
 
     installed: {component: version} this run installs; status: every
@@ -439,12 +460,16 @@ def check_runtime(output, values, installed, status, asked=False, uninstalled=""
     the table must name; without one there must be no such line.
     """
     printed = lines(output)
-    for component, version in installed.items():
-        require(f"[OK] {component} {version} build {BUILD} installed" in printed,
-                f"{component} {version} was not installed")  # fmt: skip
+    build = dict.fromkeys({*installed, *status}, BUILD) | (builds or {})
+    installs = {component: f"[OK] {component} {version} build {build[component]} installed"
+                for component, version in installed.items()}  # fmt: skip
+    for component, line in installs.items():
+        require(
+            line in printed, f"{component} {installed[component]} was not installed"
+        )
     others = [line for line in printed
               if re.fullmatch(r"\[OK\] [a-z0-9-]+ \S+ build [0-9]+ installed", line)
-              and line.split()[1] not in installed]  # fmt: skip
+              and line not in installs.values()]  # fmt: skip
     require(not others, "other components were installed: " + ", ".join(others))
     pending = [line for line in printed if line.startswith("Pending:")]
     require(pending == ["Pending: none"], "status shows pending work")
@@ -459,7 +484,7 @@ def check_runtime(output, values, installed, status, asked=False, uninstalled=""
             "uninstalled components: " + ("; ".join(named) or "none"))  # fmt: skip
     rows = [row for row in rows if row not in named]
     expected = sorted(
-        f"{component} {version} {BUILD} {values['product']}-{component}.service "
+        f"{component} {version} {build[component]} {values['product']}-{component}.service "
         "active installed"
         for component, version in status.items()
     )
