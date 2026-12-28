@@ -147,8 +147,8 @@ Problems found:
    was enough, also after a reboot.
 2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
    name everything. The manual now says so and prepares the packages first.
-   **Fixed in tools 0.3.40:** missing packages hid the preflight's other checks. It now
-   skips only the checks that need a missing program, and says that some are left.
+   **Fixed in tools 0.3.41:** missing packages hid the preflight's other checks. It now
+   skips only what needs a missing program, and says so.
 3. **Fixed in tools 0.3.39.** A server without fapolicyd was told to start it and got
    a raw `[Errno 2]` for its settings file. The preflight now names `fapolicyd` and
    `rpm-plugin-fapolicyd` with the other missing packages.
@@ -164,9 +164,10 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-The ordinary preflight already reports all problems it can check in one round, also when
-packages are missing, and changes no component or server setting. First decide what a
-separate command would add.
+The ordinary preflight runs every check whose programs are installed, in one round, and
+changes no component or server setting. The checks of fapolicyd's settings, of
+journald's and of the account still report only their first problem. First decide what
+a separate command would add.
 
 Evaluate `sudo myproduct-admin --check` after tools installation, before a
 component delivery is available. Reuse the normal checks and account/port

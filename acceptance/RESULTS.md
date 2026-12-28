@@ -252,6 +252,15 @@ installed, and firewalld was stopped:
 - With all of that corrected, the next stop named the two checks that had waited:
   fapolicyd inactive and its cache size. After those, step 3 passed. Step 7 was not run.
 
+After a second review the same copy was used for tools `0.3.41` (built from the working
+tree). `semanage` was removed, the cache size lowered, `/etc/resolv.conf` deleted and an
+ISO-8859-1 comment added to `fapolicyd.conf` and to a file for journald:
+
+- `0.3.40` ended in a `UnicodeDecodeError` and named nothing. `0.3.41` named all four
+  problems, journald's file among them, and that checks were skipped.
+- Without `fapolicyd.conf` it named that file instead of a raw `[Errno 2]`.
+- With the rest corrected and fapolicyd's comment kept, step 3 passed. Step 7 was not run.
+
 The manual's final text for preparing a server was not followed from the start; its
 commands were tried one by one, `vi` and a full-size image file excepted.
 
@@ -277,8 +286,9 @@ The first row is in the batch on `083cb1b` above, the others are described below
 
 ### First installation from one exact file name
 
-Four runs (2026-12-28, backlog 114 and 116.1, tools `0.3.39`; not repeated on `0.3.40`), one after the other from
-a clean detached checkout of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb`: both
+Four runs (2026-12-28, backlog 114 and 116.1, tools `0.3.39`; not repeated on
+newer tools), one after the other from a clean detached checkout of
+`606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb`: both
 `--rpm-manual` runs and both install probes, all CLEAN PASS and without FANOTIFY or AVC
 events. `renamed` last passed on `48b6f51` (tools `0.3.37`). Each step fails when what
 it asserts is not so, so they show, on P1 and P2:

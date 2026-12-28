@@ -321,8 +321,16 @@ def check_service(service):
 
 def check_fapolicyd():
     """What the product needs from fapolicyd: trust in RPM files."""
+    try:
+        # A comment in another encoding says nothing about the settings.
+        text = FAPOLICYD_CONF.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise ToolError(
+            f"{FAPOLICYD_CONF} cannot be read ({error.strerror}); "
+            "the security administrator restores it"
+        ) from None
     settings = {}
-    for line in FAPOLICYD_CONF.read_text().splitlines():
+    for line in text.splitlines():
         match = re.fullmatch(r"\s*([a-z_]+)\s*=\s*(.*?)\s*", line)
         if match:
             settings[match.group(1)] = match.group(2)
@@ -355,11 +363,21 @@ def check_resolv_conf(name):
         account = pwd.getpwnam(name)
     except KeyError:
         return  # check_account names it
-    readable = as_account(account) + ["test", "-r", str(RESOLV_CONF)]
-    if run(readable, check=False).returncode != 0:
+    if shutil.which("setpriv") is None:
+        return  # preflight names it
+    result = run(
+        as_account(account) + ["test", "-r", str(RESOLV_CONF)],
+        check=False,
+    )
+    if result.returncode == 1:
         raise ToolError(
             f"{RESOLV_CONF} cannot be read by {name}; run chmod 644 {RESOLV_CONF}"
             + remedy
+        )
+    if result.returncode != 0:
+        raise ToolError(
+            f"Could not check whether {name} can read {RESOLV_CONF} "
+            f"(exit {result.returncode}): {result.stderr.strip()}"
         )
 
 
@@ -367,7 +385,13 @@ def check_journal():
     """User journals need persistent storage split per user."""
     values = {"Storage": "auto", "SplitMode": "uid"}
     section = ""
-    text = run(["systemd-analyze", "cat-config", "systemd/journald.conf"]).stdout
+    try:
+        text = run(["systemd-analyze", "cat-config", "systemd/journald.conf"]).stdout
+    except UnicodeDecodeError:
+        raise ToolError(
+            "journald's settings are not valid UTF-8; the system administrator corrects "
+            "them (systemd-analyze cat-config systemd/journald.conf shows the files)"
+        ) from None
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("[") and line.endswith("]"):
@@ -417,6 +441,8 @@ def check_account(name):
             f"{name} is in the privileged group(s) {', '.join(privileged)}; "
             "use an account without them"
         )
+    if shutil.which("sudo") is None:
+        return  # preflight names it
     result = run(["sudo", "-n", "-l", "-U", name], check=False)
     # Only the complete denial proves no grants; OL9 may exit 0 either way.
     denial = r"User " + re.escape(name) + r" is not allowed to run sudo on [^\n]+\."
@@ -431,7 +457,8 @@ def preflight(account):
     """Every check before a component or server setting changes, naming who acts.
 
     A check that needs a missing executable is skipped: it could only fail
-    because of the package that is already named.
+    because of the package that is already named. Two checks need one only
+    for their last part and leave that part out themselves.
     """
     missing = [name for name in REQUIRED if shutil.which(name) is None]
     errors = [
@@ -444,28 +471,26 @@ def preflight(account):
             "rpm-plugin-fapolicyd is missing; install this OL9 package from the OS "
             "media (without it fapolicyd does not trust newly installed RPM files)"
         )
-    skipped = False
     for needed, check in (
         ((), check_os),
         (("getenforce",), check_selinux),
         (("systemctl", "firewall-cmd"), lambda: check_service("firewalld")),
         (("systemctl", "fapolicyd"), lambda: check_service("fapolicyd")),
         (("fapolicyd",), check_fapolicyd),
-        (("setpriv",), lambda: check_resolv_conf(account)),
+        ((), lambda: check_resolv_conf(account)),
         (("systemd-analyze",), check_journal),
-        (("sudo",), lambda: check_account(account)),
+        ((), lambda: check_account(account)),
     ):
         if any(name in missing for name in needed):
-            skipped = True
             continue
         try:
             check()
         except (ToolError, OSError) as error:
             errors.append(str(error))
-    if skipped:
+    if missing:
         errors.append(
-            "Some checks need the missing packages; the same command does them "
-            "when the packages are installed"
+            "Checks that need a missing package were skipped; install the packages "
+            "and run this command again"
         )
     if errors:
         raise ToolError(PREFLIGHT_STOP + "\n- ".join(errors))

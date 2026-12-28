@@ -196,7 +196,8 @@ Do not copy `media.repo` from the image to the server; it turns the check off.
 
 **What dnf asks:** it lists the packages, with others they need, and asks
 `Is this ok [y/N]:`. Answer `y` if they are all under `Installing`. Answer `N` if any
-is under `Upgrading:`, `Downgrading:` or `Removing:`: that changes programs the server
+is under `Upgrading:`, `Downgrading:` or `Removing:`, or if a line begins with
+`replacing`: that changes programs the server
 already uses. The system administrator decides whether that is right; an image of
 another release than the server's is a common cause. **Expected:** `Complete!`. Then
 unmount the image, if you used one: `sudo umount /media`.
@@ -680,11 +681,12 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any component or server setting was changed:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
-| `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. |
-| `- Some checks need the missing packages ...` | administrator | Nothing more to fix now. Fix the other lines and repeat step 3; it can then name something new. |
+| `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. If the command there does not have a package the message names, add its name at the end of the command. |
+| `- Checks that need a missing package were skipped ...` | administrator | Fix the lines above it and repeat step 3. It then does the skipped checks and can name something new. |
+| `- firewalld is inactive ...` | system administrator | `sudo systemctl enable --now firewalld` |
 | `- fapolicyd is inactive ...` | system administrator | `sudo systemctl enable --now fapolicyd` |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
-| `- /etc/resolv.conf is missing or not a file ...` | system administrator | Usually the server has no DNS server set. Set the site's DNS server in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. |
+| `- /etc/resolv.conf is missing or not a file ...` | system administrator | Type `ls -l /etc/resolv.conf`. If it says `No such file or directory`, the server has no DNS server set: set the site's in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. If something is there, a directory or a link to a file that is gone, find out what made it before you change it. |
 | `- /etc/resolv.conf cannot be read by ...` | system administrator | `sudo chmod 644 /etc/resolv.conf` |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
 | `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |

@@ -85,6 +85,8 @@ class FakeHost:
         self.rpm_plugin = True  # rpm-plugin-fapolicyd is installed
         self.missing = set()  # executables that are not installed
         self.inactive = set()  # services that do not run
+        self.journal = "#Storage=auto\n"  # journald's settings
+        self.test_failure = None  # exit status when test itself cannot run
         self.sudo = "User {} is not allowed to run sudo on lab."
         self.trusted = True
         self.prepare_status = 0
@@ -156,7 +158,9 @@ class FakeHost:
                 return done("inactive\n", 3)
             return done("active\n")
         if args[:2] == ["systemd-analyze", "cat-config"]:
-            return done("# /etc/systemd/journald.conf\n[Journal]\n#Storage=auto\n")
+            if isinstance(self.journal, Exception):
+                raise self.journal
+            return done("# /etc/systemd/journald.conf\n[Journal]\n" + self.journal)
         if args[:3] == ["sudo", "-n", "-l"]:
             return done(self.sudo.format(args[-1]) + "\n")
         if args[0] in ("systemd-tmpfiles", "journalctl"):
@@ -206,6 +210,10 @@ class FakeHost:
             if rest[0] == "test":
                 # The tests may run as root, who can read everything.
                 self.read_checks.append(args)
+                if self.test_failure:
+                    return done("", self.test_failure, "setpriv: failed to execute\n")
+                if rest[1] != "-r" or len(rest) != 3:
+                    raise AssertionError("Not a check of read access: " + str(rest))
                 mode = os.stat(rest[2]).st_mode
                 return done(status=0 if mode & stat.S_IROTH else 1)
             if rest[0] == "python3":
@@ -957,15 +965,15 @@ class AdminInstallTests(AdminFixture):
         )
         self.assertEqual(len(lines), len(expected), lines)
 
-    LATER = "- Some checks need the missing packages; the same command does them"
+    LATER = "- Checks that need a missing package were skipped; install the packages"
 
     def test_a_missing_package_does_not_hide_the_other_problems(self):
-        """No check needs semanage, so none is said to be left."""
         self.host.missing = {"semanage"}
         self.host.selinux = "Permissive"
         self.host.inactive = {"firewalld", "fapolicyd"}
         self.fapolicyd.write_text("subj_cache_size = 4099\n")
         self.resolv_conf.unlink()
+        self.host.journal = "Storage=volatile\n"
         self.host.sudo = "User {} may run the following commands on lab:\n    (ALL) ALL"
         self.assert_starts(
             self.preflight_stop(),
@@ -976,7 +984,9 @@ class AdminInstallTests(AdminFixture):
                 "- fapolicyd is inactive",
                 "- Set subj_cache_size = 16381",
                 f"- {self.resolv_conf} is missing",
+                "- journald has Storage=volatile",
                 "- operator-a may use sudo",
+                self.LATER,
             ],
         )
 
@@ -1021,6 +1031,64 @@ class AdminInstallTests(AdminFixture):
                         f"- {service} is inactive" in "\n".join(lines),
                         name not in (package, "systemctl"),
                     )
+
+    def test_the_part_of_a_check_without_the_missing_program_is_done(self):
+        """An unknown account and a missing file are found without sudo and setpriv."""
+        self.host.missing = {"sudo", "setpriv"}
+        self.resolv_conf.unlink()
+        with mock.patch.object(admin.pwd, "getpwnam", side_effect=KeyError):
+            lines = self.preflight_stop()
+        self.assert_starts(
+            lines,
+            [
+                "- setpriv is missing",
+                "- sudo is missing",
+                f"- {self.resolv_conf} is missing",
+                "- Account operator-a does not exist",
+                self.LATER,
+            ],
+        )
+        self.resolv_conf.write_text("")
+        self.assert_starts(
+            self.preflight_stop(),
+            ["- setpriv is missing", "- sudo is missing", self.LATER],
+        )
+
+    def test_unreadable_settings_do_not_hide_the_other_problems(self):
+        self.host.missing = {"semanage"}
+        self.host.journal = UnicodeDecodeError("utf-8", b"\xf8", 0, 1, "invalid")
+        self.fapolicyd.write_bytes(b"# st\xf8rrelse\nsubj_cache_size = 4099\n")
+        journal = "- journald's settings are not valid UTF-8; the system administrator"
+        self.assert_starts(
+            self.preflight_stop(),
+            [
+                "- semanage is missing",
+                "- Set subj_cache_size = 16381",
+                journal,
+                self.LATER,
+            ],
+        )
+        self.fapolicyd.unlink()
+        self.assert_starts(
+            self.preflight_stop(),
+            [
+                "- semanage is missing",
+                f"- {self.fapolicyd} cannot be read (No such file or directory); the sec",
+                journal,
+                self.LATER,
+            ],
+        )
+
+    def test_a_comment_in_another_encoding_does_not_stop(self):
+        self.fapolicyd.write_bytes(b"# st\xf8rrelse\nsubj_cache_size = 16381\n")
+        self.first_install()
+
+    def test_a_failed_read_check_is_not_called_an_unreadable_file(self):
+        self.host.test_failure = 127
+        self.assert_starts(
+            self.preflight_stop(),
+            ["- Could not check whether operator-a can read"],
+        )
 
     def test_an_unusable_resolv_conf_stops_before_any_change(self):
         """Podman reads it as the account; an empty file, or a link to one, is enough."""
