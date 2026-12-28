@@ -54,8 +54,8 @@ app2, then the other six and app2 again.
 - Collected: the revision, verdicts and step counts, and of the first app2 run
   the denial and the fapolicyd samples (`1.4.5-1.1.el9_8`, P1). Not collected:
   the time in the run IDs, the OS and Podman versions and other step logs.
-- Not covered: an upgrade from a real earlier delivery, a full disk, and an
-  operator who follows the manual unassisted.
+- Not covered: a full disk, and an operator who follows the manual unassisted. For
+  upgrades from earlier code see [below](#upgrade-from-real-earlier-deliveries).
 
 The rest of this section describes earlier runs, on older code. The same
 scenarios passed again above, but what is quoted below is not evidence for them.
@@ -136,6 +136,29 @@ Not covered by the lab (product and harness tests only):
 - the Ctrl+C message of `deploy.sh` and `<product>-admin`. The lab now
   observes it for `<product>` (`10-identity-install-42`, below); the other
   interruptions close the terminal.
+
+## Upgrade from real earlier deliveries
+
+| Scenario | Latest run | Steps | Result |
+| --- | --- | --- | --- |
+| `--upgrade-from 1393db2` (tools 0.3.25) | `upgrade-1393db2-31efa77` | 88 | CLEAN PASS |
+| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-31efa77` | 88 | CLEAN PASS |
+
+Both runs (2026-12-27, backlog 108.2) upgraded to `31efa77`
+(`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), one after the other
+from one clean detached checkout. What each step proves, and what the scenario does
+not cover, is in
+[its description](README.md#upgrade-from-a-real-earlier-delivery). In short: the
+earlier tools and releases, built from their own commit and installed by their own
+manual, were upgraded as tools alone, app1 alone and the whole product, and started
+again after a reboot, with data, credentials and configuration kept.
+
+- `31efa77` has the same product code as `083cb1b` above; the matrix was not repeated.
+- Platform, identity, app1 and help have the same versions in all three commits, so
+  the releases were upgraded from build 1 to build 2 of one version.
+- Collected: the verdicts, step counts and warnings (SSH key exchange and pip on the
+  lab hosts). Not collected: the RPM digests, the OS and Podman versions and the step
+  logs, which are in the reports on the controller.
 
 ## Other scenarios
 

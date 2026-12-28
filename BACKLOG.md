@@ -726,7 +726,9 @@ representative complete journeys. Record unsupported cases explicitly.
 
 ### 108.2. Upgrade from real historical deliveries
 
-**Harness built 2026-12-27, no lab run yet.**
+**Lab-verified 2026-12-27 from two earlier deliveries; the production-approved one is
+missing.** Both runs on `31efa77` were CLEAN PASS
+([results](acceptance/RESULTS.md#upgrade-from-real-earlier-deliveries)).
 [`--upgrade-from <commit>`](acceptance/README.md#upgrade-from-a-real-earlier-delivery)
 builds the delivery of an earlier commit, installs it by that commit's manual, and
 upgrades the tools alone, one component and the whole product, followed by a reboot.
@@ -739,9 +741,9 @@ private file in a log; they are fixed with negative tests.
 
 There are no release tags, so the baselines are commits on `main`, by tools version:
 
-- Three versions back: `7609ec8` (tools 0.3.32), prepared.
-- Older reference: `1393db2` (tools 0.3.25), prepared; run first, as most code
-  changed since. No older tools version can be used.
+- Three versions back: `7609ec8` (tools 0.3.32), CLEAN PASS.
+- Older reference: `1393db2` (tools 0.3.25), CLEAN PASS; most code changed
+  since. No older tools version can be used.
 - The preceding version, `58bc443` (tools 0.3.34), is accepted but not planned:
   little changed since.
 - Before tools 0.3.25, Identity is 0.4.15. Its upgrade needs a new signing credential

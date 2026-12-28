@@ -918,8 +918,8 @@ Commits to start from:
 
 | Commit | Tools | State |
 | --- | --- | --- |
-| `1393db2` | 0.3.25 | The oldest tools version that can be used. No lab run yet |
-| `7609ec8` | 0.3.32 | Three tools versions back. No lab run yet |
+| `1393db2` | 0.3.25 | The oldest tools version that can be used. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
+| `7609ec8` | 0.3.32 | Three tools versions back. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
 | `346aae0`, `58bc443` | 0.3.26, 0.3.34 | Accepted by the scenario; not planned, as they lie close to the two above and the checkout |
 | `fadec15`, `a60ff3e`, `1bfb02d` | 0.3.24, 0.3.15, 0.3.11 | Refused by the scenario: Identity 0.4.15. Identity 0.4.16 needs another signing credential and a hand-edited `config.yaml` (backlog 45b), so this is not an ordinary upgrade |
 | The delivery on a real server | unknown | Gap: its commit is not recorded |
@@ -935,7 +935,7 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 
 - **Simulated**: product tests, with host commands replaced and state made by the test.
 - **Lab**: a real host, but the older version is this checkout with another number.
-- **Lab, real earlier code**: `--upgrade-from`. No run yet.
+- **Lab, real earlier code**: `--upgrade-from`, on rebuilt deliveries of two earlier commits.
 
 | Starting state | Action | Expected | Simulated (`tests/platform_tests/`) | Lab | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -949,15 +949,15 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Installed release | Higher build of the version | An upgrade | `test_a_new_build_of_the_same_version_is_an_upgrade` | `--identity-only`: builds 41 and 42 | |
 | Installed release | Newer version | Only that component is upgraded | `test_an_upgrade_installs_only_the_newer_release_without_new_config` | normal: `10-*`; `--rpm-manual`: `09-*` | |
 | Installed release | Older version | Refused | `test_an_older_release_than_installed_is_refused` | normal: `10-platform-downgrade` | |
-| Older tools and releases | New tools alone | Old components keep running | None: `test_newer_tools_are_installed_first_and_started_again` proves only that the tools come first | None with real earlier code; `08-*` of `--upgrade-from` is prepared | A lab run |
-| Older tools and releases | One component | Siblings untouched, data kept | Only that nothing else is installed: `test_an_upgrade_installs_only_the_newer_release_without_new_config` | As above, `09-*` | A lab run |
-| Older tools and releases | The whole product | Everything new, data kept | None | As above, `10-*` | A lab run |
+| Older tools and releases | New tools alone | Old components keep running | None: `test_newer_tools_are_installed_first_and_started_again` proves only that the tools come first | Real earlier code: `--upgrade-from` `08-*` | |
+| Older tools and releases | One component | Siblings untouched, data kept | Only that nothing else is installed: `test_an_upgrade_installs_only_the_newer_release_without_new_config` | Real earlier code: `--upgrade-from` `09-*` | Another component than app1 alone |
+| Older tools and releases | The whole product | Everything new, data kept | None | Real earlier code: `--upgrade-from` `10-*`, `11-*` | app2 and app3; another platform or identity version |
 | Several releases installed | Retirement | The unused ones are removed, never the newest | `test_an_older_release_is_removed_once_the_newer_one_is_completed` | normal: `10-*-retire`; `--rpm-manual`: `09-retired` | |
 | Component uninstalled | RPM kept, data kept, install again | It comes back only when named | `test_an_uninstalled_component_stays_out_until_it_is_named` | `--rpm-manual`: the stop in `09-manual-runtime-environment-uninstalled` | Installing it again without removing the RPM first |
 | Component uninstalled | RPM removed, delivered again | The kept data and override are used | Only that an older version is refused: `test_an_uninstalled_component_never_comes_back_older` | `--rpm-manual` `09-manual-remove` to `09-override-restored`: data kept until the package is removed, the override after the reinstallation | The kept configuration and data compared after the reinstallation |
 | Component uninstalled | Data deleted, older release | Accepted, with no old data | `test_an_older_delivery_comes_back_once_the_data_is_deleted` | normal: `10-older-app1` | |
 | Existing environment file | Change, remove, return | Only what changed is installed | `test_environment_components.py` | `--whoami` `10-environment-*` | An environment made with earlier code |
-| Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade` | With earlier code: prepared, no lab run |
+| Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade`; real earlier code: `--upgrade-from` `*-persistent`, `*-markers` | A component's setting changed by the operator before the upgrade |
 | Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
 | Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
 | Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |
