@@ -438,15 +438,17 @@ lost data.
 
 1. **Two uninstalled components in one environment file.** Each one's refusal named the
    other one's command, which was refused too. One message now names them all, with
-   the order to put them back in, one at a time. A product test follows the
-   message literally to the end. No lab scenario covers it: `--recovery` uses no
+   the order to put them back in, one at a time, each with its overrides and API
+   lines. A product test follows the message to the end, with the reader the releases
+   use for the file. No lab scenario covers it: `--recovery` uses no
    environment file.
 2. **Full disk while `myproduct-admin` copies credentials.** The operator got a Python
    traceback, which the manual gives as the sign of damaged tools. Now one `ERROR:`
    line names the file and the cause. A product test makes a real write fail and
    repeats it; `--recovery` `07-manual-admin-disk-full` does so with a full disk.
 
-Close this item when `--recovery` has passed in the lab.
+`--recovery` proves only the second. Close this item when it has passed in the lab and
+the first is verified there with an environment file, or that gap is accepted.
 
 ## 113. Optional simplifications from the quality review
 
@@ -1161,7 +1163,9 @@ the same refusal, a refusal never followed up, a lost package, a changed file an
 incomplete generated secret each have a local negative test. Checked without a lab:
 the deliveries were built with real `rpmbuild` and stand-in images, and the full disk
 was made on a real XFS file system, where the product's writers of secrets and
-records left nothing incomplete and succeeded when repeated.
+records left nothing incomplete and succeeded when repeated. Podman 4.9 on such a full
+file system showed that `podman load` fails also when the image is there already, so
+the upgrade stops there and not at a record.
 
 The manual lacked the way on from four of these refusals: a missing credential, a
 missing dependency in either form, and a full disk. It did not say that replacing the

@@ -937,9 +937,11 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
 app1 and help with the mistakes and faults below. **Not run in the lab yet.** Each
-refused command must give its reason, have a row in the manual's table of messages,
-and leave every package, file, container and volume as it was, but for the files
-the step may write. The manual's remedy is then carried out, and **exactly the same
+refused command must give its reason, have exactly one row in the manual's table of
+messages, with the role and remedy the scenario uses, and leave every package, file,
+container and volume as it was, but for the files that step writes, each by its name.
+A delivered credential may move from `incoming/` to `state/`, never change or
+disappear, and what an installation generated is not made again. The manual's remedy is then carried out, and **exactly the same
 command** must pass. A remedy that leads to the same refusal fails as a loop, and a
 refusal that is never followed up fails the run.
 
@@ -948,7 +950,7 @@ refusal that is never followed up fails the run.
 | `06`, `07` | identity was not delivered; no credentials; a wrong key was delivered first; full disk while the administrator copies credentials | Another delivery; the runtime user removes the wrong file; free space and the same command |
 | `08`, `09` | Full disk during the first installation: with room for the secrets but not the images, then with none; a lost connection | Free space; the same command. Generated secrets are complete and kept |
 | `11` | A credential in use is delivered with other content | The runtime user removes the delivered copy |
-| `12` | Full disk during an upgrade, for the administrator's packages and for the runtime user's records | Free space; the same command |
+| `12` | Full disk during an upgrade, for the administrator's packages and for the runtime user's images | Free space; the same command |
 | `13` to `15` | The platform with other content under the same version and build; removing what others still need, as both roles; app1 before what it needs is back | Uninstall and remove in the order the refusals give, then a delivery with the replacement and every removed component |
 | `16` | app1's data was deleted on purpose, and its credentials with it | Its credentials are delivered again; the others keep theirs |
 
@@ -956,12 +958,19 @@ Users' to-do items, configuration and credentials are compared after the upgrade
 after the refused replacement and after the replacement itself. Before the first
 installation, `05-own-filesystem` makes `/var/lib/<product>` an XFS file system of
 its own: the disk is then really full, for RPM and Podman too, without
-taking the space of the host's audit log. The file system is not there after a reboot,
+taking the space of the host's audit log. Its 10 GiB image is reserved in full, so
+PROD needs 12 GiB free in `/var/lib` after the media are transferred; with less the
+step stops before anything is installed. Each full disk is measured, and the output
+must show the operation it stopped: copying credentials, dnf, writing the settings,
+or `podman load`. Podman writes also when the images are there already, so a disk that
+is full from the start never stops a command at the product's own records. The
+file system is not there after a reboot,
 so this scenario has none.
 
 Not covered: a full system disk (`/usr`, `/etc`, `/tmp`), a disk that fills between
-two writes of one installation, a full disk during an uninstall, an environment file, app2 and app3, and fapolicyd P2. Local checks:
-`acceptance/test_recovery_run.py`.
+two writes of one installation, a full disk during an uninstall, an environment file, app2 and app3, and fapolicyd
+P2. If the connection to PROD is lost while the disk is full, nothing frees it; the
+next run starts from the snapshot. Local checks: `acceptance/test_recovery_run.py`.
 
 ## Starting states and their tests
 

@@ -829,9 +829,10 @@ def environment_releases(product, args, found):
         first, *others = [name for name in order if name in listed]
         raise ToolError(
             f"{', '.join([first] + others)} were uninstalled but are in components: of "
-            f"{path}; remove them there. To install them again, put back {first} alone "
-            f"and run {product} --environment {args.environment} {first}, then do the "
-            f"same for {', then '.join(others)}"
+            f"{path}; remove them there, with their overrides and API lines (step 9 "
+            f"in the manual). To install them again, put back {first} with its own and "
+            f"run {product} --environment {args.environment} {first}, then do the same "
+            f"for {', then '.join(others)}"
         )
     for name in listed:
         if name != args.component:

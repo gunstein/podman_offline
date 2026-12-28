@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
-from deployment import catalog, common, output
+from deployment import catalog, common, environment, output
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import host  # pyright: ignore[reportMissingImports] - tools/ is added above
@@ -1899,15 +1899,26 @@ class EnvironmentTests(RuntimeTests):
                 self.assertIn(
                     "web, api were uninstalled but are in components: of "
                     + str(self.lib / "cedar/state/prod1.yaml")
-                    + "; remove them there. To install them again, put back web alone "
-                    "and run cedar --environment prod1 web, then do the same for api",
+                    + "; remove them there, with their overrides and API lines "
+                    "(step 9 in the manual). To install them again, put back web with "
+                    "its own and run cedar --environment prod1 web, then do the same "
+                    "for api",
                     self.stderr.getvalue(),
                 )
                 self.assertEqual(self.releases.calls, [])
-        self.place("prod1", "components: [worker, web]\n")
-        self.assertEqual(self.environment_run("web"), 0, self.stderr.getvalue())
-        self.place("prod1", "components: [worker, api, web]\n")
-        self.assertEqual(self.environment_run("api"), 0, self.stderr.getvalue())
+        # The releases read the file with this reader: an override of a component
+        # that was taken out stops it, so the message names the overrides too.
+        overrides = "overrides:\n  api:\n    ENVIRONMENT:\n      main:\n        A: b\n"
+        self.place("prod1", "components: [worker, web]\n" + overrides)
+        with self.assertRaisesRegex(common.DeployError, "remove its overrides"):
+            environment.read_environment_file(self.lib / "cedar/state", "prod1")
+        for name, text in (
+            ("web", "components: [worker, web]\n"),
+            ("api", "components: [worker, api, web]\n" + overrides),
+        ):
+            self.place("prod1", text)
+            environment.read_environment_file(self.lib / "cedar/state", "prod1")
+            self.assertEqual(self.environment_run(name), 0, self.stderr.getvalue())
         self.assertEqual(list(directory.iterdir()), [])
 
     def test_a_pending_operation_outside_the_environment_stops(self):

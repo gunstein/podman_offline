@@ -390,7 +390,8 @@ first put back what you deleted from it, both the line and the overrides, then
 run `myproduct --environment prod1 <component>`. This also restores its
 registration for sign-in. After removing several components, install them again
 one at a time: `platform` first, then `identity`, then the others. With an
-environment file, put back only the component you install next. If you kept the data and now want it
+environment file, put back only the component you install next, with its
+overrides and its other lines. If you kept the data and now want it
 deleted, install the component again first, then remove it with
 `--delete-data`.
 
@@ -419,8 +420,9 @@ it and removes nothing: uninstall and remove that component first.
 
 Every other component needs `platform`, so replacing its packages means
 uninstalling and removing all of them. Before you start, ask the supplier for one
-delivery with the replacement **and** every component you will remove. The earlier
-delivery cannot bring them back: it holds the old files too, and step 3 refuses it.
+delivery with the replacement **and** every component you will remove. Do not use
+the earlier delivery again: it holds the old `platform`, which step 3 would
+install once the packages are removed, and refuses when the replacement is there.
 
 To install the component again, run step 3 with the delivery, then the runtime
 user installs it as described above ("To install it again"). It must be the
@@ -457,7 +459,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | Message (beginning) | Who | What to do, then repeat the same command |
 | --- | --- | --- |
 | `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. |
-| `... No space left on device`, `... disk is full` or `... more space ... on the ... filesystem` | administrator | The disk is full. What was finished is kept. Free space on the file system that holds `/var/lib/myproduct` (`df -h /var/lib/myproduct` shows it), but delete nothing in that directory: it holds the product's data. |
+| `... No space left on device`, `... disk is full` or `... more space needed on the ... filesystem`, also in a line above `ERROR:` | administrator | The disk is full. What was finished is kept. `df -h /var/lib/myproduct /var/tmp` shows the two file systems the product writes most to, and which one is full. Free space there, but delete nothing in `/var/lib/myproduct`, and use no `podman` command to delete: the product's data and databases are there. If that file system holds nothing else, ask the one who manages the server's storage to make it larger. |
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
 | dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. The tools were not installed, so step 2 can be repeated. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
@@ -484,6 +486,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `New files arrived during the move and were kept in ...` (step 7) | runtime user | Files were delivered while the command ran. None is lost. Wait until the delivery (step 3) has finished, then run the same command again. |
 | `... is a link or not a directory and was left as it is ...` or `... is a link or special file and was left as it is ...` (step 7) | runtime user | Credentials are kept only in ordinary directories and files under `/var/lib/myproduct/incoming/` and `/var/lib/myproduct/state/`. The component was not installed. A delivered file is still in `incoming/`, or already in place in `state/`; none is lost. Move the real directory or file to the path in the message, in place of the link, then run the same command again. If you do not know who made the link, ask for help. |
 | `Missing .../credentials/...`, with none of the texts in the next two rows (step 7) | administrator | The named credential was not delivered. Repeat step 3 with the delivery that holds it. If you do not have it, ask the supplier. |
+| `... uses key ... of Secret ..., which provides only ...` (step 7) | supplier, administrator | The component was not installed. Its credentials were delivered, but a file is missing among them. The supplier checks which files the component's folder must hold; the administrator delivers all of them with step 3. |
 | `Missing ..., which the installed ... uses; restore it from backup ...` (step 7) | runtime user | Nothing was changed. A key this server made earlier is gone. Put the file back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: a new key would break what is in use. |
 | `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Keep the files that are there and ask the supplier for a delivery with the right file. |
 | `Other accounts may read ...; run chmod 600 ...` (step 7) | runtime user | Nothing was changed. Run the command it names, then repeat the command. |
@@ -500,10 +503,10 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `<component> is installed, but .../state/environment/<component>.json is missing ...; no component was installed` (step 7) | runtime user | The saved record of what an environment gave the component is lost, for example after an incomplete restore. If you install with an environment, run the command it names with your environment's name, `myproduct --environment prod1 <component>`; that writes the record again. If you do not, restore the file from the same backup as the rest of `state/`, or ask for help. Do not create the file yourself. |
 | `no release package of ...` or `... needs ... installed: ...`, then `Nothing was changed` (step 7) | administrator | Install the delivery with the missing or matching release packages (step 3). |
 | `... requires ..., which is not installed; the administrator delivers ...` (step 7) | supplier, administrator | Nothing was changed. The delivery lacks a component another one needs. Get it from the supplier and install it with step 3. |
-| `Install the separate ... bundle before installing ...` (step 7) | runtime user | The component was not installed. It needs the first one the message names: run `myproduct <component>` with that name. |
+| `Install the separate ... bundle before installing ...` (step 7) | runtime user | The component was not installed. It needs the first one the message names: run `myproduct <component>` with that name, or `myproduct --environment prod1 <component>` if you install with an environment file. |
 | `... requires ...; add ... to components:` (step 7) | supplier, runtime user | The environment file lacks a component another one needs; add the named line under `components:`. |
 | `... is not in components:` or `... cannot be overridden` or `... must have exactly one container named ...` (step 7) | supplier | The environment file does not fit the delivered releases; nothing was changed. Ask the supplier for a corrected file. |
-| `... was uninstalled but is in components:` or `... were uninstalled but are in components:` (step 7) | runtime user | Delete that line from the environment file (step 9), or install the component again with the command the message names. If the message names several, delete all their lines, then put them back and install them one at a time, in the order it gives. |
+| `... was uninstalled but is in components:` or `... were uninstalled but are in components:` (step 7) | runtime user | Either leave the component out: delete its line, its overrides and its other lines from the environment file, as "With an environment file" in step 9 says. Or install it again with the command the message names. If the message names several, save a copy of the file, delete what it holds for all of them, then put them back and install them one at a time, in the order it gives, each with its overrides and other lines. |
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
 | `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |

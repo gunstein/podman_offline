@@ -4142,16 +4142,22 @@ UPGRADE_STATE
 own-filesystem)
     # Lab infrastructure, before the first installation: the product's directory is a
     # file system of its own, as an organisation can make it. disk-full fills it
-    # without taking the space of the host's audit log.
+    # without taking the space of the host's audit log: all of its image is reserved
+    # here, and the file system around it keeps 2 GiB.
     sudo -n test ! -e "$install_root" || { echo "FAIL: $install_root exists"; exit 1; }
-    image=/var/lib/podman-offline-lab.img
-    sudo -n truncate -s 12G "$image"
-    sudo -n mkfs.xfs -q "$image"
+    image=/var/lib/podman-offline-lab.img size=10
+    free=$(df --output=avail -B1G /var/lib | tail -n 1)
+    ((free >= size + 2)) || { echo "FAIL: /var/lib has $free GiB free; this needs $((size + 2))"; exit 1; }
+    sudo -n fallocate -l "${size}G" "$image"
+    # -K: a discard would give the reserved space back.
+    sudo -n mkfs.xfs -q -K "$image"
+    reserved=$(sudo -n stat -c '%b' "$image")
+    ((reserved * 512 >= size << 30)) || { echo "FAIL: $image is not reserved in full"; exit 1; }
     sudo -n mkdir -m 0755 "$install_root"
     sudo -n mount -o loop "$image" "$install_root"
     sudo -n restorecon "$install_root"
     [[ $(stat -c '%U %a' "$install_root") == "root 755" ]] || { echo "FAIL: $install_root is not root 755"; exit 1; }
-    df -h "$install_root"
+    df -h "$install_root" /var/lib
     ;;
 disk-full|disk-nearly-full)
     # Fill the product's own file system: completely, or but for 32 MiB, which holds
@@ -4159,19 +4165,30 @@ disk-full|disk-nearly-full)
     mountpoint -q "$install_root" || { echo "FAIL: $install_root is not a file system of its own"; exit 1; }
     free=$(df --output=avail -B1M "$install_root" | tail -n 1)
     sudo -n fallocate -l "$((free - 32))M" "$install_root/lab-fill"
+    least=24576 most=33792
     if [[ $action == disk-full ]]; then
-        # Ends with "No space left on device": the last blocks, whatever their size.
-        sudo -n dd if=/dev/zero of="$install_root/lab-fill-rest" bs=4k conv=fsync status=none || true
-        if as_product sh -c 'printf x > "$PRODUCT_ROOT/config/.lab-probe"' 2>/dev/null; then
-            echo "FAIL: the account can still write"
+        # The last blocks, whatever their size.
+        least=0 most=1024
+        if message=$(sudo -n env LC_ALL=C dd if=/dev/zero of="$install_root/lab-fill-rest" bs=4k conv=fsync status=none 2>&1) \
+            || [[ $message != *"No space left on device"* ]]; then
+            echo "FAIL: the disk was not filled: $message"
+            exit 1
+        fi
+        if message=$(as_product env LC_ALL=C sh -c 'printf x > "$PRODUCT_ROOT/config/.lab-probe"' 2>&1) \
+            || [[ $message != *"No space left on device"* ]]; then
+            echo "FAIL: the account's write did not stop on a full disk: $message"
             exit 1
         fi
         as_product rm -f "$install_root/config/.lab-probe"
     fi
+    free=$(df --output=avail -B1K "$install_root" | tail -n 1)
+    ((free >= least && free <= most)) || { echo "FAIL: $free KiB free, not $least to $most"; exit 1; }
     df -B1K "$install_root"
     ;;
 disk-free)
     sudo -n rm -f "$install_root/lab-fill" "$install_root/lab-fill-rest"
+    free=$(df --output=avail -B1M "$install_root" | tail -n 1)
+    ((free >= 1024)) || { echo "FAIL: only $free MiB free again"; exit 1; }
     df -h "$install_root"
     ;;
 recovery-state)
@@ -4198,18 +4215,18 @@ def podman(*arguments):
     return result.stdout.splitlines()
 
 
-# Not the files of interrupted writes: a leading dot or, in incoming/, .partial.
 files = {}
 for folder in ("state", "incoming", "config/containers/systemd"):
     for path in (ROOT / folder).rglob("*"):
-        if path.is_file() and path.name[0] != "." and path.suffix != ".partial":
+        if path.is_file():
             data = path.read_bytes()
             files[str(path.relative_to(ROOT))] = [hashlib.sha256(data).hexdigest(), len(data)]
 containers = {}
-for line in podman("ps", "--all", "--no-trunc", "--format", "{{.Names}} {{.ID}} {{.StartedAt}}"):
+for line in podman("ps", "--all", "--no-trunc", "--format", "{{.Names}} {{.ID}} {{.State}} {{.StartedAt}}"):
     name, rest = line.split(" ", 1)
     containers[name] = rest
-print(json.dumps({"files": files, "containers": containers,
+directories = [path.name for path in (ROOT / "state").glob("*") if path.is_dir()]
+print(json.dumps({"files": files, "directories": directories, "containers": containers,
                   "volumes": podman("volume", "ls", "--format", "{{.Name}}")}))
 RECOVERY_STATE
     ;;
