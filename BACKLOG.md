@@ -439,8 +439,8 @@ lost data.
 1. **Two uninstalled components in one environment file.** Each one's refusal named the
    other one's command, which was refused too. One message now names them all, with
    the order to put them back in, one at a time, each with its overrides and API
-   lines. A product test follows the message to the end, with the reader the releases
-   use for the file. No lab scenario covers it: `--recovery` uses no
+   lines. Product tests follow the message and step 9 of the manual to the end with the
+   reader the releases use, also for the demo's `config/whoami.yaml` with an API. No lab scenario covers it: `--recovery` uses no
    environment file.
 2. **Full disk while `myproduct-admin` copies credentials.** The operator got a Python
    traceback, which the manual gives as the sign of damaged tools. Now one `ERROR:`

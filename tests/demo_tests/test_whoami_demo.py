@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 from deployment import catalog as deployment_catalog
+from deployment import common
 from deployment import environment as deployment_environment
 
 from helpers.certificate_fixture import CertificateFixture
@@ -202,6 +203,51 @@ class WhoamiSourceTests(unittest.TestCase):
         route = (COMPONENT / "route.conf").read_text()
         self.assertEqual(set(re.findall(r"app3-whoami:(\d+)", route)), {"8000", "8080"})
         self.assertIn("proxy_set_header X-Forwarded-Proto https;", route)
+
+    def test_the_manuals_edits_of_the_environment_file_are_accepted(self):
+        """Step 9 for a file with an API: taken out, then put back one at a time."""
+        full = (ROOT / "config/whoami.yaml").read_text()
+        app3, identity = "  - app3\n", "  - identity\n"
+        self.assertIn(app3, full)
+        self.assertIn(identity, full)
+        overrides = full[full.index("overrides:\n") :]
+        without_lines = "".join(
+            line
+            for line in full.splitlines(True)
+            if line != app3 and not line.strip().startswith("ApiResources__0__")
+        )
+
+        def check(text):
+            """What the releases do with the file before the first change."""
+            with tempfile.TemporaryDirectory() as state:
+                Path(state, "whoami.yaml").write_text(text)
+                found = deployment_environment.read_environment_file(
+                    Path(state), "whoami"
+                )
+            release = dict(
+                deployment_catalog.load_catalog(ROOT)["identity"],
+                name="identity",
+                identity="identity",
+            )
+            return deployment_catalog.environment_descriptor(release, found, {}, ROOT)[
+                "api_secrets"
+            ]
+
+        for text in (
+            # app3 is out; the lines with nothing left under them went too.
+            full.replace(app3, "").replace(overrides, ""),
+            # Both are out, then identity is back, without app3's API lines.
+            full.replace(app3, "").replace(identity, "").replace(overrides, ""),
+        ):
+            self.assertEqual(check(text), {})
+        self.assertEqual(list(check(full)), ["app3"])
+        # What the manual warns against: an empty part, or app3's lines without it.
+        for text in (without_lines, full.replace(app3, "")):
+            with self.assertRaises(common.DeployError):
+                check(text)
+        manual = (ROOT / "docs/PRODUCTION-INSTALL.md").read_text()
+        self.assertIn("every line that now has nothing left under it", manual)
+        self.assertIn("leave them out when you put back `identity`", manual)
 
     def test_api_registration_matches_identity_and_the_backend(self):
         """app3 declares its secret; both sides name it, nothing else."""

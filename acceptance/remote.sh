@@ -4146,13 +4146,17 @@ own-filesystem)
     # here, and the file system around it keeps 2 GiB.
     sudo -n test ! -e "$install_root" || { echo "FAIL: $install_root exists"; exit 1; }
     image=/var/lib/podman-offline-lab.img size=10
-    free=$(df --output=avail -B1G /var/lib | tail -n 1)
-    ((free >= size + 2)) || { echo "FAIL: /var/lib has $free GiB free; this needs $((size + 2))"; exit 1; }
+    # In bytes: df rounds larger units up.
+    free=$(df --output=avail -B1 /var/lib | tail -n 1)
+    ((free >= (size + 2) << 30)) || { echo "FAIL: /var/lib has $free bytes free; this needs $((size + 2)) GiB"; exit 1; }
     sudo -n fallocate -l "${size}G" "$image"
     # -K: a discard would give the reserved space back.
     sudo -n mkfs.xfs -q -K "$image"
     reserved=$(sudo -n stat -c '%b' "$image")
     ((reserved * 512 >= size << 30)) || { echo "FAIL: $image is not reserved in full"; exit 1; }
+    # Some MiB below 2 GiB: the file system's own records of the image.
+    free=$(df --output=avail -B1 /var/lib | tail -n 1)
+    ((free >= 2000 << 20)) || { echo "FAIL: /var/lib has only $free bytes left beside $image"; exit 1; }
     sudo -n mkdir -m 0755 "$install_root"
     sudo -n mount -o loop "$image" "$install_root"
     sudo -n restorecon "$install_root"
@@ -4187,8 +4191,8 @@ disk-full|disk-nearly-full)
     ;;
 disk-free)
     sudo -n rm -f "$install_root/lab-fill" "$install_root/lab-fill-rest"
-    free=$(df --output=avail -B1M "$install_root" | tail -n 1)
-    ((free >= 1024)) || { echo "FAIL: only $free MiB free again"; exit 1; }
+    free=$(df --output=avail -B1 "$install_root" | tail -n 1)
+    ((free >= 1 << 30)) || { echo "FAIL: only $free bytes free again"; exit 1; }
     df -h "$install_root"
     ;;
 recovery-state)

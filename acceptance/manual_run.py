@@ -90,8 +90,9 @@ EXAMPLE = {
 # answers is a JSON list of [question, answer]; each answer is typed only once
 # its question is the last thing printed. stop, if not empty, closes the
 # terminal (SIGHUP to the command's process group) once that text was printed,
-# as a dropped SSH session would. Exit: the command's status, 129 after a stop,
-# 3 for a missing or unexpected prompt, 124 after the time limit.
+# as a dropped SSH session would. Exit: the command's status, 129 when the closed
+# terminal ended the command, 3 when it did not or for a missing or unexpected
+# prompt, 124 after the time limit.
 DRIVER = r"""
 import json, os, pty, select, signal, sys, time
 command, answers, stop = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
@@ -112,17 +113,15 @@ def finish(code, message=""):
 
 # Signal the command's process group; after the leader exits or 5 seconds,
 # kill what is left of the group (a descendant may ignore the signal) and reap.
+# Returns whether the signal ended the leader, and not its own exit or the kill.
 def stop_child(sig):
     try:
         os.killpg(pid, sig)
     except ProcessLookupError:
         pass
-    reaped = False
+    reaped = status = 0
     for _ in range(50):
-        try:
-            reaped = bool(os.waitpid(pid, os.WNOHANG)[0])
-        except ChildProcessError:
-            reaped = True
+        reaped, status = os.waitpid(pid, os.WNOHANG)
         if reaped:
             break
         time.sleep(0.1)
@@ -131,7 +130,8 @@ def stop_child(sig):
     except ProcessLookupError:
         pass
     if not reaped:
-        os.waitpid(pid, 0)
+        _, status = os.waitpid(pid, 0)
+    return os.WIFSIGNALED(status) and os.WTERMSIG(status) == sig
 
 
 while True:
@@ -149,7 +149,8 @@ while True:
         tail += data
         idle = time.monotonic()
         if stop and stop.encode() in printed:
-            stop_child(signal.SIGHUP)
+            if not stop_child(signal.SIGHUP):
+                finish(3, "FAIL: closing the terminal did not end the command")
             finish(129, "INTERRUPTED: terminal closed after " + stop)
     # Only the current, unfinished line can be a question.
     prompt = tail.replace(b"\r", b"\n").rsplit(b"\n", 1)[-1].rstrip()

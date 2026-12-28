@@ -376,22 +376,29 @@ uninstalled`). After an interruption, run the same command again, with
 **With an environment file**, afterwards:
 
 - Other components are left: copy `/var/lib/myproduct/state/prod1.yaml` to a
-  safe place first. Then delete the component's line under `components:` and
-  its part under `overrides:`; if nothing is left under `overrides:`, delete
-  that line too. If the file also names the component in another part, in lines
-  such as `ApiResources__0__ApiSecrets__0__Value:
-  '@@secret:<component>-...@@'`, delete every line that begins with the same
-  `ApiResources__0__`. Then run `myproduct --environment prod1`.
-- It was the only component in the file: change nothing, and do not use
-  `--environment` until you install it again.
+  safe place first, outside that directory. Then delete:
+  - the component's line under `components:`,
+  - its part under `overrides:`,
+  - its API lines, if it has any. They stand in the part of `identity`: where a
+    line such as `ApiResources__0__ApiSecrets__0__Value:
+    '@@secret:<component>-...@@'` names the component, delete every line that
+    begins with the same `ApiResources__0__`,
+  - every line that now has nothing left under it, for example `app:`, then
+    `ENVIRONMENT:`, then `identity:`, then `overrides:`.
+
+  Then run `myproduct --environment prod1`.
+- No other component is left in the file: change nothing, and do not use
+  `--environment` until you install one again. `components:` can never be empty.
 
 To install it again, run `myproduct <component>`. With an environment file,
 first put back what you deleted from it, both the line and the overrides, then
 run `myproduct --environment prod1 <component>`. This also restores its
 registration for sign-in. After removing several components, install them again
 one at a time: `platform` first, then `identity`, then the others. With an
-environment file, put back only the component you install next, with its
-overrides and its other lines. If you kept the data and now want it
+environment file, put back only the component you install next: its line and its
+overrides from the copy. Its API lines in the part of `identity` belong to it, not
+to `identity`: leave them out when you put back `identity`, and put them back with
+the component they name. If you kept the data and now want it
 deleted, install the component again first, then remove it with
 `--delete-data`.
 
@@ -485,10 +492,10 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... changed during the move and may differ from the files in ...; both were kept ...` (step 7) | runtime user | Another program or person wrote the same credential at the same time. Neither file was overwritten or removed, and the component was not installed. Files and components the command finished before it are kept. Make sure nobody else is working with the files, then run the same command again. If the files differ, it says so (the row above). |
 | `New files arrived during the move and were kept in ...` (step 7) | runtime user | Files were delivered while the command ran. None is lost. Wait until the delivery (step 3) has finished, then run the same command again. |
 | `... is a link or not a directory and was left as it is ...` or `... is a link or special file and was left as it is ...` (step 7) | runtime user | Credentials are kept only in ordinary directories and files under `/var/lib/myproduct/incoming/` and `/var/lib/myproduct/state/`. The component was not installed. A delivered file is still in `incoming/`, or already in place in `state/`; none is lost. Move the real directory or file to the path in the message, in place of the link, then run the same command again. If you do not know who made the link, ask for help. |
-| `Missing .../credentials/...`, with none of the texts in the next two rows (step 7) | administrator | The named credential was not delivered. Repeat step 3 with the delivery that holds it. If you do not have it, ask the supplier. |
-| `... uses key ... of Secret ..., which provides only ...` (step 7) | supplier, administrator | The component was not installed. Its credentials were delivered, but a file is missing among them. The supplier checks which files the component's folder must hold; the administrator delivers all of them with step 3. |
 | `Missing ..., which the installed ... uses; restore it from backup ...` (step 7) | runtime user | Nothing was changed. A key this server made earlier is gone. Put the file back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: a new key would break what is in use. |
 | `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Keep the files that are there and ask the supplier for a delivery with the right file. |
+| `Missing .../credentials/...`, with none of the texts in the two rows above (step 7) | administrator | The named credential was not delivered. Repeat step 3 with the delivery that holds it. If you do not have it, ask the supplier. |
+| `... uses key ... of Secret ..., which provides only ...` (step 7) | supplier, then administrator | The component was not installed. Send the supplier the message: either a file is missing in the component's delivered credentials, or the release itself is wrong. The administrator installs the corrected delivery with step 3. |
 | `Other accounts may read ...; run chmod 600 ...` (step 7) | runtime user | Nothing was changed. Run the command it names, then repeat the command. |
 | `... unsafe substituted text ...` (step 7) | supplier | Nothing was made. A delivered password has a character that cannot be used (`;`, quotes, `@@`, or a space at an end). Ask for another password. |
 | `The host refused to run openssl ...` (step 7) | security administrator | Nothing was changed. SELinux or fapolicyd stopped `openssl`; see "Asking for help". |
@@ -506,7 +513,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Install the separate ... bundle before installing ...` (step 7) | runtime user | The component was not installed. It needs the first one the message names: run `myproduct <component>` with that name, or `myproduct --environment prod1 <component>` if you install with an environment file. |
 | `... requires ...; add ... to components:` (step 7) | supplier, runtime user | The environment file lacks a component another one needs; add the named line under `components:`. |
 | `... is not in components:` or `... cannot be overridden` or `... must have exactly one container named ...` (step 7) | supplier | The environment file does not fit the delivered releases; nothing was changed. Ask the supplier for a corrected file. |
-| `... was uninstalled but is in components:` or `... were uninstalled but are in components:` (step 7) | runtime user | Either leave the component out: delete its line, its overrides and its other lines from the environment file, as "With an environment file" in step 9 says. Or install it again with the command the message names. If the message names several, save a copy of the file, delete what it holds for all of them, then put them back and install them one at a time, in the order it gives, each with its overrides and other lines. |
+| `... was uninstalled but is in components:` or `... were uninstalled but are in components:` (step 7) | runtime user | Either leave the component out: delete what the environment file holds for it, as "With an environment file" in step 9 says. Or install it again with the command the message names. If the message names several, save a copy of the file and delete what it holds for all of them but the first. Install that one, then put back and install the next, in the order the message gives; step 9 ("To install it again") says what to put back with each. |
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
 | `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |

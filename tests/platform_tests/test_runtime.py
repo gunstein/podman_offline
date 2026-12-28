@@ -1899,10 +1899,10 @@ class EnvironmentTests(RuntimeTests):
                 self.assertIn(
                     "web, api were uninstalled but are in components: of "
                     + str(self.lib / "cedar/state/prod1.yaml")
-                    + "; remove them there, with their overrides and API lines "
-                    "(step 9 in the manual). To install them again, put back web with "
-                    "its own and run cedar --environment prod1 web, then do the same "
-                    "for api",
+                    + "; remove them there, with their overrides and the API lines "
+                    "that name them (step 9 in the manual). To install them again, put "
+                    "back web alone, with what you removed for it, and run cedar "
+                    "--environment prod1 web, then do the same for api",
                     self.stderr.getvalue(),
                 )
                 self.assertEqual(self.releases.calls, [])

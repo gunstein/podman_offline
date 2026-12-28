@@ -31,43 +31,89 @@ GENERATED = {
     "identity": {"audit/key": 32, "identity-db/password": 32, "signing/signing-cert.pfx": None},
     "app1": {"database/password": 32, "todo/session-key": 32, "report/password": 32},
 }  # fmt: skip
-# Files of an interrupted write, by the names the product gives them. The dot files
-# are never read; a .partial is replaced by the next run.
+# New files of an interrupted write, by the names the product gives them and only
+# where it writes them. The dot files are never read; a .partial is replaced by the
+# next run.
 TEMPORARY = re.compile(
     r"incoming/.*\.partial$"
-    r"|state/[^/]+/(config\.yaml\.partial$|\.generated-|credentials/signing/\.pfx-)"
-    r"|state/([^/]+/)?\.(install|pending|record)-"
-    r"|state/\.credential-copy$"
-    r"|config/containers/systemd/\.(install|network)-"
+    r"|state/[^/]+/(config\.yaml\.partial$|\.generated-[^/]+$)"
+    r"|state/[^/]+/credentials/signing/\.pfx-[^/]+/[^/]+$"
+    r"|state/(\.credential-copy$|\.(pending|record)-[^/]+$|uninstalled/\.record-[^/]+$)"
+    r"|state/(installed|metadata|environment|uninstalled)/\.install-[^/]+$"
+    r"|config/containers/systemd/\.(install|network)-[^/]+$"
 )
-# What a full disk stops, told apart by what the commands print. Podman names a file
-# in /tmp or /var/tmp when that file system is the full one.
-CREDENTIALS_FULL = r"incoming/\S+ could not be copied \(No space left on device\)"
-PACKAGES_FULL = (
-    r"ERROR: dnf .* more space (needed )?on the /var/lib/{product} filesystem"
-)
-SETTINGS_FULL = (
-    r"(?m)^ERROR: \[Errno 28\] No space left on device(: '\S*/state/{component}\S*')?\n"
-    r"(.*\n)*?.*deploy\.sh init-config stopped"
-)
-IMAGES_FULL = (
-    r"(?m)^(?!.*/tmp/).*no space left on device.*\n"
-    r"(.*\n)*?ERROR: Command .*'podman', 'load'.*\n"
-    r"(.*\n)*?.*deploy\.sh install stopped"
-)
-# The manual's row for each refusal: a part of its message, its role, of its remedy.
+# The manual's row for each refusal: parts of its messages, its role, parts of its
+# remedy.
 ROWS = {
-    "disk": ("... No space left on device", "administrator", "Free space there"),
-    "interrupted": ("Interrupted; run the same command again", "you", "Run the same command again"),
-    "no package": ("requires ..., which is not installed", "supplier, administrator", "install it with step 3"),
-    "no credential": ("`Missing .../credentials/...`", "administrator", "Repeat step 3 with the delivery"),
-    "delivered differs": ("already exist with other content", "credential provider", "the runtime user removes the old one"),
-    "in use differs": ("`... differ from the files in", "credential provider", "the runtime user removes the delivered copy"),
-    "other content": ("is installed with other content", "supplier", '"Remove the packages as well" in step 9'),
-    "required": ("is still required by: ...", "runtime user", "Remove the named components first"),
-    "package required": ("is required by ..., whose packages are still installed", "runtime user, then administrator", "Uninstall and remove the named components first"),
-    "not back": ("`Install the separate ... bundle before installing ...`", "runtime user", "run `myproduct <component>` with that name"),
+    "disk": (["... No space left on device", "... more space needed on the ... filesystem", "in a line above `ERROR:`"],
+             "administrator", ["Free space there", "make it larger"]),
+    "interrupted": (["Interrupted; run the same command again"], "you", ["Run the same command again"]),
+    "no package": (["requires ..., which is not installed"], "supplier, administrator", ["install it with step 3"]),
+    "no credential": (["`Missing .../credentials/...`"], "administrator", ["Repeat step 3 with the delivery"]),
+    "delivered differs": (["already exist with other content"], "credential provider", ["the runtime user removes the old one"]),
+    "in use differs": (["`... differ from the files in"], "credential provider", ["the runtime user removes the delivered copy"]),
+    "other content": (["is installed with other content"], "supplier", ['"Remove the packages as well" in step 9']),
+    "required": (["is still required by: ..."], "runtime user", ["Remove the named components first"]),
+    "package required": (["is required by ..., whose packages are still installed"], "runtime user, then administrator", ["Uninstall and remove the named components first"]),
+    "not back": (["`Install the separate ... bundle before installing ...`"], "runtime user", ["run `myproduct <component>` with that name"]),
 }  # fmt: skip
+
+
+# What a full disk stopped. Each of these is a reason for refused(): it takes the
+# output and answers whether the command ended for it. The docstring names it.
+
+
+def errors(output):
+    """The commands' own ERROR: lines; there is one from each command that stopped."""
+    return [line for line in manual_run.lines(output) if line.startswith("ERROR:")]
+
+
+def packages_full(output):
+    """dnf stopped on the product's full file system"""
+    found = errors(output)
+    return len(found) == 1 and bool(re.search(
+        r"^ERROR: dnf .* more space (needed )?on the /var/lib/[^/ ]+ filesystem", found[0]))  # fmt: skip
+
+
+def app1_settings_full(output):
+    """writing app1's settings stopped on a full disk"""
+    found = errors(output)
+    return (
+        len(found) == 2
+        and bool(re.fullmatch(
+            r"ERROR: \[Errno 28\] No space left on device(: '/var/lib/[^/]+/state/app1(/[^']*)?')?",
+            found[0]))
+        and found[1].startswith("ERROR: deploy.sh init-config stopped")
+    )  # fmt: skip
+
+
+def images_full(output):
+    """podman load stopped on the product's full file system"""
+    found = errors(output)
+    if len(found) != 2 or "'podman', 'load'" not in found[0]:
+        return False
+    if not found[1].startswith("ERROR: deploy.sh install stopped"):
+        return False
+    # Podman's own error, from its last "Error:" to the product's line about it.
+    printed = manual_run.lines(output)
+    above = printed[: printed.index(found[0])]
+    starts = [n for n, line in enumerate(above) if line.startswith("Error:")]
+    return (
+        any(on_product_disk(line) for line in above[starts[-1] :]) if starts else False
+    )
+
+
+def on_product_disk(line):
+    """Whether this line of Podman's error is about a full disk, and not another one.
+
+    A path in a layer being unpacked is one inside the image. Any other path must be
+    the product's; a line without one is accepted.
+    """
+    if "no space left on device" not in line.lower():
+        return False
+    paths = re.findall(r"(?<![\w.])/[^\s:\"')]+", line)
+    unpacking = "processing tar file" in line.lower()
+    return unpacking or all(re.match(r"/var/lib/[^/]+/", path) for path in paths)
 
 
 def generated(component):
@@ -78,18 +124,31 @@ def generated(component):
 
 def check_documented(row, text=None):
     """The manual has exactly one row for this refusal, with its role and remedy."""
-    message, role, remedy = ROWS[row]
+    messages, role, remedies = ROWS[row]
     text = MANUAL.read_text() if text is None else text
     cells = [line.split(" | ") for line in text.splitlines() if line[:2] == "| "]
-    found = [cell for cell in cells if message in cell[0]]
-    require(len(found) == 1, f"the manual has {len(found)} rows for {message}")
-    require(found[0][1] == role, f"the manual gives {message} to {found[0][1]}")
-    require(remedy in found[0][2], f"the manual's remedy for {message} is not {remedy}")
+    found = [cell for cell in cells if messages[0] in cell[0]]
+    require(len(found) == 1, f"the manual has {len(found)} rows for {messages[0]}")
+    said, who, what = found[0][:3]
+    require(who == role, f"the manual gives {messages[0]} to {who}")
+    for part in messages:
+        require(part in said, f"the manual's row for {messages[0]} lacks {part}")
+    for part in remedies:
+        require(part in what, f"the manual's remedy for {messages[0]} is not {part}")
+
+
+def given(reason, output):
+    """Whether output gives reason: a pattern, or a function like images_full."""
+    return reason(output) if callable(reason) else bool(re.search(reason, output))
+
+
+def shown(reason):
+    return (reason.__doc__ or "") if callable(reason) else reason
 
 
 def check_refused(output, values, reason):
     """The refusal gives its reason, and is no crash, leak or claim of success."""
-    require(re.search(reason, output), "the refusal does not say: " + reason)
+    require(given(reason, output), "the refusal does not say: " + shown(reason))
     require("Traceback" not in output, "the refusal is a Python traceback")
     require("PRIVATE KEY" not in output, "credential content printed")
     passed = f"PASS: {values['product']}(-admin)? completed"
@@ -99,16 +158,28 @@ def check_refused(output, values, reason):
 def check_remedied(output, reason):
     """The remedy led on: the same command is not refused for the same reason."""
     require(
-        not re.search(reason, output),
-        "the documented remedy leads to the same refusal again: " + reason,
+        not given(reason, output),
+        "the documented remedy leads to the same refusal again: " + shown(reason),
     )
 
 
 def check_unchanged(before, now, allowed=()):
-    """Only the allowed files differ; names only, the states are private."""
-    changed = differences(before["files"], now["files"])
-    files = [n for n in changed if n not in allowed and not TEMPORARY.match(n)]
-    require(not files, "files changed: " + ", ".join(files))
+    """Only the allowed files differ; names only, the states are private.
+
+    allowed: files, whose component directory may be new too, or a component
+    directory alone, ending in /.
+    """
+    changed = [
+        name
+        for name in differences(before["files"], now["files"])
+        if name in before["files"] or not TEMPORARY.match(name)
+    ]
+    for name in sorted(set(before["directories"]) ^ set(now["directories"])):
+        path = f"state/{name}/"
+        if not any(entry.startswith(path) for entry in allowed):
+            changed.append(path)
+    changed = [name for name in changed if name not in allowed]
+    require(not changed, "files changed: " + ", ".join(changed))
     containers = differences(before["containers"], now["containers"])
     require(not containers, "containers stopped, new or gone: " + ", ".join(containers))
     volumes = sorted(set(before["volumes"]) ^ set(now["volumes"]))
@@ -123,7 +194,9 @@ def check_same_packages(before, now):
 
 
 def check_generated(state, component):
-    """Each file component generates is there and complete."""
+    """component's settings are there, and each file it generates, complete."""
+    settings = f"state/{component}/config.yaml"
+    require(settings in state["files"], settings + " was not made")
     for path, size in generated(component).items():
         require(path in state["files"], path + " was not made")
         found = state["files"][path][1]
@@ -140,6 +213,14 @@ def check_delivered_kept(before, now, paths):
         )
         require(len(earlier) == 1, path + " was not delivered")
         require(later == earlier, path + " is lost or changed")
+
+
+def check_delivered_moved(before, now, paths):
+    """Each delivered credential is in state/ alone, with its content."""
+    check_delivered_kept(before, now, paths)
+    left = [p for p in paths
+            if "incoming/" + p in now["files"] or "state/" + p not in now["files"]]  # fmt: skip
+    require(not left, "not moved to state/: " + ", ".join(sorted(left)))
 
 
 def check_deleted(before, now, component):
@@ -219,6 +300,7 @@ class Refusals:
         """The command stops for reason and changes no file but the allowed ones.
 
         row: the manual's row, a key of ROWS.
+        reason: a pattern in the output, or a function like images_full.
         command: (manual step, options), or the one refused in the step after.
         disk: fill the product's file system with this action meanwhile.
         component: the installation of this one had begun: its settings and its
@@ -244,7 +326,8 @@ class Refusals:
                 paths = self.delivered(component)
                 check_generated(now, component)
                 check_delivered_kept(before, now, paths)
-                expected |= {f"state/{component}/config.yaml", *generated(component)}
+                settings = f"state/{component}/config.yaml"
+                expected |= {settings, settings + ".partial", *generated(component)}
                 expected |= {f"{top}/{path}" for top in ("incoming", "state") for path in paths}  # fmt: skip
             check_unchanged(before, now, expected)
             check_same_packages(packages, self.run.ssh("PROD", INVENTORY))
@@ -268,7 +351,7 @@ class Refusals:
             if component:
                 before = self.states[after]
                 check_generated(now, component)
-                check_delivered_kept(before, now, self.delivered(component))
+                check_delivered_moved(before, now, self.delivered(component))
                 own = [f"state/{component}/config.yaml", *generated(component)]
                 changed = [p for p in own if before["files"].get(p) != now["files"].get(p)]  # fmt: skip
                 require(not changed, "made again: " + ", ".join(changed))
@@ -453,6 +536,15 @@ def execute(run):
         names = [release(values, component, versions[component], n) for n in numbers]
         return lambda out: check_removed(out, values, names)
 
+    def credential_copy_full(output):
+        """copying a delivered credential stopped on a full disk"""
+        found = errors(output)
+        copied = (
+            r"ERROR: incoming/(\S+) could not be copied \(No space left on device\)"
+        )
+        match = re.match(copied, found[0]) if len(found) == 1 else None
+        return bool(match) and match.group(1) in credentials
+
     # The supplier's deliveries, on DEV: the complete one, app1's next build, and a
     # platform built independently with other content under the same version and build.
     build("04-delivery", "src",
@@ -511,7 +603,7 @@ def execute(run):
                 f"incoming/{WEB_KEY} already exist with other content; nothing was copied",
                 ("admin", {}))  # fmt: skip
         remove_wrong_key("07-remove-first-key")
-        refused("07-manual-admin-disk-full", "disk", CREDENTIALS_FULL,
+        refused("07-manual-admin-disk-full", "disk", credential_copy_full,
                 after="07-manual-admin-credentials-differ", disk="disk-full")  # fmt: skip
         recovered("07-manual-admin-credentials", "07-manual-admin-disk-full",
                   credentials_only(lambda: credentials))  # fmt: skip
@@ -520,12 +612,12 @@ def execute(run):
 
     # A full disk during installation: with room for the settings and secrets but not
     # the images, then with none at all. The last repeat loses its connection.
-    refused("08-manual-runtime-disk-nearly-full", "disk", IMAGES_FULL,
+    refused("08-manual-runtime-disk-nearly-full", "disk", images_full,
             runtime("identity"), disk="disk-nearly-full", component="identity")  # fmt: skip
     recovered("08-manual-runtime-identity", "08-manual-runtime-disk-nearly-full",
               completed(["identity"], ["platform", "identity"]), component="identity")  # fmt: skip
-    refused("09-manual-runtime-disk-full", "disk", SETTINGS_FULL.format(component="app1"),
-            runtime(), disk="disk-full")  # fmt: skip
+    refused("09-manual-runtime-disk-full", "disk", app1_settings_full,
+            runtime(), disk="disk-full", allowed=["state/app1/"])  # fmt: skip
     refused("09-manual-runtime-interrupted", "interrupted",
             "INTERRUPTED: terminal closed", after="09-manual-runtime-disk-full",
             stop="Loaded image:", component="app1",
@@ -552,11 +644,11 @@ def execute(run):
     # images are there already, but Podman writes also then, so this stops before the
     # first record.
     with medium("12", "next-app1"):
-        refused("12-manual-admin-disk-full", "disk", PACKAGES_FULL.format(product=product), ("admin", {}),
+        refused("12-manual-admin-disk-full", "disk", packages_full, ("admin", {}),
                 disk="disk-full")  # fmt: skip
         recovered("12-manual-admin-upgrade", "12-manual-admin-disk-full",
                   delivered(["app1"], builds))  # fmt: skip
-    refused("12-manual-runtime-disk-full", "disk", IMAGES_FULL, runtime(),
+    refused("12-manual-runtime-disk-full", "disk", images_full, runtime(),
             disk="disk-full")  # fmt: skip
     recovered("12-manual-runtime-upgrade", "12-manual-runtime-disk-full",
               completed(["app1"], COMPONENTS, with_builds=builds))  # fmt: skip

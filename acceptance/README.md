@@ -943,7 +943,10 @@ container and volume as it was, but for the files that step writes, each by its 
 A delivered credential may move from `incoming/` to `state/`, never change or
 disappear, and what an installation generated is not made again. The manual's remedy is then carried out, and **exactly the same
 command** must pass. A remedy that leads to the same refusal fails as a loop, and a
-refusal that is never followed up fails the run.
+refusal that is never followed up fails the run. An interruption counts only when
+closing the terminal ended the command. If the command got further than the files the
+step may write, the step fails: the terminal closed too late, which says nothing about
+the product.
 
 | Steps | Refusal | Remedy |
 | --- | --- | --- |
@@ -959,8 +962,8 @@ after the refused replacement and after the replacement itself. Before the first
 installation, `05-own-filesystem` makes `/var/lib/<product>` an XFS file system of
 its own: the disk is then really full, for RPM and Podman too, without
 taking the space of the host's audit log. Its 10 GiB image is reserved in full, so
-PROD needs 12 GiB free in `/var/lib` after the media are transferred; with less the
-step stops before anything is installed. Each full disk is measured, and the output
+PROD needs 12 GiB free in `/var/lib` after the media are transferred, of which about
+2 GiB stay free for the host; with less the step stops before anything is installed. Each full disk is measured, and the output
 must show the operation it stopped: copying credentials, dnf, writing the settings,
 or `podman load`. Podman writes also when the images are there already, so a disk that
 is full from the start never stops a command at the product's own records. The

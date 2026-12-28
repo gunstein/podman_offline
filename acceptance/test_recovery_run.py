@@ -40,12 +40,13 @@ def host_state():
 
 
 # What the commands print on a full disk: Podman's lines as Podman 4.9 gave them.
-def podman_full(place="/var/lib/myproduct/storage/overlay-images/.tmp-1"):
+def podman_full(place="/var/lib/myproduct/storage/overlay-images/.tmp-1", line=""):
+    line = line or f" * docker-archive: writing blob: open {place}: no space left on device"  # fmt: skip
     return (
         "[OK] Generated secret file /var/lib/myproduct/state/app1/credentials/a\n"
         "Error: payload does not match any of the supported image formats:\n"
         " * oci-archive: loading index: open /var/tmp/container_images_oci1/index.json: no such file or directory\n"
-        f" * docker-archive: writing blob: open {place}: no space left on device\n"
+        f"{line}\n"
         " * dir: open images.tar/manifest.json: not a directory\n"
         "ERROR: Command '['podman', 'load', '-i', 'images.tar']' returned non-zero exit status 125.\n"
         "ERROR: deploy.sh install stopped; fix what it names, then run the same command again\n"
@@ -95,6 +96,10 @@ class CheckTests(Checks):
             ("state/.pending-1", True),
             ("state/installed/.install-1", True),
             ("state/identity/credentials/signing/.pfx-1/new.key", True),
+            ("state/uninstalled/.record-1", True),
+            ("state/identity/credentials/signing/.pfx-backup", False),
+            ("state/routes/.record-test", False),
+            ("state/app1/.install-1", False),
             ("config/containers/systemd/.network-1", True),
             ("state/app1/credentials/web/key.partial", False),
             ("state/app1/credentials/web/.hidden", False),
@@ -109,6 +114,31 @@ class CheckTests(Checks):
                 else:
                     self.fails("files changed: " + name, recovery_run.check_unchanged,
                                host_state(), now)  # fmt: skip
+                # One that was there may not disappear, whatever its name.
+                self.fails("files changed: " + name, recovery_run.check_unchanged,
+                           now, host_state())  # fmt: skip
+
+    def test_a_component_directory_is_new_or_gone_only_where_the_step_makes_one(self):
+        check, now = recovery_run.check_unchanged, host_state()
+        now["directories"].append("app10")
+        for allowed in ([], ["state/app1/config.yaml"], ["state/app1/"]):
+            self.fails("files changed: state/app10/", check, host_state(), now, allowed)
+        for allowed in (["state/app10/"], ["state/app10/config.yaml"]):
+            check(host_state(), now, allowed)
+        self.fails("files changed: state/app10/", check, now, host_state())
+        # The directory alone does not allow files in it.
+        now["files"]["state/app10/x"] = ["x", 1]
+        self.fails("files changed: state/app10/x", check, host_state(), now, ["state/app10/"])  # fmt: skip
+
+    def test_after_the_repeat_a_delivered_credential_is_in_state_alone(self):
+        path, check = "app1/credentials/client/key", recovery_run.check_delivered_moved
+        both = {"incoming/" + path: ["a", 9], "state/" + path: ["a", 9]}
+        moved = {"state/" + path: ["a", 9]}
+        for before in (both, moved):
+            check({"files": before}, {"files": moved}, [path])
+            for now in (both, {"incoming/" + path: ["a", 9]}):
+                self.fails("not moved to state/: " + path, check, {"files": before},
+                           {"files": now}, [path])  # fmt: skip
 
     def test_a_delivered_credential_may_move_but_not_change_or_disappear(self):
         path, check = "app1/credentials/client/key", recovery_run.check_delivered_kept
@@ -132,6 +162,8 @@ class CheckTests(Checks):
         check, made = recovery_run.check_generated, recovery_run.generated("identity")
         pfx, key = (f"state/identity/credentials/{n}" for n in ("signing/signing-cert.pfx", "audit/key"))  # fmt: skip
         state = {"files": {path: ["d", size or 2600] for path, size in made.items()}}
+        self.fails("state/identity/config.yaml was not made", check, state, "identity")
+        state["files"]["state/identity/config.yaml"] = ["d", 9]
         check(state, "identity")
         for path, size in ((key, 3), (key, 0), (pfx, 0)):
             other = copy.deepcopy(state)
@@ -182,9 +214,10 @@ class CheckTests(Checks):
 
     def test_a_refusal_needs_exactly_its_own_row_in_the_manual(self):
         check, text = recovery_run.check_documented, manual_run.MANUAL.read_text()
-        for name, (message, role, remedy) in recovery_run.ROWS.items():
+        for name, (messages, role, remedies) in recovery_run.ROWS.items():
             with self.subTest(name=name):
                 check(name)
+                message = messages[0]
                 row = next(line for line in text.splitlines()
                            if line[:2] == "| " and message in line.split(" | ")[0])  # fmt: skip
                 # The rows beside it and text outside the table do not count.
@@ -192,34 +225,49 @@ class CheckTests(Checks):
                 self.fails("the manual has 2 rows for", check, name, text + "\n" + row)
                 self.fails(f"the manual gives {message} to nobody", check, name,
                            text.replace(row, row.replace(f" | {role} | ", " | nobody | ")))  # fmt: skip
-                self.fails("the manual's remedy for", check, name,
-                           text.replace(row, row.replace(remedy, "Guess")))  # fmt: skip
+                for part in messages[1:]:
+                    self.fails(f"the manual's row for {message} lacks {part}", check, name,
+                               text.replace(row, row.replace(part, "Other")))  # fmt: skip
+                for part in remedies:
+                    self.fails(f"the manual's remedy for {message} is not {part}", check, name,
+                               text.replace(row, row.replace(part, "Guess")))  # fmt: skip
 
     def test_a_full_disk_must_have_stopped_the_operation_the_step_is_about(self):
-        packages = recovery_run.PACKAGES_FULL.format(product="myproduct")
-        settings = recovery_run.SETTINGS_FULL.format(component="app1")
-        images, credentials = recovery_run.IMAGES_FULL, recovery_run.CREDENTIALS_FULL
-        init = "ERROR: deploy.sh init-config stopped; fix what it names\n"
+        settings = "ERROR: [Errno 28] No space left on device{}\nERROR: deploy.sh init-config stopped; fix"
+        packages = "ERROR: dnf --disablerepo=* failed (exit 1): At least 210MB more space needed on the {} filesystem."
         cases = {
-            credentials: ["ERROR: incoming/a/credentials/k could not be copied (No space left on device). Files"],
-            packages: ["ERROR: dnf --disablerepo=* failed (exit 1): At least 210MB more space needed on the /var/lib/myproduct filesystem."],
-            settings: ["ERROR: [Errno 28] No space left on device\n" + init,
-                       "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/app1/config.yaml.partial'\n" + init],
-            images: [podman_full(), podman_full("write /fb32")],
+            recovery_run.packages_full: [packages.format("/var/lib/myproduct")],
+            recovery_run.app1_settings_full: [
+                settings.format(""),
+                settings.format(": '/var/lib/myproduct/state/app1'"),
+                settings.format(": '/var/lib/myproduct/state/app1/config.yaml.partial'")],
+            recovery_run.images_full: [
+                podman_full(),
+                podman_full(line="processing tar file(write /tmp/in-the-image: no space left on device): exit status 1"),
+                podman_full(line="Error: writing blob: no space left on device")],
         }  # fmt: skip
-        for pattern in cases:
+        others = (
+            settings.format(": '/var/lib/myproduct/state/app10/config.yaml.partial'"),
+            "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.pending-1'\nERROR: deploy.sh install stopped; fix",
+            packages.format("/"),
+            packages.format("/var/lib/myproduct") + "\nERROR: another failure",
+            # Another file system, and a warning before Podman's error for another cause.
+            podman_full("/var/tmp/container_images_storage1"),
+            podman_full("/run/user/1001/containers/x"),
+            "WARN[0000] cache: no space left on device\n" + podman_full(line=" * docker-archive: open /x: permission denied"),
+            podman_full().replace("Error: payload", "payload"),
+            podman_full().replace("'load'", "'image', 'exists'"),
+        )  # fmt: skip
+        for reason in cases:
             for other, outputs in cases.items():
                 for output in outputs:
-                    with self.subTest(pattern=pattern, output=output):
-                        self.assertEqual(bool(re.search(pattern, output)), pattern == other)  # fmt: skip
-            # A full disk in one line and another failure in the next.
-            for output in (
-                "warning: /tmp/x: no space left on device\nERROR: other failure\nERROR: deploy.sh install stopped; fix",
-                "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.pending-1'\nERROR: deploy.sh install stopped; fix",
-                "ERROR: dnf install failed (exit 1): At least 9MB more space needed on the / filesystem.",
-                podman_full("/var/tmp/container_images_storage1"),
-            ):  # fmt: skip
-                self.assertNotRegex(output, pattern)
+                    with self.subTest(reason=reason.__name__, output=output):
+                        self.assertEqual(reason(output), reason == other)
+            for output in others:
+                with self.subTest(reason=reason.__name__, output=output):
+                    self.assertFalse(reason(output))
+        self.fails("the refusal does not say: podman load stopped on", recovery_run.check_refused,
+                   others[0], VALUES, recovery_run.images_full)  # fmt: skip
 
 
 class RefusalTests(Checks):
@@ -344,7 +392,11 @@ class RefusalTests(Checks):
             ("", lambda files: None),
             ("made again: " + pfx, lambda files: files.update({pfx: ["new", 2600]})),
             ("made again: state/identity/config.yaml",
+             lambda files: files.update({"state/identity/config.yaml": ["new", 9]})),
+            ("state/identity/config.yaml was not made",
              lambda files: files.pop("state/identity/config.yaml")),
+            ("not moved to state/: " + delivered,
+             lambda files: files.update({"incoming/" + delivered: ["secret", 9]})),
             (delivered + " is lost", lambda files: files.pop("state/" + delivered)),
             ("unfinished copies left", lambda files: files.update({"incoming/a.partial": ["x", 1]})),
         ):  # fmt: skip
@@ -382,7 +434,7 @@ class RemoteTests(unittest.TestCase):
     def run_disk_action(self, action, available, dd="No space left on device",
                         probe="No space left on device", reserved="20971520"):  # fmt: skip
         """The action's exit status and output; available: df's answers in turn."""
-        start = "own-filesystem)" if action == "own-filesystem" else "disk-full|disk-nearly-full)"  # fmt: skip
+        start = "disk-full|disk-nearly-full)" if action.endswith("full") else action + ")"  # fmt: skip
         body = REMOTE.split("\n" + start + "\n", 1)[1].split("\n    ;;\n", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "answers").write_text("\n".join(map(str, available)) + "\n")
@@ -391,6 +443,8 @@ action={action} install_root={directory}/product
 mountpoint() {{ :; }}
 df() {{
     [[ $1 == --output=avail ]] || return 0
+    # A unit that rounds up may not decide.
+    [[ $2 != -B1G ]] || return 1
     echo Avail; head -n 1 {directory}/answers; sed -i 1d {directory}/answers
 }}
 stat() {{ [[ $2 == %b ]] && echo {reserved} || echo "root 755"; }}
@@ -407,17 +461,28 @@ as_product() {{ [[ $1 != env ]] || {{ echo "sh: {probe}"; [[ -z "{probe}" ]]; }}
                                   text=True, check=False)  # fmt: skip
 
     def test_the_products_file_system_cannot_take_the_hosts_space(self):
-        result = self.run_disk_action("own-filesystem", [12])
+        gib = 1 << 30
+        result = self.run_disk_action("own-filesystem", [12 * gib, 2 * gib])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         # Reserved first, and not given back by mkfs.
         self.assertRegex(result.stderr, r"fallocate -l 10G (?s:.*)mkfs\.xfs -q -K (?s:.*)mount")  # fmt: skip
         self.assertNotIn("truncate", result.stderr)
-        result = self.run_disk_action("own-filesystem", [11])
-        self.assertIn("FAIL: /var/lib has 11 GiB free; this needs 12", result.stdout)
+        # df rounds up in larger units: one block too little is too little.
+        result = self.run_disk_action("own-filesystem", [12 * gib - 4096])
+        self.assertIn("bytes free; this needs 12 GiB", result.stdout)
         self.assertNotIn("fallocate", result.stderr)
-        result = self.run_disk_action("own-filesystem", [12], reserved="100")
-        self.assertIn("is not reserved in full", result.stdout)
-        self.assertNotIn("mount", result.stderr)
+        for available, reserved, cause in (
+            ([12 * gib, 2 * gib], "100", "is not reserved in full"),
+            ([12 * gib, gib], "20971520", "has only 1073741824 bytes left"),
+        ):
+            result = self.run_disk_action("own-filesystem", available, reserved=reserved)  # fmt: skip
+            self.assertIn(cause, result.stdout)
+            self.assertNotIn("mount", result.stderr)
+
+    def test_the_space_is_measured_in_bytes_after_it_is_freed(self):
+        self.assertEqual(self.run_disk_action("disk-free", [1 << 30]).returncode, 0)
+        result = self.run_disk_action("disk-free", [(1 << 30) - 4096])
+        self.assertIn("FAIL: only 1073737728 bytes free again", result.stdout)
 
     def test_the_disk_is_full_for_the_right_reason_and_measured(self):
         for action, available, options, cause in (
@@ -532,7 +597,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_the_required_causes_are_covered(self):
         _, refusals, _ = self.scenario()
-        reasons = " ".join(reason for _, _, _, reason, _ in refusals.values())
+        reasons = " ".join(recovery_run.shown(reason) for _, _, _, reason, _ in refusals.values())  # fmt: skip
         for cause in ("Missing", "requires identity", "other content", "INTERRUPTED",
                       "still required by", "packages are still installed"):  # fmt: skip
             self.assertIn(cause, reasons)
@@ -549,6 +614,24 @@ class ScenarioTests(unittest.TestCase):
              "12-manual-runtime-disk-full": ("runtime", "disk-full")},
         )  # fmt: skip
 
+    def test_the_file_that_was_not_copied_must_be_one_of_the_delivery(self):
+        def action(name, act):
+            if name == "04-credentials":
+                act()
+
+        path = "platform/credentials/web/web.key"
+        with mock.patch.object(upgrade_run, "credential_files", return_value={path}):
+            _, refusals, _ = self.scenario(action)
+        reason = refusals["07-manual-admin-disk-full"][3]
+        line = "ERROR: incoming/{} could not be copied (No space left on device). Files"
+        found = [reason(text) for text in (
+            line.format(path),
+            line.format("other/credentials/key"),
+            "WARNING: " + line.format(path)[7:] + "\nERROR: another failure",
+            line.format(path) + "\nERROR: another failure",
+        )]  # fmt: skip
+        self.assertEqual(found, [True, False, False, False])
+
     def test_every_step_runs_with_the_manuals_own_commands(self):
         """Every step's own action; the host answers, and the output checks only record."""
         commands = []
@@ -564,7 +647,8 @@ class ScenarioTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(manual_run, "run_step", run_step))
             stack.enter_context(mock.patch.object(recovery_run, "require"))
-            for function in ("check_refused", "check_generated", "check_delivered_kept", "check_deleted",
+            for function in ("check_refused", "check_generated", "check_delivered_kept",
+                             "check_delivered_moved", "check_deleted",
                              "check_removed"):  # fmt: skip
                 stack.enter_context(mock.patch.object(recovery_run, function))
             for function in ("check_image", "check_delivered", "check_inventory", "check_installed"):  # fmt: skip
@@ -577,7 +661,7 @@ class ScenarioTests(unittest.TestCase):
                              "check_credentials_only", "runtime_login"):  # fmt: skip
                 stack.enter_context(mock.patch.object(manual_run, function))
             answers = {"recovery-state": json.dumps(
-                {"files": {}, "containers": {}, "volumes": []})}  # fmt: skip
+                {"files": {}, "directories": [], "containers": {}, "volumes": []})}  # fmt: skip
             guests, lab = [], mock.Mock()
             lab.guest.side_effect = lambda role, action, **options: (
                 guests.append((action, options)) or answers.get(action, "{}"))  # fmt: skip
