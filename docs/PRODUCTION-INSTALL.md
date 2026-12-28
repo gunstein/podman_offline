@@ -57,12 +57,15 @@ the steps themselves too. On a new server, first do what "Before you begin" says
 
 ## Before you begin
 
-The administrator's preflight (step 3) checks all of this and names what is
-missing and who fixes it, so you can also start and let it tell you.
+On a new server, do "Prepare a new server" below first: step 2 cannot install the
+tools before some of the OS packages are there. After that the administrator's
+preflight (step 3) checks the server and the runtime user, and names what is missing
+and who fixes it. If packages are missing it names only those; repeat step 3 once they
+are installed, and it checks the rest.
 
 - **Server:** Oracle Linux 9 with SELinux `Enforcing`, and `firewalld` and
   `fapolicyd` running.
-- **OS packages**, installed from your organisation's OS media or repository:
+- **OS packages**, installed as "Prepare a new server" below shows:
   `python3`, `python3-pyyaml`, `podman`, `fapolicyd`, `rpm-plugin-fapolicyd`,
   `firewalld`, `policycoreutils`, `policycoreutils-python-utils`,
   `libselinux-utils`, `shadow-utils`, `shadow-utils-subid`, `acl`,
@@ -75,6 +78,9 @@ missing and who fixes it, so you can also start and let it tell you.
   processes; if it is too small, fapolicyd can deny Podman when a service
   starts. It changes no rule. fapolicyd 1.4.5 can still do so at this size.
   Version 2.0.1 has added protection; it may be used but is not required.
+- **DNS:** the file `/etc/resolv.conf`. It is there when a DNS server is set in the
+  server's network settings. Without it no component can start; if your site has no
+  DNS server, see `/etc/resolv.conf is missing` under "If a command stops".
 - **Runtime user:** an ordinary login account (UID 1000 or higher, a login
   shell), with no `sudo` rights and not a member of `wheel`, `adm` or
   `systemd-journal`. Create it with your organisation's normal procedure; its
@@ -117,6 +123,85 @@ server included. If your organisation requires signed packages on this server
 install these unsigned packages anyway: do not begin until the security
 administrator has accepted that exception for the whole installation. Do not
 change the server's settings.
+
+### Worksheet
+
+Get these values before you start, and write them on the printed page:
+
+| Value | Ask | Write here |
+| --- | --- | --- |
+| Your administrator account on the server | system administrator | |
+| Where OS packages come from: an internal repository, or installation media | system administrator | |
+| Runtime user's account, and how its user logs in | account administrator | |
+| The server's IP address | network administrator | |
+| DNS server, or "none" | network administrator | |
+| Public name and HTTPS port; users' computers must find the name | network administrator | |
+| Certificate and key for the public name are in the delivery | supplier | |
+| `subj_cache_size` and the unsigned packages are accepted | security administrator | |
+
+### Prepare a new server
+
+**Server, administrator.** Skip this if your organisation has already installed the
+packages and started `fapolicyd`. A minimal installation of Oracle Linux 9 lacks the
+five packages named in the commands; the others in the list above are normally there.
+Type each command as one line, also where the paper breaks it.
+
+**1. Install the packages.** Choose one way:
+
+**From your organisation's package repository**, when the server is set up to use one:
+
+```sh
+sudo dnf install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
+```
+
+If dnf asks whether to import a key, answer `y` only when the system administrator
+has confirmed it.
+
+**Without a repository**, from the full Oracle Linux 9 installation image: on a USB
+stick, on a DVD, connected through the server's remote console, or as a file. Its name
+ends in `-dvd.iso`; the smaller one ending in `-boot.iso` is not enough. Use the same
+release as the server has (`cat /etc/oracle-release`) or a newer one. Find the medium:
+
+```sh
+lsblk -f
+```
+
+It is the line with `iso9660` and a label that begins with `OL-9`: often `sr0` for a DVD
+or a remote console, and for a USB stick a name ending in `1`, for example `sda1`. Mount
+it at `/media`, since `/mnt` is for the delivery:
+
+```sh
+sudo mount -o ro /dev/sr0 /media
+ls /media
+```
+
+For a file, mount it with `sudo mount -o loop,ro` followed by the file's path and
+`/media`. **Expected:** `AppStream` and `BaseOS` are in the list. Then install:
+
+```sh
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
+sudo dnf --repofrompath=os1,/media/BaseOS --repofrompath=os2,/media/AppStream --repo=os1,os2 install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
+sudo umount /media
+```
+
+The first line lets the server check Oracle's signatures, with the key that came with
+the installed system. The second uses only the medium, and only for this command: the
+server's repository settings are not changed. Do not copy `media.repo` from the medium
+to the server; it turns the signature check off.
+
+**For both ways:** dnf lists the packages, with others they need, and asks
+`Is this ok [y/N]:`. Answer `y`, but `N` if it also lists packages under `Removing:` or
+`Downgrading:`; then ask the system administrator. **Expected:** `Complete!`.
+
+**2. Start fapolicyd.** It is installed but not started:
+
+```sh
+sudo systemctl enable --now fapolicyd
+```
+
+If the security administrator has rules of their own for it, they come first.
+
+**3.** Set `subj_cache_size`, and have the runtime user created, as described above.
 
 ## 1. Go to the delivery
 
@@ -500,8 +585,9 @@ and now want it deleted, install the component again first, then remove it with
 from it, both the line and the overrides, then run
 `myproduct --environment prod1 <component>`. Put back only the component you install
 next: its line and its overrides from the copy. Its API lines in the part of
-`identity` belong to it, not to `identity`: leave them out when you put back
-`identity`, and put them back with the component they name.
+`identity` belong to it, not to `identity`:
+leave them out when you put back `identity`, and put them back with the component
+they name.
 
 If `myproduct` stops with `uninstall <component> first`, remove that component
 this way first, then run the same `myproduct` command again.
@@ -569,12 +655,14 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. The line can come twice. |
 | `... No space left on device`, `... disk is full` or `... more space needed on the ... filesystem`, also in a line above `ERROR:` | administrator | The disk is full. What was finished is kept. `df -h /var/lib/myproduct /var/tmp` shows the two file systems the product writes most to, and which one is full. Free space there, but delete nothing in `/var/lib/myproduct`, and use no `podman` command to delete: the product's data and databases are there. If that file system holds nothing else, ask the one who manages the server's storage to make it larger. |
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
-| dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package from the OS media. The tools were not installed, so step 2 can be repeated. |
+| dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package as "Prepare a new server" under "Before you begin" shows. The tools were not installed, so step 2 can be repeated. |
 | dnf cannot open or find `myproduct-tools.rpm` (step 2) | administrator, supplier | Nothing was installed. You are probably in another directory, or the medium is not mounted: go back to step 1 and look for the file with `ls`. If the delivery has RPM files but not this one, it is incomplete; ask the supplier. A delivery of credentials only never has it. |
 | dnf: `Package myproduct-tools.rpm is not signed` (step 2) | security administrator | Nothing was installed. This server requires signed packages, and these are not signed yet. Stop unless the security administrator has accepted the exception under "Before you begin"; then see "Unsigned packages where signing is required" below. |
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any change:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
+| `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. |
+| `- fapolicyd is inactive ...` | system administrator | `sudo systemctl enable --now fapolicyd` |
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
 | `- /etc/resolv.conf is missing ...` | system administrator | The server has no DNS server set. Set the site's DNS server in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |

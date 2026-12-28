@@ -219,6 +219,9 @@ VM. Commands were typed over SSH with a pseudo-terminal, from a copied delivery.
 | A DNS server set in NetworkManager instead | file written; services restarted; HTTPS 200 |
 | A second copy: only PyYAML, then also Podman and `semanage` | preflight named two missing programs, then a raw `[Errno 2]` for the missing fapolicyd |
 
+A third copy had the same image as a USB stick (`/dev/sda1` in `lsblk -f`): the manual's
+commands for mounting, the key, the packages and fapolicyd completed.
+
 The second copy was then used for the changed preflight (tools `0.3.38`, built from the
 working tree of that change, the same releases). It named `fapolicyd` and
 `rpm-plugin-fapolicyd` together, and after their installation the cache size and the

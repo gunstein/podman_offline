@@ -120,7 +120,8 @@ Do not ask the operator to repeat that work by hand.
 **Status 2026-12-28: walked through once by an AI agent on an emulated VM.**
 Open: the site's real media, hardware and accounts, a console, a delivery on a
 medium and the decisions below. Evidence and limits:
-[results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd).
+[results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd). The new manual text
+has not been followed by an operator.
 
 What a "Minimal Install" of OL9.8 (393 packages) has, and what it lacks. The
 baseline column follows from the
@@ -146,46 +147,22 @@ Problems found:
    gateway, NetworkManager made no file until a DNS server was set. An empty file
    was enough, also after a reboot.
 2. Before step 2 can work, `python3-pyyaml` must be there, so the preflight cannot
-   name everything as the manual promises. It then took more than one round:
-   missing programs hide all other checks.
+   name everything. The manual now says so and prepares the packages first. Still open:
+   missing packages hide the preflight's other checks.
 3. **Fixed in tools 0.3.38.** A server without fapolicyd was told to start it and got
    a raw `[Errno 2]` for its settings file. The preflight now names `fapolicyd` and
    `rpm-plugin-fapolicyd` with the other missing packages.
-4. The manual says to install OS packages from the media, and that fapolicyd must be
-   running, but gives no command for either.
+4. **Fixed.** The manual gave no command for installing the packages or starting
+   fapolicyd.
 
-**Proposed procedure, tried with the full DVD** (`OracleLinux-R9-U8-x86_64-dvd.iso`).
-It has all the packages, in both `BaseOS` and `AppStream`. The smaller boot ISO is
-for network installation and was not tried. `/media` leaves `/mnt` for the delivery.
+The package procedure and the worksheet are in the manual ("Before you begin"). The
+full installation image has all the packages, in both `BaseOS` and `AppStream`; a
+separately maintained package set is not needed. The image was tried as a DVD and as a
+USB stick; mounting an image file was tried with a small one. Not tried: an internal repository, a remote
+console, and a server updated beyond its image, where dependencies may conflict.
 
-```sh
-sudo mount -o ro /dev/sr0 /media
-sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
-sudo dnf --repofrompath=os1,/media/BaseOS --repofrompath=os2,/media/AppStream --repo=os1,os2 install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
-sudo systemctl enable --now fapolicyd
-sudo umount /media
-```
-
-The key is the one the OS installation put on the server. `--repo` selects only the
-DVD, for this command only, and cannot be combined with `--disablerepo`. Do not copy
-the DVD's `media.repo` to the server: it sets `gpgcheck=0`. A separately maintained
-package set is not needed for this DVD. Not tried: a server updated beyond its DVD,
-where dependencies may conflict.
-
-**Worksheet** (one page, filled in before the visit):
-
-| Value | From |
-| --- | --- |
-| OS version and the matching full DVD; administrator account | system administrator |
-| Runtime account, ordinary, without sudo, and how its user logs in | account administrator |
-| Server address, gateway if any, **DNS server, or "none"** | network administrator |
-| Public name, also in the clients' DNS, and the HTTPS port | network administrator |
-| Certificate and key for that public name | the site's certificate authority, through the supplier |
-| Approval of `subj_cache_size` and of the unsigned RPMs | security administrator |
-
-**Decide next:** (a) whether the preflight should also run the other checks when
-packages are missing, so that one round names everything. (b) Put the procedure and
-the worksheet in the manual. Neither needs `--check` (116.2).
+**Decide next:** whether the preflight should also run the other checks when packages
+are missing, so that one round names everything. It does not need `--check` (116.2).
 
 ### 116.2 Offer a read-only readiness check
 

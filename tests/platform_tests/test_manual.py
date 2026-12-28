@@ -261,6 +261,27 @@ class ShortVersionTests(unittest.TestCase):
 
 
 class ManualTests(unittest.TestCase):
+    def test_both_ways_to_install_the_os_packages_name_the_same_ones(self):
+        typed = [shlex.split(line) for line in commands()]
+        repository, medium = (
+            words
+            for words in typed
+            if words[:2] == ["sudo", "dnf"] and "python3-pyyaml" in words
+        )
+        packages = repository[repository.index("install") + 1 :]
+        self.assertEqual(medium[medium.index("install") + 1 :], packages)
+        # Only the medium's two directories, and the signature check stays on.
+        self.assertIn("--repo=os1,os2", medium)
+        for words in (repository, medium):
+            self.assertNotIn("gpgcheck", " ".join(words))
+        manual = MANUAL.read_text()
+        listed = manual[manual.index("- **OS packages**") :].split("\n- **")[0]
+        for package in packages:
+            self.assertIn(f"`{package}`", listed)
+        for package in admin.REQUIRED.values():
+            if package not in ("rpm", "dnf", "systemd"):  # part of every server
+                self.assertIn(f"`{package}`", listed)
+
     def test_every_product_command_parses_with_the_real_parser(self):
         checked = []
         for line in commands():
