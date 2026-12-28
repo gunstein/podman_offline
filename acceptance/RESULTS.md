@@ -38,8 +38,9 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-083cb1b` | 57 | CLEAN PASS |
+| `--renamed-product` | `renamed-48b6f51` | 57 | CLEAN PASS |
 
+`renamed-48b6f51` is one of the [five runs on `48b6f51`](#first-installation-from-one-exact-file-name).
 The ten runs on `083cb1b` (`083cb1b1ebb9e51102d115380c6db08b57bbc207`, backlog
 110.7, tools `0.3.35`, 2026-12-27) came from clean detached checkouts, in two
 batches that each ran one scenario after the other: identity, whoami, normal and
@@ -193,13 +194,41 @@ out, and exactly the same command then passed.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-083cb1b` | 130 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-083cb1b` | 131 | CLEAN PASS |
-| `--install-probe` (fapolicyd P1) | `install-probe-8285da8-20261224-0940` | 40 | CLEAN PASS |
-| `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-ff657e3-20261221-2027` | 43 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-48b6f51` | 159 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-48b6f51` | 161 | CLEAN PASS |
+| `--install-probe` (fapolicyd P1) | `install-probe-48b6f51` | 41 | CLEAN PASS |
+| `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-48b6f51` | 43 | CLEAN PASS |
 
-The first three rows are in the batch on `083cb1b` above. The
+The first row is in the batch on `083cb1b` above, the others are described below. The
 `--host-setup` scenario was removed in backlog 69 WP6.
+
+### First installation from one exact file name
+
+Five runs (2026-12-28, backlog 114, tools `0.3.37`), one after the other from a clean
+detached checkout of `48b6f515552efd76c5a025a023662b2352675a4b`: both install probes,
+both `--rpm-manual` runs and `renamed`, all CLEAN PASS. Each step fails when what it
+asserts is not so, so they show, on P1 and P2:
+
+- On a server without tools, `sudo dnf --disablerepo='*' install` of
+  `<product>-tools.rpm` changed no package but the tools, from a `noexec` ISO at
+  `/mnt` and, with an unreadable repository enabled, from a copied directory with a
+  space in its path (`06-only-tools`, `12-only-tools`).
+- `sudo <product>-admin .` then installed the copied delivery, and from a second
+  copied directory it upgraded the tools, restarted and installed the newer release.
+- With `localpkg_gpgcheck=1` that dnf line was refused with
+  `Package <product>-tools.rpm is not signed` and installed nothing; the manual's
+  line for an accepted exception installed the tools.
+- With newer tools installed, the admin command refused the delivered older ones.
+  The dnf line run there does not have to refuse them; the manual warns against it.
+
+Collected: the verdicts, step counts and that no step failed. Not collected: the OS,
+Podman and fapolicyd versions and the step logs, which are in the reports on the
+controller. Not covered: a real interruption of these commands, a physical medium and
+an operator who follows the manual unassisted. The rest of the matrix and `--recovery`
+were not run on this code; since `083cb1b` and `5d29efe` the installed product
+differs in messages only, and the build in the tools RPM's name in a delivery.
+
+### Earlier runs of these scenarios
 
 The rest of this section
 describes the earlier `--rpm-manual` runs on `fadec15`, whose step logs it quotes;
@@ -253,7 +282,7 @@ component name, Ctrl+C typed in a terminal during `--remove` (the probe raises
 the same exception), a physical device (the lab loop-mounts an image), and the
 upgrade from tools that predate backlog 106.1.
 
-The install probe (backlog 106.0) ran on `ff657e3` (branch
+An earlier install probe (backlog 106.0) ran on `ff657e3` (branch
 `claude/exciting-keller-ufbo9d`, not merged to `main`), 2026-12-21, one run
 after the other, Oracle Linux Server 9.8, Podman 5.8.2, systemd 252. It
 changes no product code and verifies no product change: it records how

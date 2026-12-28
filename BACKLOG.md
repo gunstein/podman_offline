@@ -80,7 +80,23 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 114. Simplify the first offline installation for administrators
 
-**High priority, open (2026-12-27).** Revisit the first command in
+**High priority, open. Implemented and lab-verified 2026-12-28; the operator trial
+remains.**
+The delivery holds the tools as `<product>-tools.rpm` (`dist/rpm/` keeps the
+versioned name), the manual prints one form for a copied delivery and one for
+a medium, and the setting that turns dnf's signature check off is only in the
+lines for an accepted exception and for repair. `--rpm-manual` now also installs
+and upgrades from copied directories on a reset server without tools;
+`--install-probe` requires the refusal where signing is required and the refusal
+of older tools. The interruption points of 114.2 are product-tested with the retry
+and a clean repeat (`test_admin.py`); a stop is only simulated there. The tools RPM's content is unchanged (0.3.37).
+[The five runs on `48b6f51`](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)
+(`--install-probe` and `--rpm-manual` on P1 and P2, `--renamed-product`) were CLEAN
+PASS. Still needed before closing: the comparison in the
+[operator trial](#68-human-operator-trial-on-a-fresh-vm), as
+[114.4](#1144-evidence-required-before-closing) says.
+
+Revisit the first command in
 [106](#106-one-installation-command-per-role). Keep the existing procedure
 until a replacement is chosen and verified.
 
@@ -1178,6 +1194,11 @@ Two defects in the product's own messages were found and fixed:
 The replacement is tried with data kept; the deliberate deletion follows in the same
 run, for app1 alone, not from the snapshot again. What the scenario does not cover is
 in its description.
+
+Changed after that run, with local tests only (tools 0.3.37): the warning about
+delivered credentials that wait comes below the status table, two packages of one
+build in one delivery have their own message and manual row, and the scenario accepts
+a full disk only on the product's own file system and counts anonymous volumes.
 
 For each expected operator-facing refusal in these journeys verify the
 reason, absence of unintended changes and the next action as the indicated

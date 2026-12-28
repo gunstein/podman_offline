@@ -1535,7 +1535,8 @@ class Run:
                 "Log SHA256: " + hashlib.sha256(data).hexdigest(),
                 fence + "text",
                 data.decode()
-                if record["step"] in ("11-prod-audit", "11-launch-audit")
+                if record["step"]
+                in ("11-prod-audit", "11-launch-audit", "12-prod-audit")
                 or record["step"].startswith("09-launch-audit-")
                 else "\n".join(data.decode().splitlines()[-65:]),
                 fence,

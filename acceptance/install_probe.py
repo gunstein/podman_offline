@@ -14,12 +14,13 @@ Cases (step names carry the IDs):
 - P-1 `sudo <medium>/install.sh` and P-2 `sudo sh <medium>/install.sh`: a
   delivered script, which the product does not use; recorded only.
 - P-3 the manual's tools line with no tools, the same, a newer and an older
-  version installed; with a newer one the version left is recorded.
+  version installed; with a newer one the version left is recorded, and the
+  admin command, the supported way, refuses the older tools and keeps them.
 - P-5 `sudo <product>-admin <medium> --user ... --port ...` after the tools
   line.
-- P-6 after a reset to the snapshot: the tools line with
-  localpkg_gpgcheck=1 in /etc/dnf/dnf.conf, without and with the line's
-  --setopt; recorded only.
+- P-6 after a reset to the snapshot, with localpkg_gpgcheck=1 in
+  /etc/dnf/dnf.conf: the tools line is refused for the missing signature and
+  installs nothing; the manual's line for an accepted exception installs them.
 
 Recorded cases never fail on their result; they fail only when the probe
 itself cannot record (wrong umask, a failed rpm or audit lookup) or when
@@ -34,6 +35,7 @@ import re
 import shlex
 
 import manual_run
+import upgrade_run
 
 MEDIUM = "/mnt/probe"
 # The probe's own script on the medium: it prints who ran it and changes
@@ -49,23 +51,18 @@ RESULT = re.compile(
 )
 
 
-def tools_line(product, gpgcheck_option=True):
+def tools_line(product, step="tools"):
     """The manual's tools line for the medium, with -y instead of the typed y.
 
-    Without gpgcheck_option the line's --setopt=localpkg_gpgcheck=0 is
-    removed, so dnf follows /etc/dnf/dnf.conf (P-6).
+    step: tools, or tools-exception for a site that accepted unsigned packages.
     """
     values = {"delivery": MEDIUM, "account": "", "host": "", "ip": "", "port": ""}
-    line = manual_run.command("tools", dict(values, product=product))
+    line = manual_run.command(step, dict(values, product=product))
     if not line.startswith("sudo dnf "):
         raise ValueError("The manual's tools line no longer starts with sudo dnf")
-    line = "sudo -n dnf -y " + line[len("sudo dnf ") :]
-    if not gpgcheck_option:
-        option = " --setopt=localpkg_gpgcheck=0"
-        if option not in line:
-            raise ValueError("The manual's tools line has no " + option.strip())
-        line = line.replace(option, "")
-    return line
+    if ("--setopt=localpkg_gpgcheck=0" in line) != (step == "tools-exception"):
+        raise ValueError("Only the exception may turn dnf's signature check off")
+    return "sudo -n dnf -y " + line[len("sudo dnf ") :]
 
 
 def case_script(case, command, product, before=None):
@@ -292,8 +289,11 @@ def execute(run, scp, strict=False):
     fixtures = [f"{product}-tools-{v}-1.noarch.rpm" for v in (older, newer)]
     transferred = ["delivery.iso"] + ["fixtures/" + name for name in fixtures]
 
-    def case(name, command, before=None, **expected):
-        """Run one case; record it; check what the step requires."""
+    def case(name, command, before=None, reason=None, **expected):
+        """Run one case; record it; check what the step requires.
+
+        reason: a pattern one whole line of the output must match.
+        """
 
         def action():
             output = run.ssh("PROD", case_script(name, command, product, before))
@@ -301,6 +301,8 @@ def execute(run, scp, strict=False):
             cases[name] = result
             run.write(f"result={result}\n")
             check(result, **expected)
+            if reason:
+                require_reason(output, name, reason)
 
         run.step(name, action)
 
@@ -319,9 +321,13 @@ def execute(run, scp, strict=False):
 
     def iso():
         output = run.ssh("DEV", dev_iso_script(base, product))
-        names = sorted(n for n in output.split() if n.endswith(".noarch.rpm"))
-        tools = [n for n in names if n.startswith(product + "-tools-")]
-        if tools != [f"{product}-tools-{current}-1.noarch.rpm"] or len(names) < 2:
+        names = sorted(n for n in output.split() if n.endswith(".rpm"))
+        versions = {c: manual_run.demo_version(c) for c in ("platform", "help")}
+        if names != sorted(
+            upgrade_run.rpm_names(
+                product, product + "-tools.rpm", versions, manual_run.BUILD
+            )
+        ):
             raise RuntimeError("Unexpected delivery on the image: " + repr(names))
         files[:] = names
 
@@ -366,6 +372,14 @@ def execute(run, scp, strict=False):
         case("07-p3-same", line, status=0, before=current, after=current, denials=0)
         case("07-p3-setup-newer", f"{setup} install {fixture}{newer}-1.noarch.rpm",
              status=0, before=current, after=newer)  # fmt: skip
+        # The supported way refuses to replace them. Its preflight, which comes
+        # first, needs the runtime account.
+        run.step("07-account", lambda: run.guest("PROD", "admin-baseline"))
+        case("07-p3-admin-newer", f"{admin} --user {account} --port {run.cfg['HTTPS_PORT']}",
+             status=1, before=newer, after=newer, denials=0,
+             reason=re.escape(
+                 f"ERROR: {product}-tools.rpm is older than the installed tools {newer}; "
+                 f"deliver {newer} or newer"))  # fmt: skip
         # Recorded: the version left (dnf replaces a newer installed version
         # with the file named on the line) and the exit status.
         case("07-p3-newer-installed", line, before=newer, denials=0)
@@ -374,7 +388,6 @@ def execute(run, scp, strict=False):
              status=0, after=older)  # fmt: skip
         case("07-p3-older-installed", line,
              status=0, before=older, after=current, denials=0)  # fmt: skip
-        run.step("08-account", lambda: run.guest("PROD", "admin-baseline"))
         case(
             "08-p5-admin",
             f"{admin} --user {account} --port {run.cfg['HTTPS_PORT']}",
@@ -388,16 +401,23 @@ def execute(run, scp, strict=False):
         prepare_prod("09")
         run.step("10-gpgcheck-on", lambda: run.ssh("PROD", GPGCHECK_ON))
         run.step("10-facts", lambda: run.ssh("PROD", FACTS))
-        # Both start without tools: if the first installs them, the second
-        # cannot show what the --setopt changes, and the run stops there.
-        without = tools_line(product, gpgcheck_option=False)
-        case("10-p6-without-setopt", without, before="none")
-        case("10-p6-with-setopt", line, before="none")
+        # The line the manual names; the exception is for no other refusal.
+        case("10-p6-refused", line, status=1, before="none", after="none", denials=0,
+             reason=re.escape(f"Package {product}-tools.rpm is not signed"))  # fmt: skip
+        case("10-p6-exception", tools_line(product, "tools-exception"),
+             status=0, before="none", after=current, denials=0)  # fmt: skip
     finally:
         # The run folder must not keep delivery copies, also after a failure.
         # A step, so a failed removal is recorded and the run is not clean.
         run.step("11-remove-copies", remove_copies)
     run.finished = True
+
+
+def require_reason(output, case, reason):
+    """One line of the whole output, not only of its recorded ends, is the reason."""
+    printed = [line[2:].strip() for line in output.splitlines() if line[:2] == "| "]
+    if not any(re.fullmatch(reason, line) for line in printed):
+        raise RuntimeError(f"{case}: no line of the output matches {reason}")
 
 
 def require_line(result, text):

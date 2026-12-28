@@ -35,9 +35,9 @@ across releases):
    different one stops before anything is copied, and the incoming copy is
    removed once the state copy is verified.
 6. deploy.sh install. A failure stops; the next run resumes it first.
-7. A warning names each component that is not installed now but has
+7. deploy.sh status.
+8. A warning names each component that is not installed now but has
    delivered files waiting in incoming/ (<product> <component> takes them).
-8. deploy.sh status.
 
 With --environment <environment> the operator's file
 /var/lib/<product>/state/<environment>.yaml decides the components: only
@@ -992,8 +992,9 @@ def install(product, args):
             )
             continue
         install_component(component)
+    shown = deploy(found[order[-1]][1], "status")
     # Delivered credentials are taken only by an install of their component;
-    # say so instead of leaving them unused without a word.
+    # say so last, below the status table, where PASS would otherwise read as done.
     for component in order:
         incoming = host.LIB / product / "incoming" / component
         if component not in done and incoming.is_dir() and any(incoming.iterdir()):
@@ -1001,7 +1002,7 @@ def install(product, args):
                 f"WARNING: {incoming} holds delivered files that {component} does not "
                 f"use yet; run {again} {component} to install it with them"
             )
-    if deploy(found[order[-1]][1], "status").returncode != 0:
+    if shown.returncode != 0:
         raise ToolError(
             f"status reports an incomplete or inactive component; run {again} again, "
             'or see "If a command stops" in the manual'

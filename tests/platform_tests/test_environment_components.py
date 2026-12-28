@@ -871,7 +871,6 @@ class DeliveryTests(ProductFixture):
         }
         product["ledger"]["files"] = {"checksums.sha256": "first\n"}
         self.write_product(product)
-        self.tools = "myproduct-tools-" + self.tools_version()
 
     def wrapped(self):
         """The packages the stand-in rpmbuild built since the last reset."""
@@ -889,7 +888,7 @@ class DeliveryTests(ProductFixture):
                 "myproduct-accounts-1.0.0-1-1.0.0-1.noarch.rpm",
                 "myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm",
                 "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm",
-                self.tools + "-1.noarch.rpm",
+                "myproduct-tools.rpm",
             ],
         )
         # A customer without ledger: the same RPMs, reused, without ledger.
@@ -901,7 +900,7 @@ class DeliveryTests(ProductFixture):
             [
                 "myproduct-accounts-1.0.0-1-1.0.0-1.noarch.rpm",
                 "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm",
-                self.tools + "-1.noarch.rpm",
+                "myproduct-tools.rpm",
             ],
         )
         self.assertTrue(
@@ -915,7 +914,7 @@ class DeliveryTests(ProductFixture):
             self.delivered(),
             [
                 "myproduct-accounts-1.1.0-1-1.1.0-1.noarch.rpm",
-                self.tools + "-1.noarch.rpm",
+                "myproduct-tools.rpm",
             ],
         )
         self.assertTrue(
@@ -1010,6 +1009,6 @@ class DeliveryTests(ProductFixture):
 
         rpms.clear_delivery(bundle.DIST)  # As at the start of a run.
         with mock.patch.object(rpms.shutil, "copy2", copy), self.assertRaises(OSError):
-            rpms.write_delivery(built, bundle.DIST)
+            rpms.write_delivery([(rpm, rpm.name) for rpm in built], bundle.DIST)
         self.assertFalse((bundle.DIST / "delivery").exists())
         self.assertEqual(sorted(bundle.DIST.glob(".delivery-*")), [])

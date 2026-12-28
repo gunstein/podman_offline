@@ -623,14 +623,23 @@ job that starts from a clean checkout keeps or restores it first.
 
 Every run also builds (or reuses) the tools RPM
 `dist/rpm/<product>-tools-<version>-1.noarch.rpm` (`--tools` alone builds only
-it; version in `tools/VERSION`; raise it whenever a file it carries changes,
-see `TOOLS_FILES` in `rpms.py`, or the run is refused). It installs the administrator command (WP2); the operator's commands and
-their warnings are in `docs/PRODUCTION-INSTALL.md`:
+it; version in `tools/VERSION`). `dist/delivery/` gets a copy named
+`<product>-tools.rpm`, without the version, so the first command of an
+installation can be printed once and names one file, also beside a component
+called `tools-api`. Deliver that directory as it is, never merged with an earlier
+one. Raise the version whenever a file it carries changes (`TOOLS_FILES` in
+`rpms.py`), or the run is refused. The RPM installs the administrator command; the
+operator's commands and their warnings are in `docs/PRODUCTION-INSTALL.md`:
 
 ```sh
-sudo dnf --disablerepo='*' --setopt=localpkg_gpgcheck=0 install /mnt/myproduct-tools-*.rpm   # new server only
-sudo myproduct-admin /mnt                  # every delivery, credentials included; asks account and port once
+# In the directory of the copied delivery; for a medium, /mnt/myproduct-tools.rpm and /mnt.
+sudo dnf --disablerepo='*' install ./myproduct-tools.rpm   # new server only
+sudo myproduct-admin .                     # every delivery, credentials included; asks account and port once
 ```
+
+Where the server requires signed packages, the first line stops on the unsigned
+tools. The manual gives the line with `--setopt=localpkg_gpgcheck=0` only there,
+for a site that has accepted the exception.
 
 `myproduct-admin <directory>` stops before any change when the host lacks
 something (Oracle Linux 9, SELinux Enforcing, firewalld, fapolicyd with

@@ -209,10 +209,14 @@ class HarnessTests(unittest.TestCase):
         )
         self.harness.finalize()
         self.harness.guest.assert_called_once_with("PROD", "audit")
+        # The audit a scenario collects before it resets PROD.
+        self.harness.step(
+            "12-prod-audit", lambda: self.harness.guest("PROD", "audit-check")
+        )
         self.assertFalse(self.harness.report())
         evidence = (self.harness.folder / "EVIDENCE.md").read_text()
-        self.assertIn("audit-event-0", evidence)
-        self.assertIn("audit-event-99", evidence)
+        for event in ("audit-event-0", "audit-event-99"):
+            self.assertEqual(evidence.count(event), 2)
 
     def test_failed_audit_still_cleans_secrets_and_prevents_clean_pass(self):
         """Confirm cleanup and NOT CLEAN when the audit cannot be collected."""

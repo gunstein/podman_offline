@@ -1293,7 +1293,7 @@ delivered_releases() {
     local path name component components listed=0 releases=0 tool_rpms=0
     for path in "$1"/*; do
         name=${path##*/}
-        if [[ $name =~ ^"$product_name"-tools-[0-9]+\.[0-9]+\.[0-9]+-1\.noarch\.rpm$ ]]; then
+        if [[ $name == "$product_name-tools.rpm" ]]; then
             tool_rpms=$((tool_rpms + 1))
         else
             releases=$((releases + 1))
@@ -3981,7 +3981,7 @@ rpms)
             || { echo "FAIL: $release was not reused" >&2; exit 1; }
     done
     # The delivery: exactly these two release RPMs and the tools.
-    test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$help-1-$help-1.noarch.rpm $product_name-platform-$platform-1-$platform-1.noarch.rpm $product_name-tools-$(cat tools/VERSION)-1.noarch.rpm "
+    test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$help-1-$help-1.noarch.rpm $product_name-platform-$platform-1-$platform-1.noarch.rpm $product_name-tools.rpm "
     ls -l dist/delivery
     ;;
 admin-baseline) lab_host_baseline;;

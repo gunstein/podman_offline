@@ -96,26 +96,27 @@ class VersionAndLineTests(unittest.TestCase):
         self.assertEqual(line, manual.replace("sudo dnf ", "sudo -n dnf -y ", 1))
         self.assertEqual(
             line,
-            "sudo -n dnf -y --disablerepo='*' --setopt=localpkg_gpgcheck=0 install "
-            "/mnt/probe/cedar-tools-*.rpm",
+            "sudo -n dnf -y --disablerepo='*' install /mnt/probe/cedar-tools.rpm",
         )
         self.assertEqual(
-            install_probe.tools_line("cedar", gpgcheck_option=False),
-            "sudo -n dnf -y --disablerepo='*' install /mnt/probe/cedar-tools-*.rpm",
+            install_probe.tools_line("cedar", "tools-exception"),
+            "sudo -n dnf -y --disablerepo='*' --setopt=localpkg_gpgcheck=0 install "
+            "/mnt/probe/cedar-tools.rpm",
         )
 
     def test_a_changed_manual_line_stops_the_probe(self):
-        for text in ("sudo rpm -U /mnt/probe/cedar-tools.rpm",
-                     "sudo dnf install /mnt/probe/cedar-tools-*.rpm"):  # fmt: skip
+        unchecked = "sudo dnf --setopt=localpkg_gpgcheck=0 install /mnt/probe/cedar-tools.rpm"
+        for step, text in (
+            ("tools", "sudo rpm -U /mnt/probe/cedar-tools.rpm"),
+            ("tools", unchecked),
+            ("tools-exception", "sudo dnf install /mnt/probe/cedar-tools.rpm"),
+        ):
             with (
-                self.subTest(text=text),
+                self.subTest(step=step, text=text),
                 mock.patch.object(manual_run, "command", return_value=text),
                 self.assertRaises(ValueError),
             ):
-                if text.startswith("sudo dnf"):
-                    install_probe.tools_line("cedar", gpgcheck_option=False)
-                else:
-                    install_probe.tools_line("cedar")
+                install_probe.tools_line("cedar", step)
 
 
 class CaseScriptTests(unittest.TestCase):
@@ -276,13 +277,13 @@ class MediumTests(unittest.TestCase):
         self.medium.mkdir()
         self.medium.chmod(0o755)
         write(self.medium / "install.sh", "#!/bin/sh\n")
-        write(self.medium / "cedar-tools-0.3.13-1.noarch.rpm", "", 0o644)
+        write(self.medium / "cedar-tools.rpm", "", 0o644)
         for name in ("mountpoint", "ls"):
             write(self.hosts.bin / name, f"#!/bin/bash\n"
                   f"[[ {name} == ls && $1 != -*Z* ]] && exec /bin/ls \"$@\"\nexit 0\n")  # fmt: skip
         self.options = "ro,nosuid,nodev,noexec,relatime"
 
-    def check(self, names=("cedar-tools-0.3.13-1.noarch.rpm", "install.sh")):
+    def check(self, names=("cedar-tools.rpm", "install.sh")):
         write(self.hosts.bin / "findmnt", f"#!/bin/sh\necho iso9660 {self.options}\n")
         with mock.patch.object(install_probe, "MEDIUM", str(self.medium)):
             script = install_probe.prod_mount_script("/base", list(names))
@@ -313,7 +314,7 @@ class MediumTests(unittest.TestCase):
         self.assertIn("install.sh lost its mode 0755", result.stdout)
 
     def test_a_medium_other_accounts_cannot_read_fails(self):
-        rpm = self.medium / "cedar-tools-0.3.13-1.noarch.rpm"
+        rpm = self.medium / "cedar-tools.rpm"
         rpm.chmod(0o600)
         self.assertIn("has mode 600, not 644", self.check().stdout)
         rpm.chmod(0o644)
@@ -338,7 +339,7 @@ class DevScriptTests(unittest.TestCase):
             base = Path(directory)
             hosts = StandIns(directory)
             (base / "src/dist/delivery").mkdir(parents=True)
-            (base / "src/dist/delivery/cedar-tools-0.3.13-1.noarch.rpm").write_text("")
+            (base / "src/dist/delivery/cedar-tools.rpm").write_text("")
             # The stand-in image writer copies the tree it was given.
             write(hosts.bin / "xorriso", '#!/bin/bash\nout=; while (($#)); do\n'
                   '[[ $1 == -o ]] && { out=$2; shift; }; last=$1; shift; done\n'
@@ -368,7 +369,7 @@ class DevScriptTests(unittest.TestCase):
                 script.read_text(), install_probe.INSTALL_SH.format(product="cedar")
             )
             self.assertIn("$(id -un)", script.read_text())
-            rpm = tree / "cedar-tools-0.3.13-1.noarch.rpm"
+            rpm = tree / "cedar-tools.rpm"
             self.assertEqual(rpm.stat().st_mode & 0o777, 0o644)
             self.assertEqual(tree.stat().st_mode & 0o777, 0o755)
 
@@ -453,6 +454,12 @@ class FakeRun:
         self.id = "probe-test"
         self.product = product
         self.cfg = {"HTTPS_PORT": "9443"}
+        # The names on the image, as DEV lists them.
+        self.delivery = [
+            f"cedar-{component}-{version}-1-{version}-1.noarch.rpm"
+            for component in ("platform", "help")
+            for version in [manual_run.demo_version(component)]
+        ] + ["cedar-tools.rpm"]
         self.meta = {}
         self.steps = []
         self.commands = []
@@ -488,8 +495,7 @@ class FakeRun:
     def ssh(self, role, script):
         self.scripts.append((self.steps[-1], role, script))
         if self.steps[-1] == "04-iso":
-            return (f"-rw-r--r--. 1 lab lab 1 cedar-platform-1.0.0-1-1.0.0-1.noarch.rpm\n"
-                    f"-rw-r--r--. 1 lab lab 1 cedar-tools-{self.tools}-1.noarch.rpm\n")  # fmt: skip
+            return "".join(f"-rw-r--r--. 1 lab lab 1 {name}\n" for name in self.delivery)
         found = re.search(r"^case_id='?([\w-]+)'?$", script, re.MULTILINE)
         if not found:
             return ""
@@ -545,12 +551,35 @@ class FakeRun:
             "06-p2-sh-script": (126, 2, "none", "Operation not permitted"),
             "07-p3-none": (0, 0, current, "Complete!"),
             "07-p3-same": (0, 0, current, "Nothing to do."),
+            "07-p3-admin-newer": (1, 0, self.installed, (
+                f"ERROR: cedar-tools.rpm is older than the installed tools {self.installed}; "
+                f"deliver {self.installed} or newer")),
             "07-p3-newer-installed": (0, 0, current, "Downgraded:"),
             "07-p3-older-installed": (0, 0, current, "Complete!"),
             "08-p5-admin": (0, 0, current, "PASS: cedar-admin completed"),
-            "10-p6-without-setopt": (1, 0, "none", "is not signed"),
-            "10-p6-with-setopt": (0, 0, current, "Complete!"),
+            "10-p6-refused": (1, 0, "none", "Package cedar-tools.rpm is not signed"),
+            "10-p6-exception": (0, 0, current, "Complete!"),
         }[case]  # fmt: skip
+
+
+class ReasonTests(unittest.TestCase):
+    def test_the_reason_is_found_anywhere_in_the_output(self):
+        reason = re.escape("Package cedar-tools.rpm is not signed")
+        ends = "".join(f"| line {n}\n" for n in range(6))
+        long = ends + "| Package cedar-tools.rpm is not signed\n" + ends
+        install_probe.require_reason(long, "case", reason)
+        for output in (
+            ends,
+            "| Package other.rpm is not signed\n",
+            "| Package old-cedar-tools.rpm is not signed\n",
+            # An audit line, not the command's own output.
+            "> Package cedar-tools.rpm is not signed\n",
+        ):
+            with (
+                self.subTest(output=output),
+                self.assertRaisesRegex(RuntimeError, "no line of the output"),
+            ):
+                install_probe.require_reason(output, "case", reason)
 
 
 class ScenarioTests(unittest.TestCase):
@@ -567,24 +596,41 @@ class ScenarioTests(unittest.TestCase):
         cases = [s for s in steps if re.match(r"\d\d-p\d", s)]
         self.assertEqual(cases, [
             "06-p4-admin-without-tools", "06-p1-direct-script", "06-p2-sh-script",
-            "07-p3-none", "07-p3-same", "07-p3-setup-newer", "07-p3-newer-installed",
+            "07-p3-none", "07-p3-same", "07-p3-setup-newer", "07-p3-admin-newer",
+            "07-p3-newer-installed",
             "07-p3-setup-older", "07-p3-older-installed", "08-p5-admin", "08-p5-passed",
-            "10-p6-without-setopt", "10-p6-with-setopt"])  # fmt: skip
+            "10-p6-refused", "10-p6-exception"])  # fmt: skip
         # P2 is applied before anything of the product, again after the reset.
         self.assertLess(
             steps.index("05-fapolicyd-p2"), steps.index("06-p4-admin-without-tools")
         )
         self.assertLess(steps.index("09-reset-prod"), steps.index("09-fapolicyd-p2"))
         self.assertLess(
-            steps.index("09-fapolicyd-p2"), steps.index("10-p6-without-setopt")
+            steps.index("09-fapolicyd-p2"), steps.index("10-p6-refused")
         )
         self.assertLess(
-            steps.index("10-gpgcheck-on"), steps.index("10-p6-without-setopt")
+            steps.index("10-gpgcheck-on"), steps.index("10-p6-refused")
         )
+        # The admin command's preflight would stop on a missing account.
+        self.assertLess(steps.index("07-account"), steps.index("07-p3-admin-newer"))
         recorded = run.meta["install_probe_cases"]
         self.assertEqual(recorded["06-p2-sh-script"]["exit"], 126)
         self.assertEqual(recorded["06-p2-sh-script"]["denials"], 2)
         self.assertEqual(sorted(p.name for p in Path(self.folder).iterdir()), [])
+
+    def test_the_image_must_hold_exactly_the_delivery(self):
+        platform, help_rpm, tools = FakeRun(self.folder).delivery
+        for names in (
+            (tools, "cedar-tools-0.0.1-1.noarch.rpm"),
+            (tools, platform),
+            (platform, help_rpm, "cedar-tools-0.3.1-1.noarch.rpm"),
+            (platform, help_rpm, tools, "cedar-app1-1.0.0-1-1.0.0-1.noarch.rpm"),
+        ):
+            with self.subTest(names=names):
+                run = FakeRun(self.folder)
+                run.delivery = list(names)
+                with self.assertRaisesRegex(RuntimeError, "Unexpected delivery"):
+                    install_probe.execute(run, ["scp"])
 
     def test_p1_runs_without_the_p2_steps(self):
         run = FakeRun(self.folder)
@@ -609,8 +655,19 @@ class ScenarioTests(unittest.TestCase):
              "started with"),
             # The next case then starts from the wrong state.
             ("06-p4-admin-without-tools", (1, 0, "none", "0.0.1", "?"), "after"),
-            ("10-p6-without-setopt", (0, 0, "none", current, "Complete!"),
-             "10-p6-with-setopt started with tools"),
+            ("07-p3-admin-newer", (0, 0, newer, current, "PASS"), "exit"),
+            ("07-p3-admin-newer", (1, 0, newer, newer, "ERROR: no runtime account"),
+             "07-p3-admin-newer: no line of the output"),
+            ("10-p6-refused", (0, 0, "none", current, "Complete!"), "exit"),
+            ("10-p6-refused", (1, 0, "none", "none", "Error: nothing provides python3"),
+             "10-p6-refused: no line of the output"),
+            # Another refusal for keys, and another unsigned file.
+            ("10-p6-refused", (1, 0, "none", "none", "Error: GPG check FAILED"),
+             "no line of the output"),
+            ("10-p6-refused", (1, 0, "none", "none", "Package other.rpm is not signed"),
+             "no line of the output"),
+            ("10-p6-exception", (0, 1, "none", current, "Complete!"), "denials"),
+            ("10-p6-exception", (1, 0, "none", "none", "is not signed"), "exit"),
         ):  # fmt: skip
             with (
                 self.subTest(case=case, result=result),
@@ -666,11 +723,10 @@ class ScenarioTests(unittest.TestCase):
         (src / "tools").mkdir(parents=True)
         (src / "tools/VERSION").write_text(run.tools + "\n")
         (src / "dist/delivery").mkdir(parents=True)
-        for name in (f"cedar-tools-{run.tools}-1.noarch.rpm",
-                     "cedar-platform-1.0.0-1-1.0.0-1.noarch.rpm"):  # fmt: skip
+        for name in run.delivery:
             (src / "dist/delivery" / name).write_text("")
-        write(src / "build-bundle.sh", "#!/bin/bash\nmkdir -p dist/delivery\n"
-              'touch "dist/delivery/cedar-tools-$(cat tools/VERSION)-1.noarch.rpm"\n')  # fmt: skip
+        write(src / "build-bundle.sh", "#!/bin/bash\nmkdir -p dist/rpm\n"
+              'touch "dist/rpm/cedar-tools-$(cat tools/VERSION)-1.noarch.rpm"\n')  # fmt: skip
         stand_ins = {
             "git": '[[ $1 == clone && -d $3 ]] || exit 1; cp -a "$3" "$4"',
             "xorriso": 'while (($#)); do [[ $1 == -o ]] && { out=$2; shift; }; '

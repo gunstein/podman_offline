@@ -61,15 +61,11 @@ class ReleaseRpmTests(ProductFixture):
     def delivered(self):
         return sorted(p.name for p in (self.source / "dist/delivery").iterdir())
 
-    def tools_rpm_name(self):
-        version = (self.source / "tools/VERSION").read_text().strip()
-        return f"cedar-tools-{version}-1.noarch.rpm"
-
     def test_one_side_by_side_package_with_the_unchanged_release(self):
         (rpm,) = bundle.build(git_hash="abc1234")
         self.assertEqual(rpm.name, "cedar-worker-1.2.3-1-1.2.3-1.noarch.rpm")
         self.assertEqual(rpm.parent, self.source / "dist/rpm")
-        self.assertEqual(self.delivered(), sorted([rpm.name, self.tools_rpm_name()]))
+        self.assertEqual(self.delivered(), sorted([rpm.name, "cedar-tools.rpm"]))
         self.assertEqual(
             rpm_query(rpm, "--queryformat", "%{NAME} %{VERSION} %{RELEASE} %{ARCH}"),
             "cedar-worker-1.2.3-1 1.2.3 1 noarch",
@@ -142,7 +138,7 @@ class ReleaseRpmTests(ProductFixture):
         )
         # dist/rpm/ keeps both; the delivery holds only this run's RPMs.
         self.assertTrue(rpm_41.is_file())
-        self.assertEqual(self.delivered(), sorted([rpm_42.name, self.tools_rpm_name()]))
+        self.assertEqual(self.delivered(), sorted([rpm_42.name, "cedar-tools.rpm"]))
 
     def guard(self, rpm, remaining, authorization=None, keep=None):
         """Run the package's %preun with a temporary /run/cedar.
@@ -205,7 +201,7 @@ class ReleaseRpmTests(ProductFixture):
         # A retry after an interruption: another build time, the same build.
         self.assertEqual(self.build(built_at="2026-12-14T11:30:00"), [rpm])
         self.assertEqual(rpm.read_bytes(), before)
-        self.assertEqual(self.delivered(), sorted([rpm.name, self.tools_rpm_name()]))
+        self.assertEqual(self.delivered(), sorted([rpm.name, "cedar-tools.rpm"]))
         (self.source / "components/worker/files/notes.txt").write_text("changed\n")
         with self.assertRaisesRegex(rpms.RpmError, "already exists.*new build number"):
             self.build(built_at="2026-12-14T10:00:00")
@@ -395,12 +391,14 @@ class PublicationTests(unittest.TestCase):
                 try:
                     rpms.clear_delivery(self.root / "dist")
                     with mock.patch.object(rpms.shutil, "copy2", copy):
-                        rpms.write_delivery([self.rpm], self.root / "dist")
+                        rpms.write_delivery(
+                            [(self.rpm, "delivered.rpm")], self.root / "dist"
+                        )
                 finally:
                     os.umask(previous)
                 delivery = self.root / "dist/delivery"
                 self.assertEqual(delivery.stat().st_mode & 0o777, expected)
                 self.assertEqual(modes.pop(), 0o700)
                 self.assertEqual(
-                    sorted(p.name for p in delivery.iterdir()), [self.rpm.name]
+                    [p.name for p in delivery.iterdir()], ["delivered.rpm"]
                 )
