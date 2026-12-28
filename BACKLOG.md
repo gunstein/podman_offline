@@ -16,6 +16,10 @@ and verification. Item numbers are stable references, not execution priority.
 
 The following delivery and rollout priorities still apply.
 
+**High priority (2026-12-28)** — [116. Prepare a physical server for offline installation](#116-prepare-a-physical-server-for-offline-installation).
+Start with a blank machine and the site's OL9 media. Find what the lab
+baseline already supplies and make missing prerequisites easy to resolve.
+
 **High priority (2026-12-27)** — [114. Simplify the first offline installation for administrators](#114-simplify-the-first-offline-installation-for-administrators).
 Make the first delivery as easy to start from paper as an upgrade. Check
 the procedure on a new server with no product tools installed.
@@ -77,6 +81,97 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 71 | Add a .NET and TypeScript demo app that signs in through Duende | done |
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
+
+## 116. Prepare a physical server for offline installation
+
+**High priority, open (2026-12-28).** Start with an administrator with limited
+Linux experience, a blank physical machine, approved Oracle Linux 9 media,
+the site's network and account details, a trusted delivery and the printed
+[production manual](docs/PRODUCTION-INSTALL.md). Follow the work through the
+first successful runtime installation and HTTPS check. Keep support for
+existing OL9 servers. No Internet, preinstalled product helper, custom OS
+image or mandatory extra command.
+
+[114](#114-simplify-the-first-offline-installation-for-administrators) starts
+with the OS prerequisites in place. Find out what it takes to get there.
+Today the tools RPM itself needs Python, PyYAML, util-linux, rpm and dnf
+([rpms.py](rpms.py)). The installed administrator command therefore cannot
+diagnose every missing prerequisite on a bare machine. Its
+[preflight](tools/admin.py) stops at missing executables before other checks.
+Keep the existing automation in [prepare-host.sh](scripts/prepare-host.sh)
+for directories, subordinate IDs, SELinux labels, systemd and the firewall.
+Do not ask the operator to repeat that work by hand.
+
+### 116.1 Establish the starting point and the offline package path
+
+1. Walk through a minimal OL9 installation. Compare it with the acceptance
+   baseline, recording every assumed package, service, mount, account and
+   site setting. Separate what must exist before the tools RPM, what is
+   needed before component installation and what the product prepares.
+2. Try the approved OL9 installation DVD first. Verify which media contain
+   the required packages and dependencies. Document a short procedure that
+   works before the tools exist, uses only approved offline sources, keeps
+   OS signature checks and leaves repository configuration unchanged.
+   Test missing media, an incomplete package set and an empty DNF cache.
+   Evaluate a separately maintained offline OS package set only if needed.
+3. State who provides the login account, public name, certificate, listening
+   address and port. Include a real login check. Use one short worksheet.
+
+### 116.2 Offer a read-only readiness check
+
+Evaluate `sudo myproduct-admin --check` after tools installation, before a
+component delivery is available. Reuse the normal checks and account/port
+selection. Report all independent problems together, who fixes each, how to
+retry and which checks could not run. Distinguish blockers from warnings.
+Return failure for unmet required checks. Do not install, repair, retire,
+write product state, copy credentials, change policy or restart services.
+
+- Check OS packages, services, SELinux, fapolicyd, journal and account.
+  Keep ordinary installation self-checking even after an earlier pass.
+- Show free space on the filesystems backing the product, temporary files,
+  journal and delivery copy when known. Use existing parent paths on a new
+  host. Count shared space once. Include simultaneous old and new releases
+  during upgrades. Separate measured space from estimates and defer
+  delivery-specific sizing until the delivery is known. Relate failures to
+  [108](#108-test-upgrades-and-recovery-on-existing-installations).
+- Check local addressing, name resolution, HTTPS port use and clock where
+  possible offline. Avoid false failures when the public name differs from
+  the host name, the product already owns the port or no external time
+  source is reachable. Identify what needs a later end-to-end check.
+
+### 116.3 Evaluate optional changes with the site administrator
+
+These are proposals for separate decisions. Keep them out of the read-only
+check. First measure which manual steps actually cause difficulty.
+
+- For a low fapolicyd subject cache, compare the manual edit with an
+  explicitly approved correction. Show the proposed change and restart
+  impact first. Preserve other settings, provide recovery on failure and
+  verify the service afterwards. Never weaken security rules.
+- Consider offering local runtime account creation only where site policy
+  permits it. Preserve centrally managed accounts, the separate login and
+  the existing restrictions on privileges. Never collect or log passwords.
+- For repeated installations, evaluate an optional Kickstart profile.
+  Leave disk selection and partitioning to the site. No automatic
+  repartitioning of an existing machine.
+
+### 116.4 Evidence and completion
+
+- Use negative tests for each check and verify that a check leaves the
+  host unchanged. Cover a missing tool alongside an independent failure,
+  shared and separate filesystems, insufficient space, an occupied port,
+  a prepared server, an interrupted installation and a clean repeat.
+- Exercise the printed instructions offline from a minimal OL9 installation
+  without lab provisioning that supplies the prerequisites under test.
+  Record the starting profile, package sources, corrections, commands,
+  edits, account switches and active time. Verify no network repository
+  access. Separate simulated checks, VM results and physical host evidence.
+- Compare ordinary installation with and without the optional check.
+  Preserve the two first-use administrator commands in 114 and the single
+  command for upgrades. Include the new preparation tasks in
+  [68](#68-human-operator-trial-on-a-fresh-vm). Record human assistance and
+  outstanding physical verification explicitly. Do not close on a prepared
+  VM or an AI walkthrough alone.
 
 ## 114. Simplify the first offline installation for administrators
 
