@@ -610,6 +610,7 @@ class AdminFixture(ProductFixture):
                 TOOLS=tools,
                 LIB=self.host.lib,
                 ETC=self.root / "etc",
+                VAR_TMP=self.root,
                 # The test's own account stands in for root as the owner.
                 ROOT_UID=self.root.stat().st_uid,
             )
@@ -623,7 +624,6 @@ class AdminFixture(ProductFixture):
                 admin,
                 RESOLV_CONF=self.resolv_conf,
                 TCP_SOCKETS=(self.root / "tcp", self.root / "tcp6"),
-                VAR_TMP=self.root,
                 JOURNAL=self.root / "journal",
                 OS_RELEASE=self.root / "os-release",
                 FAPOLICYD_CONF=self.fapolicyd,
@@ -1229,7 +1229,7 @@ class AdminInstallTests(AdminFixture):
         package = host.Package("new", "1.0.0", 1, "new", self.release_rpm)
         measured = [mock.Mock(free=0), OSError("no answer")]
         with self.own_device(temporary), mock.patch.object(
-            admin, "VAR_TMP", temporary
+            host, "VAR_TMP", temporary
         ), mock.patch.object(admin.shutil, "disk_usage", side_effect=measured):
             full, failed = admin.space_warnings("cedar", [package])
         self.assertIn(f"the disk with {self.root} has 0.0 GiB free", full)
@@ -1312,7 +1312,7 @@ class AdminInstallTests(AdminFixture):
             free = {temporary: temporary_free}
             with self.subTest(named=named), self.own_device(
                 temporary
-            ), mock.patch.object(admin, "VAR_TMP", temporary), mock.patch.object(
+            ), mock.patch.object(host, "VAR_TMP", temporary), mock.patch.object(
                 admin.shutil,
                 "disk_usage",
                 side_effect=lambda path, free=free, other=product_free: mock.Mock(

@@ -18,6 +18,8 @@ across releases):
    not root's). Only an earlier --delete-data that never began is forgotten
    first.
 2. deploy.sh init-layout: the account's bootstrap file.
+   Before it a warning says when the disks may be too small for the images of
+   the components that are not complete.
 3. A pending install is finished first and the status read again; then each
    component not installed in its release's version and build, in order; a completed
    one is skipped (with --environment, only when it already has the
@@ -509,6 +511,34 @@ def selected(
     return targets
 
 
+def warn_space(product, paths):
+    """Warn when the disks may be too small for the images of these releases.
+
+    An estimate, so it never stops, also when it cannot be made: images can share
+    layers with each other and with loaded ones. images.tar holds the layers
+    unpacked, so they take about its size in Podman's storage, and the largest one
+    once more while Podman unpacks it.
+    """
+    stopped = (
+        "If this command stops because a disk is full, the system administrator makes "
+        "room; then run it again"
+    )
+    try:
+        sizes = [(path / "images/images.tar").stat().st_size for path in paths]
+        if not sizes:
+            return
+        places = (
+            (host.LIB / product / "storage", sum(sizes)),
+            (host.VAR_TMP, max(sizes)),
+        )
+        for disk in host.small_disks(places):
+            log.warning(f"WARNING: {disk}. {stopped}")
+    except OSError as error:
+        log.warning(
+            f"WARNING: the free disk space could not be estimated ({error}). {stopped}"
+        )
+
+
 def applied(path, environment):
     """deploy.sh check-environment --json: the install already has the environment."""
     result = deploy(path, "check-environment", environment, "--json", capture=True)
@@ -953,14 +983,14 @@ def install(product, args):
             f"The {pending['operation']} of {pending['component']} is unfinished, and "
             f"{pending['component']} is not in this environment; finish it first"
         )
+    planned = selected(
+        report, order, packages, args.component, product, removed, say=False
+    )
     if not args.environment:
         # An install without the environment would
         # drop what it gave a component; stop before the first change.
         state = host.LIB / product / "state"
         recorded = environment_installs(state)
-        planned = selected(
-            report, order, packages, args.component, product, removed, say=False
-        )
         for name in planned:
             named = f" {name}" if args.component else ""
             # Every completed install has a record, also without an environment.
@@ -991,6 +1021,11 @@ def install(product, args):
             f"sudo {product}-admin <delivery directory> with the original HTTPS "
             "port. Then retry this command as the runtime user"
         )
+    # A complete component's images are loaded already, also when it is named.
+    warn_space(
+        product,
+        [found[n][1] for n in planned if not complete(report, n, packages[n])],
+    )
     if older:
         accept_older(product, packages[args.component])
     deployed(first, "init-layout")

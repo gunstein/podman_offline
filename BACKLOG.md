@@ -192,7 +192,7 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.46); product tests only,
+**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.47); product tests only,
 not run on a real server.**
 
 **Decision (product owner, 2026-12-29):** no separate `--check`; the ordinary preflight
@@ -221,10 +221,10 @@ Left out: the journal's and the delivery copy's space, local addressing, name re
 and the clock. The public name and the address are first chosen in step 7; the login
 check in the browser after it tests them. The clock is not checked anywhere.
 
-**Known gap:** the estimate counts packages that are not installed, not images that are
-not loaded. If step 3 is repeated before step 7, the disk warning is gone although the
-images still need the room. The manual says so. Follow-up: let the runtime command
-estimate the room for the components it is about to install, before it loads images.
+The administrator's estimate counts packages that are not installed, so it is gone when
+step 3 is repeated. The runtime command therefore makes its own before it changes
+anything: the images of the components that are not complete, in Podman's storage, and
+the largest archive once more in `/var/tmp`. It only warns, and goes on.
 
 Remaining before closing, on a real OL9 server:
 

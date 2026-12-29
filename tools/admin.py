@@ -105,7 +105,6 @@ OS_RELEASE = Path("/etc/os-release")
 FAPOLICYD_CONF = Path("/etc/fapolicyd/fapolicyd.conf")
 RESOLV_CONF = Path("/etc/resolv.conf")
 TCP_SOCKETS = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))
-VAR_TMP = Path("/var/tmp")  # where Podman unpacks an image before storing it
 
 DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
@@ -540,24 +539,16 @@ def space_warnings(product, packages):
         if not sizes:
             return warnings
         root = host.LIB / product
-        file_systems = {}  # device: [a directory on it, bytes needed]
-        for path, size in (
+        places = (
             (root / "releases", sum(sizes)),
             (root / "storage", sum(sizes)),
-            (VAR_TMP, max(sizes)),
-        ):
-            while not path.exists():  # a new server: the nearest directory there is
-                path = path.parent
-            file_systems.setdefault(path.stat().st_dev, [path, 0])[1] += size
-        for path, needed in file_systems.values():
-            free = shutil.disk_usage(str(path)).free
-            if free < needed:
-                warnings.append(
-                    f"the disk with {path} has {free / 2**30:.1f} GiB free; this "
-                    f"delivery may need about {needed / 2**30:.1f} GiB there. The "
-                    "system administrator makes room before the runtime user "
-                    "installs components"
-                )
+            (host.VAR_TMP, max(sizes)),
+        )
+        for disk in host.small_disks(places):
+            warnings.append(
+                f"{disk}. The system administrator makes room before the runtime "
+                "user installs components"
+            )
     except (ToolError, OSError, ValueError) as error:
         warnings.append(
             f"the free disk space could not be estimated ({error}); the system "

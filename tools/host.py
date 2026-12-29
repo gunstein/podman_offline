@@ -10,6 +10,7 @@ import errno
 import os
 import pwd
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -26,6 +27,7 @@ TOOLS = Path(__file__).resolve().parent
 # Host paths; tests point them at temporary directories.
 LIB = Path("/var/lib")
 ETC = Path("/etc")
+VAR_TMP = Path("/var/tmp")  # where Podman unpacks an image before storing it
 ROOT_UID = 0  # the owner of /etc/<product> and /run/<product>
 # Where a release RPM installs its tree (rpms.py); release RPMs are recognised by it.
 RELEASE_PATH = "/var/lib/{product}/releases/{name}"
@@ -292,3 +294,22 @@ def newest_releases(packages):
 
 def release_path(product, package):
     return LIB / product / "releases" / package.name
+
+
+def small_disks(places):
+    """Describe each file system with less free space than the places on it need.
+
+    places: (path, bytes needed) pairs; what one file system holds is added up.
+    """
+    file_systems = {}  # device: [a directory on it, bytes needed]
+    for path, size in places:
+        while not path.exists():  # a new server: the nearest directory there is
+            path = path.parent
+        file_systems.setdefault(path.stat().st_dev, [path, 0])[1] += size
+    for path, needed in file_systems.values():
+        free = shutil.disk_usage(str(path)).free
+        if free < needed:
+            yield (
+                f"the disk with {path} has {free / 2**30:.1f} GiB free, and about "
+                f"{needed / 2**30:.1f} GiB may be needed there"
+            )

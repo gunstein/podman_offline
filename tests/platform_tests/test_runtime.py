@@ -45,6 +45,7 @@ DESCRIPTORS = {
     "api": {"requires": {"web": {"min": "1.0.0", "before": "2.0.0"}}, "accepts": {}},
     "worker": {"requires": {}, "accepts": {}},
 }
+IMAGES = {"web": 100, "api": 30, "worker": 20}  # bytes in images.tar
 
 
 class FakeReleases:
@@ -130,6 +131,8 @@ class FakeReleases:
         (release / "bundle.yaml").write_text(
             yaml.safe_dump(descriptor or DESCRIPTORS[component])
         )
+        (release / "images").mkdir()
+        (release / "images/images.tar").write_bytes(b"x" * IMAGES.get(component, 10))
         self.releases[name] = (component, version, build)
         rpm_version = version.replace("-", "~")
         self.rpm_lines.append(
@@ -265,7 +268,12 @@ class RuntimeTests(unittest.TestCase):
             self.releases.add(component, "1.0.0")
         self.stack.enter_context(
             mock.patch.multiple(
-                host, LIB=lib, ETC=etc, TOOLS=tools, ROOT_UID=self.root.stat().st_uid
+                host,
+                LIB=lib,
+                ETC=etc,
+                VAR_TMP=self.root,
+                TOOLS=tools,
+                ROOT_UID=self.root.stat().st_uid,
             )
         )
         self.stack.enter_context(
@@ -319,6 +327,52 @@ class RuntimeTests(unittest.TestCase):
             "ERROR: Interrupted; run the same command again to continue\n",
         )
         self.assertEqual(audit.call_args_list[-1], mock.call("cedar: interrupted"))
+
+    def disk(self, free):
+        """Every file system has this many bytes free, or raises this error."""
+        answer = free if isinstance(free, OSError) else mock.Mock(free=free)
+        usage = mock.Mock(side_effect=itertools.repeat(answer))
+        return mock.patch.object(host.shutil, "disk_usage", usage)
+
+    SMALL = "WARNING: the disk with "
+
+    def test_a_small_disk_is_named_until_the_images_are_loaded(self):
+        """150 bytes of images, and the largest archive's 100 while it is unpacked."""
+        with self.disk(249):
+            self.releases.fail = {"web"}
+            self.assertEqual(self.run_command("--ip-address", "10.0.0.5",
+                "--public-origin", "https://shop.example:9443"), 1)  # fmt: skip
+            self.assertEqual(self.stderr.getvalue().count(self.SMALL), 1)
+            # Nothing was loaded, so a repeat says it again.
+            self.releases.fail = set()
+            self.first_run()
+            self.assertEqual(self.stderr.getvalue().count(self.SMALL), 1)
+        with self.disk(0):
+            for arguments in ((), ("api",)):
+                self.assertEqual(self.run_command(*arguments), 0)
+                self.assertNotIn("WARNING", self.stderr.getvalue())
+
+    def test_only_the_images_still_to_be_loaded_are_counted(self):
+        with self.disk(250):
+            self.first_run()
+            self.assertNotIn("WARNING", self.stderr.getvalue())
+        self.releases.add("api", "1.1.0")
+        for free, warnings in ((59, 1), (60, 0)):
+            del self.releases.installed["api"]
+            with self.subTest(free=free), self.disk(free):
+                self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+                self.assertEqual(self.stderr.getvalue().count(self.SMALL), warnings)
+
+    def test_a_failed_estimate_does_not_stop_the_installation(self):
+        with self.disk(OSError("no answer")):
+            self.first_run()
+        self.assertIn("could not be estimated (no answer)", self.stderr.getvalue())
+
+    def test_a_refusal_before_the_installation_gives_no_disk_warning(self):
+        (self.root / "etc/cedar/host.conf").unlink()
+        with self.disk(0):
+            self.assertEqual(self.run_command(), 1)
+        self.assertNotIn(self.SMALL, self.stderr.getvalue())
 
     def test_first_run_installs_every_component_in_dependency_order(self):
         self.deliver("web", "credentials/web/web.key", "private-key-text\n")
