@@ -144,43 +144,37 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--upgrade-from 1393db2` (tools 0.3.25) | `upgrade-1393db2-31efa77` | 88 | CLEAN PASS |
-| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-31efa77` | 88 | CLEAN PASS |
+| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-33847b3-12291602` | 92 | CLEAN PASS |
 
-Both runs (2026-12-27, backlog 108.2) upgraded to `31efa77`
-(`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), one after the other
-from one clean detached checkout. What each step proves, and what the scenario does
-not cover, is in
+The first run (2026-12-27, backlog 108.2) upgraded to `31efa77`
+(`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), the second to `33847b3`,
+in [the batch described below](#five-runs-on-33847b3). What each step proves, and what
+the scenario does not cover, is in
 [its description](README.md#upgrade-from-a-real-earlier-delivery). In short: the
 earlier tools and releases, built from their own commit and installed by their own
 manual, were upgraded as tools alone, app1 alone and the whole product, and started
 again after a reboot, with data, credentials and configuration kept.
 
-- `31efa77` has the same product code as `083cb1b` above; the matrix was not repeated.
 - Platform, identity, app1 and help have the same versions in all three commits, so
   the releases were upgraded from build 1 to build 2 of one version.
-- Collected: the verdicts, step counts and warnings (SSH key exchange and pip on the
-  lab hosts). Not collected: the RPM digests, the OS and Podman versions and the step
-  logs, which are in the reports on the controller.
 
 ## The whole catalog in one delivery
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--whole-catalog` | `catalog-f1935dc` | 66 | CLEAN PASS |
+| `--whole-catalog` | `catalog-33847b3-12291602` | 70 | CLEAN PASS |
 
-`f1935dc` (`f1935dc60aa09f28a43a0d8db68fbf64c9a4e603`, backlog 117, tools `0.3.42`,
-2026-12-29), from a clean checkout. OL 9.8, Podman 5.8.2, fapolicyd `1.4.5-1.1.el9_8` P1,
-SELinux Enforcing; no FANOTIFY or AVC event.
+From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 - Expected, from `bundles.yaml` before the build, and running after the reboot, all as
   build 1: platform `0.4.14`, identity `0.4.16`, app1, app2 and help `0.4.13`, app3
   `0.1.4`.
 - Transferred: those six release RPMs and `myproduct-tools.rpm`. PROD computed the same
   seven SHA-256 values from the medium as DEV did after the build.
-- One `sudo myproduct-admin /mnt` (34 s) and one `myproduct --environment prod1` (204 s)
+- One `sudo myproduct-admin /mnt` (35 s) and one `myproduct --environment prod1` (212 s)
   installed everything. The same two commands again changed and restarted nothing.
-- The repeat delivered the same credentials once more. The runtime command gave no
-  warning, and no copy was left in `incoming/` (`08-copies-removed`).
+- The repeat delivered the same credentials once more, and no copy was left in
+  `incoming/` (`08-copies-removed`).
 - After the reboot (new boot ID) every component was active before any other command.
   The to-do items and the app3 session from before were still there.
 - `whoami-d0549f7` (`d0549f79dbf94a8ae5ba5266b2e479b336fb44db`, tools `0.3.41`, the same
@@ -188,20 +182,17 @@ SELinux Enforcing; no FANOTIFY or AVC event.
   `app3/credentials/trust-chain/`: sign-in, the refusal without the environment's CA,
   and the internal variant.
 - Collected: both reports. Not collected: the step logs.
-- Not covered: fapolicyd P2, an upgrade, an interrupted first installation and an
+- Not covered: fapolicyd P2, an upgrade of the whole catalog, an interrupted first installation and an
   operator who follows the manual unassisted.
 
 ## Recovery from each refusal
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-c978b2c` | 135 | CLEAN PASS |
+| `--recovery` | `recovery-33847b3-12291602` | 140 | CLEAN PASS |
 
-The run (2026-12-29) used a clean checkout of
-`c978b2ca5d95c65989607b36b2af0efdd67c7a32` (`main`): tools `0.3.48`, platform
-`0.4.14`, identity `0.4.16`, app1 and help `0.4.13`, app1 also as build 2. Both VMs had
-Oracle Linux 9.8, Podman 5.8.2 and SELinux enforcing; PROD had fapolicyd
-1.4.5-1.1.el9_8 with P1. No FANOTIFY or AVC event was recorded.
+From [the batch on `33847b3`](#five-runs-on-33847b3), with app1 also as build 2; no
+FANOTIFY or AVC event.
 
 What each step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
@@ -210,11 +201,76 @@ out, and exactly the same command then passed. The full disk stopped, in this or
 copying a delivered credential; `podman load` of identity's images; writing app1's
 settings; dnf; and, during the upgrade, `podman load` of app1's images.
 
-- **Not included:** the steps `06-disk-low` to `06-disk-free`, the check that the
-  runtime command warns before it stops on a full disk, and the measured disk use in
-  `11`. They were added to the scenario after this commit.
-- Collected: `REPORT.md`. The step logs are on the controller. The warnings were about
-  the SSH key exchange and pip on the lab hosts.
+- With room for the packages but not for their images, step 3 warned twice (1.2 GiB
+  free, about 1.5 GiB may be needed) and passed; repeated, it did not warn
+  (`06-manual-admin`, `06-manual-admin-repeat`).
+- The runtime command warned before each stop on a full disk (`08`, `09`, `12`).
+
+## Five runs on `33847b3`
+
+2026-12-29, one after the other, each from a clean checkout of
+`33847b38cdddc28f61ebf58221555ac2d1351b55` (`main`, tools `0.3.48`): `--recovery`,
+`--rpm-manual` on P1 and P2, `--whole-catalog` and `--upgrade-from 7609ec8`. Oracle Linux
+9.8, Podman 5.8.2, systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8`. Four are
+CLEAN PASS. P2 is **NOT CLEAN**, for [two real denials at boot](#two-real-denials-at-boot).
+The rest of the product matrix was not run on this code.
+
+Collected: the five reports, with the end of each step log of the P2 run. The other step
+logs are on the controller. The warnings were about the SSH key exchange and pip on the
+lab hosts. Not covered: tools `0.3.49` or later.
+
+### The preflight's port check (backlog 116.2)
+
+On P1 and P2 (`06-port-taken` to `06-loopback-released`): with another program on
+`0.0.0.0:8443` step 3 stopped, named the command that shows the program, and left no
+package, product directory or `host.conf`. With one on `127.0.0.1:8443` it warned at the
+start and above `PASS`, and completed.
+
+### Disk use beside the estimate (backlog 116.2)
+
+In MiB. `/var/lib/myproduct`, `/var/tmp` and `/tmp` were on one disk, except in the last
+row, where the product had its own.
+
+| Command | Highest use | Kept | Estimate for that command |
+| --- | ---: | ---: | ---: |
+| Step 3, six new components (2390 of packages) | 3547 | 2417 | 2390 |
+| Step 7, the same | 1713 | 1080 | 3055 |
+| Step 3, build 2 of platform, identity and help (778) | 1570 | 111 | 778 |
+| Step 7, the same | 854 | 0 | 1431 |
+| Step 7, platform again, the same build (61) | 0 on the product's disk, 45 on the other | 0 | 0 |
+
+- **The warnings were large enough.** Step 3 warns for both commands together: about
+  5450 for the new server and 2210 for the upgrade. The highest use from the start of
+  step 3 to the end of step 7 was 4130 (2417 + 1713) and 1570.
+- Step 3's own highest use is above the size of the packages. It includes the command's
+  private copy of the delivery in `/tmp`, which is made before the warning reads the free
+  space, so the warning does not have to count it. The copy's size was not measured.
+- Step 7 needed less than estimated: components share image layers.
+- A repeated installation used temporary room that is not estimated, about three
+  quarters of that small release. Larger components were not measured.
+- Not measured: `/tmp` or `/var/tmp` on a file system of its own during a first
+  installation or an upgrade.
+
+### Two real denials at boot
+
+In `rpm-manual-p2-33847b3-12291602` 142 steps passed before `12-prod-audit` stopped the
+run. fapolicyd had denied the start of `user-runtime-dir@1001`, **the runtime account's
+own unit**, at two of three reboots (backlog 111). These are the first at
+a boot since the product repairs it. No process of the product was denied.
+
+| Reboot (VM time) | Unit starts | Denied (`pattern=ld_so`) | fapolicyd listens | New start | User manager runs |
+| --- | --- | --- | --- | --- | --- |
+| `11-reboot-unfinished` | 16:45:28.524 | .525, PID 789 | .534 | .597 | 16:45:29.821 |
+| `11-reboot-empty` | 16:46:01.541 | .541, PID 788 | .550 | .573 | 16:46:02.780 |
+
+- Both times systemd logged `Triggering OnFailure= dependencies` for that unit, and the
+  manager was active when `11-unfinished-journal` and `11-empty-journal` read the
+  journal, before any step used the account. So the product's setting repaired a real
+  denial at boot, without a login.
+- After the first, the installed platform's service was active (`11-platform-started`).
+  HTTPS was not asked in that boot. After the second nothing was installed.
+- Not tested, because the run stopped: P2 from copied directories (`12-reset-prod` to
+  `13-manual-help-journal`). That part last passed on P2 in `rpm-manual-p2-f1935dc`.
 
 ## Minimal server from the OL9 DVD
 
@@ -298,17 +354,19 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-f1935dc` | 160 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f1935dc` | 162 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-33847b3-12291602` | 167 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-33847b3-12291602` | 145 | **NOT CLEAN**: [two denials at boot](#two-real-denials-at-boot) |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
-The first row is in the batch on `083cb1b` above, the others are described below. The
+The first row is in the batch on `083cb1b` above, the `--rpm-manual` rows in
+[the one on `33847b3`](#five-runs-on-33847b3), the others are described below. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
 ### First installation from one exact file name
 
-Both `--rpm-manual` runs (2026-12-29, tools `0.3.42`) came from a clean detached checkout
+The earlier `--rpm-manual` runs `rpm-manual-f1935dc` (160 steps) and
+`rpm-manual-p2-f1935dc` (162 steps; 2026-12-29, tools `0.3.42`) came from a clean detached checkout
 of `f1935dc60aa09f28a43a0d8db68fbf64c9a4e603`, both install probes (2026-12-28, tools
 `0.3.39`) from one of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb` (backlog 114 and 116.1),
 each batch one after the other. All four were CLEAN PASS and without FANOTIFY or AVC
@@ -470,8 +528,9 @@ the real program, so that the next start was allowed.
   no login as the account. With the settings the manager ran within 0.3 s.
 - `fapolicyd_evidence.py` listed the four denials with the right unit, owned by
   "systemd unit for the runtime account", and nothing unavailable.
-- Not shown: a denial during a boot, a denial of the units' own programs, and the
-  original `pattern=ld_so` denial.
+- Not shown here: a denial during a boot, a denial of the units' own programs, and the
+  original `pattern=ld_so` denial. All three were later seen for `user-runtime-dir@1001`
+  ([above](#two-real-denials-at-boot)).
 - The lab administrator (UID 1000) has linger, as the lab setup prescribes.
 
 ## fapolicyd 2.0.1 (backlog 111)

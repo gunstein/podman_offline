@@ -216,8 +216,8 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.48); product tests only,
-not run on a real server.**
+**Done 2026-12-29, in the ordinary preflight (tools 0.3.48); lab-verified on `33847b3`
+([result](acceptance/RESULTS.md#five-runs-on-33847b3)).**
 
 **Decision (product owner, 2026-12-29):** no separate `--check`; the ordinary preflight
 is extended instead. The tools come with the delivery, and a directory with only the
@@ -238,7 +238,7 @@ same answer without preparing the server.
   the size of the releases that are not installed yet, and the largest once more in
   `/var/tmp`. Space on a shared file system is added up. It is an estimate, because
   images share layers, so it never stops. dnf still refuses packages that do not fit.
-  The estimate has not been compared with a real installation.
+  It was large enough in a first installation and an upgrade in the lab.
 - These warnings are repeated just above `PASS`.
 
 Left out: the journal's and the delivery copy's space, local addressing, name resolution
@@ -252,16 +252,18 @@ the largest archive once more in `/var/tmp`, or in the runtime user's `TMPDIR`. 
 warns, and goes on. A complete component that is installed again is not counted,
 although Podman may need temporary room for it too.
 
-Remaining before closing, on a real OL9 server:
+Lab-verified on OL9.8:
 
-- the port occupied: `--rpm-manual`, steps `06-*-port-taken` and `06-*-loopback-taken`;
-- little disk space, and step 3 repeated before step 7: `--recovery`, steps `06-*`,
-  `08-*`, `09-*` and `12-*`;
-- the highest disk use *during* a new installation (`--whole-catalog`), an upgrade
-  (`--upgrade-from`) and a repeated installation of the same build (`--recovery`),
-  compared with the estimate: `disk_use` in each report.
+- the port occupied, on fapolicyd P1 and P2 (`--rpm-manual`);
+- little disk space, and step 3 repeated before step 7 (`--recovery`);
+- the highest disk use
+  [compared with the estimate](acceptance/RESULTS.md#disk-use-beside-the-estimate-backlog-1162).
+  Step 3's warning asked for more than the two commands used together: 5450 against
+  4130 MiB for the whole catalog, 2210 against 1570 for an upgrade. A repeated
+  installation of platform used 45 MiB in `/var/tmp` that is not estimated.
 
-The steps are written and have local tests only; no lab run has included them.
+The estimate is kept as it is: a closer one would have to read the layers of every
+image, for a warning that stops nothing.
 
 The original task:
 
@@ -962,10 +964,13 @@ denial still makes the run NOT CLEAN.
 
 ### What remains open
 
-No planned work. Not shown: recovery of the runtime account from a real denial
-during a boot; it was shown for a simulated failure at boot and for a real denial
-outside one. The interval between the watch and the kernel's two openings is
-still inferred, though the denial before the ready message on 2.0.1 supports it.
+No planned work. On 2026-12-29 the original denial hit the runtime account's
+`user-runtime-dir@<uid>` at two reboots of one P2 run with 1.4.5, and `OnFailure=`
+started its manager again both times, without a login
+([results](acceptance/RESULTS.md#two-real-denials-at-boot)). Not shown: HTTPS after such
+a boot, and a real denial of `user@<uid>` itself during a boot. The interval between the
+watch and the kernel's two openings is still inferred, though the denials before the
+ready message on both versions support it.
 
 Any other account with linger on a customer's server can be hit in the same way,
 on both versions. The product does not change other accounts. In the lab this means

@@ -1014,7 +1014,8 @@ and the product's estimate, in MiB, with the size of each release. The estimate 
 for that command: the warning of step 3 adds both commands' estimates. A use above the
 estimate is recorded and fails nothing, as the product's warning stops nothing. What
 other programs on the server write meanwhile is counted too, and a peak shorter than
-50 ms can be missed. Local checks: `acceptance/test_disk_use.py`.
+50 ms can be missed. [Lab results](RESULTS.md#disk-use-beside-the-estimate-backlog-1162).
+Local checks: `acceptance/test_disk_use.py`.
 
 ## Recovery from each refusal
 
