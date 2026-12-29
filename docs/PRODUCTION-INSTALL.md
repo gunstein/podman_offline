@@ -622,6 +622,24 @@ they name.
 If `myproduct` stops with `uninstall <component> first`, remove that component
 this way first, then run the same `myproduct` command again.
 
+### If a component never starts
+
+While the installation of one component is unfinished, no other component can be
+installed or removed. First repeat the step 7 command. If the component still does
+not start, send the error to the supplier. A corrected delivery is normally installed
+with steps 3 to 7, and nothing needs to be removed.
+
+Give the installation up only when the supplier asks for it, for example because the
+correction needs a newer `platform`: remove the component with
+`myproduct --uninstall <component>`, as above. This also removes the version that ran
+before, if there was one, but its data is kept. The other components can then be
+installed and upgraded. When the correction is delivered, install the component again
+("To install it again"). It must be the version that did not start, or a newer one:
+that version may already have changed the data.
+
+**Expected**, besides the lines above: `[OK] The unfinished installation of <component>
+<version> build <build> is given up`.
+
 ### Remove the packages as well
 
 After the uninstall above the component's release packages stay on the server.
@@ -736,7 +754,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... does not receive this secret unchanged ...` (step 7) | supplier | The component was not installed. The environment file changes a variable that Identity shares with it; ask for a corrected file. |
 | `Existing shared network differs from the bundle ...` (step 7) | runtime user | The file was kept. Do not delete it: every component uses it. If it is empty or ends in the middle of a line, an older version of this product was interrupted; ask for help (see below) also then, and say so. |
 | `status reports an incomplete or inactive component` (step 7) | runtime user | Run the same command again a minute later (with `--environment prod1` if you used it); a service may still be starting. If it stays, ask for help (see below). |
-| `deploy.sh ... stopped; fix what it names` (step 7) | runtime user | The `ERROR:` line above it names the cause. Repeat the same command (with `--environment prod1` if you used it); it resumes the unfinished component first. |
+| `deploy.sh ... stopped; fix what it names` (step 7) | runtime user | The `ERROR:` line above it names the cause. Repeat the same command (with `--environment prod1` if you used it); it resumes the unfinished component first. If the component does not start however often you repeat it, see "If a component never starts" in step 9. |
 | `Missing /var/lib/myproduct/state/prod1.yaml` (step 7) | runtime user | Step 6. |
 | `environment variable <NAME> is not set` (step 7) | runtime user | Export it in this shell (`export <NAME>=...`, the value the supplier names), then run the same command again. |
 | `<component> was installed with --environment prod1 ...; no component was installed` (step 7) | runtime user | Run the command it names, `myproduct --environment prod1`, with the component after it when it names one (`myproduct --environment prod1 <component>`). |
@@ -749,7 +767,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... was uninstalled but is in components:` or `... were uninstalled but are in components:` (step 7) | runtime user | Either leave the component out: delete what the environment file holds for it, as "With an environment file" in step 9 says. Or install it again with the command the message names. If the message names several, save a copy of the file and delete what it holds for all of them but the first. Install that one, then put back and install the next, in the order the message gives; step 9 ("To install it again") says what to put back with each. |
 | `... version does not satisfy dependency for ...` (step 7) | runtime user | The component was not installed. It needs a newer version of the first one the message names. Run `myproduct` without a component name (`myproduct --environment prod1` if you use an environment file); it installs everything in the right order. If it gives the same message, the delivery lacks that newer version: ask the supplier, then repeat step 3. |
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
-| `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. |
+| `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. If that component never starts, see "If a component never starts" in step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
 | `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again ("To install it again" in step 9), then remove it with `--delete-data`. |
 | `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. If an operation is unfinished, repeat exactly the command that was interrupted, with the same `--environment` or `--delete-data`. Then the administrator repeats the command. |

@@ -520,26 +520,36 @@ class RetryTests(RetryFixture):
         self.assertTrue(network.read_bytes().endswith(b"# another definition\n"))
         self.assertFalse((common.STATE / "pending-operation.json").exists())
 
-    def test_unfinished_first_install_names_the_retry_for_uninstall(self):
-        """A first install stays pending; uninstall points to the install retry."""
+    def test_an_unfinished_first_install_can_be_given_up(self):
         (common.STATE / "installed/app1").unlink()
         (common.STATE / "metadata/app1.json").unlink()
-        events = self.attempt(expected=1, failure=service("app1"))
+        self.attempt(expected=1, failure=service("app1"))
         self.assertTrue((common.STATE / "metadata/app1.json").is_file())
         self.assertFalse((common.STATE / "installed/app1").exists())
-        self.assertEqual(self.pending()["component"], "app1")
-        self.assertEqual(self.pending()["owners"], [])
-        events = self.attempt("uninstall", expected=1)
-        self.assertEqual(events[-1][:2], ["error", "DeployError"])
-        self.assertIn("Pending install for app1", events[-1][2])
-        self.assertIn(
-            "finish with that component's bundle: ./deploy.sh install", events[-1][2]
-        )
-        self.assertEqual([event for event in events if event[0] != "error"], [])
-        self.attempt()
-        self.assertTrue((common.STATE / "installed/app1").is_file())
+        self.assertEqual(self.pending()["operation"], "install")
         self.attempt("uninstall")
+        self.assertFalse((common.STATE / "pending-operation.json").exists())
         self.assertFalse((common.STATE / "metadata/app1.json").exists())
+        self.assertFalse(catalog.component_paths("app1")[2].exists())
+        self.assertEqual((common.STATE / "uninstalled/app1").read_text(), "1.2.3\n1\n")
+        self.assertTrue((common.STATE / "app1/config.yaml").is_file())
+
+    def test_a_first_install_without_its_pending_record_names_the_retry(self):
+        """The record was lost; what the install had begun is then unknown."""
+        (common.STATE / "installed/app1").unlink()
+        events = self.attempt("uninstall", expected=1)
+        self.assertEqual([event[0] for event in events], ["error"])
+        self.assertIn("has an unfinished first install", events[0][2])
+
+    def test_only_a_unit_that_is_not_loaded_needs_no_stop(self):
+        for code in (5, 1):
+            error = subprocess.CalledProcessError(code, ["systemctl"])
+            with mock.patch.object(deploy, "run", side_effect=error):
+                if code == 5:
+                    deploy.stop_service("app1")
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        deploy.stop_service("app1")
 
     def test_flag_conflicts_installs_and_dependencies_refuse_during_uninstall(self):
         self.attempt("uninstall", expected=1, failure=service("app1", "stop"))
@@ -564,13 +574,13 @@ class RetryTests(RetryFixture):
         events = self.attempt(expected=1)
         self.assertIn("Pending uninstall for identity", events[0][-1])
 
-    def test_uninstall_cannot_discard_pending_install_or_another_components_work(self):
+    def test_another_components_pending_install_cannot_be_discarded(self):
         self.changed()
         self.attempt(expected=1, failure=service("app1"))
         before = (common.STATE / "pending-operation.json").read_bytes()
-        self.attempt("uninstall", expected=1)
         self.select("identity")
-        self.attempt(expected=1)
+        for action in ("install", "uninstall"):
+            self.attempt(action, expected=1)
         self.assertEqual((common.STATE / "pending-operation.json").read_bytes(), before)
 
     def test_invalid_or_symlinked_pending_state_refuses_before_host_calls(self):

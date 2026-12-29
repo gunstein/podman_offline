@@ -620,7 +620,7 @@ def journal_entry(line, values):
         f"(init-layout|init-config|install|uninstall)( {component})?{options}",
     ))  # fmt: skip
     result = (
-        f"started|completed(; removed installed {delivery})?"
+        f"started|completed(; removed {delivery})?"
         r"|failed( \(exit [0-9]+\))?|interrupted"
     )
     match = re.fullmatch(

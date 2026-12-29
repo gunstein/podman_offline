@@ -1480,6 +1480,11 @@ An install record also names the version that last published files. Every
 install renders the component, so any bundle that is not a downgrade may finish
 it.
 
+Uninstalling a component whose install is unfinished gives that install up. The
+uninstall takes over its unfinished registration owners, and `uninstalled/<component>`
+names the version that was given up, since it can have changed the data. This is the
+way out when a release never starts.
+
 An unfinished operation blocks other component installs/uninstalls and config
 initialization, with a message naming the component and command to finish first.
 A changed deletion flag, invalid record or symlinked state is refused. Do not

@@ -186,6 +186,45 @@ class RegistrationRemovalTests(ProductFixture):
         self.assertFalse((common.STATE / "installed/inventory").exists())
         self.assert_siblings_kept()
 
+    def test_giving_up_an_upgrade_restarts_the_owners_it_had_left(self):
+        """The deleted registrations no longer show that their owners must restart."""
+        for stopped, owners in (
+            ({"removal_interrupt": True}, ["login-service", "gateway"]),
+            (
+                {
+                    "failure": [
+                        "systemctl",
+                        "--user",
+                        "restart",
+                        "myproduct-gateway.service",
+                    ]
+                },
+                ["gateway"],
+            ),
+        ):
+            with self.subTest(stopped=stopped):
+                self.setUp()
+                self.drop("routes", "clients")
+                status, _ = self.attempt(self.inventory, **stopped)
+                self.assertNotEqual(status, 0)
+                self.assertFalse((common.STATE / CLIENT).exists())
+                self.process.reset_mock()
+                self.assertEqual(deploy.uninstall(), ("1.0.1", 1))
+                self.assertEqual(self.restarts(), owners)
+                self.assertNotIn("inventory/client.json", self.client_index())
+                self.assertNotIn("/stock/", self.route_index())
+                self.assertFalse((common.STATE / "pending-operation.json").exists())
+                self.assert_siblings_kept()
+
+    def test_a_client_that_was_only_partly_registered_can_be_given_up(self):
+        reload = ["systemctl", "--user", "daemon-reload"]
+        status, _ = self.attempt(self.inventory, failure=reload)
+        self.assertNotEqual(status, 0)
+        (common.STATE / CLIENT / "client.crt").unlink()
+        deploy.uninstall()
+        self.assertFalse((common.STATE / CLIENT).exists())
+        self.assert_siblings_kept()
+
     def test_another_component_without_files_is_never_removed(self):
         """Installing orders must not delete inventory's registrations."""
         self.use_root(self.releases["orders"])

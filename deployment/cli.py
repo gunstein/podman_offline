@@ -193,7 +193,7 @@ def run(args):
         elif args.command == "uninstall":
             removed = deploy.uninstall(args.component, args.delete_data)
             if removed:
-                note = f"; removed installed {catalog.delivery_text(*removed)}"
+                note = f"; removed {catalog.delivery_text(*removed)}"
         elif args.command == "install":
             deploy.install(args.environment)
         elif args.command == "validate":

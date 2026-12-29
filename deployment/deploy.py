@@ -1643,18 +1643,23 @@ def check_environment(environment_name, json_output=False):
         log.info(f"[OK] {name} fits environment {environment_name}")
 
 
-def uninstall_plan(component, delete_data, installed, product):
+def uninstall_plan(component, delete_data, installed, product, unfinished=None):
     """Validate installed state and return the uninstall record; changes nothing.
 
     The volumes come from the installed YAML (Secrets, PVCs and mounted
     ConfigMaps, all prefixed with the component ID); the owners are those
     whose registration of this component must be rebuilt after removal.
+    unfinished is the pending record of the install that is given up, if any:
+    owners it had not restarted are taken over. One that stopped before it
+    wrote the YAML started nothing, so it made no volumes.
     """
     _, _, output, _ = catalog.component_paths(component)
     route = common.STATE / "routes" / (component + ".conf")
     client = common.STATE / "clients" / component
     api = common.STATE / "apis" / component
-    documents = rendering.load_yaml_all(output)
+    documents = []
+    if output.exists() or not unfinished:
+        documents = rendering.load_yaml_all(output)
     rendering.check_component_names(documents, component, output)
     volumes = sorted(
         {
@@ -1693,9 +1698,11 @@ def uninstall_plan(component, delete_data, installed, product):
         prefix=catalog.product_name(common.ROOT) + "-remove-",
         dir=os.environ["XDG_RUNTIME_DIR"],
     ) as directory:
-        registrations.registration_stage([], Path(directory), installed)
+        registrations.registration_stage(
+            [], Path(directory), installed, leaving=component
+        )
     role_owners = catalog.role_owners(installed, "installed components")
-    owners = set()
+    owners = set(unfinished["owners"] if unfinished else [])
     if route.is_file():
         owners.add(role_owners["routes"])
     if client.exists():
@@ -1718,11 +1725,44 @@ def uninstall_plan(component, delete_data, installed, product):
     }
 
 
+def stop_service(component):
+    """Stop the component's unit; one that systemd has not loaded does not run."""
+    try:
+        run("systemctl", "--user", "stop", catalog.unit_name(component) + ".service")
+    except subprocess.CalledProcessError as error:
+        # An install can stop after it wrote the unit's file and before systemd
+        # read it. 5: the unit is not loaded.
+        if error.returncode != 5:
+            raise
+
+
+def removed_delivery(component):
+    """The newest (version, build) that can have used the component's data, or None.
+
+    The completed install's, or the one in the uninstall record: written when an
+    unfinished install was given up, or by an uninstall that is repeated once the
+    marker is gone.
+    """
+    completed = catalog.installed_delivery(common.STATE, component)
+    if not catalog.uninstalled_path(common.STATE, component).is_file():
+        return completed
+    found = [completed, catalog.uninstalled_delivery(common.STATE, component)]
+    return max(
+        (delivery for delivery in found if delivery),
+        key=lambda delivery: (catalog.version_number(delivery[0]), delivery[1]),
+        default=None,
+    )
+
+
 def uninstall(component=None, delete_data=False):
     """Resume one scoped uninstall from validated metadata, even after removing its YAML.
 
-    Returns the installed (version, build) that was removed, which can differ
-    from this bundle's (the journal records both).
+    An unfinished install of the component is given up: its pending record is
+    replaced by the uninstall's, so nothing between them is forgotten. That is the
+    way out when a release never starts, because its install blocks all others.
+
+    Returns the (version, build) that was removed, which can differ from this
+    bundle's (the journal records both).
     """
     production_environment(service_user())
     descriptor = bundle_descriptor()
@@ -1730,14 +1770,23 @@ def uninstall(component=None, delete_data=False):
     component = component or own
     if component != own:
         raise common.DeployError("This bundle can only uninstall its own component")
-    state = registrations.check_pending(
-        "uninstall", component, descriptor["product"], delete_data
-    )
+    unfinished = registrations.load_pending()
+    if unfinished and (
+        unfinished["operation"],
+        unfinished["component"],
+        unfinished["product"],
+    ) != ("install", component, descriptor["product"]):
+        unfinished = None
+    state = None
+    if not unfinished:
+        state = registrations.check_pending(
+            "uninstall", component, descriptor["product"], delete_data
+        )
     marker = common.STATE / "installed" / component
-    if state is None and not marker.is_file():
+    if state is None and not unfinished and not marker.is_file():
         if catalog.metadata_path(common.STATE, component).is_file():
             # Metadata is written before the units and the marker last, so this
-            # is a first install that stopped. Finishing it is the one recovery.
+            # is a first install that stopped, and its pending record is lost.
             raise common.DeployError(
                 f"Component {component} has an unfinished first install "
                 f"(metadata without installed/{component}). Run ./deploy.sh install "
@@ -1770,10 +1819,24 @@ def uninstall(component=None, delete_data=False):
         if any(parent.is_symlink() for parent in [path] + list(path.parents)):
             raise common.DeployError("Refuse symlinked uninstall state or output paths")
     if state is None:
-        state = uninstall_plan(component, delete_data, installed, descriptor["product"])
+        state = uninstall_plan(
+            component, delete_data, installed, descriptor["product"], unfinished
+        )
+        if unfinished:
+            # Before the pending record that names it goes: this version can have
+            # changed the data, so an older one must not start on it.
+            given_up = unfinished["version"], unfinished["build"]
+            write_install_record(
+                catalog.uninstalled_path(common.STATE, component),
+                catalog.delivery_record(*given_up),
+            )
+            log.info(
+                f"[OK] The unfinished installation of {component} "
+                f"{catalog.delivery_text(*given_up)} is given up"
+            )
         registrations.save_pending(state)
     if not state["stopped"]:
-        run("systemctl", "--user", "stop", catalog.unit_name(component) + ".service")
+        stop_service(component)
         state["stopped"] = True
         registrations.save_pending(state)
     for path in (output, quadlet, route):
@@ -1821,18 +1884,13 @@ def uninstall(component=None, delete_data=False):
                 raise common.DeployError(f"Cannot check volume {name} before deletion")
         if (common.STATE / component).exists():
             shutil.rmtree(common.STATE / component)
-    removed = catalog.installed_delivery(common.STATE, component)
     # Before the marker goes: the runtime command must not install the
-    # component again. A retry finds the pending record; once
-    # the marker is gone, the record written with the delivery says what
-    # this uninstall removed.
-    record = catalog.uninstalled_path(common.STATE, component)
-    if removed is None and record.is_file():
-        removed = catalog.uninstalled_delivery(common.STATE, component)
-    else:
-        write_install_record(
-            record, catalog.delivery_record(*removed) if removed else "\n"
-        )
+    # component again. A retry finds the pending record.
+    removed = removed_delivery(component)
+    write_install_record(
+        catalog.uninstalled_path(common.STATE, component),
+        catalog.delivery_record(*removed) if removed else "\n",
+    )
     # Marker first: metadata without a marker is an unfinished install, never the reverse.
     for path in (
         marker,

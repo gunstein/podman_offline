@@ -1265,8 +1265,9 @@ def delete_volumes(product, component):
 def uninstall(product, component, delete_data):
     """Remove one component from the runtime with its own release's deploy.sh.
 
-    deploy.sh decides and refuses (dependents, another --delete-data choice)
-    before it stops anything; it may be an older release, so a resumed
+    An unfinished install of the component is given up by it too; one of another
+    component is not touched. deploy.sh decides and refuses (dependents, another
+    --delete-data choice) before it stops anything; it may be an older release, so a resumed
     uninstall is stopped here and leftover volumes are deleted here.
     """
     check_account(product)
@@ -1283,17 +1284,14 @@ def uninstall(product, component, delete_data):
     removed = uninstalled(state)
     report = status_report(path)
     pending = report["pending"]
-    resumed = bool(
-        pending
-        and pending["operation"] == "uninstall"
-        and pending["component"] == component
-    )
-    if pending and not resumed:
+    if pending and pending["component"] != component:
         check_no_pending_uninstall(product, report)
         raise ToolError(
             f"The install of {pending['component']} is unfinished; finish it first "
-            f"with the {product} command that started it. Nothing was changed"
+            f"with the {product} command that started it, or give it up with "
+            f"{product} --uninstall {pending['component']}. Nothing was changed"
         )
+    resumed = bool(pending and pending["operation"] == "uninstall")
     installed = [item["name"] for item in report["components"]]
     deleting = resolve_deletion(state, report, removed)
     if deleting and (deleting != component or not delete_data):
@@ -1306,7 +1304,7 @@ def uninstall(product, component, delete_data):
         )
     if delete_data:
         host.check_names([component], sorted(set(removed) | set(installed)))
-    if component in removed and component not in installed and not resumed:
+    if component in removed and component not in installed and not pending:
         # deploy.sh has finished. Without a deletion in progress, whatever is
         # left was kept on purpose.
         kept = kept_data(product, component) if delete_data and not deleting else []
@@ -1318,7 +1316,7 @@ def uninstall(product, component, delete_data):
                 "this command again"
             )
         log.info(f"[OK] {component} was already uninstalled")
-    elif component not in installed and not resumed:
+    elif component not in installed and not pending:
         # Before anything is recorded: deploy.sh would refuse it as well.
         raise ToolError(
             f"{component} is not installed, so there is nothing to uninstall"

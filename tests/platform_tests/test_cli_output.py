@@ -369,7 +369,7 @@ class AuditTests(ProductFixture):
                 "uninstall worker (bundle 1.0.0 build 1): started",
                 (
                     "uninstall worker (bundle 1.0.0 build 1): completed; "
-                    "removed installed 1.1.0 build 1"
+                    "removed 1.1.0 build 1"
                 ),
             ],
         )

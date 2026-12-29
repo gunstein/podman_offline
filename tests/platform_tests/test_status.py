@@ -430,10 +430,6 @@ class StatusLifecycleTests(ProductFixture):
                         events,
                     )
                 self.report(False)
-                # A conflicting uninstall cannot discard the unfinished attempt.
-                pending = self.pending.read_bytes()
-                self.attempt("uninstall", expected=1)
-                self.assertEqual(self.pending.read_bytes(), pending)
                 _, events = self.attempt("install", observe_completion=True)
                 self.assertIn(
                     ["systemctl", "--user", "restart", "cedar-worker.service"], events

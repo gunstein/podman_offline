@@ -150,6 +150,7 @@ class SequenceFixture(ProductFixture):
         self.volumes = {}  # name -> None for generated content, else a data record
         self.serial = 0  # numbers each data volume ever created
         self.violations = []  # what the simulated services found wrong
+        self.broken = set()  # (component, build) that never starts
         self.kill_at = None  # the change to be killed at, counted from 1
         self.changes = 0
         self.armed = False  # a product command runs; its changes are counted
@@ -488,6 +489,8 @@ class SequenceFixture(ProductFixture):
                     f"{name} started on {volume} with another password"
                 )
             data["release"] = release
+        if (name, release_key(release)[-1]) in self.broken:
+            return 1, "", f"{name} {release} did not start\n"
         self.running[name] = (release, [doc["metadata"]["name"] for doc in pods])
         return 0, "", ""
 

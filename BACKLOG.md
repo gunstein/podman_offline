@@ -84,27 +84,35 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 118. A release that cannot start blocks a newer platform
 
-**Open; needs a decision. Found 2026-12-29 by
-[108.5](#1085-exercise-repeatable-sequences-of-operations), in a product test.**
+**Implemented 2026-12-29 (tools `0.3.50`); product tests only.** Found the same day by
+[108.5](#1085-exercise-repeatable-sequences-of-operations), in a product test.
 
-An app is installed, but its containers never become healthy. The install stays
-unfinished, and an unfinished install blocks every other component. If the supplier's
-correction comes with a newer platform version that the corrected app needs, nothing
-can go first: the app needs the platform, the platform waits for the app, and
-`myproduct --uninstall` asks to finish the install first. No data is lost.
+An app was installed, but its containers never became healthy. The unfinished install
+blocked every other component. If the supplier's correction came with a newer platform
+that the corrected app needs, nothing could go first: the app needed the platform, the
+platform waited for the app, and `myproduct --uninstall` asked to finish the install.
 
-A supplier can avoid it today: build the corrected app against the platform version
-that is installed, deliver and install it, then deliver the newer platform.
+**Decision (product owner, 2026-12-29):** `myproduct --uninstall <component>` gives up
+an unfinished install, with data kept unless `--delete-data` is given. The operator
+then upgrades the platform and installs the app again. It is one known command, and a
+way out when no correction exists. Not chosen: installing the platform while an app's
+install is unfinished, which needs a record for two unfinished operations.
 
-Alternatives:
+- Giving up an upgrade removes the earlier version too. It cannot simply run again: the
+  new version can have changed the data. The uninstall record therefore names the
+  version that was given up, and an older delivery is refused while the data is there.
+- The code is in each release's `deploy.sh`, not only in the tools. A release built
+  before this refuses as it did, and changes nothing.
+- A platform or Identity upgrade that never starts cannot be given up while others
+  need it. It needs no other component, so its correction can be installed directly.
+- The journal line of an uninstall says `removed <version>`, no longer `removed
+  installed`, since an install that was given up never completed.
 
-1. Let `myproduct --uninstall <component>` give up an unfinished install, with data
-   kept unless `--delete-data` is given. The operator then upgrades the platform and
-   installs the app again. The unfinished work for registration owners must be taken
-   over by the uninstall. Recommended: one known command, and also a way out when no
-   correction exists.
-2. Let the platform be installed while an app's install is unfinished. That needs a
-   record for two unfinished operations, and is harder to repeat safely.
+Product tests stop a first install and an upgrade at every change and give each up, and
+stop the giving up at every change and repeat it.
+
+Remaining: a lab run where a release's containers really fail, then `--uninstall`, the
+newer platform and the corrected release.
 
 ## 117. A repeated delivery warns about credentials already in use
 
@@ -1484,7 +1492,7 @@ Found and fixed in tools `0.3.49`, each with a short deterministic test:
    the old platform refused, and the unfinished install kept the platform from being
    upgraded. It now finishes with the release that began it.
 
-Also found, not fixed: [118](#118-a-release-that-cannot-start-blocks-a-newer-platform).
+Also found, fixed in `0.3.50`: [118](#118-a-release-that-cannot-start-blocks-a-newer-platform).
 Accepted: when a delivery that also holds older, still installed builds is repeated
 after those are retired, it is refused as older. Its work is done by then.
 

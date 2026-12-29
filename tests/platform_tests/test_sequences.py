@@ -519,6 +519,121 @@ class SequenceTests(SequenceFixture):
             self.start_sequence()
             self.replay(actions)
 
+    def give_up(self, name, delete, kill_at=None):
+        options = ["--delete-data"] if delete else []
+        return self.cedar("--uninstall", name, *options, kill_at=kill_at)
+
+    def check_given_up(self, name, delete):
+        """Nothing of the component is left but its data, and its package can go."""
+        found = self.observed()
+        self.assertNotIn(name, found.active)
+        self.assertEqual(found.uninstalled, {name: 3})
+        self.assertEqual(name in found.kept, not delete)
+        self.assertEqual(set(self.running), set(COMPONENTS) - {name})
+        self.check_protected({name} if delete else ())
+        self.assertEqual(self.cedar_admin("--remove", name), 0, self.stderr.getvalue())
+
+    def test_an_install_stopped_at_any_change_can_be_given_up(self):
+        """The first install and an upgrade, with the data kept or deleted."""
+        others = [name for name in COMPONENTS if name != "orders"]
+        for first in (True, False):
+            self.start_sequence()
+            for build in (1, 3):
+                names = others if first and build == 1 else COMPONENTS
+                self.step(("deliver", [(name, build, False) for name in names], True))
+                if build == 1:
+                    self.step(("activate", None))
+            for name in others:
+                self.step(("activate", name))
+            before = self.save_host()
+            protected, given_up = self.protected, 0
+            for kill_at in itertools.count(1):
+                self.restore_host(before)
+                self.protected = dict(protected)
+                finished = self.interrupted(("activate", "orders"), kill_at)
+                if finished:
+                    break
+                if not (self.product / "state/pending-operation.json").exists():
+                    continue  # Nothing is unfinished.
+                given_up += 1
+                if kill_at % 2:
+                    self.reboot()
+                delete = kill_at % 4 < 2
+                with self.subTest(first=first, kill_at=kill_at):
+                    self.assertEqual(
+                        self.give_up("orders", delete), 0, self.stderr.getvalue()
+                    )
+                    self.check_given_up("orders", delete)
+            self.assertGreater(given_up, 4)
+
+    def test_giving_up_can_itself_be_stopped_at_any_change(self):
+        self.replay(
+            [
+                ("deliver", [(name, 1, False) for name in COMPONENTS], True),
+                ("activate", None),
+                ("deliver", [(name, 3, False) for name in COMPONENTS], False),
+                ("activate", "web"),
+                ("activate", "worker"),
+            ]
+        )
+        self.broken = {("orders", 3)}
+        self.assertEqual(self.cedar("orders"), 1)
+        before, protected = self.save_host(), self.protected
+        for delete in (False, True):
+            for kill_at in itertools.count(1):
+                self.restore_host(before)
+                self.protected = dict(protected)
+                finished = self.give_up("orders", delete, kill_at) is not None
+                if kill_at % 2:
+                    self.reboot()
+                with self.subTest(delete=delete, kill_at=kill_at):
+                    if not finished:
+                        self.assertEqual(
+                            self.give_up("orders", delete), 0, self.stderr.getvalue()
+                        )
+                    self.check_given_up("orders", delete)
+                if finished:
+                    break
+            self.assertGreater(kill_at, 5)
+
+    def test_a_release_that_never_starts_does_not_block_its_correction(self):
+        """The corrected worker needs a newer web than the one installed."""
+        old, broken, corrected = (
+            ("deliver", [(name, build, False) for name in COMPONENTS], key)
+            for build, key in ((1, True), (3, False), (4, False))
+        )
+        self.replay([old, ("activate", None), broken])
+        self.broken = {("worker", 3)}
+        self.assertEqual(self.cedar(), 1)
+        self.attempt(corrected)
+        self.assertEqual(self.cedar("web"), 1)
+        self.assertEqual(self.cedar("--uninstall", "orders"), 1)
+        self.assertIn(
+            "or give it up with cedar --uninstall worker", self.stderr.getvalue()
+        )
+        self.assertEqual(self.give_up("worker", False), 0, self.stderr.getvalue())
+        # The next run upgrades the others and leaves the worker out.
+        self.assertEqual(self.cedar(), 0, self.stderr.getvalue())
+        self.assertEqual(self.observed().active, {"web": 4, "orders": 4})
+        self.assertEqual(self.cedar("worker"), 0, self.stderr.getvalue())
+        self.assertEqual(self.observed().active, dict.fromkeys(COMPONENTS, 4))
+        self.check_protected()
+
+    def test_an_older_release_never_starts_on_the_data_of_one_given_up(self):
+        old, new = ([(name, build, False) for name in COMPONENTS] for build in (1, 3))
+        self.replay(
+            [("deliver", old, True), ("activate", None), ("deliver", new, False)]
+        )
+        self.broken = {("orders", 3)}
+        self.assertEqual(self.cedar("web"), 0, self.stderr.getvalue())
+        self.assertEqual(self.cedar("orders"), 1)
+        self.assertEqual(self.give_up("orders", False), 0, self.stderr.getvalue())
+        self.assertEqual(self.cedar_admin("--remove", "orders"), 0)
+        self.attempt(("deliver", old[1:2], False))
+        self.assertEqual(self.cedar("orders"), 1)
+        self.assertIn("is older than 1.1.0 build 3", self.stderr.getvalue())
+        self.check_protected()
+
     def test_a_refused_deletion_does_not_stop_the_removal_of_another_component(self):
         self.replay(
             [

@@ -28,7 +28,9 @@ from . import catalog, common, templates
 from . import render as rendering
 
 
-def registration_stage(components, directory, known, state=None, configs=None):
+def registration_stage(
+    components, directory, known, state=None, configs=None, leaving=None
+):
     """Stage existing and proposed registrations without changing live state.
 
     known maps component IDs to descriptors: installed metadata plus the incoming
@@ -41,6 +43,9 @@ def registration_stage(components, directory, known, state=None, configs=None):
     declares is returned in removals. Absence for any other component never
     means removal. Returns (imports, updates, removals).
 
+    leaving names a component that is being uninstalled: its registrations are
+    left out, since an install that stopped can have written only a part of them.
+
     configs (dev) maps each component to its config before it is written; dev
     registrations then come only from the catalog, so existing ones are ignored.
 
@@ -51,6 +56,7 @@ def registration_stage(components, directory, known, state=None, configs=None):
     reads registered values.
     """
     state = state or common.STATE
+    left_out = {*components, leaving}
     owners = catalog.role_owners(known, "registration owners")
     for name in catalog.ROLES:
         source = state / name
@@ -73,7 +79,7 @@ def registration_stage(components, directory, known, state=None, configs=None):
                     raise common.DeployError(
                         f"Unexpected public route registration: {path}"
                     )
-                if owner not in components:
+                if owner not in left_out:
                     shutil.copy2(path, directory / name / path.name)
                 continue
             if name == "apis":
@@ -82,8 +88,8 @@ def registration_stage(components, directory, known, state=None, configs=None):
                 # The selected component's own registration is rebuilt from its
                 # release below; an interrupted earlier attempt may have left it
                 # without value.
-                check_api_registration(path, partial=path.name in components)
-                if path.name not in components:
+                check_api_registration(path, partial=path.name in left_out)
+                if path.name not in left_out:
                     # Its value stays where it is; owner_secrets reads it there.
                     (directory / name / path.name).mkdir(mode=0o700)
                 continue
@@ -91,7 +97,7 @@ def registration_stage(components, directory, known, state=None, configs=None):
                 raise common.DeployError(
                     f"Unexpected public client registration: {path}"
                 )
-            if path.name in components:
+            if path.name in left_out:
                 continue  # The release decides, even after a partial prior write.
             target = directory / name / path.name
             target.mkdir()

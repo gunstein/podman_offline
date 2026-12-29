@@ -1401,7 +1401,7 @@ storage in `/var/lib/<product>/storage/`; see
 [the production layout](../README.md#config-secrets-and-persistence).
 
 `installed/<id>` without `metadata/<id>.json` is an error. Metadata without the
-marker is an unfinished install that a retry completes. Removing a component
+marker is an unfinished install that a retry completes, or an uninstall gives up. Removing a component
 from a new source catalog never changes installed state; only an explicit
 uninstall from that component's bundle does.
 
