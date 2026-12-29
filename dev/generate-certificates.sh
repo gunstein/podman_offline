@@ -509,6 +509,13 @@ if [[ ${1:-} == platform || ${1:-} == identity || ${1:-} == app1 || ${1:-} == ap
             ;;
         app3)
             issue_component client app3/credentials/client 'extendedKeyUsage=clientAuth'
+            # The demo PKI has one level, so its CA is both root and issuing CA.
+            mkdir -p app3/credentials/trust-chain
+            for name in root.crt ca.crt; do
+                if [[ ! -e app3/credentials/trust-chain/$name ]]; then
+                    cp PKI/private/ca.crt "app3/credentials/trust-chain/$name"
+                fi
+            done
             ;;
         help) ;;
     esac

@@ -1390,7 +1390,14 @@ from unassisted human trials and actual host execution.
 
 ### 108.7. Deliver and run the whole catalog together
 
-**Planned.** Run this scenario with the current builder independently of
+**Implemented 2026-12-29; the lab run remains.** The scenario is
+`--whole-catalog` ([description](acceptance/README.md#the-whole-catalog-in-one-delivery)).
+Building it showed that app3 could not be delivered as the manual says: its CA
+chain lay in `app3/cert/`, while a delivery holds only
+`<component>/credentials/...`. It is now `app3/credentials/trust-chain/`
+(app3 `0.1.4`).
+
+Run this scenario with the current builder independently of
 item 109. The normal run builds the whole catalog but `transfer_bundles`
 omits app3. `--whoami` exercises app3 with only Platform and Identity.
 `--rpm-manual` sends Platform and Help together. Keep those focused tests.

@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import catalog_run
 import fapolicyd_evidence
 import install_probe
 import manual_run
@@ -146,6 +147,7 @@ class Run:
         self.install_probe = False
         self.upgrade_from = None
         self.recovery = False
+        self.whole_catalog = False
         self.strict_fapolicyd = False
         self.config_file = config
         self.folder = RUNS / run_id
@@ -318,7 +320,10 @@ class Run:
         validate(self.cfg)
         programs = ("git", "ssh", "scp") + (
             ("ssh-keygen",)
-            if self.rpm_manual or self.recovery or self.upgrade_from is not None
+            if self.rpm_manual
+            or self.recovery
+            or self.whole_catalog
+            or self.upgrade_from is not None
             else ()
         )
         for program in programs:
@@ -1020,6 +1025,9 @@ class Run:
         if self.recovery:
             recovery_run.execute(self)
             return
+        if self.whole_catalog:
+            catalog_run.execute(self)
+            return
         for action in self.dev_actions():
             self.step("03-" + action, lambda a=action: self.guest("DEV", a))
         self.step("04-bundle", lambda: self.guest("DEV", "bundle"))
@@ -1606,6 +1614,11 @@ def main():
         help="Follow the manual from each refusal, a full disk included, to a working end",
     )
     parser.add_argument(
+        "--whole-catalog",
+        action="store_true",
+        help="Deliver every catalog component together and follow the manual with an environment file",
+    )
+    parser.add_argument(
         "--strict-fapolicyd",
         action="store_true",
         help="With --rpm-manual or --install-probe: apply the strict fapolicyd profile P2 first",
@@ -1623,6 +1636,8 @@ def main():
         parser.error("--upgrade-from is a separate focused scenario with app1")
     if args.recovery and (args.status_retry or args.first_app != "app1"):
         parser.error("--recovery is a separate focused scenario with app1")
+    if args.whole_catalog and (args.status_retry or args.first_app != "app1"):
+        parser.error("--whole-catalog installs every component at once")
     if args.strict_fapolicyd and not (args.rpm_manual or args.install_probe):
         parser.error(
             "--strict-fapolicyd applies only to --rpm-manual or --install-probe"
@@ -1641,6 +1656,7 @@ def main():
                 args.install_probe,
                 args.upgrade_from is not None,
                 args.recovery,
+                args.whole_catalog,
             )
         )
         > 1
@@ -1660,6 +1676,7 @@ def main():
     run.install_probe = args.install_probe
     run.upgrade_from = args.upgrade_from
     run.recovery = args.recovery
+    run.whole_catalog = args.whole_catalog
     run.strict_fapolicyd = args.strict_fapolicyd
     try:
         run.execute()

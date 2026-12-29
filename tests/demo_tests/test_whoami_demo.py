@@ -78,7 +78,7 @@ class WhoamiCredentialTests(CertificateFixture):
             "def check_dev_components(known, settings, env_overrides):\n"
             "    pass\n"
         )
-        cert = self.project / "build/dev/app3/cert"
+        cert = self.project / "build/dev/app3/credentials/trust-chain"
         snapshots = []
         for _ in range(2):
             result = subprocess.run(
@@ -94,9 +94,9 @@ class WhoamiCredentialTests(CertificateFixture):
             self.assertEqual(stat.S_IMODE(cert.stat().st_mode), 0o700)
             for name in ("root.crt", "ca.crt"):
                 self.assertEqual((cert / name).read_bytes(), ca, name)
-                self.assertEqual(stat.S_IMODE((cert / name).stat().st_mode), 0o644)
+                self.assertEqual(stat.S_IMODE((cert / name).stat().st_mode), 0o600)
             snapshots.append(self.fingerprints(self.project / "build/dev"))
-        # A repeat keeps every key and the CA; only the copies are rewritten.
+        # A repeat keeps every file.
         self.assertEqual(snapshots[0], snapshots[1])
 
     def test_demo_credentials_report_a_refusal_without_a_traceback(self):
@@ -142,7 +142,7 @@ class WhoamiSourceTests(unittest.TestCase):
         self.assertEqual(
             client["certificate"], files["app3-client"][0]["path"] + "/client.crt"
         )
-        self.assertEqual(files["app3-ingress-trust-chain"], [{"path": "cert"}])
+        self.assertEqual(files["app3-ingress-trust-chain"], [{"path": "credentials/trust-chain"}])
         # The trust chain's two files, mounted unchanged from their Secret.
         self.assertEqual(
             defaults["MOUNTS"]["backend"],

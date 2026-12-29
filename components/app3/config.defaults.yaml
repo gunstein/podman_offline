@@ -8,7 +8,7 @@ SECRET_FILES:
   app3-client:
   - path: credentials/client
   app3-ingress-trust-chain:
-  - path: cert
+  - path: credentials/trust-chain
   # The secret app3 shares with identity; both ENVIRONMENT sections name it.
   app3-api-secret:
   - path: credentials/api-secret

@@ -140,7 +140,7 @@ DEMO_RELEASES = {
         TODO_IMAGES,
     ),
     "app3": (
-        "0.1.3",
+        "0.1.4",
         {"platform": PLATFORM_RANGE, "identity": IDENTITY_RANGE},
         [
             "localhost/demo-whoami-backend:0.1.1",

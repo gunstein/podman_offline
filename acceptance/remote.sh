@@ -287,7 +287,6 @@ demo_credentials() {
     esac
     if [[ $demo == "$component" ]]; then
         as_product bash -s -- --root "$state" "$component" "$prod_host" < "$base/generate-certificates.sh"
-        if [[ $component == app3 ]]; then whoami_trust_chain "$state/PKI/private/ca.crt"; fi
         return
     fi
     if sudo -n test -e "$state/$demo/credentials"; then
@@ -303,12 +302,12 @@ demo_credentials() {
     as_product mv "$state/$demo/credentials" "$state/$component/credentials"
     as_product rmdir "$state/$demo"
 }
-# app3's backend trusts the proxy through these two public files,
-# copied from the environment's CA as dev/demo-credentials.sh does in dev.
+# Replace the CA in the two public files app3's backend trusts the proxy through.
 whoami_trust_chain() {
     local name
-    as_product install -d -m 0700 "$state/app3/cert"
-    for name in root.crt ca.crt; do as_product install -m 0644 "$1" "$state/app3/cert/$name"; done
+    for name in root.crt ca.crt; do
+        as_product install -m 0600 "$1" "$state/app3/credentials/trust-chain/$name"
+    done
 }
 # app3's answer to a sign-in start from PROD itself: HTTP status and redirect target.
 whoami_login() {

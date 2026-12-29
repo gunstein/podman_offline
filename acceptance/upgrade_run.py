@@ -124,11 +124,11 @@ test "$(git -C earlier rev-parse HEAD)" = {shlex.quote(revision)}
 """
 
 
-def credentials_script(base, host, tree="earlier"):
+def credentials_script(base, host, tree="earlier", components=CREDENTIALS):
     """The demo supplier's credentials, made on DEV by the script in tree."""
     return f"""set -euo pipefail
 cd {shlex.quote(base)}
-for component in {" ".join(CREDENTIALS)}; do
+for component in {" ".join(components)}; do
     bash {tree}/dev/generate-certificates.sh --root "$PWD/medium" "$component" {shlex.quote(host)}
 done
 (cd medium && find . -type f | LC_ALL=C sort)
@@ -158,7 +158,7 @@ def digests(output, expected):
     return found
 
 
-def credential_files(output):
+def credential_files(output, components=CREDENTIALS):
     """The delivered credentials of a credentials_script run: paths on the medium."""
     made = {line[2:] for line in manual_run.lines(output) if line.startswith("./")}
     # The supplier's CA stays on DEV.
@@ -166,10 +166,10 @@ def credential_files(output):
     found = {
         path
         for path in made
-        if path.split("/")[0] in CREDENTIALS and path.split("/")[1] == "credentials"
+        if path.split("/")[0] in components and path.split("/")[1] == "credentials"
     }
     require(made == found, "unexpected files made: " + ", ".join(sorted(made - found)))
-    missing = set(CREDENTIALS) - {path.split("/")[0] for path in found}
+    missing = set(components) - {path.split("/")[0] for path in found}
     require(not missing, "no credentials were made for " + ", ".join(sorted(missing)))
     return found
 

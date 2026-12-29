@@ -650,7 +650,7 @@ SECRET_FILES:
     generate:
     - password
   orders-trust-chain:
-  - path: cert                # <state>/orders/cert/ca.crt, delivered
+  - path: credentials/trust-chain   # ca.crt, delivered
 # Files mounted into each container. They come with the release; a component
 # file's @@...@@ is filled in at install. Never copied to config.yaml.
 MOUNTS:
@@ -1042,14 +1042,16 @@ volume for them:
 ```yaml
 SECRET_FILES:
   billing-ingress-trust-chain:
-  - path: cert            # <state>/billing/cert/root.crt and ca.crt
+  - path: credentials/trust-chain   # root.crt and ca.crt
 MOUNTS:
   backend:
     /etc/ssl/certs/myproduct-root.pem: '@@secret:billing-ingress-trust-chain/root.crt@@'
     /etc/ssl/certs/myproduct-ca.pem: '@@secret:billing-ingress-trust-chain/ca.crt@@'
 ```
 
-The mount file names are free text; only the Secret name has a prefix rule.
+The mount file names are free text; only the Secret name has a prefix rule. Keep
+the files below `credentials/`, although they are public: a delivery holds only
+`<component>/credentials/...`, so production cannot receive a file elsewhere.
 
 Provide the files from the **environment's own CA**, never from the source
 checkout. `dev/generate-certificates.sh` creates one CA per root, and the demo
@@ -1058,17 +1060,19 @@ after `dev/demo-credentials.sh` (or your own dev provisioning, outside generic
 `dev/dev.sh`):
 
 ```sh
-install -d -m 0700 build/dev/billing/cert
-install -m 0644 build/dev/PKI/private/ca.crt build/dev/billing/cert/root.crt
-install -m 0644 build/dev/PKI/private/ca.crt build/dev/billing/cert/ca.crt
+install -d -m 0700 build/dev/billing/credentials/trust-chain
+install -m 0600 build/dev/PKI/private/ca.crt build/dev/billing/credentials/trust-chain/root.crt
+install -m 0600 build/dev/PKI/private/ca.crt build/dev/billing/credentials/trust-chain/ca.crt
 ```
 
-In the lab, as the runtime user after `init-config billing`:
+In production the two files come with the delivery, in
+`billing/credentials/trust-chain/`. In a lab without one, as the runtime user
+after `init-config billing`:
 
 ```sh
-install -d -m 0700 /var/lib/myproduct/state/billing/cert
-install -m 0644 /var/lib/myproduct/state/PKI/private/ca.crt /var/lib/myproduct/state/billing/cert/root.crt
-install -m 0644 /var/lib/myproduct/state/PKI/private/ca.crt /var/lib/myproduct/state/billing/cert/ca.crt
+install -d -m 0700 /var/lib/myproduct/state/billing/credentials/trust-chain
+install -m 0600 /var/lib/myproduct/state/PKI/private/ca.crt /var/lib/myproduct/state/billing/credentials/trust-chain/root.crt
+install -m 0600 /var/lib/myproduct/state/PKI/private/ca.crt /var/lib/myproduct/state/billing/credentials/trust-chain/ca.crt
 ```
 
 `validate` and `install` name a missing file before anything is written. The
@@ -1433,7 +1437,7 @@ reports the first finding of every component (file, document or container and
 the declaration it expected) without writing anything or calling Podman.
 
 `dev/demo-credentials.sh` runs `dev/generate-certificates.sh` for the six
-demo components and copies the demo CA to app3's trust chain. Another product prepares its own credentials in
+demo components. Another product prepares its own credentials in
 `build/dev/<id>/` (dev) or `/var/lib/<product>/state/<id>/` (production) before
 prepare or install.
 

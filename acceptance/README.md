@@ -1,8 +1,9 @@
 # .NET/TypeScript demo app3 (backlog 71)
 
 `app3` is in the catalog but not in the fixed matrix: DEV builds, validates and
-starts it with the other dev pods; no fixed scenario installs it, and the
-renamed product leaves it out. The opt-in focused scenario installs platform,
+starts it with the other dev pods; no scenario of that matrix installs it, and the
+renamed product leaves it out. [The whole catalog in one delivery](#the-whole-catalog-in-one-delivery)
+installs it with every other component. The opt-in focused scenario installs platform,
 identity and app3 on PROD and checks the trust chain's `subPath` files, sign-in,
 a session across restart and reboot, the certificate error without the
 environment's CA, the internal variant and the restore:
@@ -948,6 +949,49 @@ Not covered: an environment file made with the earlier delivery, app2 and app3,
 fapolicyd P2, an interruption during the upgrade, and the earlier RPM files
 themselves: they are rebuilt, with today's base images.
 Local checks: `acceptance/test_upgrade_run.py`.
+
+## The whole catalog in one delivery
+
+```bash
+python3 acceptance/acceptance.py --run "catalog-$(git rev-parse --short HEAD)" --whole-catalog run
+```
+
+`--whole-catalog` (`acceptance/catalog_run.py`) delivers every component of
+`bundles.yaml` together, the way a supplier and an operator do: one
+`./build-bundle.sh` without arguments on DEV, one read-only medium, the manual's own
+command lines on offline PROD, and an environment file. Like every scenario it rolls
+**both VMs back** to their snapshots first; everything on them since then is lost.
+
+What must arrive and run is read from the checkout's `bundles.yaml` and each
+`component.yaml` before the build (`acceptance/catalog_inputs.py`), never from what the
+build made. A component added to the catalog is therefore required at once. The
+environment file lists the same components, with the Identity settings of
+`config/whoami.yaml` for app3.
+
+| Steps | What happens | What must hold |
+| --- | --- | --- |
+| `03-*`, `04-*` | The expected components are read; one build; the supplier's credentials | `dist/delivery/` holds exactly one RPM for each component and the tools, and each file holds the package it is named after |
+| `05-*`, `06-insert` | The medium is sent and mounted | Exactly the built files, by SHA-256 computed on PROD, and the credentials |
+| `06-*` | The tools, then one `sudo myproduct-admin /mnt` | Every release installed; the exact package inventory of the host |
+| `07-*` | The environment file, then one `myproduct --environment prod1` | Exactly the catalog is complete and active with its releases' own images; the checks below |
+| `08-*` | The same medium and the same two commands | No package, file in `state/`, unit, service or container changed or restarted |
+| `09-*` | Reboot | Everything is active before any command that could repair it, from unchanged files; still offline; the checks below |
+
+After each of `07`, `08` and `09`: every container is healthy, sign-in and to-do items
+work in app1 and app2 with their own databases, Help is served, and app3 signs in and is
+registered as an API with Identity. After `08` and `09`, the to-do items and the app3
+session from `07` are still there. These checks are the demo's (`PROBES`); the rest knows
+no component by name, except which of them get demo credentials.
+
+The report's `whole_catalog` records the expected versions, the SHA-256 of each file as
+built and as received, and what ran at the end, beside the revision.
+
+The second administrator command copies the same credentials to `incoming/` again, and
+the runtime command then warns that they wait there. That is the product's normal answer
+to a repeated delivery with credentials; nothing is installed.
+
+Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
+Local checks: `acceptance/test_catalog_run.py`.
 
 ## Recovery from each refusal
 

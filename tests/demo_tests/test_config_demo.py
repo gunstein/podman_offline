@@ -62,12 +62,6 @@ class DemoConfigTests(ConfigFixture):
                             for source in entries
                             if "path" in source and not source["path"].startswith("../")
                         )
-                # Private files live under credentials/; app3's public CA chain
-                # uses the documented cert/ directory.
-                self.assertTrue(
-                    all(
-                        path.startswith("credentials/") or path == "cert"
-                        for path in paths
-                    )
-                )
+                # A delivery can only hold files under credentials/.
+                self.assertTrue(all(path.startswith("credentials/") for path in paths))
             self.assertEqual(production.get("SECRET_FILES"), dev.get("SECRET_FILES"))

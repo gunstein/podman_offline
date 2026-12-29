@@ -622,17 +622,6 @@ class WhoamiRemoteTests(unittest.TestCase):
             )
             return result, calls.read_text().splitlines()
 
-    def test_demo_credentials_copy_the_environment_ca_only_for_app3(self):
-        result, calls = self.run_shell("demo_credentials app3")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for name in ("root.crt", "ca.crt"):
-            self.assertIn(
-                "install -m 0644 /S/PKI/private/ca.crt /S/app3/cert/" + name, calls
-            )
-        result, calls = self.run_shell("demo_credentials app2")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse([call for call in calls if "/cert/" in call])
-
     def test_chain_break_needs_failed_sign_in_and_a_chain_error(self):
         body = shell_code(REMOTE, action="whoami-chain-break")
         error = "The remote certificate is invalid because of errors in the certificate chain: PartialChain"
@@ -640,7 +629,7 @@ class WhoamiRemoteTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS: without the environment CA", result.stdout)
         self.assertIn(
-            "install -m 0644 /S/app3/unrelated-ca.crt /S/app3/cert/ca.crt", calls
+            "install -m 0600 /S/app3/unrelated-ca.crt /S/app3/credentials/trust-chain/ca.crt", calls
         )
         self.assertIn("install", calls)
         for curl, log in (("302 https://x/", error), ("500 ", "no chain error here")):
@@ -660,7 +649,7 @@ class WhoamiRemoteTests(unittest.TestCase):
         result, calls = self.run_shell(internal, curl=public, log=log)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(
-            "install -m 0644 /S/app3/unrelated-ca.crt /S/app3/cert/root.crt", calls
+            "install -m 0600 /S/app3/unrelated-ca.crt /S/app3/credentials/trust-chain/root.crt", calls
         )
         leaked = (
             "302 http://identity-server:8080/identity/connect/authorize?client_id=app3"
@@ -673,7 +662,7 @@ class WhoamiRemoteTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(
-            "install -m 0644 /S/PKI/private/ca.crt /S/app3/cert/ca.crt", calls
+            "install -m 0600 /S/PKI/private/ca.crt /S/app3/credentials/trust-chain/ca.crt", calls
         )
         self.assertIn("rm -f -- /S/app3/unrelated-ca.crt", calls)
         result, _ = self.run_shell(restore, curl=public, log=log)
