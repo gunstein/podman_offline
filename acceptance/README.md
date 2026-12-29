@@ -313,9 +313,11 @@ Each image must hold exactly the entries, with their types, that the
 scenario declares for it. PROD then follows the manual: the admin command before the tools stops with
 `command not found`; the tools with `dnf` (answering `y`); the admin
 command stops in preflight while the runtime account is missing and changes
-nothing; once the account exists it installs and prepares the host (the
+nothing, and again while another program listens on the HTTPS port on every IPv4
+address (`06-manual-admin-port-taken`: the only problem it names); once the port is free it installs and prepares the host (the
 answers typed at its prompts) and an unchanged repeat installs nothing; plain
-`dnf remove`/`rpm -e` are refused. The first installation differs by
+`dnf remove`/`rpm -e` are refused. With another program on the port of
+127.0.0.1 alone the same command only warns, twice (`06-manual-admin-loopback-taken`). The first installation differs by
 profile. On P1 the admin command also hands the delivered credentials over,
 checked in `incoming/` right after it (`06-credentials-handed-over`: key and
 certificate, owner, modes and content; its
@@ -994,6 +996,26 @@ no warning; PROD is searched for copies left behind.
 [Lab-verified](RESULTS.md#the-whole-catalog-in-one-delivery). Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
 Local checks: `acceptance/test_catalog_run.py`.
 
+## The highest disk use during a command
+
+The product estimates the disk space from file sizes, and values from before and after
+a command miss the files that dnf and Podman remove again. `acceptance/disk_use.py`
+therefore reads the free space of `/var/lib/<product>`, `/var/tmp` and `/tmp` on PROD
+20 times a second while one of the manual's commands runs:
+
+| Scenario | Command | Installs |
+| --- | --- | --- |
+| `--whole-catalog` | `06-manual-admin`, `07-manual-runtime` | Every component, on a new server |
+| `--upgrade-from` | `10-manual-admin`, `10-manual-runtime` | New versions of every component but app1 |
+| `--recovery` | `11-manual-runtime-platform` | platform again, the same build |
+
+The report's `disk_use` has, for each command and disk, the highest use, what was kept
+and the product's estimate, in MiB, with the size of each release. The estimate is only
+for that command: the warning of step 3 adds both commands' estimates. A use above the
+estimate is recorded and fails nothing, as the product's warning stops nothing. What
+other programs on the server write meanwhile is counted too, and a peak shorter than
+50 ms can be missed. Local checks: `acceptance/test_disk_use.py`.
+
 ## Recovery from each refusal
 
 ```bash
@@ -1015,6 +1037,7 @@ the product.
 
 | Steps | Refusal | Remedy |
 | --- | --- | --- |
+| `06` | None: the disk has room for the packages, but not for their images too | Step 3 warns twice and passes; repeated before step 7 it does not warn, as the manual says |
 | `06`, `07` | identity was not delivered; no credentials; a wrong key was delivered first; full disk while the administrator copies credentials | Another delivery; the runtime user removes the wrong file; free space and the same command |
 | `08`, `09` | Full disk during the first installation: with room for the secrets but not the images, then with none; a lost connection | Free space; the same command. Generated secrets are complete and kept |
 | `11` | A credential in use is delivered with other content | The runtime user removes the delivered copy |
@@ -1030,7 +1053,8 @@ taking the space of the host's audit log. Its 10 GiB image is reserved in full, 
 PROD needs 12 GiB free in `/var/lib` after the media are transferred, of which about
 2 GiB stay free for the host; with less the step stops before anything is installed. Each full disk is measured, and the output
 must show the operation it stopped: copying credentials, dnf, writing the settings,
-or `podman load`. Podman writes also when the images are there already, so a disk that
+or `podman load`; the runtime command must have warned about the disk before it
+stopped. Podman writes also when the images are there already, so a disk that
 is full from the start never stops a command at the product's own records. The
 file system is not there after a reboot,
 so this scenario has none.
@@ -1050,7 +1074,7 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 
 | Starting state | Action | Expected | Simulated (`tests/platform_tests/`) | Lab | Gap |
 | --- | --- | --- | --- | --- | --- |
-| Clean host | First install | Stops name the next action; then everything runs | `test_admin.py`, `test_runtime.py` | `--rpm-manual` `06`, `07`; `--whole-catalog` `06-*`, `07-*` with every component | |
+| Clean host | First install | Stops name the next action; then everything runs | `test_admin.py`, `test_runtime.py` | `--rpm-manual` `06`, `07`, a taken HTTPS port included; `--recovery` `06` with little disk space; `--whole-catalog` `06-*`, `07-*` with every component | |
 | Clean or installed | The same delivery again | Nothing is installed or restarted | `test_an_unchanged_repeat_installs_nothing_and_asks_nothing` | `--rpm-manual` `06-manual-admin-repeat`, `07-nothing-restarted` | |
 | Tools only | Install a release | As a first install | `test_first_installation_then_an_unchanged_repeat` | `--rpm-manual` `11-only-tools`, `11-replacement-runs`: tools left after every release was removed | |
 | Platform only | Add components | Only the new ones are installed | None: `test_missing_packages_and_dependencies_change_nothing` proves only the refusals | normal: `06-install-*`, one after the other with `deploy.sh` | Through `myproduct`, with data already in use |

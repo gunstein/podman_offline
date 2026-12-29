@@ -230,9 +230,14 @@ although Podman may need temporary room for it too.
 
 Remaining before closing, on a real OL9 server:
 
-- the port occupied, little disk space, and step 3 repeated before step 7;
-- the highest disk use *during* a new installation, an upgrade and a repeated
-  installation of the same build, compared with the estimate. Values from before and after miss the temporary peak.
+- the port occupied: `--rpm-manual`, steps `06-*-port-taken` and `06-*-loopback-taken`;
+- little disk space, and step 3 repeated before step 7: `--recovery`, steps `06-*`,
+  `08-*`, `09-*` and `12-*`;
+- the highest disk use *during* a new installation (`--whole-catalog`), an upgrade
+  (`--upgrade-from`) and a repeated installation of the same build (`--recovery`),
+  compared with the estimate: `disk_use` in each report.
+
+The steps are written and have local tests only; no lab run has included them.
 
 The original task:
 

@@ -4188,6 +4188,23 @@ disk-full|disk-nearly-full)
     ((free >= least && free <= most)) || { echo "FAIL: $free KiB free, not $least to $most"; exit 1; }
     df -B1K "$install_root"
     ;;
+disk-low)
+    # Room for the delivery's packages, but not for their images in Podman's storage
+    # too: half their size is left over. disk-free gives the space back.
+    mountpoint -q "$install_root" || { echo "FAIL: $install_root is not a file system of its own"; exit 1; }
+    needed=0
+    for file in /mnt/"$product_name"-*.rpm; do
+        [[ $file != "/mnt/$product_name-tools.rpm" ]] || continue
+        size=$(rpm -qp --queryformat '%{LONGSIZE}' "$file")
+        needed=$((needed + size))
+    done
+    ((needed > 0)) || { echo "FAIL: the delivery holds no release"; exit 1; }
+    left=$(((needed + needed / 2) >> 20))
+    free=$(df --output=avail -B1M "$install_root" | tail -n 1)
+    ((free > left)) || { echo "FAIL: only $free MiB free, and $left are to be left"; exit 1; }
+    sudo -n fallocate -l "$((free - left))M" "$install_root/lab-fill"
+    df -B1M "$install_root"
+    ;;
 disk-free)
     sudo -n rm -f "$install_root/lab-fill" "$install_root/lab-fill-rest"
     free=$(df --output=avail -B1 "$install_root" | tail -n 1)
@@ -4282,6 +4299,32 @@ rpm-etc-root-only)
     # umask 077; the next sudo <product>-admin must repair it.
     sudo -n chmod 700 "/etc/$product_name"
     sudo -n stat -c '%U %a %n' "/etc/$product_name"
+    ;;
+port-taken|port-taken-loopback)
+    # Another program on the HTTPS port: on every IPv4 address, or on one that the
+    # product does not use. port-released stops it; so does the reset of the VM.
+    address=0.0.0.0
+    if [[ $action == port-taken-loopback ]]; then address=127.0.0.1; fi
+    sudo -n systemd-run --quiet --collect --unit=podman-offline-lab-port \
+        /usr/bin/python3 -I -B -c 'import socket, sys, time
+taken = socket.socket()
+taken.bind((sys.argv[1], int(sys.argv[2])))
+taken.listen(1)
+time.sleep(7200)' "$address" "$port"
+    for _ in {1..50}; do
+        if [[ -n $(ss -Hltn "src $address:$port") ]]; then
+            echo "PASS: another program uses $address:$port"
+            exit 0
+        fi
+        sleep 0.1
+    done
+    echo "FAIL: nothing listens on $address:$port"
+    exit 1
+    ;;
+port-released)
+    sudo -n systemctl stop podman-offline-lab-port
+    [[ -z $(ss -Hltn "sport = :$port") ]] || { echo "FAIL: port $port is still in use"; exit 1; }
+    echo "PASS: nothing uses port $port"
     ;;
 rpm-nothing-changed)
     # After the preflight stop: only the tools are installed.

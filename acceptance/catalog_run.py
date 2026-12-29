@@ -12,6 +12,7 @@ demo's own checks and know the demo's components.
 import json
 import shlex
 
+import disk_use
 import manual_run
 import upgrade_run
 from manual_run import BUILD, MOUNT, ROOT, require
@@ -227,6 +228,12 @@ def execute(run):
         guest(prefix + "-markers", "markers-check", role="DEV")
         guest(prefix + "-app3-session", "whoami-session-check", role="DEV")
 
+    def disk_used(name, step, command):
+        """How much disk the command of step used at most, installing everything."""
+        run.step(name, lambda: disk_use.record(
+            run, step, command,
+            [manual_run.release(values, *item) for item in versions.items()]))  # fmt: skip
+
     # One build and one delivery on DEV.
     run.step("03-catalog", inputs)
     for action in ("build-images", "pull-images", "venv"):
@@ -247,16 +254,20 @@ def execute(run):
            lambda out: require("Complete!" in out, "dnf did not complete"),
            answers=[("Is this ok", "y")])  # fmt: skip
     port_answer = "" if values["port"] == "8443" else values["port"]
+    run.step("06-disk-watch", lambda: disk_use.start(run))
     admin("06-manual-admin", manual_run.check_admin_first,
           answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)])  # fmt: skip
+    disk_used("06-disk-use", "06-manual-admin", "packages")
     manual("06-manual-umount", "umount")
     packages("06-packages")
     run.step("07-manual-environment-scp", environment)
     run.step("07-environment-placed", environment_placed)
+    run.step("07-disk-watch", lambda: disk_use.start(run))
     manual("07-manual-runtime", "runtime-environment",
            lambda out: manual_run.check_runtime(out, values, versions, versions, asked=True),
            answers=[("Public address", f"https://{values['host']}:{values['port']}"),
                     ("IP address", values["ip"])])  # fmt: skip
+    disk_used("07-disk-use", "07-manual-runtime", "images")
     guest("07-offline", "offline")
     guest("07-lab-ca", "upgrade-lab-ca")
     run.step("07-user-credentials", run.credentials)

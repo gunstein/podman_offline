@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import catalog_run
+import disk_use
 import manual_run
 import upgrade_run
 import yaml
@@ -163,6 +164,18 @@ class FakeLab:
             for path, kind in self.entries().items():
                 mode = "700" if kind == "d" else "644" if path.endswith(".rpm") else "600"  # fmt: skip
                 value += f"ENTRY {path} root {mode} {kind}\n"
+        elif "systemd-run" in script:
+            assert disk_use.UNIT in script
+            value = ""
+        elif "LONGSIZE" in script:
+            assert "systemctl stop " + disk_use.UNIT in script
+            disk = {"places": ["/var/lib/myproduct", "/var/tmp", "/tmp"],
+                    "before": 9 << 30, "lowest": 6 << 30, "now": 7 << 30}  # fmt: skip
+            value = f"DISKS {json.dumps([disk])}\n" + "".join(
+                f"RELEASE myproduct-{name}-{version}-1 {200 << 20} {190 << 20}\n"
+                for name, version in self.versions.items()
+                if f" myproduct-{name}-{version}-1" in script
+            )
         elif script == catalog_run.INVENTORY:
             value = OTHERS if self.steps[-1] == "06-packages-before" else self.packages()  # fmt: skip
         elif "sha256sum" in script:
@@ -316,6 +329,23 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(
             found["running"], {name: [version, 1] for name, version in DEMO.items()}
         )
+
+    def test_the_disk_use_of_installing_everything_is_in_the_report(self):
+        lab = scenario()
+        self.assertEqual(
+            {step: (found["loads"], len(found["releases_mib"]), found["disks"][0]["highest_use_mib"])
+             for step, found in lab.meta["disk_use"].items()},
+            {"06-manual-admin": ("packages", len(DEMO), 3072),
+             "07-manual-runtime": ("images", len(DEMO), 3072)},
+        )  # fmt: skip
+        for command in ("06-manual-admin", "07-manual-runtime"):
+            at = lab.steps.index(command)
+            self.assertEqual(
+                [lab.steps[at - 1], lab.steps[at + 1]],
+                [command[:3] + "disk-watch", command[:3] + "disk-use"],
+            )
+        self.stops("07-disk-use", "the sizes of the releases are not known",
+                   lambda printed: printed.rsplit("RELEASE", 1)[0])  # fmt: skip
 
     def test_a_component_added_to_the_catalog_is_required_everywhere(self):
         versions = {**DEMO, "reports": "1.0.0"}

@@ -17,6 +17,7 @@ import re
 import shlex
 from collections import Counter
 
+import disk_use
 import manual_run
 import upgrade_run
 from manual_run import BUILD, MANUAL, MOUNT, ROOT, release, require
@@ -163,6 +164,13 @@ def check_refused(output, values, reason):
     require("PRIVATE KEY" not in output, "credential content printed")
     passed = f"PASS: {values['product']}(-admin)? completed"
     require(not re.search(passed, output), "the refused command passed")
+
+
+def check_disk_warnings(output, values, count):
+    """The command warned count times that the product's own disk may be too small."""
+    warning = f"WARNING: the disk with {root(values)}(/[^ ]*)? has .* GiB free"
+    found = [line for line in manual_run.lines(output) if re.match(warning, line)]
+    require(len(found) == count, f"{len(found)} warnings about the disk, not {count}")
 
 
 def check_remedied(output, values, reason):
@@ -332,6 +340,8 @@ class Refusals:
                 if disk:
                     self.run.guest("PROD", "disk-free")
             check_refused(output, self.values, reason)
+            if disk and step == "runtime":
+                check_disk_warnings(output, self.values, 1)
             now, expected = self.state(), set(allowed)
             if component:
                 paths = self.delivered(component)
@@ -595,8 +605,17 @@ def execute(run):
     with medium("06", "without-identity"):
         manual("06-manual-tools", "tools", answers=[("Is this ok", "y")],
                check=lambda out: require("Complete!" in out, "dnf did not complete"))  # fmt: skip
-        manual("06-manual-admin", "admin", delivered(["platform", "app1", "help"]),
+        # With room for the packages, but perhaps not for the runtime user's images. A
+        # repeat has nothing left to install, so only the runtime command warns then.
+        first = delivered(["platform", "app1", "help"])
+        guest("06-disk-low", "disk-low")
+        manual("06-manual-admin", "admin",
+               lambda out: (first(out), check_disk_warnings(out, values, 2)),
                answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)])  # fmt: skip
+        manual("06-manual-admin-repeat", "admin",
+               lambda out: (manual_run.check_admin_repeat(out, values, only("platform", "app1", "help")),
+                            check_disk_warnings(out, values, 0)))  # fmt: skip
+        guest("06-disk-free", "disk-free")
     refused("07-manual-runtime-no-identity", "no package",
             "app1 requires identity, which is not installed", runtime("platform"))  # fmt: skip
     with medium("07", "identity"):
@@ -648,8 +667,13 @@ def execute(run):
     refused("11-manual-runtime-key-differs", "in use differs",
             r"credentials/web/web\.key in \S+ differ from the files in", runtime("platform"))  # fmt: skip
     remove_wrong_key("11-remove-other-key")
+    # The same build again: its images are loaded already.
+    run.step("11-disk-watch", lambda: disk_use.start(run))
     recovered("11-manual-runtime-platform", "11-manual-runtime-key-differs",
               completed(["platform"], COMPONENTS))  # fmt: skip
+    run.step("11-disk-use", lambda: disk_use.record(
+        run, "11-manual-runtime-platform", "images again",
+        [release(values, "platform", versions["platform"])]))  # fmt: skip
 
     # A full disk during an upgrade: for the packages, then for the new version. Its
     # images are there already, but Podman writes also then, so this stops before the

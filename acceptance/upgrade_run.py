@@ -16,6 +16,7 @@ import shlex
 from collections import Counter
 from pathlib import PurePath
 
+import disk_use
 import manual_run
 from manual_run import BUILD, MOUNT, ROOT, release, require
 
@@ -528,15 +529,23 @@ def execute(run, earlier):
     # nothing uses any longer; repeated after the installation it retires the rest.
     rest = {name: version for name, version in new.items() if name != "app1"}
     old_rest = {name: version for name, version in old.items() if name != "app1"}
+    upgraded = [manual_run.release(values, name, version, CANDIDATE_BUILD)
+                for name, version in rest.items()]  # fmt: skip
     insert("10-insert-product", "product")
+    run.step("10-disk-watch-admin", lambda: disk_use.start(run))
     manual("10-manual-admin", "admin",
            check=lambda out: manual_run.check_admin_first(out, values, rest, new_builds))  # fmt: skip
+    run.step("10-disk-use-admin", lambda: disk_use.record(
+        run, "10-manual-admin", "packages", upgraded))  # fmt: skip
     inventory("10-packages", tools,
               [*releases(old_rest, BUILD), *releases(new, CANDIDATE_BUILD)])  # fmt: skip
     manual("10-manual-umount", "umount")
+    run.step("10-disk-watch-runtime", lambda: disk_use.start(run))
     manual("10-manual-runtime", "runtime",
            check=lambda out: manual_run.check_runtime(
                out, values, rest, new, builds=new_builds))  # fmt: skip
+    run.step("10-disk-use-runtime", lambda: disk_use.record(
+        run, "10-manual-runtime", "images", upgraded))  # fmt: skip
     installed("10-installed", new, new_builds)
     data_kept("10")
     insert("10-insert-product-again", "product")

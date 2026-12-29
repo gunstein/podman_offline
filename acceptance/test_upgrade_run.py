@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import disk_use
 import manual_run
 import upgrade_run
 from test_acceptance import runner
@@ -647,6 +648,15 @@ class ScenarioTests(unittest.TestCase):
                 mock.patch.object(manual_run, "image_content", return_value={})
             )
             stack.enter_context(mock.patch.object(upgrade_run, "require"))
+            stack.enter_context(
+                mock.patch.object(
+                    disk_use,
+                    "record",
+                    lambda run, name, command, releases: calls.setdefault(
+                        step, []
+                    ).append(("record", (name, command, releases), {})),
+                )
+            )
             for name in ("check_admin_first", "check_runtime", "check_tools_upgrade"):
                 stack.enter_context(mock.patch.object(manual_run, name))
             for step in names:
@@ -685,6 +695,21 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue(
             all("-manual-" in step for step, block in blocks.items() if not block)
         )
+
+    def test_the_disk_use_of_the_whole_upgrade_is_measured(self):
+        names, calls, _ = self.run_all()
+        for command, role, kind in (
+            ("10-manual-admin", "admin", "packages"),
+            ("10-manual-runtime", "runtime", "images"),
+        ):
+            use = names.index("10-disk-use-" + role)
+            self.assertEqual(names[use - 2 : use], ["10-disk-watch-" + role, command])
+            [(_, (name, measured, releases), _)] = calls["10-disk-use-" + role]
+            self.assertEqual((name, measured), (command, kind))
+            # app1 was upgraded before.
+            self.assertEqual({release.split("-")[1] for release in releases},
+                             set(COMPONENTS) - {"app1"})  # fmt: skip
+            self.assertTrue(all(release.endswith("-2") for release in releases))
 
     def test_what_may_have_changed_at_each_step(self):
         names, calls, _ = self.run_all()

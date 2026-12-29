@@ -378,6 +378,29 @@ def check_preflight_stop(output, account):
     require("[OK] installed" not in output, "a package was installed before the stop")
 
 
+def check_port_stop(output, values):
+    """A program on every IPv4 address stops admin before any change; it is the only problem."""
+    printed = lines(output)
+    stop = "Preflight stopped before any component or server setting was changed:"
+    require(any(line.endswith(stop) for line in printed), "no preflight stop")
+    problems = [line for line in printed if line.startswith("- ")]
+    require(
+        len(problems) == 1
+        and problems[0].startswith(
+            f"- HTTPS port {values['port']} is used by another program ("
+        ),
+        "the stop does not name the port alone: " + "; ".join(problems),
+    )
+    require("[OK] installed" not in output, "a package was installed before the stop")
+
+
+def check_port_warning(output, values):
+    """A program on one address: said in the preflight and again at the end."""
+    warning = f"WARNING: another program uses port {values['port']} on 127.0.0.1 ("
+    found = [line for line in lines(output) if line.startswith(warning)]
+    require(len(found) == 2, f"{len(found)} warnings about the port, not 2")
+
+
 # Every release of this scenario is build 1: its package and
 # release directory are <product>-<component>-<version>-1, and the commands
 # print "<version> build 1". The upgrade from an earlier delivery passes the
@@ -1078,6 +1101,15 @@ def execute(run, strict=False):
         run.command(run.operator_ssh + ["umask"]).strip() == "0077",
         "the runtime account's SSH login has no umask 0077"))  # fmt: skip
 
+    # The same first command with only the port in the way: another stop, no change.
+    run.step("06-port-taken", lambda: run.guest("PROD", "port-taken"))
+    admin("06-manual-admin-port-taken",
+          lambda out: check_port_stop(out, values),
+          answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)],
+          expect=1)  # fmt: skip
+    run.step("06-port-changed-nothing", lambda: run.guest("PROD", "rpm-nothing-changed"))
+    run.step("06-port-released", lambda: run.guest("PROD", "port-released"))
+
     def handed_over(out, repeat=False):
         if not apart:
             check_credentials(out, values, credentials, repeat)
@@ -1097,6 +1129,11 @@ def execute(run, strict=False):
     admin("06-manual-admin-repeat",
           lambda out: (check_admin_repeat(out, values, first), handed_over(out, True)))  # fmt: skip
     run.step("06-host-repaired", lambda: run.guest("PROD", "rpm-host-check"))
+    # A program on an address the product does not use is no obstacle.
+    run.step("06-loopback-taken", lambda: run.guest("PROD", "port-taken-loopback"))
+    admin("06-manual-admin-loopback-taken",
+          lambda out: (check_admin_repeat(out, values, first), check_port_warning(out, values)))  # fmt: skip
+    run.step("06-loopback-released", lambda: run.guest("PROD", "port-released"))
     run.step("06-erase-guard", lambda: run.guest("PROD", "admin-erase-guard"))
     if apart:
         # The runtime user before the credentials arrive: the documented stop.

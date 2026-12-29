@@ -10,6 +10,7 @@ import io
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -277,6 +278,39 @@ class OutputCheckTests(unittest.TestCase):
                 self.assertIn(
                     cause,
                     self.fails(manual_run.check_admin_first, output, VALUES, both),
+                )
+
+    def test_a_taken_port_is_the_only_reason_to_stop(self):
+        port = ("- HTTPS port 9443 is used by another program (sudo ss -ltnp 'sport = :9443' "
+                "shows it); the system administrator asks its owner to free the port")  # fmt: skip
+        stop = ("ERROR: Preflight stopped before any component or server setting was "
+                f"changed:\n{port}\n")  # fmt: skip
+        manual_run.check_port_stop(stop, VALUES)
+        for output, cause in (
+            (stop.replace("ERROR: Preflight", "Pre"), "no preflight stop"),
+            (stop.replace(port, "- Account x does not exist"), "does not name the port alone"),
+            (stop + "- SELinux is off\n", "does not name the port alone"),
+            (stop.replace("9443", "8443"), "does not name the port alone"),
+            (stop + "[OK] installed myproduct-help-0.4.14-1\n", "installed before the stop"),
+        ):  # fmt: skip
+            with self.subTest(cause=cause):
+                self.assertIn(
+                    cause, self.fails(manual_run.check_port_stop, output, VALUES)
+                )
+
+    def test_a_program_on_one_address_is_warned_about_twice(self):
+        warning = "WARNING: another program uses port 9443 on 127.0.0.1 (sudo ss ...)\n"
+        manual_run.check_port_warning(warning + "[OK] preflight\n" + warning, VALUES)
+        for output, count in (
+            ("[OK] preflight\n", 0),
+            (warning, 1),
+            (warning * 3, 3),
+            (warning + warning.replace("127.0.0.1", "every IPv6 address"), 1),
+        ):
+            with self.subTest(output=output):
+                self.assertIn(
+                    f"{count} warnings about the port, not 2",
+                    self.fails(manual_run.check_port_warning, output, VALUES),
                 )
 
     def test_admin_repeat_installs_nothing(self):
@@ -814,7 +848,7 @@ class ScenarioTests(unittest.TestCase):
         for expected in (
             "06-manual-tools-absent", "06-manual-admin-no-tools", "06-manual-tools",
             "06-manual-admin-no-account", "10-manual-tools-file-version",
-            "06-manual-admin",
+            "06-manual-admin", "06-manual-admin-port-taken", "06-manual-admin-loopback-taken",
             "07-manual-runtime-no-credentials", "07-manual-umount-first",
             "07-manual-admin-credentials-only",
             "07-manual-admin-credentials-only-repeat", "07-manual-admin-credentials-other",
@@ -831,6 +865,14 @@ class ScenarioTests(unittest.TestCase):
         self.assertLess(
             names.index("06-nothing-changed"), names.index("06-account-created")
         )
+        # The port is free again before each command that needs it.
+        for taken, following in (
+            ("06-port-taken", ["06-manual-admin-port-taken", "06-port-changed-nothing",
+                               "06-port-released", "06-manual-admin"]),
+            ("06-loopback-taken", ["06-manual-admin-loopback-taken", "06-loopback-released"]),
+        ):  # fmt: skip
+            start = names.index(taken) + 1
+            self.assertEqual(names[start : start + len(following)], following)
         # The strict umask is in place before the first manual step, the repair
         # of an older host's /etc/<product> is checked after the repeat, and the
         # umasks are reported once the services run.
@@ -860,7 +902,8 @@ class ScenarioTests(unittest.TestCase):
         self.assertLess(names.index("09-left-unfinished"),
                         names.index("09-manual-runtime-resumed"))  # fmt: skip
         self.assertTrue(run.finished)
-        for name in ("rpm-nothing-changed", "rpm-host-check", "rpm-other-medium",
+        for name in ("port-taken", "port-taken-loopback", "port-released",
+                     "rpm-nothing-changed", "rpm-host-check", "rpm-other-medium",
                      "rpm-credentials-check", "rpm-runtime-check", "rpm-no-restart",
                      "rpm-reinstall-check", "rpm-before-upgrade", "rpm-interrupted-check",
                      "rpm-upgrade-check",
@@ -1805,6 +1848,65 @@ class HostCheckTests(unittest.TestCase):
             (fresh + '; echo myproduct-help-0.4.13 >> "$root/db"', "a package was installed"),
             ("", "was created"),
         ], ["myproduct-tools"])  # fmt: skip
+
+
+class PortTests(unittest.TestCase):
+    """remote.sh's own listener on this machine, with systemd replaced."""
+
+    def run_action(self, action, port, stubs):
+        start = "port-taken|port-taken-loopback" if "taken" in action else action
+        body = REMOTE.split(f"\n{start})\n", 1)[1].split("\n    ;;\n", 1)[0]
+        head = f"set -euo pipefail\naction={action} port={port}\n"
+        return subprocess.run(["bash", "-c", head + stubs + body], capture_output=True,
+                              text=True, check=False)  # fmt: skip
+
+    def test_the_listener_is_on_the_address_the_step_needs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            # The unit: its command in the background, stopped by its process ID.
+            stubs = f"""sudo() {{
+    case "$*" in
+        *systemd-run*) while [[ $1 != /usr/bin/python3 ]]; do shift; done
+                       "$@" >/dev/null 2>&1 & echo $! >{directory}/pid;;
+        # As systemd: until the process has ended.
+        *" stop "*) pid=$(cat {directory}/pid); kill "$pid"
+                    while grep -q . "/proc/$pid/cmdline" 2>/dev/null; do sleep 0.02; done;;
+    esac
+}}
+ss() {{
+    python3 - "$2" <<'SOCKETS'
+import re, sys
+found = re.search(r"(?:src ([0-9.]+)|sport = ):([0-9]+)", sys.argv[1])
+for line in open("/proc/net/tcp").readlines()[1:]:
+    address, state = line.split()[1], line.split()[3]
+    host, port = address.split(":")
+    shown = ".".join(str(byte) for byte in reversed(bytes.fromhex(host)))
+    if state == "0A" and int(port, 16) == int(found[2]) and found[1] in (None, shown):
+        print("LISTEN", shown)
+SOCKETS
+}}
+"""
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            for action, address in (
+                ("port-taken", "0.0.0.0"),
+                ("port-taken-loopback", "127.0.0.1"),
+            ):
+                with self.subTest(action=action):
+                    result = self.run_action(action, port, stubs)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)  # fmt: skip
+                    self.assertIn(f"another program uses {address}:{port}", result.stdout)  # fmt: skip
+                    result = self.run_action("port-released", port, stubs)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)  # fmt: skip
+
+    def test_a_port_that_is_not_as_the_step_says_is_found(self):
+        quiet = "sudo() { :; }\nsleep() { :; }\nss() { %s; }\n"
+        result = self.run_action("port-taken", 9443, quiet % ":")
+        self.assertIn("FAIL: nothing listens on 0.0.0.0:9443", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        result = self.run_action("port-released", 9443, quiet % "echo LISTEN")
+        self.assertIn("FAIL: port 9443 is still in use", result.stdout)
+        self.assertEqual(result.returncode, 1)
 
 
 class ReleaseProtectionTests(unittest.TestCase):

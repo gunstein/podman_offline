@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import disk_use
 import manual_run
 import recovery_run
 import upgrade_run
@@ -411,6 +412,23 @@ class RefusalTests(Checks):
         self.fails("the refusal does not say", self.refuse, "other", disk="disk-full")
         self.assertEqual(self.actions[-1], "disk-free")
 
+    def test_the_runtime_command_warned_before_its_disk_was_full(self):
+        warning = ("WARNING: the disk with /var/lib/myproduct/storage has 0.0 GiB free, and about "
+                   "0.4 GiB may be needed there. If this command stops\n")  # fmt: skip
+        command = ("runtime", {})
+        for printed, count in (
+            ("", 0),
+            (warning * 2, 2),
+            (warning.replace("/var/lib/myproduct/storage", "/var/tmp"), 0),
+            (warning.replace("myproduct/", "myproduct2/"), 0),
+        ):
+            self.answers.append((1, printed + "ERROR: " + self.REASON))
+            with self.subTest(printed=printed):
+                self.fails(f"{count} warnings about the disk, not 1", self.refusals.refused,
+                           "first", ROW, self.REASON, command, disk="disk-full")  # fmt: skip
+        self.answers.append((1, warning + "ERROR: " + self.REASON))
+        self.refusals.refused("first", ROW, self.REASON, command, disk="disk-full")
+
     def test_what_an_interrupted_installation_made_is_kept_by_the_repeat(self):
         delivered = "identity/credentials/users/alice-password"
         made = recovery_run.generated("identity")
@@ -535,6 +553,35 @@ as_product() {{ [[ $1 != env ]] || {{ echo "sh: {probe}"; [[ -z "{probe}" ]]; }}
                 result = self.run_disk_action(action, available, **options)
                 self.assertEqual(result.returncode, 1 if cause else 0, result.stdout + result.stderr)  # fmt: skip
                 self.assertIn(cause, result.stdout)
+
+    def test_the_packages_have_room_but_not_their_images_too(self):
+        body = REMOTE.split("\ndisk-low)\n", 1)[1].split("\n    ;;\n", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            medium = Path(directory)
+            for name in ("tools", "help-1.0.0-1", "app1-1.0.0-1"):
+                (medium / f"myproduct-{name}.rpm").touch()
+
+            def run(size, free):
+                stubs = f"""set -euo pipefail
+product_name=myproduct install_root=/product
+mountpoint() {{ :; }}
+rpm() {{ {size}; }}
+df() {{ echo Avail; echo {free}; }}
+sudo() {{ echo "sudo $*" >&2; }}
+"""
+                return subprocess.run(
+                    ["bash", "-c", stubs + body.replace("/mnt/", directory + "/")],
+                    capture_output=True, text=True, check=False)  # fmt: skip
+
+            # Two releases of 200 MiB; the tools do not count.
+            result = run("echo 209715200", 9000)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("fallocate -l 8400M /product/lab-fill", result.stderr)
+            self.assertIn("FAIL: only 600 MiB free", run("echo 209715200", 600).stdout)
+            self.assertNotIn("fallocate", run("false", 9000).stderr)
+            for name in ("help-1.0.0-1", "app1-1.0.0-1"):
+                (medium / f"myproduct-{name}.rpm").unlink()
+            self.assertIn("holds no release", run("echo 1", 9000).stdout)
 
     def answer(self, podman):
         body = REMOTE.split("\nrecovery-state)\n", 1)[1].split("\n    ;;\n", 1)[0]
@@ -673,6 +720,37 @@ class ScenarioTests(unittest.TestCase):
         )]  # fmt: skip
         self.assertEqual(found, [True, False, False, False])
 
+    def test_little_room_warns_once_the_packages_are_to_be_installed(self):
+        outputs = {}
+
+        def step(name, action):
+            if name.startswith("06-manual-admin"):
+                with (
+                    mock.patch.object(manual_run, "run_step", lambda *a, **k: outputs[name]),
+                    mock.patch.object(manual_run, "check_admin_first"),
+                    mock.patch.object(manual_run, "check_admin_repeat"),
+                ):  # fmt: skip
+                    action()
+
+        warning = (
+            "WARNING: the disk with /var/lib/myproduct has 1.0 GiB free, and about 2\n"
+        )
+        outputs.update({"06-manual-admin": warning * 2, "06-manual-admin-repeat": ""})
+        names, _, _ = self.scenario(step)
+        first = names.index("06-disk-low")
+        self.assertEqual(names[first : first + 4], ["06-disk-low", "06-manual-admin",
+                         "06-manual-admin-repeat", "06-disk-free"])  # fmt: skip
+        for name, wrong, cause in (
+            ("06-manual-admin", warning, "1 warnings about the disk, not 2"),
+            ("06-manual-admin-repeat", warning, "1 warnings about the disk, not 0"),
+        ):
+            with (
+                self.subTest(name=name),
+                mock.patch.dict(outputs, {name: wrong}),
+                self.assertRaisesRegex(RuntimeError, cause),
+            ):
+                self.scenario(step)
+
     def test_every_step_runs_with_the_manuals_own_commands(self):
         """Every step's own action; the host answers, and the output checks only record."""
         commands = []
@@ -699,8 +777,9 @@ class ScenarioTests(unittest.TestCase):
                 upgrade_run, "digests", lambda output, expected: dict.fromkeys(expected, "d")))  # fmt: skip
             stack.enter_context(mock.patch.object(manual_run, "image_content", return_value={}))  # fmt: skip
             for function in ("check_medium", "check_admin_first", "check_runtime",
-                             "check_credentials_only", "runtime_login"):  # fmt: skip
+                             "check_admin_repeat", "check_credentials_only", "runtime_login"):  # fmt: skip
                 stack.enter_context(mock.patch.object(manual_run, function))
+            stack.enter_context(mock.patch.object(disk_use, "record"))
             answers = {"recovery-state": json.dumps(
                 {"files": {}, "directories": [], "containers": {}, "volumes": []})}  # fmt: skip
             guests, lab = [], mock.Mock()
