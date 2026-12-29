@@ -146,7 +146,9 @@ class WhoamiSourceTests(unittest.TestCase):
         self.assertEqual(
             client["certificate"], files["app3-client"][0]["path"] + "/client.crt"
         )
-        self.assertEqual(files["app3-ingress-trust-chain"], [{"path": "credentials/trust-chain"}])
+        self.assertEqual(
+            files["app3-ingress-trust-chain"], [{"path": "credentials/trust-chain"}]
+        )
         # The trust chain's two files, mounted unchanged from their Secret.
         self.assertEqual(
             defaults["MOUNTS"]["backend"],

@@ -225,6 +225,15 @@ class RegistrationRemovalTests(ProductFixture):
         self.assertFalse((common.STATE / CLIENT).exists())
         self.assert_siblings_kept()
 
+    def test_a_linked_client_file_is_refused_also_for_the_component_that_leaves(self):
+        public = common.STATE / CLIENT / "client.crt"
+        public.unlink()
+        public.symlink_to(self.root / "elsewhere")
+        with self.assertRaisesRegex(common.DeployError, "Refuse symlinked public"):
+            deploy.uninstall()
+        self.assertTrue((common.STATE / "installed/inventory").is_file())
+        self.assertFalse((common.STATE / "pending-operation.json").exists())
+
     def test_another_component_without_files_is_never_removed(self):
         """Installing orders must not delete inventory's registrations."""
         self.use_root(self.releases["orders"])

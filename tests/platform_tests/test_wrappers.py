@@ -80,6 +80,8 @@ def command(args, **kwargs):
     if args[:3] == ["podman", "container", "inspect"]:
         healthy = '[{"State": {"Status": "running", "Health": {"Status": "healthy"}}}]'
         return subprocess.CompletedProcess(args, 0, stdout=healthy, stderr="")
+    if args == ["podman", "pod", "ps", "--format", "{{.Name}}"]:
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
     if args[:3] == ["podman", "pod", "ps"]:
         return subprocess.CompletedProcess(args, 0, stdout=b"[]", stderr=b"")
     return subprocess.CompletedProcess(args, 1 if args[:3] == ["podman", "volume", "exists"] else 0, stdout=b"", stderr=b"")

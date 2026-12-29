@@ -1726,31 +1726,59 @@ def uninstall_plan(component, delete_data, installed, product, unfinished=None):
 
 
 def stop_service(component):
-    """Stop the component's unit; one that systemd has not loaded does not run."""
+    """Stop the component's unit; its pods must be gone before its files are removed."""
     try:
         run("systemctl", "--user", "stop", catalog.unit_name(component) + ".service")
     except subprocess.CalledProcessError as error:
         # An install can stop after it wrote the unit's file and before systemd
-        # read it. 5: the unit is not loaded.
+        # read it. 5: the unit is not loaded, so it does not run.
         if error.returncode != 5:
             raise
+    result = subprocess.run(  # noqa: UP022 - Python 3.6
+        ["podman", "pod", "ps", "--format", "{{.Name}}"],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,  # noqa: UP021 - Python 3.6
+    )
+    if result.returncode:
+        raise common.DeployError(
+            f"Cannot check whether pods of {component} are left; nothing more was "
+            "removed. Run the same command again"
+        )
+    # Every pod name starts with its component's ID, which is no other ID's prefix.
+    pods = [name for name in result.stdout.split() if name.startswith(component + "-")]
+    if pods:
+        raise common.DeployError(
+            f"{component} is stopped, but pods of it are left ({', '.join(pods)}); "
+            "nothing more was removed. Run the same command again; if they stay, ask "
+            "for help"
+        )
 
 
-def removed_delivery(component):
+def removed_delivery(component, unfinished):
     """The newest (version, build) that can have used the component's data, or None.
 
-    The completed install's, or the one in the uninstall record: written when an
-    unfinished install was given up, or by an uninstall that is repeated once the
-    marker is gone.
+    The completed install's, that of the unfinished install that is given up, or the
+    one in the uninstall record: an uninstall that is repeated can find only that.
     """
-    completed = catalog.installed_delivery(common.STATE, component)
-    if not catalog.uninstalled_path(common.STATE, component).is_file():
-        return completed
-    found = [completed, catalog.uninstalled_delivery(common.STATE, component)]
+    found = [catalog.installed_delivery(common.STATE, component)]
+    if unfinished:
+        found.append((unfinished["version"], unfinished["build"]))
+    if catalog.uninstalled_path(common.STATE, component).is_file():
+        found.append(catalog.uninstalled_delivery(common.STATE, component))
     return max(
         (delivery for delivery in found if delivery),
         key=lambda delivery: (catalog.version_number(delivery[0]), delivery[1]),
         default=None,
+    )
+
+
+def record_uninstalled(component, removed):
+    """Keep the component out of the next run, and an older one from its data."""
+    write_install_record(
+        catalog.uninstalled_path(common.STATE, component),
+        catalog.delivery_record(*removed) if removed else "\n",
     )
 
 
@@ -1818,23 +1846,30 @@ def uninstall(component=None, delete_data=False):
     ):
         if any(parent.is_symlink() for parent in [path] + list(path.parents)):
             raise common.DeployError("Refuse symlinked uninstall state or output paths")
+    # Read before any change: an invalid marker or record stops the uninstall here.
+    completed = catalog.installed_delivery(common.STATE, component)
+    removed = removed_delivery(component, unfinished)
     if state is None:
         state = uninstall_plan(
             component, delete_data, installed, descriptor["product"], unfinished
         )
         if unfinished:
+            if completed:
+                log.warning(
+                    f"WARNING: giving up the unfinished installation of {component} also "
+                    f"removes the version installed before it, "
+                    f"{catalog.delivery_text(*completed)}. Its data is "
+                    + ("deleted too" if delete_data else "kept")
+                )
             # Before the pending record that names it goes: this version can have
             # changed the data, so an older one must not start on it.
-            given_up = unfinished["version"], unfinished["build"]
-            write_install_record(
-                catalog.uninstalled_path(common.STATE, component),
-                catalog.delivery_record(*given_up),
-            )
-            log.info(
-                f"[OK] The unfinished installation of {component} "
-                f"{catalog.delivery_text(*given_up)} is given up"
-            )
+            record_uninstalled(component, removed)
         registrations.save_pending(state)
+        if unfinished:
+            given_up = catalog.delivery_text(unfinished["version"], unfinished["build"])
+            log.info(
+                f"[OK] The unfinished installation of {component} {given_up} is given up"
+            )
     if not state["stopped"]:
         stop_service(component)
         state["stopped"] = True
@@ -1886,11 +1921,7 @@ def uninstall(component=None, delete_data=False):
             shutil.rmtree(common.STATE / component)
     # Before the marker goes: the runtime command must not install the
     # component again. A retry finds the pending record.
-    removed = removed_delivery(component)
-    write_install_record(
-        catalog.uninstalled_path(common.STATE, component),
-        catalog.delivery_record(*removed) if removed else "\n",
-    )
+    record_uninstalled(component, removed)
     # Marker first: metadata without a marker is an unfinished install, never the reverse.
     for path in (
         marker,

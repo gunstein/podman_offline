@@ -541,14 +541,26 @@ class RetryTests(RetryFixture):
         self.assertEqual([event[0] for event in events], ["error"])
         self.assertIn("has an unfinished first install", events[0][2])
 
-    def test_only_a_unit_that_is_not_loaded_needs_no_stop(self):
-        for code in (5, 1):
-            error = subprocess.CalledProcessError(code, ["systemctl"])
-            with mock.patch.object(deploy, "run", side_effect=error):
-                if code == 5:
+    def test_the_files_go_only_when_the_unit_and_its_pods_are_gone(self):
+        def done(status=0, pods=""):
+            return subprocess.CompletedProcess(["podman"], status, pods, "")
+
+        for stop, podman, message in (
+            (0, done(pods="app10-web\nhelp-web\n"), None),
+            (5, done(), None),  # not loaded
+            (1, done(), "CalledProcessError"),
+            (0, done(pods="app1-web\n"), "app1-web"),
+            (5, done(pods="app1-web\n"), "app1-web"),
+            (0, done(status=125), "Cannot check whether pods of app1"),
+        ):
+            error = subprocess.CalledProcessError(stop, ["CalledProcessError"])
+            with self.subTest(stop=stop, message=message), mock.patch.object(
+                deploy, "run", side_effect=error if stop else None
+            ), mock.patch.object(subprocess, "run", return_value=podman):
+                if message is None:
                     deploy.stop_service("app1")
                 else:
-                    with self.assertRaises(subprocess.CalledProcessError):
+                    with self.assertRaisesRegex(Exception, message):
                         deploy.stop_service("app1")
 
     def test_flag_conflicts_installs_and_dependencies_refuse_during_uninstall(self):

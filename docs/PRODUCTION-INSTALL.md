@@ -637,6 +637,9 @@ installed and upgraded. When the correction is delivered, install the component 
 ("To install it again"). It must be the version that did not start, or a newer one:
 that version may already have changed the data.
 
+This needs tools `0.3.50` or newer and a release of the component that supports it.
+If the command still asks you to finish the installation, contact the supplier.
+
 **Expected**, besides the lines above: `[OK] The unfinished installation of <component>
 <version> build <build> is given up`.
 
@@ -766,6 +769,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is not in components:` or `... cannot be overridden` or `... must have exactly one container named ...` (step 7) | supplier | The environment file does not fit the delivered releases; nothing was changed. Ask the supplier for a corrected file. |
 | `... was uninstalled but is in components:` or `... were uninstalled but are in components:` (step 7) | runtime user | Either leave the component out: delete what the environment file holds for it, as "With an environment file" in step 9 says. Or install it again with the command the message names. If the message names several, save a copy of the file and delete what it holds for all of them but the first. Install that one, then put back and install the next, in the order the message gives; step 9 ("To install it again") says what to put back with each. |
 | `... version does not satisfy dependency for ...` (step 7) | runtime user | The component was not installed. It needs a newer version of the first one the message names. Run `myproduct` without a component name (`myproduct --environment prod1` if you use an environment file); it installs everything in the right order. If it gives the same message, the delivery lacks that newer version: ask the supplier, then repeat step 3. |
+| `WARNING: giving up the unfinished installation of ...` (step 9) | runtime user | For information: the version that ran before is removed too. See "If a component never starts" in step 9. |
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
 | `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. If that component never starts, see "If a component never starts" in step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
@@ -777,7 +781,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... is required by ..., whose packages are still installed` (step 9) | runtime user, then administrator | Nothing was removed. Uninstall and remove the named components first. |
 | `... is older than ..., which was uninstalled here, and its data is still here` (step 7) | supplier | No component was installed. Deliver the named version and build, or a newer one. If the older version is what you want, see "Go back to an older version" in step 9. |
 | `... no listed component owns ...` (step 7) | runtime user | Nothing was changed. The environment file still has a line for a component that is not under `components:`. If you removed that component, delete the line it names and the others that begin with the same `ApiResources__<number>__` (step 9). Otherwise ask the supplier for a corrected file. |
-| `... is still running (...)` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
+| `... is still running (...)`, `... pods of it are left (...)` or `Cannot check whether pods of ... are left` (step 9) | runtime user | Run the same command again. If it stays, ask for help (see below). |
 | `Deleting the data of ... is unfinished` | runtime user | Run the command it names; it deletes all the component's data, and nothing else can be done before it is finished. If you moved or restored its data, or used another command than those in this manual, ask for help first. |
 | `The uninstall of ... was started with ...` or `... without --delete-data` (step 9) | runtime user | Nothing was changed. Repeat the uninstall as it was started. |
 | `The data of ... and ... cannot be told apart` (step 3 or 7) | supplier | No component was installed. An earlier component on this server has a name that overlaps with a new one. Send the message to the supplier, who gives the new component another name. |

@@ -935,12 +935,19 @@ def environment_releases(product, args, found):
         )
     if args.component and args.component not in components:
         raise ToolError(f"{args.component} is not in components: of {path}")
-    removed = uninstalled(host.LIB / product / "state")
-    listed = [name for name in components if name in removed]
+    return {name: found[name] for name in components}
+
+
+def check_none_uninstalled(product, args, order, removed):
+    """A listed component the operator uninstalled comes back only by its own name.
+
+    order: the environment file's components, in installation order.
+    """
+    path = host.LIB / product / "state" / (args.environment + ".yaml")
+    listed = [name for name in order if name in removed]
     if len(listed) > 1:
         # Each one's own command would stop on the others.
-        order = install_order(product, {name: found[name] for name in components})
-        first, *others = [name for name in order if name in listed]
+        first, *others = listed
         raise ToolError(
             f"{', '.join([first] + others)} were uninstalled but are in components: of "
             f"{path}; remove them there, with their overrides and the API lines that "
@@ -956,7 +963,6 @@ def environment_releases(product, args, found):
                 f"there, or run {product} --environment {args.environment} {name} to "
                 "install it again"
             )
-    return {name: found[name] for name in components}
 
 
 def resumed_release(product, component, found, report):
@@ -1001,16 +1007,20 @@ def install(product, args):
             + ", ".join(order)
         )
     first = found[order[0]][1]
+    removed = uninstalled(host.LIB / product / "state")
+    # status needs no bootstrap file: every refusal comes before init-layout.
+    report = status_report(first)
+    pending = report["pending"]
     if args.environment:
+        # One whose install is unfinished is being installed again. Its uninstall
+        # record stays until then, but must not stop the command that finishes it.
+        away = [n for n in removed if not (pending and n == pending["component"])]
+        check_none_uninstalled(product, args, order, away)
         # Every listed release checks the file before the first change, even
         # before init-layout writes the bootstrap file.
         for component in order:
             deployed(found[component][1], "check-environment", args.environment)
     packages = {name: found[name][0] for name in order}
-    removed = uninstalled(host.LIB / product / "state")
-    # status needs no bootstrap file: every refusal comes before init-layout.
-    report = status_report(first)
-    pending = report["pending"]
     check_no_pending_uninstall(product, report)
     deleting = resolve_deletion(host.LIB / product / "state", report, removed)
     if deleting:

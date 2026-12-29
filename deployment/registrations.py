@@ -97,17 +97,18 @@ def registration_stage(
                 raise common.DeployError(
                     f"Unexpected public client registration: {path}"
                 )
-            if path.name in left_out:
-                continue  # The release decides, even after a partial prior write.
-            target = directory / name / path.name
-            target.mkdir()
-            for filename in ("client.json", "client.crt"):
-                public = path / filename
+            files = [path / "client.json", path / "client.crt"]
+            for public in files:
                 if public.is_symlink():
                     raise common.DeployError(
                         f"Refuse symlinked public client file: {public}"
                     )
-                shutil.copy2(public, target / filename)
+            if path.name in left_out:
+                continue  # The release decides, even after a partial prior write.
+            target = directory / name / path.name
+            target.mkdir()
+            for public in files:
+                shutil.copy2(public, target / public.name)
     updates, removals = {}, set()
     for component in components:
         for role, relative in (

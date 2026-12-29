@@ -11,9 +11,12 @@ to self.replay() in a test; keep that test, shortened, with the correction.
 
 import copy
 import itertools
+import json
 import random
 import shutil
 from unittest import mock
+
+from deployment import registrations
 
 from helpers.sequence_fixture import (
     VERSIONS,
@@ -316,6 +319,12 @@ class SequenceTests(SequenceFixture):
             {n: f"{VERSIONS[b]}-{b}" for n, b in expected.active.items()},
             self.explain("wrong services"),
         )
+        routes = self.product / "state/routes"
+        self.assertEqual(
+            {path.name for path in routes.iterdir()} if routes.is_dir() else set(),
+            {"orders.conf"} & {f"{name}.conf" for name in expected.active},
+            self.explain("wrong routes"),
+        )
         for name in ("pending-operation.json", "pending-deletion.txt"):
             if (self.product / "state" / name).exists():
                 self.fail(self.explain(f"{name} is left"))
@@ -338,12 +347,29 @@ class SequenceTests(SequenceFixture):
         self.check_protected(set(COMPONENTS) - deleted)
         self.check_host(self.expected)
 
+    def deleted(self, action, status):
+        """The component whose data this command may have deleted.
+
+        A refused deletion deletes nothing. A stopped one may have, once the host
+        shows that it began.
+        """
+        if action[0] != "uninstall" or not action[2]:
+            return ()
+        state, name = self.product / "state", action[1]
+        pending = state / "pending-operation.json"
+        record = json.loads(pending.read_text()) if pending.exists() else {}
+        began = (
+            record.get("component") == name and record.get("delete_data")
+        ) or (  # deploy.sh is done; volumes of an earlier release can be left
+            (state / "pending-deletion.txt").exists() and not (state / name).exists()
+        )
+        return {name} if status == 0 or began else ()
+
     def interrupted(self, action, kill_at):
         """Kill the operation; True when it ended before the change kill_at."""
         self.actions.append(("interrupted", action, kill_at))
         status = self.carry_out(action, kill_at)
-        deletes = action[0] == "uninstall" and action[2]
-        self.check_protected({action[1]} if deletes else ())
+        self.check_protected(self.deleted(action, status))
         return status is not None
 
     def replay(self, actions):
@@ -397,8 +423,7 @@ class SequenceTests(SequenceFixture):
     def recovery_step(self, action):
         status = self.carry_out(action)
         self.assertEqual(status, 0, self.explain(f"recovery stopped at {action}"))
-        deletes = action[0] == "uninstall" and action[2]
-        self.check_protected({action[1]} if deletes else ())
+        self.check_protected(self.deleted(action, status))
 
     # Tests ----------------------------------------------------------------
 
@@ -440,9 +465,8 @@ class SequenceTests(SequenceFixture):
 
     def attempt(self, action):
         self.actions.append(("try", action))
-        self.carry_out(action)
-        deletes = action[0] == "uninstall" and action[2]
-        self.check_protected({action[1]} if deletes else ())
+        status = self.carry_out(action)
+        self.check_protected(self.deleted(action, status))
 
     def test_random_sequences_reach_the_expected_state(self):
         for seed in SEEDS:
@@ -485,7 +509,35 @@ class SequenceTests(SequenceFixture):
     def test_the_checks_find_a_broken_product(self):
         """Without this the sequences could pass by checking nothing."""
         old, new = ([(name, b, False) for name in COMPONENTS] for b in (1, 3))
+        real_kept, real_uninstall = runtime.kept_data, runtime.uninstall
+
+        def lose_volume(product, component):
+            kept = real_kept(product, component)
+            self.volumes.pop("orders-data", None)
+            return kept
+
+        def lose_route(*arguments):
+            real_uninstall(*arguments)
+            (self.product / "state/routes/orders.conf").unlink()
+
         for broken, actions in (
+            (  # A deletion that is refused deletes all the same.
+                mock.patch.object(runtime, "kept_data", lose_volume),
+                [
+                    ("deliver", old, True),
+                    ("activate", None),
+                    ("uninstall", "orders", False),
+                    ("try", ("uninstall", "orders", True)),
+                ],
+            ),
+            (  # Another component loses its registration.
+                mock.patch.object(runtime, "uninstall", lose_route),
+                [
+                    ("deliver", old, True),
+                    ("activate", None),
+                    ("uninstall", "worker", False),
+                ],
+            ),
             (  # An older release starts on the data a newer one wrote.
                 mock.patch.object(runtime, "check_not_older", return_value=False),
                 [
@@ -628,11 +680,96 @@ class SequenceTests(SequenceFixture):
         self.assertEqual(self.cedar("web"), 0, self.stderr.getvalue())
         self.assertEqual(self.cedar("orders"), 1)
         self.assertEqual(self.give_up("orders", False), 0, self.stderr.getvalue())
+        self.assertIn(
+            "also removes the version installed before it, 1.0.0 build 1. Its data is "
+            "kept",
+            self.stderr.getvalue(),
+        )
         self.assertEqual(self.cedar_admin("--remove", "orders"), 0)
         self.attempt(("deliver", old[1:2], False))
         self.assertEqual(self.cedar("orders"), 1)
         self.assertIn("is older than 1.1.0 build 3", self.stderr.getvalue())
         self.check_protected()
+
+    def test_an_uninstall_waits_for_pods_that_are_left(self):
+        """systemd does not know the unit any more, but Podman still has a pod."""
+        everything = [(name, 1, False) for name in COMPONENTS]
+        self.replay([("deliver", everything, True), ("activate", None)])
+        self.running.pop("orders")
+        self.loaded.discard("orders")
+        self.left_pods = ["orders-web"]
+        for _ in range(2):
+            self.assertEqual(self.give_up("orders", True), 1)
+            self.assertIn("orders-web", self.stderr.getvalue())
+            self.assertTrue((self.product / "state/pending-operation.json").exists())
+            self.assertTrue((self.product / "state/installed/orders").exists())
+            self.assertTrue((self.quadlets / "cedar-orders.kube").exists())
+            self.check_protected()
+        self.left_pods = []
+        self.assertEqual(self.give_up("orders", True), 0, self.stderr.getvalue())
+        self.assertEqual(self.cedar_admin("--remove", "orders"), 0)
+
+    def test_a_damaged_uninstall_record_stops_before_any_change(self):
+        everything = [(name, 1, False) for name in COMPONENTS]
+        self.replay([("deliver", everything, True), ("activate", None)])
+        record = self.product / "state/uninstalled/orders"
+        record.parent.mkdir(exist_ok=True)
+        record.write_text("1.0.0\n1")
+        self.assertEqual(self.give_up("orders", True), 1)
+        self.assertIn("Invalid uninstall record", self.stderr.getvalue())
+        self.assertIn("orders", self.running)
+        self.check_protected()
+        self.assertFalse((self.product / "state/pending-operation.json").exists())
+        self.assertFalse((self.product / "state/pending-deletion.txt").exists())
+
+    def environment_run(self, *component):
+        return self.cedar("--environment", "lab1", *component)
+
+    def start_environment(self):
+        """Everything in build 1, installed with an environment file."""
+        everything = [(name, 1, False) for name in COMPONENTS]
+        self.replay([("deliver", everything, True)])
+        (self.product / "state/lab1.yaml").write_text(
+            "components: [web, orders, worker]\n"
+        )
+        status = self.environment_run(
+            "--public-origin", "https://shop.example:9443", "--ip-address", "10.0.0.5"
+        )
+        self.assertEqual(status, 0, self.stderr.getvalue())
+        self.check_protected()
+
+    def finish_with_newer_web(self):
+        """The new orders needs the new web; one ordinary command installs both."""
+        self.attempt(("deliver", [(name, 4, False) for name in COMPONENTS], False))
+        self.broken = set()
+        self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
+        self.assertEqual(self.observed().active, dict.fromkeys(COMPONENTS, 4))
+        self.assertEqual(self.observed().uninstalled, {})
+        self.check_protected()
+
+    def test_a_stopped_return_is_finished_with_its_environment(self):
+        self.start_environment()
+        self.assertEqual(self.give_up("orders", False), 0)
+        # Not finished yet: only its own name brings it back.
+        self.assertEqual(self.environment_run(), 1)
+        self.assertIn("orders was uninstalled but is in", self.stderr.getvalue())
+        self.broken = {("orders", 1)}
+        self.assertEqual(self.environment_run("orders"), 1)
+        self.assertIn("orders", self.observed().uninstalled)
+        self.finish_with_newer_web()
+
+    def test_giving_up_that_stopped_early_can_be_finished_with_the_environment(self):
+        """The uninstall record is written; the pending install is still there."""
+        self.start_environment()
+        self.broken = {("orders", 1)}
+        self.assertEqual(self.environment_run("orders"), 1)
+        with mock.patch.object(
+            registrations, "save_pending", side_effect=OSError("disk full")
+        ):
+            self.assertEqual(self.give_up("orders", False), 1)
+        self.assertIn("orders", self.observed().uninstalled)
+        self.assertNotIn("is given up", self.stdout.getvalue())
+        self.finish_with_newer_web()
 
     def test_a_refused_deletion_does_not_stop_the_removal_of_another_component(self):
         self.replay(

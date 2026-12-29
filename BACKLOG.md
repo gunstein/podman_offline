@@ -108,6 +108,15 @@ install is unfinished, which needs a record for two unfinished operations.
 - The journal line of an uninstall says `removed <version>`, no longer `removed
   installed`, since an install that was given up never completed.
 
+An independent review before the merge found, and these are fixed with tests:
+
+- an uninstall could finish while pods were left, when systemd did not know the unit;
+- a damaged uninstall record was found only after the data was deleted;
+- with an environment file, a component that was coming back after an uninstall could
+  not be finished by the ordinary command (also in 108.5's correction);
+- a linked client file was no longer refused, and the installation was reported as
+  given up before that was recorded.
+
 Product tests stop a first install and an upgrade at every change and give each up, and
 stop the giving up at every change and repeat it.
 
@@ -1493,10 +1502,14 @@ Found and fixed in tools `0.3.49`, each with a short deterministic test:
    upgraded. It now finishes with the release that began it.
 
 Also found, fixed in `0.3.50`: [118](#118-a-release-that-cannot-start-blocks-a-newer-platform).
+The review found that the sequences accepted data lost by a refused deletion, and a lost
+route of another component. Both are now checked, with a broken product as proof.
+
 Accepted: when a delivery that also holds older, still installed builds is repeated
 after those are retired, it is refused as older. Its work is done by then.
 
-Not covered: an environment file, Identity and its registrations, a new major version
+Not covered by the random sequences: an environment file (two short tests have one),
+Identity and its registrations, a new major version
 of the platform and a write that stops halfway. Close this item after the replay below.
 
 Start with a small seeded Python test using existing fixtures. Vary delivery,

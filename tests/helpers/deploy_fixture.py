@@ -29,7 +29,7 @@ REAL_RUN = subprocess.run
 
 
 def no_pods(arguments, **kwargs):
-    """An empty `podman pod ps --format json`; mock.DEFAULT for anything else.
+    """An empty `podman pod ps`; mock.DEFAULT for anything else.
 
     openssl really runs: it only reads and writes the fixture's own files.
     """
@@ -37,6 +37,8 @@ def no_pods(arguments, **kwargs):
         return REAL_RUN(arguments, **kwargs)
     if list(map(str, arguments)) == POD_LISTING:
         return subprocess.CompletedProcess(arguments, 0, b"[]\n", b"")
+    if arguments[:3] == ["podman", "pod", "ps"]:  # the names, as text
+        return subprocess.CompletedProcess(arguments, 0, "", "")
     return mock.DEFAULT
 
 

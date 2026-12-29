@@ -1813,10 +1813,10 @@ class EnvironmentTests(RuntimeTests):
         self.assertEqual(
             self.releases.commands(),
             [
-                "check-environment prod1",
-                "check-environment prod1",
                 # The status needs no bootstrap: refusals come before init-layout.
                 "status --json",
+                "check-environment prod1",
+                "check-environment prod1",
                 "init-layout",
                 WEB_INIT.replace(
                     "init-config web", "init-config web --environment prod1"
@@ -1846,7 +1846,7 @@ class EnvironmentTests(RuntimeTests):
                 )
                 self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
                 self.assertEqual(
-                    self.releases.commands()[:2],
+                    self.releases.commands()[1:3],
                     ["check-environment prod1", "check-environment prod1"],
                 )
                 self.assertNotIn("PRIVATE_MARKER", self.stderr.getvalue())
@@ -1904,7 +1904,7 @@ class EnvironmentTests(RuntimeTests):
         # Not even the bootstrap file is written (init-layout).
         self.assertEqual(
             self.releases.commands(),
-            ["check-environment prod1", "check-environment prod1"],
+            ["status --json", "check-environment prod1", "check-environment prod1"],
         )
         self.assertEqual(self.releases.installed, {})
 
@@ -2096,7 +2096,7 @@ class EnvironmentTests(RuntimeTests):
             "it again",
             self.stderr.getvalue(),
         )
-        self.assertEqual(self.releases.calls, [])
+        self.assertEqual(self.releases.commands(), ["status --json"])
         self.assertEqual(self.environment_run("worker"), 0, self.stderr.getvalue())
         self.assertFalse(record.exists())
         self.assertIn(
@@ -2125,7 +2125,7 @@ class EnvironmentTests(RuntimeTests):
                     "--environment prod1 web, then do the same for api",
                     self.stderr.getvalue(),
                 )
-                self.assertEqual(self.releases.calls, [])
+                self.assertEqual(self.releases.commands(), ["status --json"])
         # The releases read the file with this reader: an override of a component
         # that was taken out stops it, so the message names the overrides too.
         overrides = "overrides:\n  api:\n    ENVIRONMENT:\n      main:\n        A: b\n"

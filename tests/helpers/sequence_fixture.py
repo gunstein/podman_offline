@@ -147,6 +147,7 @@ class SequenceFixture(ProductFixture):
         self.rpms = {}  # installed package name -> its fake RPM file's content
         self.loaded = set()  # units systemd knows since its last reload
         self.running = {}  # component -> (release, pod names)
+        self.left_pods = []  # pods that outlive their unit
         self.volumes = {}  # name -> None for generated content, else a data record
         self.serial = 0  # numbers each data volume ever created
         self.violations = []  # what the simulated services found wrong
@@ -497,6 +498,7 @@ class SequenceFixture(ProductFixture):
     def podman(self, args):
         if args[:2] == ["pod", "ps"]:
             pods = [name for _, names in self.running.values() for name in names]
+            pods += self.left_pods
             return 0, "".join(name + "\n" for name in pods), ""
         if args[:2] == ["volume", "ls"]:
             return 0, "".join(name + "\n" for name in sorted(self.volumes)), ""
