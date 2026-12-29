@@ -1404,8 +1404,8 @@ from unassisted human trials and actual host execution.
 
 ### 108.7. Deliver and run the whole catalog together
 
-**Implemented 2026-12-29; the lab run remains.** The scenario is
-`--whole-catalog` ([description](acceptance/README.md#the-whole-catalog-in-one-delivery)).
+**Done 2026-12-29, lab-verified on `d0549f7`, P1** ([results](acceptance/RESULTS.md#the-whole-catalog-in-one-delivery)).
+The scenario is `--whole-catalog` ([description](acceptance/README.md#the-whole-catalog-in-one-delivery)).
 Building it showed that app3 could not be delivered as the manual says: its CA
 chain lay in `app3/cert/`, while a delivery holds only
 `<component>/credentials/...`. It is now `app3/credentials/trust-chain/`

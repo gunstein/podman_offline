@@ -33,14 +33,15 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-083cb1b` | 60 | CLEAN PASS |
-| `--whoami` | `whoami-083cb1b` | 64 | CLEAN PASS |
+| `--whoami` | `whoami-d0549f7` | 64 | CLEAN PASS |
 | normal | `normal-083cb1b` | 141 | CLEAN PASS |
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-48b6f51` | 57 | CLEAN PASS |
 
-`renamed-48b6f51` is from the earlier [batch on `48b6f51`](#first-installation-from-one-exact-file-name).
+`renamed-48b6f51` is from the earlier [batch on `48b6f51`](#first-installation-from-one-exact-file-name),
+and `whoami-d0549f7` is described [below](#the-whole-catalog-in-one-delivery).
 The ten runs on `083cb1b` (`083cb1b1ebb9e51102d115380c6db08b57bbc207`, backlog
 110.7, tools `0.3.35`, 2026-12-27) came from clean detached checkouts, in two
 batches that each ran one scenario after the other: identity, whoami, normal and
@@ -160,6 +161,35 @@ again after a reboot, with data, credentials and configuration kept.
 - Collected: the verdicts, step counts and warnings (SSH key exchange and pip on the
   lab hosts). Not collected: the RPM digests, the OS and Podman versions and the step
   logs, which are in the reports on the controller.
+
+## The whole catalog in one delivery
+
+| Scenario | Latest run | Steps | Result |
+| --- | --- | --- | --- |
+| `--whole-catalog` | `catalog-d0549f7` | 65 | CLEAN PASS |
+
+`d0549f7` (`d0549f79dbf94a8ae5ba5266b2e479b336fb44db`, backlog 108.7, tools `0.3.41`,
+2026-12-29), from a clean checkout. OL 9.8, Podman 5.8.2, fapolicyd `1.4.5-1.1.el9_8` P1,
+SELinux Enforcing; no FANOTIFY or AVC event.
+
+- Expected, from `bundles.yaml` before the build, and running after the reboot, all as
+  build 1: platform `0.4.14`, identity `0.4.16`, app1, app2 and help `0.4.13`, app3
+  `0.1.4`.
+- Transferred: those six release RPMs and `myproduct-tools.rpm`. PROD computed the same
+  seven SHA-256 values from the medium as DEV did after the build.
+- One `sudo myproduct-admin /mnt` (34 s) and one `myproduct --environment prod1` (215 s)
+  installed everything. The same two commands again changed and restarted nothing.
+- After the reboot (new boot ID) every component was active before any other command.
+  The to-do items and the app3 session from before were still there.
+- `whoami-d0549f7` is CLEAN PASS on the same revision, with app3's CA chain in
+  `app3/credentials/trust-chain/`: sign-in, the refusal without the environment's CA,
+  and the internal variant.
+- An earlier run on `d33986f` was **NOT CLEAN**: it stopped in `07-help-content`, a check
+  of the scenario that needs a page only the harness's Help upgrade build has. The
+  product code is the same; the check was removed, since the smoke test reads Help.
+- Collected: both reports. Not collected: the step logs.
+- Not covered: fapolicyd P2, an upgrade, an interrupted first installation and an
+  operator who follows the manual unassisted.
 
 ## Recovery from each refusal
 

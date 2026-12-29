@@ -990,7 +990,7 @@ The second administrator command copies the same credentials to `incoming/` agai
 the runtime command then warns that they wait there. Nothing is installed; see
 [backlog 117](../BACKLOG.md#117-a-repeated-delivery-warns-about-credentials-already-in-use).
 
-Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
+[Lab-verified](RESULTS.md#the-whole-catalog-in-one-delivery). Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
 Local checks: `acceptance/test_catalog_run.py`.
 
 ## Recovery from each refusal
@@ -1049,7 +1049,7 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 
 | Starting state | Action | Expected | Simulated (`tests/platform_tests/`) | Lab | Gap |
 | --- | --- | --- | --- | --- | --- |
-| Clean host | First install | Stops name the next action; then everything runs | `test_admin.py`, `test_runtime.py` | `--rpm-manual` `06`, `07` | |
+| Clean host | First install | Stops name the next action; then everything runs | `test_admin.py`, `test_runtime.py` | `--rpm-manual` `06`, `07`; `--whole-catalog` `06-*`, `07-*` with every component | |
 | Clean or installed | The same delivery again | Nothing is installed or restarted | `test_an_unchanged_repeat_installs_nothing_and_asks_nothing` | `--rpm-manual` `06-manual-admin-repeat`, `07-nothing-restarted` | |
 | Tools only | Install a release | As a first install | `test_first_installation_then_an_unchanged_repeat` | `--rpm-manual` `11-only-tools`, `11-replacement-runs`: tools left after every release was removed | |
 | Platform only | Add components | Only the new ones are installed | None: `test_missing_packages_and_dependencies_change_nothing` proves only the refusals | normal: `06-install-*`, one after the other with `deploy.sh` | Through `myproduct`, with data already in use |
