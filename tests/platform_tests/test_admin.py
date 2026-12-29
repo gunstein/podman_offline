@@ -1223,6 +1223,18 @@ class AdminInstallTests(AdminFixture):
             self.host.selinux = "Enforcing"
             self.first_install()
 
+    def test_a_failed_measurement_keeps_the_warning_already_found(self):
+        temporary = self.root / "var-tmp"
+        temporary.mkdir()
+        package = host.Package("new", "1.0.0", 1, "new", self.release_rpm)
+        measured = [mock.Mock(free=0), OSError("no answer")]
+        with self.own_device(temporary), mock.patch.object(
+            admin, "VAR_TMP", temporary
+        ), mock.patch.object(admin.shutil, "disk_usage", side_effect=measured):
+            full, failed = admin.space_warnings("cedar", [package])
+        self.assertIn(f"the disk with {self.root} has 0.0 GiB free", full)
+        self.assertIn("could not be estimated (no answer)", failed)
+
     def test_a_refused_account_is_told_the_real_reason(self):
         for uid, gid, reason in (
             (62000, 62000, "- operator-a has UID 62000; 61184 to 65535 are reserved"),
@@ -1233,8 +1245,19 @@ class AdminInstallTests(AdminFixture):
             )
             with self.subTest(uid=uid, gid=gid), mock.patch.object(
                 admin.pwd, "getpwnam", return_value=account
+            ), mock.patch.object(
+                admin.os, "getgrouplist", return_value=[gid, 10]
+            ), mock.patch.object(
+                admin.grp,
+                "getgrgid",
+                side_effect=lambda gid: grp.struct_group(
+                    ({0: "root", 10: "wheel"}.get(gid, "operator-a"), "x", gid, [])
+                ),
             ):
-                self.assert_starts(self.preflight_stop(), [reason])
+                self.assert_starts(
+                    self.preflight_stop(),
+                    [reason, "- operator-a is in the privileged group(s) wheel;"],
+                )
 
     def size(self):
         """The release's size in bytes once unpacked."""
@@ -1264,26 +1287,31 @@ class AdminInstallTests(AdminFixture):
             self.first_install()
         self.assertNotIn("WARNING: the disk with", self.stderr.getvalue())
 
+    def own_device(self, directory):
+        """directory is on another file system than everything else."""
+        path_stat = Path.stat
+
+        def own(path, **options):
+            found = path_stat(path, **options)
+            if path != directory:
+                return found
+            return os.stat_result([*found[:2], found.st_dev + 1, *found[3:]])
+
+        return mock.patch.object(Path, "stat", own)
+
     def test_a_disk_of_its_own_needs_only_its_part(self):
         """/var/tmp needs room for the largest release, the product's disk for two."""
         temporary = self.root / "var-tmp"
         temporary.mkdir()
-        size, path_stat = self.size(), Path.stat
-
-        def own_device(path, **options):
-            found = path_stat(path, **options)
-            if path != temporary:
-                return found
-            return os.stat_result([*found[:2], found.st_dev + 1, *found[3:]])
-
+        size = self.size()
         for product_free, temporary_free, named in (
             (2 * size, size, None),
             (2 * size - 1, size, self.root),
             (2 * size, size - 1, temporary),
         ):
             free = {temporary: temporary_free}
-            with self.subTest(named=named), mock.patch.object(
-                Path, "stat", own_device
+            with self.subTest(named=named), self.own_device(
+                temporary
             ), mock.patch.object(admin, "VAR_TMP", temporary), mock.patch.object(
                 admin.shutil,
                 "disk_usage",

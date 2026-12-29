@@ -446,6 +446,8 @@ def check_account(name):
             groups.add(grp.getgrgid(gid).gr_name)
         except KeyError:
             groups.add(str(gid))
+    if account.pw_gid == 0:
+        groups.discard("root")  # named above
     privileged = sorted(groups & PRIVILEGED_GROUPS)
     if privileged:
         yield (
@@ -482,7 +484,7 @@ def listeners(port):
     return found
 
 
-def check_port(product, name, port, warnings):
+def check_port(product, port, warnings):
     """Another program on the HTTPS port can keep the gateway from starting.
 
     The runtime user chooses the product's address later, normally an IPv4 one.
@@ -503,13 +505,18 @@ def check_port(product, name, port, warnings):
         )
         return
     for address in others:
-        place = "every IPv6 address" if address.is_unspecified else str(address)
-        reach = ", and perhaps on IPv4 too" if address.is_unspecified else ""
-        warnings.append(
-            f"another program uses port {port} on {place}{reach} ({find}); "
-            f"{name} cannot use the same address and port for {product}. The system "
-            "administrator checks this before the runtime user installs components"
-        )
+        if address.is_unspecified:
+            warnings.append(
+                f"another program uses port {port} on every IPv6 address, and perhaps "
+                f"on IPv4 too ({find}); the system administrator asks its owner before "
+                "the runtime user installs components"
+            )
+        else:
+            warnings.append(
+                f"another program uses port {port} on {address} ({find}); no action is "
+                f"needed if {product} uses another address, otherwise the system "
+                "administrator asks its owner to free the port"
+            )
 
 
 def space_warnings(product, packages):
@@ -521,6 +528,7 @@ def space_warnings(product, packages):
     size once more in Podman's storage, and the largest one again while Podman
     unpacks it.
     """
+    warnings = []
     try:
         present = {package.name for package in installed(product)}
         query = ["rpm", "-qp", "--queryformat", "%{LONGSIZE}"]
@@ -530,7 +538,7 @@ def space_warnings(product, packages):
             if package.name not in present
         ]
         if not sizes:
-            return []
+            return warnings
         root = host.LIB / product
         file_systems = {}  # device: [a directory on it, bytes needed]
         for path, size in (
@@ -541,7 +549,6 @@ def space_warnings(product, packages):
             while not path.exists():  # a new server: the nearest directory there is
                 path = path.parent
             file_systems.setdefault(path.stat().st_dev, [path, 0])[1] += size
-        warnings = []
         for path, needed in file_systems.values():
             free = shutil.disk_usage(str(path)).free
             if free < needed:
@@ -551,14 +558,12 @@ def space_warnings(product, packages):
                     "system administrator makes room before the runtime user "
                     "installs components"
                 )
-        return warnings
     except (ToolError, OSError, ValueError) as error:
-        return [
-            (
-                f"the free disk space could not be estimated ({error}); the system "
-                "administrator checks it before the runtime user installs components"
-            )
-        ]
+        warnings.append(
+            f"the free disk space could not be estimated ({error}); the system "
+            "administrator checks it before the runtime user installs components"
+        )
+    return warnings
 
 
 def show_warnings(warnings):
@@ -596,7 +601,7 @@ def preflight(product, account, port, packages):
         ((), lambda: check_resolv_conf(account)),
         (("systemd-analyze",), check_journal),
         ((), lambda: check_account(account)),
-        ((), lambda: check_port(product, account, port, warnings)),
+        ((), lambda: check_port(product, port, warnings)),
     ):
         if any(name in missing for name in needed):
             continue

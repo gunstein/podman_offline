@@ -192,7 +192,7 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.45); product tests only,
+**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.46); product tests only,
 not run on a real server.**
 
 **Decision (product owner, 2026-12-29):** no separate `--check`; the ordinary preflight

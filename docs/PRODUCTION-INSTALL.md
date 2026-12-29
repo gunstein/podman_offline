@@ -53,8 +53,8 @@ the steps themselves too. On a new server, first do what "Before you begin" says
 - **With an environment file:** step 6, and in step 7
   `myproduct --environment prod1` instead of `myproduct`.
 - **If it asks something:** step 2, 3 or 7 shows the question and the answer.
-- **If step 3 prints a `WARNING:` about the HTTPS port or the disk:** solve it before
-  step 7, also when the last line is `PASS`.
+- **If step 3 prints a `WARNING:` about the HTTPS port or disk space:** check it before
+  step 7, also when the last line is `PASS`. See "If a command stops".
 - **If the last line is another one:** stop, and read "If a command stops".
 
 ## Before you begin
@@ -366,9 +366,9 @@ contents are never shown. Finally:
 PASS: myproduct-admin completed
 ```
 
-If you see a `WARNING:` about the HTTPS port or disk space, solve it before step 7,
+If you see a `WARNING:` about the HTTPS port or disk space, check it before step 7,
 also when the command ends with `PASS`. It comes twice, the last time just above
-`PASS`; "If a command stops" says what to do.
+`PASS`; "If a command stops" says what to do, and when nothing needs to be done.
 
 Lines beginning with `HOST-PHASE:` name the part of the server it is preparing,
 and come on every run; `running` and `success` between them are the firewall's
@@ -700,7 +700,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `- /etc/resolv.conf is missing or not a file ...` | system administrator | Type `ls -l /etc/resolv.conf`. If it says `No such file or directory`, the server has no DNS server set: set the site's in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. If something is there, a directory or a link to a file that is gone, find out what made it before you change it. |
 | `- /etc/resolv.conf cannot be read by ...` | system administrator | `sudo chmod 644 /etc/resolv.conf` |
 | `- HTTPS port 8443 is used by another program ...` | system administrator | `sudo ss -ltnp 'sport = :8443'` shows the program. Do not stop it on your own: ask the one responsible for it to stop it or move it to another port. On a new server you can instead repeat step 3 and answer with another port; the port in the public address must then be the same. |
-| `WARNING: another program uses port 8443 on ...` (step 3) | system administrator | Step 3 continues. If the message names the address step 7 will use, or every IPv6 address, clear it up with the one responsible for the program before step 7, as in the row above. If it names another address, or the product already runs, nothing needs to be done. |
+| `WARNING: another program uses port 8443 on ...` (step 3) | system administrator | Step 3 continues. If the message names an address the product does not use, nothing needs to be done. If it names the address step 7 will use, or every IPv6 address, ask the one responsible for the program before step 7 whether it must be moved to another port. The product's own port can no longer be changed. |
 | `WARNING: the disk with ... has ... GiB free ...` (step 3) | system administrator | Step 3 continues. The size needed is an estimate. Make room before step 7, as the row about a full disk above says; otherwise step 7 can stop with a full disk. The warning is gone if step 3 is repeated, but the room is still needed until step 7 is done. |
 | `WARNING: the free disk space could not be estimated ...` (step 3) | system administrator | Step 3 continues. Check the free space with `df -h /var/lib/myproduct /var/tmp` before step 7. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
