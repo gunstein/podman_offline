@@ -645,7 +645,8 @@ for a site that has accepted the exception.
 changed when the host lacks
 something (Oracle Linux 9, SELinux Enforcing, firewalld, fapolicyd with
 `rpmdb` trust, `rpm-plugin-fapolicyd` and `subj_cache_size >= 16381`,
-journald, an ordinary runtime account without sudo or privileged groups) and
+journald, an ordinary runtime account without sudo or privileged groups, a free
+HTTPS port) and
 says who must act. It copies this product's RPMs into a private directory,
 installs newer tools first and restarts, then installs the newest release of
 each component with one offline `dnf` transaction. It refuses an RPM older than

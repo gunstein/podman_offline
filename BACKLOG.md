@@ -192,29 +192,32 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-**Status 2026-12-29: started; the decision below is open.** The ordinary preflight runs
-every check whose programs are installed, in one round, and changes no component or
-server setting. Since tools 0.3.43 the checks of fapolicyd's settings, of journald's and
-of the account name all their problems too, not only the first (product tests; not run
-on a real server).
+**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.44); product tests only,
+not run on a real server.**
 
-What a separate command would add, from the code and product tests:
+**Decision (product owner, 2026-12-29):** no separate `--check`; the ordinary preflight
+is extended instead. The tools come with the delivery, and a directory with only the
+tools RPM already works with `sudo myproduct-admin <directory>`: it runs the whole
+preflight and stops on any problem. If there is none it also prepares the server, warns
+that no release is installed and ends with `PASS`. `--check` would only have added the
+same answer without preparing the server.
 
-- The tools come with the delivery, so `--check` before a delivery is available needs
-  the supplier to send the tools RPM ahead. A directory with only that file already
-  works with `sudo myproduct-admin <directory>`: it runs the whole preflight and stops
-  on any problem. If there is none it also prepares the server (account directories,
-  the port in the firewall, the journal), warns that no release is installed and ends
-  with `PASS`.
-- So `--check` adds one thing: the same answer without preparing the server.
-- Two causes of a later stop are checked by neither: another program that already uses
-  the HTTPS port, and too little free disk space. Both are first seen when packages or
-  components are installed. The ordinary preflight can check them, and then every
-  delivery and upgrade gets the check without a new command.
+- The checks of fapolicyd's settings, of journald's and of the account name all their
+  problems, not only the first.
+- Another program that listens on the HTTPS port on every address stops the preflight.
+  On one address it gives a warning, because the runtime user chooses the product's
+  address in step 7. A listener of the runtime account counts as the running product,
+  so another program run by that account is not found.
+- Too little free disk space gives a warning before anything is installed: about twice
+  the size of the releases that are not installed yet, and the largest once more in
+  `/var/tmp`. Space on a shared file system is added up. It is an estimate, because
+  images share layers, so it never stops. dnf still refuses packages that do not fit.
+  The estimate has not been compared with a real installation.
 
-**Proposal:** no `--check`; add the port and the free space to the ordinary preflight.
-**Open, product owner:** does a site need the answer without preparing the server? If
-so, `--check` is built as the same preflight, stopped before the first change.
+Left out: the journal's and the delivery copy's space, local addressing, name resolution
+and the clock. The public name and the address are first chosen in step 7; the login
+check in the browser after it tests them. The clock is not checked anywhere.
+Remaining: a run on a real server with the port occupied and with little disk space.
 
 The original task:
 

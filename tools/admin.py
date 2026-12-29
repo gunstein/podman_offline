@@ -58,6 +58,7 @@ account's checks (removal_check.py) can only stop it.
 
 import base64
 import grp
+import ipaddress
 import json
 import os
 import pwd
@@ -103,6 +104,8 @@ RUN = Path("/run")
 OS_RELEASE = Path("/etc/os-release")
 FAPOLICYD_CONF = Path("/etc/fapolicyd/fapolicyd.conf")
 RESOLV_CONF = Path("/etc/resolv.conf")
+TCP_SOCKETS = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))
+VAR_TMP = Path("/var/tmp")  # where Podman unpacks an image before storing it
 
 DEFAULT_PORT = 8443
 TRUST_WAIT = 30  # seconds for fapolicyd to learn about newly installed files
@@ -453,7 +456,89 @@ def check_account(name):
         )
 
 
-def preflight(account):
+def listeners(port):
+    """(address, UID) of each program that listens on this TCP port."""
+    found = []
+    for table in TCP_SOCKETS:
+        if not table.exists():  # a server without IPv6 has no tcp6
+            continue
+        for line in table.read_text().splitlines()[1:]:
+            fields = line.split()
+            address, number = fields[1].split(":")
+            if fields[3] != "0A" or int(number, 16) != port:  # 0A: listening
+                continue
+            # The kernel writes each group of four bytes in reverse order.
+            groups = [address[i : i + 8] for i in range(0, len(address), 8)]
+            raw = b"".join(bytes.fromhex(group)[::-1] for group in groups)
+            found.append((ipaddress.ip_address(raw), int(fields[7])))
+    return found
+
+
+def check_port(name, port):
+    """Another program on the HTTPS port would keep the gateway from starting.
+
+    A listener of the runtime account is the running product. The address the
+    product uses is chosen later, by the runtime user, so only a program that
+    listens on every address is certain to be in the way.
+    """
+    found = listeners(port)
+    try:
+        own = pwd.getpwnam(name).pw_uid
+    except KeyError:
+        own = None  # check_account names it
+    if own in [uid for _, uid in found]:
+        return
+    if any(address.is_unspecified for address, _ in found):
+        yield (
+            f"HTTPS port {port} is used by another program; the system administrator "
+            "stops or moves it (sudo ss -ltnp shows it), or on a new server choose "
+            "another port"
+        )
+        return
+    for address, _ in found:
+        log.warning(
+            f"WARNING: another program uses port {port} on the address {address}; the "
+            "product cannot start on that address (sudo ss -ltnp shows the program)"
+        )
+
+
+def warn_space(product, packages):
+    """Warn when the disks may be too small for the releases not yet installed.
+
+    An estimate, so it never stops: images can share layers with each other and
+    with installed ones. dnf itself refuses packages that do not fit. A release is
+    almost only its images, so they take about its size once more in Podman's
+    storage, and the largest one again while Podman unpacks it.
+    """
+    present = {package.name for package in installed(product)}
+    sizes = [
+        int(run(["rpm", "-qp", "--queryformat", "%{LONGSIZE}", str(p.file)]).stdout)
+        for p in newest_releases(packages).values()
+        if p.name not in present
+    ]
+    if not sizes:
+        return
+    root = host.LIB / product
+    file_systems = {}  # device: [a directory on it, bytes needed]
+    for path, size in (
+        (root / "releases", sum(sizes)),
+        (root / "storage", sum(sizes)),
+        (VAR_TMP, max(sizes)),
+    ):
+        while not path.exists():  # a new server: the nearest directory there is
+            path = path.parent
+        file_systems.setdefault(path.stat().st_dev, [path, 0])[1] += size
+    for path, needed in file_systems.values():
+        free = shutil.disk_usage(str(path)).free
+        if free < needed:
+            log.warning(
+                f"WARNING: the disk with {path} has {free / 2**30:.1f} GiB free; this "
+                f"delivery may need about {needed / 2**30:.1f} GiB there. The system "
+                "administrator makes room before the runtime user installs it"
+            )
+
+
+def preflight(account, port):
     """Every check before a component or server setting changes, naming who acts.
 
     A check that needs a missing executable is skipped: it could only fail
@@ -481,6 +566,7 @@ def preflight(account):
         ((), lambda: check_resolv_conf(account)),
         (("systemd-analyze",), check_journal),
         ((), lambda: check_account(account)),
+        ((), lambda: check_port(account, port)),
     ):
         if any(name in missing for name in needed):
             continue
@@ -1311,7 +1397,8 @@ def install_delivery(product, args, directory, top, private):
         hand_over_credentials(product, top, directory, credentials)
         return
     account_name, port = answers(product, args)
-    preflight(account_name)
+    warn_space(product, packages)
+    preflight(account_name, port)
     account = pwd.getpwnam(account_name)
     install_packages(product, args, account_name, port, packages, private)
     prepare_host(product, account, port)

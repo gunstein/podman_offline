@@ -617,10 +617,13 @@ class AdminFixture(ProductFixture):
         self.resolv_conf = self.root / "resolv.conf"
         self.resolv_conf.write_text("")  # empty, as on a server without DNS
         self.resolv_conf.chmod(0o644)
+        self.listening()
         self.stack.enter_context(
             mock.patch.multiple(
                 admin,
                 RESOLV_CONF=self.resolv_conf,
+                TCP_SOCKETS=(self.root / "tcp", self.root / "tcp6"),
+                VAR_TMP=self.root,
                 JOURNAL=self.root / "journal",
                 OS_RELEASE=self.root / "os-release",
                 FAPOLICYD_CONF=self.fapolicyd,
@@ -649,6 +652,16 @@ class AdminFixture(ProductFixture):
             (admin.os, "execv", mock.Mock(side_effect=Restarted)),
         ):  # fmt: skip
             self.stack.enter_context(mock.patch.object(target, name, value))
+
+    def listening(self, *sockets, name="tcp"):
+        """The kernel's table: (address and port in hex, state, UID) per socket."""
+        lines = ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when"]
+        lines += [
+            f"   {n}: {local} 00000000:0000 {state} 00000000:00000000 00:00000000 "
+            f"00000000  {uid}        0 20000 1 0000000000000000 100 0 0 10 0"
+            for n, (local, state, uid) in enumerate(sockets)
+        ]
+        (self.root / name).write_text("\n".join(lines) + "\n")
 
     def build_rpms(self, build=1, versions=None):
         """./build-bundle.sh with the real rpmbuild: (release RPM, tools RPM)."""
@@ -1117,6 +1130,111 @@ class AdminInstallTests(AdminFixture):
             self.process.side_effect = broken_sudo
             lines = self.preflight_stop()
         self.assert_starts(lines[-4:], [*own_problems, "- sudo cannot be started"])
+
+    USED = "- HTTPS port 8443 is used by another program"
+
+    def test_another_program_on_the_port_is_named_among_the_other_problems(self):
+        self.host.selinux = "Permissive"
+        self.listening(("00000000:20FB", "0A", 990))
+        self.assert_starts(
+            self.preflight_stop(), ["- SELinux is Permissive", self.USED]
+        )
+        self.host.selinux = "Enforcing"
+        self.listening()
+        self.listening(("0" * 32 + ":20FB", "0A", 0), name="tcp6")
+        self.assert_starts(self.preflight_stop(), [self.USED])
+        with mock.patch.object(admin.pwd, "getpwnam", side_effect=KeyError):
+            self.assert_starts(
+                self.preflight_stop(),
+                ["- Account operator-a does not exist", self.USED],
+            )
+        self.listening(name="tcp6")
+        self.first_install()
+
+    def test_what_does_not_occupy_the_port_does_not_stop(self):
+        for name, socket in (
+            ("another port", ("00000000:20FC", "0A", 990)),
+            ("a connection, not a listener", ("00000000:20FB", "01", 990)),
+            ("the running product", ("0A0200C0:20FB", "0A", 1000)),
+        ):
+            with self.subTest(name):
+                self.listening(socket)
+                self.first_install()
+                self.assertNotIn("port 8443", self.stderr.getvalue())
+
+    def test_a_program_on_one_address_only_gives_a_warning(self):
+        self.listening(("0A0200C0:20FB", "0A", 990))
+        self.first_install()
+        self.assertIn(
+            "WARNING: another program uses port 8443 on the address 192.0.2.10;",
+            self.stderr.getvalue(),
+        )
+        self.listening()
+        self.listening(("B80D0120000000000000000001000000:20FB", "0A", 0), name="tcp6")
+        self.first_install()
+        self.assertIn("on the address 2001:db8::1;", self.stderr.getvalue())
+
+    def size(self):
+        """The release's size in bytes once unpacked."""
+        query = ["rpm", "-qp", "--queryformat", "%{LONGSIZE}", str(self.release_rpm)]
+        return int(real(query).stdout)
+
+    def test_a_small_disk_gives_one_warning_that_counts_shared_space_once(self):
+        usage = mock.Mock(return_value=mock.Mock(free=3 * self.size() - 1))
+        with mock.patch.object(admin.shutil, "disk_usage", usage):
+            self.host.selinux = "Permissive"
+            self.assertEqual(
+                self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
+            )
+            errors = self.stderr.getvalue()
+            self.assertEqual(errors.count("WARNING: the disk with"), 1, errors)
+            self.assertIn("- SELinux is Permissive", errors)
+            self.host.selinux = "Enforcing"
+            self.first_install()
+            self.assertIn("WARNING: the disk with", self.stderr.getvalue())
+            # Installed now, so the delivery needs no more room.
+            self.first_install()
+            self.assertNotIn("WARNING: the disk with", self.stderr.getvalue())
+
+    def test_enough_space_gives_no_warning(self):
+        usage = mock.Mock(return_value=mock.Mock(free=3 * self.size()))
+        with mock.patch.object(admin.shutil, "disk_usage", usage):
+            self.first_install()
+        self.assertNotIn("WARNING: the disk with", self.stderr.getvalue())
+
+    def test_a_disk_of_its_own_needs_only_its_part(self):
+        """/var/tmp needs room for the largest release, the product's disk for two."""
+        temporary = self.root / "var-tmp"
+        temporary.mkdir()
+        size, path_stat = self.size(), Path.stat
+
+        def own_device(path, **options):
+            found = path_stat(path, **options)
+            if path != temporary:
+                return found
+            return os.stat_result([*found[:2], found.st_dev + 1, *found[3:]])
+
+        for product_free, temporary_free, named in (
+            (2 * size, size, None),
+            (2 * size - 1, size, self.root),
+            (2 * size, size - 1, temporary),
+        ):
+            free = {temporary: temporary_free}
+            with self.subTest(named=named), mock.patch.object(
+                Path, "stat", own_device
+            ), mock.patch.object(admin, "VAR_TMP", temporary), mock.patch.object(
+                admin.shutil,
+                "disk_usage",
+                side_effect=lambda path, free=free, other=product_free: mock.Mock(
+                    free=free.get(Path(path), other)
+                ),
+            ), self.assertLogs(admin.log, "WARNING") as logs:
+                admin.log.warning("end")
+                package = host.Package("new", "1.0.0", 1, "new", self.release_rpm)
+                admin.warn_space("cedar", [package])
+            self.assertEqual(len(logs.output), 1 if named is None else 2)
+            if named:
+                self.assertIn(f"the disk with {named}", logs.output[1])
 
     def test_a_comment_in_another_encoding_does_not_stop(self):
         self.fapolicyd.write_bytes(b"# st\xf8rrelse\nsubj_cache_size = 16381\n")
