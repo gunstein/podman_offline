@@ -172,8 +172,8 @@ class FakeLab:
             return ""
         return self.answer(value)
 
-    def guest(self, role, action, version="", bundle="app1", log_stdout=True):
-        self.actions.append((self.steps[-1], role, action, version, bundle))
+    def guest(self, role, action, log_stdout=True):
+        self.actions.append((self.steps[-1], role, action))
         if action != "upgrade-state":
             return ""
         assert not log_stdout  # it holds digests of private files
@@ -276,14 +276,12 @@ class ScenarioTests(unittest.TestCase):
         required = {
             ("PROD", "check"),
             ("PROD", "database-auth"),
-            ("PROD", "help-content", DEMO["help"], "help"),
-            ("PROD", "whoami-api-registration", DEMO["app3"], "app3"),
+            ("PROD", "whoami-api-registration"),
             ("DEV", "prod-e2e"),
             ("DEV", "whoami-e2e"),
         }
         for prefix in ("07", "08", "09"):
             found = {row[1:] for row in lab.actions if row[0].startswith(prefix)}
-            found |= {row[:2] for row in found}
             self.assertLessEqual(required, found, prefix)
         for prefix in ("08", "09"):
             for step in ("packages", "markers", "app3-session"):
@@ -291,11 +289,11 @@ class ScenarioTests(unittest.TestCase):
             for action in ("markers-check", "whoami-session-check"):
                 self.assertIn(
                     ("DEV", action),
-                    {row[1:3] for row in lab.actions if row[0].startswith(prefix)},
+                    found,
                 )
 
     def test_every_remote_action_exists(self):
-        for _, _, action, _, _ in scenario().actions:
+        for _, _, action in scenario().actions:
             with self.subTest(action=action):
                 self.assertRegex(
                     REMOTE, r"(?m)^([a-z0-9|-]*\|)?" + action + r"(\|[a-z0-9|-]*)?\)"
@@ -529,10 +527,9 @@ class ScriptTests(unittest.TestCase):
             {"components": ["web", "reports"], "overrides": overrides},
         )
 
-    def test_the_demo_probes_and_credentials_name_catalog_components(self):
+    def test_the_demo_credentials_name_catalog_components(self):
         versions = self.inputs(HERE.parent)["versions"]
         self.assertLessEqual(set(catalog_run.CREDENTIALS), set(versions))
-        self.assertLessEqual({row[3] for row in catalog_run.PROBES}, set(versions))
 
 
 class OptionTests(unittest.TestCase):

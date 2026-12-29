@@ -20,13 +20,13 @@ from upgrade_run import INVENTORY, differences
 NAME = "catalog"
 # The components the demo supplier delivers credentials for.
 CREDENTIALS = ("platform", "identity", "app1", "app2", "app3")
-# What the demo's users and services do: (step suffix, role, remote.sh action, bundle).
+# What the demo's users and services do: (step suffix, role, remote.sh action).
 PROBES = (
-    ("database-auth", "PROD", "database-auth", "app1"),
-    ("help-content", "PROD", "help-content", "help"),
-    ("app3-registration", "PROD", "whoami-api-registration", "app3"),
-    ("todo-e2e", "DEV", "prod-e2e", "app1"),
-    ("app3-e2e", "DEV", "whoami-e2e", "app3"),
+    ("database-auth", "PROD", "database-auth"),
+    ("app3-registration", "PROD", "whoami-api-registration"),
+    # Sign-in and to-do items in app1 and app2, and every page of Help.
+    ("todo-help-e2e", "DEV", "prod-e2e"),
+    ("app3-e2e", "DEV", "whoami-e2e"),
 )
 
 
@@ -91,8 +91,8 @@ def execute(run):
     known = {}
     record = run.meta["whole_catalog"] = {}
 
-    def guest(name, action, role="PROD", version="", **options):
-        run.step(name, lambda: run.guest(role, action, version, **options))
+    def guest(name, action, role="PROD"):
+        run.step(name, lambda: run.guest(role, action))
 
     def manual(name, step, check=None, answers=()):
         def action():
@@ -212,13 +212,8 @@ def execute(run):
     def works(prefix):
         """All containers are healthy, and the demo's users can use every component."""
         guest(prefix + "-check", "check")
-        for suffix, role, action, bundle in PROBES:
-            run.step(
-                f"{prefix}-{suffix}",
-                lambda r=role, a=action, b=bundle: run.guest(
-                    r, a, versions[b], bundle=b
-                ),
-            )
+        for suffix, role, action in PROBES:
+            guest(f"{prefix}-{suffix}", action, role=role)
 
     def data_kept(prefix):
         guest(prefix + "-markers", "markers-check", role="DEV")
