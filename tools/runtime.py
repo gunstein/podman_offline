@@ -1011,6 +1011,8 @@ def install(product, args):
     # status needs no bootstrap file: every refusal comes before init-layout.
     report = status_report(first)
     pending = report["pending"]
+    # First: nothing another message asks for can be done before it.
+    check_no_pending_uninstall(product, report)
     if args.environment:
         # One whose install is unfinished is being installed again. Its uninstall
         # record stays until then, but must not stop the command that finishes it.
@@ -1021,7 +1023,6 @@ def install(product, args):
         for component in order:
             deployed(found[component][1], "check-environment", args.environment)
     packages = {name: found[name][0] for name in order}
-    check_no_pending_uninstall(product, report)
     deleting = resolve_deletion(host.LIB / product / "state", report, removed)
     if deleting:
         raise ToolError(deletion_message(product, deleting))

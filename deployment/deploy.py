@@ -1855,11 +1855,18 @@ def uninstall(component=None, delete_data=False):
         )
         if unfinished:
             if completed:
+                # The marker can name the unfinished version itself: it is written
+                # last, and an earlier version it replaced is then not known.
+                earlier = completed != (unfinished["version"], unfinished["build"])
                 log.warning(
                     f"WARNING: giving up the unfinished installation of {component} also "
-                    f"removes the version installed before it, "
-                    f"{catalog.delivery_text(*completed)}. Its data is "
-                    + ("deleted too" if delete_data else "kept")
+                    + (
+                        "removes the version installed before it, "
+                        f"{catalog.delivery_text(*completed)}"
+                        if earlier
+                        else f"uninstalls {component}"
+                    )
+                    + f". Its data is {'deleted too' if delete_data else 'kept'}"
                 )
             # Before the pending record that names it goes: this version can have
             # changed the data, so an older one must not start on it.

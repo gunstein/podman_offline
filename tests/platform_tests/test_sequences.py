@@ -356,12 +356,19 @@ class SequenceTests(SequenceFixture):
         if action[0] != "uninstall" or not action[2]:
             return ()
         state, name = self.product / "state", action[1]
+        deletion = state / "pending-deletion.txt"
         pending = state / "pending-operation.json"
         record = json.loads(pending.read_text()) if pending.exists() else {}
         began = (
-            record.get("component") == name and record.get("delete_data")
+            record.get("operation") == "uninstall"
+            and record["component"] == name
+            and record["delete_data"] is True
         ) or (  # deploy.sh is done; volumes of an earlier release can be left
-            (state / "pending-deletion.txt").exists() and not (state / name).exists()
+            deletion.exists()
+            and deletion.read_text() == name + "\n"
+            and (state / "uninstalled" / name).exists()
+            and not (state / "installed" / name).exists()
+            and not (state / name).exists()
         )
         return {name} if status == 0 or began else ()
 
@@ -472,6 +479,36 @@ class SequenceTests(SequenceFixture):
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 self.random_sequence(seed)
+
+    def stop_before_the_last_step(self, name, delete):
+        """An uninstall that did everything but forget its pending work."""
+        with mock.patch.object(
+            registrations, "clear_pending", side_effect=OSError("disk full")
+        ):
+            self.assertEqual(self.give_up(name, delete), 1)
+
+    def test_the_checks_do_not_excuse_one_loss_with_the_deletion_of_another(self):
+        everything = [(name, 1, False) for name in COMPONENTS]
+        self.replay(
+            [
+                ("deliver", everything, True),
+                ("activate", None),
+                ("uninstall", "orders", False),
+            ]
+        )
+        self.stop_before_the_last_step("worker", True)
+        self.check_protected({"worker"})
+        self.attempt(("uninstall", "orders", True))  # refused: worker is first
+        real_uninstall = runtime.uninstall
+
+        def lose_all(*arguments):
+            shutil.rmtree(str(self.product / "state/orders"))
+            del self.volumes["orders-data"]
+            real_uninstall(*arguments)
+
+        with mock.patch.object(runtime, "uninstall", lose_all):
+            with self.assertRaisesRegex(self.failureException, "orders: .* was lost"):
+                self.attempt(("uninstall", "orders", True))
 
     def test_a_command_stopped_at_any_change_is_completed_by_repeating_it(self):
         """Every change of each command in one life of a product, in turn.
@@ -768,8 +805,37 @@ class SequenceTests(SequenceFixture):
         ):
             self.assertEqual(self.give_up("orders", False), 1)
         self.assertIn("orders", self.observed().uninstalled)
-        self.assertNotIn("is given up", self.stdout.getvalue())
+        self.assertNotIn("is given up", self.deploy_stdout.getvalue())
         self.finish_with_newer_web()
+
+    def test_giving_up_an_install_that_only_lacked_its_last_step(self):
+        """Its marker is written: no earlier version may be claimed."""
+        everything = [(name, 1, False) for name in COMPONENTS]
+        self.replay([("deliver", everything, True), ("activate", "web")])
+        with mock.patch.object(
+            registrations, "clear_pending", side_effect=OSError("disk full")
+        ):
+            self.assertEqual(self.cedar("orders"), 1)
+        self.assertEqual(self.give_up("orders", False), 0, self.stderr.getvalue())
+        self.assertIn(
+            "giving up the unfinished installation of orders also uninstalls orders. "
+            "Its data is kept",
+            self.stderr.getvalue(),
+        )
+        self.assertNotIn("installed before it", self.stderr.getvalue())
+        self.assertIn(
+            "The unfinished installation of orders 1.0.0 build 1 is given up",
+            self.deploy_stdout.getvalue(),
+        )
+
+    def test_an_unfinished_uninstall_is_named_before_what_must_wait_for_it(self):
+        self.start_environment()
+        self.assertEqual(self.give_up("orders", False), 0)
+        self.stop_before_the_last_step("worker", False)
+        self.assertTrue((self.product / "state/pending-operation.json").exists())
+        self.assertEqual(self.environment_run(), 1)
+        self.assertIn("The uninstall of worker is unfinished", self.stderr.getvalue())
+        self.assertNotIn("was uninstalled but is in", self.stderr.getvalue())
 
     def test_a_refused_deletion_does_not_stop_the_removal_of_another_component(self):
         self.replay(

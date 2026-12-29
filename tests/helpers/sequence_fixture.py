@@ -147,6 +147,7 @@ class SequenceFixture(ProductFixture):
         self.rpms = {}  # installed package name -> its fake RPM file's content
         self.loaded = set()  # units systemd knows since its last reload
         self.running = {}  # component -> (release, pod names)
+        self.deploy_stdout = io.StringIO()  # of every deploy.sh in the last command
         self.left_pods = []  # pods that outlive their unit
         self.volumes = {}  # name -> None for generated content, else a data record
         self.serial = 0  # numbers each data volume ever created
@@ -237,7 +238,7 @@ class SequenceFixture(ProductFixture):
 
     def run_product(self, main, arguments, euid, kill_at=None):
         """The exit code of one product command, or None when it was killed."""
-        for stream in (self.stdout, self.stderr):
+        for stream in (self.stdout, self.stderr, self.deploy_stdout):
             stream.seek(0)
             stream.truncate()
         self.euid.return_value = euid
@@ -345,6 +346,7 @@ class SequenceFixture(ProductFixture):
             status = function()
         # A failing sequence shows them; the product sees only its own copy.
         self.stderr.write(err.getvalue())
+        self.deploy_stdout.write(out.getvalue())
         return status, out.getvalue(), err.getvalue()
 
     # RPM ----------------------------------------------------------------
