@@ -195,34 +195,26 @@ SELinux Enforcing; no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-9e3fe21` | 135 | CLEAN PASS |
+| `--recovery` | `recovery-c978b2c` | 135 | CLEAN PASS |
 
-The run (2026-12-28, backlog 108.4) used a clean detached checkout of
-`9e3fe211058fa0e6509a4dcec85356b51133e89a` (`main`), tools `0.3.37`, fapolicyd P1. It
-includes the stricter checks: a full disk only on the product's own file system, and
-anonymous volumes counted. Only its verdict and step count were collected. What each
-step proves, and what the scenario does not cover, is in
+The run (2026-12-29) used a clean checkout of
+`c978b2ca5d95c65989607b36b2af0efdd67c7a32` (`main`): tools `0.3.48`, platform
+`0.4.14`, identity `0.4.16`, app1 and help `0.4.13`, app1 also as build 2. Both VMs had
+Oracle Linux 9.8, Podman 5.8.2 and SELinux enforcing; PROD had fapolicyd
+1.4.5-1.1.el9_8 with P1. No FANOTIFY or AVC event was recorded.
+
+What each step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
 command gave its reason and changed nothing else, the manual's remedy was carried
-out, and exactly the same command then passed.
+out, and exactly the same command then passed. The full disk stopped, in this order:
+copying a delivered credential; `podman load` of identity's images; writing app1's
+settings; dnf; and, during the upgrade, `podman load` of app1's images.
 
-The details below are from the run before it, `recovery-5d29efe` (tools `0.3.36`, 135
-steps, CLEAN PASS):
-
-- The full disk stopped, in this order: copying a delivered credential; `podman load`
-  of identity's images; writing app1's settings; dnf; and, during the upgrade,
-  `podman load` of app1's images.
-- An earlier run on `639c7b7`, with the same product code, was **NOT CLEAN**. It
-  stopped in `16-manual-delete-data` after 123 passed steps: the check took an
-  anonymous volume, removed by the deletion of app1, for another component's data.
-  With local Podman 4.9.3 such a volume belonged to app1's seed container and went with
-  it. The check now names it by its container.
-- Compared with the matrix on `083cb1b`, the product code differs in the two messages
-  of [backlog 115](../BACKLOG.md#115-two-refusals-with-a-misleading-next-step) and the
-  tools version. The matrix was not repeated.
-- Collected: the verdicts, step counts, warnings (SSH key exchange and pip on the lab
-  hosts) and the error lines of the full-disk steps. Not collected: the OS and Podman
-  versions and other step logs, which are in the reports on the controller.
+- **Not included:** the steps `06-disk-low` to `06-disk-free`, the check that the
+  runtime command warns before it stops on a full disk, and the measured disk use in
+  `11`. They were added to the scenario after this commit.
+- Collected: `REPORT.md`. The step logs are on the controller. The warnings were about
+  the SSH key exchange and pip on the lab hosts.
 
 ## Minimal server from the OL9 DVD
 
