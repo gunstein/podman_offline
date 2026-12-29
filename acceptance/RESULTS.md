@@ -189,10 +189,13 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-33847b3-12291602` | 140 | CLEAN PASS |
+| `--recovery` | `recovery-3066124-12291854` | 171 | CLEAN PASS |
 
-From [the batch on `33847b3`](#five-runs-on-33847b3), with app1 also as build 2; no
-FANOTIFY or AVC event.
+2026-12-29, from a clean checkout of `306612469b32cb70eeff44677669b92aa4f96d44` (`main`,
+tools `0.3.50`), with `--rpm-manual` on P1 after it. Oracle Linux 9.8, Podman 5.8.2,
+systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1); no FANOTIFY or AVC
+event in either run. Collected: both reports and the end of four step logs of `17`. The
+other step logs are on the controller.
 
 What each step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
@@ -201,10 +204,34 @@ out, and exactly the same command then passed. The full disk stopped, in this or
 copying a delivered credential; `podman load` of identity's images; writing app1's
 settings; dnf; and, during the upgrade, `podman load` of app1's images.
 
-- With room for the packages but not for their images, step 3 warned twice (1.2 GiB
-  free, about 1.5 GiB may be needed) and passed; repeated, it did not warn
+- With room for the packages but not for their images, step 3 warned twice and passed;
+  repeated, it did not warn
   (`06-manual-admin`, `06-manual-admin-repeat`).
 - The runtime command warned before each stop on a full disk (`08`, `09`, `12`).
+
+### A release that never starts (backlog 118)
+
+app1 build 2 was upgraded to build 3, whose init container always exits with 3.
+
+- `myproduct` stopped after 10 s on `systemctl --user restart myproduct-app1.service`
+  (`17-manual-runtime-never-starts`). With the correction and platform `0.4.15`
+  delivered, it stopped in the same way on build 3 (`17-manual-runtime-still-blocked`):
+  it finishes with the release that began, as backlog 108.5 corrected.
+- `--uninstall app1` stopped on the planted pod and named no other. app1's own pods were
+  gone, its unit files and pending work were kept. Without that pod the same command
+  completed. Settings, credentials and named volumes were unchanged, and the uninstall
+  record named build 3.
+- Platform `0.4.15` and then app1 build 4 were installed. The to-do items and
+  configuration from before were there.
+- What systemd and Podman had of the failed start, in 40 looks during 57 s
+  (`17-failed-start`): the unit was always loaded and went between `activating` (23) and
+  `deactivating` after an exit code (17), never `active` or `failed`. systemd had started
+  it again 16 times, and **does not give up by itself**. `podman pod ps` showed both of
+  app1's pods.
+
+Not covered: an app container that crashes after its start, a first installation that is
+given up, a unit that systemd has not loaded, and pods of app1's own that outlive its unit.
+None were left here.
 
 ## Five runs on `33847b3`
 
@@ -217,7 +244,8 @@ The rest of the product matrix was not run on this code.
 
 Collected: the five reports, with the end of each step log of the P2 run. The other step
 logs are on the controller. The warnings were about the SSH key exchange and pip on the
-lab hosts. Not covered: tools `0.3.49` or later.
+lab hosts. `--recovery` and `--rpm-manual` on P1 have passed again since, with tools
+`0.3.50` ([result](#recovery-from-each-refusal)); the tables show those runs, and the text below is about this batch.
 
 ### The preflight's port check (backlog 116.2)
 
@@ -354,12 +382,13 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-33847b3-12291602` | 167 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-3066124-12291854` | 167 | CLEAN PASS |
 | `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-33847b3-12291602` | 145 | **NOT CLEAN**: [two denials at boot](#two-real-denials-at-boot) |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
-The first row is in the batch on `083cb1b` above, the `--rpm-manual` rows in
+The first row is in the batch on `083cb1b` above, the P1 `--rpm-manual`
+row with [`--recovery` on `3066124`](#recovery-from-each-refusal), the P2 row in
 [the one on `33847b3`](#five-runs-on-33847b3), the others are described below. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 

@@ -84,7 +84,8 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 118. A release that cannot start blocks a newer platform
 
-**Implemented 2026-12-29 (tools `0.3.50`); product tests only.** Found the same day by
+**Done 2026-12-29 (tools `0.3.50`), lab-verified on `3066124`
+([result](acceptance/RESULTS.md#a-release-that-never-starts-backlog-118)).** Found the same day by
 [108.5](#1085-exercise-repeatable-sequences-of-operations), in a product test.
 
 An app was installed, but its containers never became healthy. The unfinished install
@@ -120,9 +121,10 @@ An independent review before the merge found, and these are fixed with tests:
 Product tests stop a first install and an upgrade at every change and give each up, and
 stop the giving up at every change and repeat it.
 
-Remaining: the lab run. `--recovery` `17-*` has a release whose init container really
-fails, then `--uninstall`, the newer platform and the corrected release
-([description](acceptance/README.md#recovery-from-each-refusal)).
+In the lab, `--recovery` `17-*` has a release whose init container really fails, then
+`--uninstall`, the newer platform and the corrected release
+([description](acceptance/README.md#recovery-from-each-refusal)). Not run there: an app
+container that crashes after its start, and giving up a first installation.
 
 ## 117. A repeated delivery warns about credentials already in use
 
@@ -1500,7 +1502,8 @@ Found and fixed in tools `0.3.49`, each with a short deterministic test:
 2. An app's install was interrupted, and the next delivery had a newer platform that
    the new app needs. `myproduct` tried to finish the install with the new app, which
    the old platform refused, and the unfinished install kept the platform from being
-   upgraded. It now finishes with the release that began it.
+   upgraded. It now finishes with the release that began it (seen in the lab too:
+   `--recovery` `17-manual-runtime-still-blocked`).
 
 Also found, fixed in `0.3.50`: [118](#118-a-release-that-cannot-start-blocks-a-newer-platform).
 The review found that the sequences accepted data lost by a refused deletion, and a lost
