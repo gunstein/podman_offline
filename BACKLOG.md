@@ -120,8 +120,9 @@ An independent review before the merge found, and these are fixed with tests:
 Product tests stop a first install and an upgrade at every change and give each up, and
 stop the giving up at every change and repeat it.
 
-Remaining: a lab run where a release's containers really fail, then `--uninstall`, the
-newer platform and the corrected release.
+Remaining: the lab run. `--recovery` `17-*` has a release whose init container really
+fails, then `--uninstall`, the newer platform and the corrected release
+([description](acceptance/README.md#recovery-from-each-refusal)).
 
 ## 117. A repeated delivery warns about credentials already in use
 

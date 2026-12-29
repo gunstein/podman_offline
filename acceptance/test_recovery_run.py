@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -17,6 +18,7 @@ import disk_use
 import manual_run
 import recovery_run
 import upgrade_run
+import yaml
 from test_acceptance import runner
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
@@ -226,6 +228,80 @@ class CheckTests(Checks):
             change(other)
             with self.subTest(cause=cause):
                 self.fails(cause, check, host_state(), other, "app1")
+
+    def test_an_uninstall_that_stopped_has_kept_what_it_needs(self):
+        def state(change=lambda s: None):
+            now = host_state()
+            del now["containers"]["app1-web"]
+            now["files"].update({"state/pending-operation.json": ["p", 9], **{
+                f"config/containers/systemd/myproduct-app1.{kind}": ["u", 9] for kind in ("kube", "yaml")}})  # fmt: skip
+            change(now)
+            return now
+
+        def check(now):
+            recovery_run.check_stopped(host_state(), now, "myproduct", "app1")
+
+        check(state())
+        for cause, change in (
+            ("still there: app1-web", lambda s: s["containers"].update({"app1-web": "x"})),
+            ("removed too early: config/containers/systemd/myproduct-app1.kube",
+             lambda s: s["files"].pop("config/containers/systemd/myproduct-app1.kube")),
+            ("removed too early: state/pending-operation.json",
+             lambda s: s["files"].pop("state/pending-operation.json")),
+            ("data changed: app1-data", lambda s: s["volumes"].remove("app1-data")),
+        ):  # fmt: skip
+            with self.subTest(cause=cause):
+                self.fails(cause, check, state(change))
+
+    def test_an_installation_that_is_given_up_leaves_its_data_and_its_version(self):
+        def state(change=lambda s: None):
+            now = host_state()
+            del now["containers"]["app1-web"], now["files"]["state/installed/app1"]
+            record = hashlib.sha256(b"1.0.0\n3\n").hexdigest()
+            now["files"]["state/uninstalled/app1"] = [record, 8]
+            change(now)
+            return now
+
+        def check(now):
+            before = host_state()
+            before["volumes"].append("app1-todo-seed-database (anonymous)")
+            recovery_run.check_given_up(before, now, "myproduct", "app1", "1.0.0", "3")
+
+        check(state())
+        for path in ("config/containers/systemd/myproduct-app1.kube", "state/installed/app1",
+                     "state/metadata/app1.json", "state/environment/app1.json", "state/routes/app1.conf",
+                     "state/clients/app1/client.json", "state/apis/app1/api.json",
+                     "state/pending-operation.json", "state/pending-deletion.txt"):  # fmt: skip
+            with self.subTest(path=path):
+                self.fails("app1 still has " + path, check,
+                           state(lambda s, path=path: s["files"].update({path: ["x", 1]})))  # fmt: skip
+        password = "state/app1/credentials/database/password"
+        for cause, change in (
+            ("app1 still has app1-web", lambda s: s["containers"].update({"app1-web": "x"})),
+            ("data changed: " + password, lambda s: s["files"].pop(password)),
+            ("data changed: " + password, lambda s: s["files"].update({password: ["new", 32]})),
+            ("data changed: app1-data", lambda s: s["volumes"].remove("app1-data")),
+            ("data changed: identity-data", lambda s: s["volumes"].remove("identity-data")),
+            ("does not name 1.0.0 build 3", lambda s: s["files"].pop("state/uninstalled/app1")),
+            ("does not name 1.0.0 build 3",
+             lambda s: s["files"].update({"state/uninstalled/app1": ["older", 8]})),
+        ):  # fmt: skip
+            with self.subTest(cause=cause):
+                self.fails(cause, check, state(change))
+
+    def test_app1_must_have_stopped_on_its_own_unit(self):
+        stopped = "ERROR: deploy.sh install stopped; fix what it names, then run the same command again"
+        unit = "ERROR: Command '['systemctl', '--user', 'restart', 'myproduct-{}.service']' returned non-zero exit status 1."
+        for lines, expected in (
+            ([unit.format("app1"), stopped], True),
+            (["ERROR: myproduct-app1.service is active, but after 150s these containers are not", stopped], True),
+            ([unit.format("platform"), stopped], False),
+            # The correction itself was tried, before the platform it needs.
+            (["ERROR: platform version does not satisfy dependency for app1", stopped], False),
+            ([unit.format("app1")], False),
+        ):  # fmt: skip
+            with self.subTest(lines=lines):
+                self.assertEqual(recovery_run.app1_not_started("\n".join(lines), VALUES), expected)  # fmt: skip
 
     def test_exactly_the_named_packages_are_removed(self):
         done = "PASS: myproduct-admin completed"
@@ -634,9 +710,88 @@ sudo() {{ echo "sudo $*" >&2; }}
         self.assertNotIn("private", result.stderr)
 
     def test_the_scripts_are_valid_bash(self):
-        for script in (recovery_run.next_build_script("base"), recovery_run.other_key_script("base"),
+        for script in (recovery_run.next_build_script("base"), recovery_run.broken_script("base"),
+                       recovery_run.fixed_script("base", "1.0.1"), recovery_run.other_key_script("base"),
                        upgrade_run.credentials_script("base", "prod.lab.test", "src")):  # fmt: skip
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+
+    def test_the_broken_release_differs_only_in_its_failing_init_container(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, "base/src")
+            manifest = Path("components/app1/manifests/60-todo.yaml")
+            (source / manifest).parent.mkdir(parents=True)
+            original = (manual_run.ROOT / manifest).read_text()
+            (source / manifest).write_text(original)
+            (source / "build-bundle.sh").write_text(
+                '#!/bin/sh\necho "built $*"\nmkdir -p dist/delivery\ntouch dist/delivery/a.rpm\n'
+            )
+            (source / "build-bundle.sh").chmod(0o755)
+            git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]  # fmt: skip
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "source"], check=True)
+            result = subprocess.run(["bash", "-c", recovery_run.broken_script("base")],
+                                    cwd=directory, capture_output=True, text=True, check=True)  # fmt: skip
+            self.assertIn("built app1 --build 3", result.stdout)
+            changed = Path(directory, "base/broken", manifest).read_text()
+        before, after = yaml.safe_load(original), yaml.safe_load(changed)
+        first = after["spec"]["initContainers"][0]
+        self.assertEqual(first["name"], "prepare-database")
+        self.assertEqual(first["command"], ["python", "-c", "raise SystemExit(3)"])
+        first["command"] = before["spec"]["initContainers"][0]["command"]
+        self.assertEqual(after, before)
+
+    def failed_start(self, state="activating auto-restart exit-code", backend="created",
+                     listed="p1 app1-todo", load="loaded"):  # fmt: skip
+        """app1-failed-start's status and output, without its waits."""
+        body = REMOTE.split("\napp1-failed-start)\n", 1)[1].split("\n    ;;\n", 1)[0]
+        active, sub, result = state.split()
+        shown = (
+            f"LoadState={load}\\nActiveState={active}\\nSubState={sub}\\n"
+            f"Result={result}\\nNRestarts=7\\n"
+        )
+        rows = [
+            {"Names": ["app1-todo-prepare-database"], "Pod": "p1", "State": "exited", "ExitCode": 3},
+            {"Names": ["app1-todo-backend"], "Pod": "p1", "State": backend, "ExitCode": 0},
+            {"Names": ["identity-app"], "Pod": "p9", "State": "running", "ExitCode": 0},
+        ]  # fmt: skip
+        with tempfile.TemporaryDirectory() as directory:
+            for name, script in (
+                ("systemctl", f"printf '{shown}'"),
+                ("podman", f"case $1 in pod) echo '{listed}'; echo 'p9 identity-app';; *) echo '{json.dumps(rows)}';; esac"),
+            ):  # fmt: skip
+                Path(directory, name).write_text("#!/bin/sh\n" + script + "\n")
+                Path(directory, name).chmod(0o755)
+            return subprocess.run(
+                ["bash", "-c", 'set -euo pipefail\nproduct_name=myproduct\nas_product() { "$@"; }\n'
+                 + body.replace("time.sleep(0.5)", "pass").replace("range(40)", "range(3)")],
+                env=dict(os.environ, PATH=f"{directory}:{os.environ['PATH']}"),
+                capture_output=True, text=True, check=False,
+            )  # fmt: skip
+
+    def test_a_failed_start_is_recorded_as_systemd_and_podman_see_it(self):
+        result = self.failed_start()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"unit_states": {"loaded activating auto-restart exit-code": 3}, "restarts": 7,
+             "pods": ["app1-todo"], "init_exit_codes": [3], "podman_answers": 3},
+        )  # fmt: skip
+        for cause, options in (
+            ("app1 runs; its start did not fail", {"backend": "running"}),
+            ("podman pod ps does not show a pod of app1", {"listed": "p2 app1-other"}),
+            ("systemd has not loaded app1's unit", {"load": "not-found"}),
+        ):
+            with self.subTest(cause=cause):
+                result = self.failed_start(**options)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("FAIL: " + cause, result.stderr)
+
+    def test_the_planted_pod_is_the_one_the_refusal_must_name(self):
+        for action, line in (("app1-leave-pod", f"--name {recovery_run.LEFT_POD} "),
+                             ("app1-remove-pod", f"rm {recovery_run.LEFT_POD} ")):  # fmt: skip
+            body = REMOTE.split(f"\n{action})\n", 1)[1].split("\n    ;;\n", 1)[0]
+            self.assertIn(line, body)
 
     def test_the_other_key_is_a_private_key_of_its_own(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -768,7 +923,7 @@ class ScenarioTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(recovery_run, "require"))
             for function in ("check_refused", "check_generated", "check_delivered_kept",
                              "check_delivered_moved", "check_deleted",
-                             "check_removed"):  # fmt: skip
+                             "check_removed", "check_stopped", "check_given_up"):  # fmt: skip
                 stack.enter_context(mock.patch.object(recovery_run, function))
             for function in ("check_image", "check_delivered", "check_inventory", "check_installed"):  # fmt: skip
                 stack.enter_context(mock.patch.object(upgrade_run, function))
@@ -804,7 +959,7 @@ class ScenarioTests(unittest.TestCase):
         images = {}
 
         def action(name, act):
-            if name.startswith(("04-delivery", "04-next", "04-other-p", "04-image-")):
+            if name.startswith(("04-delivery", "04-next", "04-other-p", "04-broken", "04-fixed", "04-image-")):  # fmt: skip
                 act()
 
         def image_script(base, name, paths):
@@ -848,6 +1003,16 @@ class ScenarioTests(unittest.TestCase):
                  "12-markers", "13-manual-admin-other-content", "13-check", "13-markers",
                  "14-only-tools", "15-manual-admin-replacement", "15-replacement-runs",
                  "15-persistent", "15-markers", "16-manual-delete-data", "16-e2e"]  # fmt: skip
+        self.assertEqual(sorted(order, key=names.index), order)
+
+    def test_the_release_that_never_starts_is_given_up_before_its_correction(self):
+        names, _, _ = self.scenario()
+        order = ["17-markers-create", "17-persistent-before", "17-state-before",
+                 "17-manual-admin-broken", "17-manual-runtime-never-starts", "17-failed-start",
+                 "17-manual-admin-fixed", "17-manual-runtime-still-blocked", "17-leave-pod",
+                 "17-manual-uninstall-pod-left", "17-remove-pod", "17-manual-uninstall-app1",
+                 "17-manual-runtime-platform", "17-manual-runtime-app1", "17-installed",
+                 "17-persistent", "17-markers", "18-launch-audit"]  # fmt: skip
         self.assertEqual(sorted(order, key=names.index), order)
 
     def test_the_flag_stands_alone(self):

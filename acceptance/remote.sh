@@ -4259,6 +4259,84 @@ print(json.dumps({"files": files, "directories": directories, "containers": cont
                   "volumes": sorted(volumes)}))
 RECOVERY_STATE
     ;;
+app1-failed-start)
+    # systemd's and Podman's view of app1 while its init container fails. systemd starts
+    # it again and again, so one look can fall between two attempts.
+    as_product python3 - "$product_name-app1.service" <<'FAILED_START'
+import collections
+import json
+import subprocess
+import sys
+import time
+
+PROPERTIES = ("LoadState", "ActiveState", "SubState", "Result", "NRestarts")
+
+
+def command(*arguments):
+    """The output of a query; its error text is never printed."""
+    return subprocess.run(arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True, check=True, timeout=30).stdout
+
+
+def pods():
+    """{pod ID: name} of app1, as the product looks for them."""
+    rows = (line.split() for line in command(
+        "podman", "pod", "ps", "--no-trunc", "--format", "{{.Id}} {{.Name}}").splitlines())
+    return {row[0]: row[1] for row in rows if row[1].startswith("app1-")}
+
+
+def main():
+    """Print what 40 looks found as one JSON object."""
+    units, seen, exits, unlisted, read = collections.Counter(), set(), set(), set(), 0
+    for _ in range(40):
+        time.sleep(0.5)
+        shown = dict(line.split("=", 1) for line in command(
+            "systemctl", "--user", "show", "--property=" + ",".join(PROPERTIES), sys.argv[1]).splitlines())
+        restarts = shown.pop("NRestarts")
+        units[" ".join(shown[name] for name in PROPERTIES[:-1])] += 1
+        try:
+            listed = pods()
+            rows = json.loads(command("podman", "ps", "--all", "--no-trunc", "--format", "json"))
+            listed.update(pods())
+        except subprocess.CalledProcessError:
+            continue  # Podman can stop on a container that goes while it is listed.
+        read += 1
+        seen.update(listed.values())
+        without = set()
+        for row in rows or []:
+            name = row["Names"][0]
+            if not name.startswith("app1-"):
+                continue
+            if name == "app1-todo-backend" and row["State"] == "running":
+                raise SystemExit("FAIL: app1 runs; its start did not fail")
+            if name == "app1-todo-prepare-database" and row["State"] == "exited":
+                exits.add(row["ExitCode"])
+            if row["Pod"] and row["Pod"] not in listed:
+                without.add(row["Pod"])
+        # Twice: a pod can be made and removed between the lists of one look.
+        if without & unlisted:
+            raise SystemExit("FAIL: podman pod ps does not show a pod of app1 that has containers")
+        unlisted = without
+    if not read:
+        raise SystemExit("FAIL: Podman never answered")
+    if any(not state.startswith("loaded ") for state in units):
+        raise SystemExit("FAIL: systemd has not loaded app1's unit")
+    print(json.dumps({"unit_states": dict(units), "restarts": int(restarts), "pods": sorted(seen),
+                      "init_exit_codes": sorted(exits), "podman_answers": read}))
+
+
+main()
+FAILED_START
+    ;;
+app1-leave-pod)
+    # A pod of app1 that stopping its unit does not remove. It has no container, so it
+    # needs no image.
+    as_product podman pod create --infra=false --name app1-lab-left >/dev/null
+    as_product podman pod exists app1-lab-left
+    ;;
+app1-remove-pod)
+    as_product podman pod rm app1-lab-left >/dev/null
+    ;;
 rpm-strict-umask)
     # On this disposable VM, configure SSH sessions and the user manager.
     # Do not relax 077 for accounts with a private primary group. Check the

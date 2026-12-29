@@ -7,11 +7,16 @@ refused must name the cause, have a row in the manual and change nothing else. T
 manual's remedy is then carried out by the role it names, and exactly the same
 command must pass (Refusals).
 
+Last comes a release of app1 that never starts, and whose correction needs a newer
+platform. No repeated command can pass there: app1's installation is given up, as the
+manual says, and the correction must find the data of the version that worked.
+
 The product's directory is a file system of its own, so that it can be filled without
 taking the space the host's audit log needs.
 """
 
 import contextlib
+import hashlib
 import json
 import re
 import shlex
@@ -25,6 +30,10 @@ from upgrade_run import COMPONENTS, CREDENTIALS, INVENTORY, differences
 
 # app1's next delivery: the same content as a new build.
 NEXT_BUILD = "2"
+# Then one whose init container always fails, and its correction, with a newer platform.
+BROKEN_BUILD, FIXED_BUILD = "3", "4"
+# A pod nobody stops, planted under app1's prefix by remote.sh.
+LEFT_POD = "app1-lab-left"
 WEB_KEY = "platform/credentials/web/web.key"
 # The files an installation makes itself, once, with their size in characters; a
 # signing certificate's size varies.
@@ -56,6 +65,8 @@ ROWS = {
     "other content": (["is installed with other content"], "supplier", ['"Remove the packages as well" in step 9']),
     "required": (["is still required by: ..."], "runtime user", ["Remove the named components first"]),
     "package required": (["is required by ..., whose packages are still installed"], "runtime user, then administrator", ["Uninstall and remove the named components first"]),
+    "never starts": (["`deploy.sh ... stopped; fix what it names`"], "runtime user", ["Repeat the same command", 'see "If a component never starts" in step 9']),
+    "pods left": (["pods of it are left (...)"], "runtime user", ["Run the same command again"]),
     "not back": (["`Install the separate ... bundle before installing ...`"], "runtime user", ["run `myproduct <component>` with that name"]),
 }  # fmt: skip
 
@@ -123,6 +134,16 @@ def on_product_disk(line, values):
     if unpacking:
         paths = [path for path in paths if re.search("/storage/(overlay|tmp)", path)]
     return all(re.match(root(values) + "/", path) for path in paths)
+
+
+def app1_not_started(output, values):
+    """app1's installation stopped on its unit"""
+    found = errors(output)
+    return (
+        len(found) == 2
+        and f"{values['product']}-app1.service" in found[0]
+        and found[1].startswith("ERROR: deploy.sh install stopped")
+    )
 
 
 def generated(component):
@@ -264,6 +285,46 @@ def check_deleted(before, now, component):
     require(not changed, "other data changed: " + ", ".join(changed))
 
 
+def private(state):
+    """Every component's settings and credentials, and every volume with a name."""
+    files = {name: digest for name, digest in state["files"].items()
+             if re.match(r"state/[^/]+/(config\.yaml$|credentials/)", name)}  # fmt: skip
+    named = (name for name in state["volumes"] if not name.endswith(" (anonymous)"))
+    return {**files, **Counter(named)}
+
+
+def check_stopped(before, now, product, component):
+    """component is down, but what its uninstall needs to be finished is there."""
+    running = [name for name in now["containers"] if name.startswith(component + "-")]
+    require(not running, "still there: " + ", ".join(sorted(running)))
+    needed = [f"config/containers/systemd/{product}-{component}.{kind}" for kind in ("kube", "yaml")]  # fmt: skip
+    needed.append("state/pending-operation.json")
+    missing = [name for name in needed if name not in now["files"]]
+    require(not missing, "removed too early: " + ", ".join(missing))
+    changed = differences(private(before), private(now))
+    require(not changed, "data changed: " + ", ".join(changed))
+
+
+def check_given_up(before, now, product, component, version, build):
+    """Nothing of component is installed or runs; its data is there, and the others'.
+
+    version, build: the delivery that was given up, which its uninstall record names.
+    """
+    own = re.compile(
+        rf"config/containers/systemd/{product}-{component}\."
+        rf"|state/(installed/{component}$|(metadata|environment)/{component}\.json$"
+        rf"|routes/{component}\.conf$|(clients|apis)/{component}/|pending-)"
+    )
+    left = [name for name in now["files"] if own.match(name)]
+    left += [name for name in now["containers"] if name.startswith(component + "-")]
+    require(not left, f"{component} still has " + ", ".join(sorted(left)))
+    changed = differences(private(before), private(now))
+    require(not changed, "data changed: " + ", ".join(changed))
+    record = now["files"].get(f"state/uninstalled/{component}", [""])[0]
+    expected = hashlib.sha256(f"{version}\n{build}\n".encode()).hexdigest()
+    require(record == expected, f"the uninstall record does not name {version} build {build}")  # fmt: skip
+
+
 def check_removed(output, values, names):
     """--remove: exactly these packages, then the end of the command."""
     printed = manual_run.lines(output)
@@ -283,6 +344,36 @@ git clone -q src next
 cd next
 ./build-bundle.sh app1 --build {NEXT_BUILD}
 {upgrade_run.digest_script("dist/delivery")}"""
+
+
+def broken_script(base):
+    """app1's next build with an init container that always fails."""
+    return f"""set -euo pipefail
+cd {shlex.quote(base)}
+git clone -q src broken
+cd broken
+manifest=components/app1/manifests/60-todo.yaml
+sed -i "s|command: \\[python, /app/schema.py\\]|command: [python, -c, 'raise SystemExit(3)']|" "$manifest"
+[[ $(grep -c "raise SystemExit(3)" "$manifest") == 1 ]] || {{ echo "FAIL: $manifest was not changed"; exit 1; }}
+git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -q -am "acceptance app1 that never starts"
+./build-bundle.sh app1 --build {BROKEN_BUILD}
+{upgrade_run.digest_script("dist/delivery")}"""
+
+
+def fixed_script(base, platform):
+    """The correction: app1 as it was, built with a newer platform that it then needs."""
+    return f"""set -euo pipefail
+cd {shlex.quote(base)}
+git clone -q src fixed
+cd fixed
+./build-bundle.sh platform app1 --build {FIXED_BUILD} --version platform={shlex.quote(platform)}
+{upgrade_run.digest_script("dist/delivery")}"""
+
+
+def next_version(version):
+    """The next patch version."""
+    major, minor, patch = upgrade_run.number(version)[0]
+    return f"{major}.{minor}.{patch + 1}"
 
 
 def other_key_script(base):
@@ -415,7 +506,12 @@ def execute(run):
     tools = (ROOT / "tools/VERSION").read_text().strip()
     first_builds = dict.fromkeys(COMPONENTS, BUILD)
     builds = {**first_builds, "app1": NEXT_BUILD}
-    run.meta["recovery"] = {"tools": tools, "components": versions, "app1_builds": [BUILD, NEXT_BUILD]}  # fmt: skip
+    # After the release that never starts: its correction and the platform it needs.
+    fixed_versions = {**versions, "platform": next_version(versions["platform"])}
+    fixed_builds = {**first_builds, "platform": FIXED_BUILD, "app1": FIXED_BUILD}
+    run.meta["recovery"] = {"tools": tools, "components": versions,
+                            "app1_builds": [BUILD, NEXT_BUILD, BROKEN_BUILD, FIXED_BUILD],
+                            "newer_platform": fixed_versions["platform"]}  # fmt: skip
 
     def guest(name, action, role="PROD", **options):
         run.step(name, lambda: run.guest(role, action, **options))
@@ -435,7 +531,9 @@ def execute(run):
         """The file name of a release RPM, or of the tools RPM."""
         if component == "tools":
             return product + "-tools.rpm"
-        return next(iter(upgrade_run.rpm_names(product, "", only(component), build)))
+        delivered = fixed_versions if build == FIXED_BUILD else versions
+        return next(iter(upgrade_run.rpm_names(
+            product, "", {component: delivered[component]}, build)))  # fmt: skip
 
     # What DEV made. digests: {folder: {RPM name: SHA-256}}, as the replacement has
     # the name of the platform it replaces.
@@ -510,10 +608,10 @@ def execute(run):
             out, values, only(*components), only(*running),
             uninstalled=uninstalled, builds=with_builds or first_builds)  # fmt: skip
 
-    def installed(name, with_builds):
+    def installed(name, with_builds, with_versions=versions):
         def action():
             state = json.loads(run.guest("PROD", "upgrade-state", log_stdout=False))
-            upgrade_run.check_installed(state, versions, with_builds)
+            upgrade_run.check_installed(state, with_versions, with_builds)
 
         run.step(name, action)
 
@@ -574,6 +672,11 @@ def execute(run):
     build("04-next-app1", "next", lambda: run.ssh("DEV", next_build_script(base)),
           [("tools",), ("app1", NEXT_BUILD)])  # fmt: skip
     build("04-other-platform", "other-platform", other_platform, [("tools",), ("platform",)])  # fmt: skip
+    build("04-broken-app1", "broken", lambda: run.ssh("DEV", broken_script(base)),
+          [("tools",), ("app1", BROKEN_BUILD)])  # fmt: skip
+    build("04-fixed-app1", "fixed",
+          lambda: run.ssh("DEV", fixed_script(base, fixed_versions["platform"])),
+          [("tools",), ("platform", FIXED_BUILD), ("app1", FIXED_BUILD)])  # fmt: skip
     run.step("04-credentials", make_credentials)
     run.step("04-other-key", lambda: run.ssh("DEV", other_key_script(base)))
     guest("04-venv", "venv", role="DEV")
@@ -586,6 +689,8 @@ def execute(run):
     image("other-platform", [("other-platform", "platform")])
     image("replacement", [("other-platform", "platform"), ("src", "identity"),
                           ("next", "app1", NEXT_BUILD), ("src", "help")])  # fmt: skip
+    image("broken-app1", [("broken", "app1", BROKEN_BUILD)])
+    image("fixed-app1", [("fixed", "platform", FIXED_BUILD), ("fixed", "app1", FIXED_BUILD)])  # fmt: skip
     image("app1-credentials", sources=["medium/app1"], files=lambda: of("app1"))
     run.step("05-transfer-medium", run.transfer_medium)
     guest("05-strict-umask", "rpm-strict-umask")
@@ -756,7 +861,64 @@ def execute(run):
               completed(["app1"], COMPONENTS, with_builds=builds))  # fmt: skip
     installed("16-installed", builds)
     works("16", kept=False)
-    guest("17-launch-audit", "launch-audit-check")
-    guest("17-offline", "offline")
+
+    # A release of app1 that never starts. The unfinished installation blocks every other
+    # component, and the correction needs a newer platform: the operator gives it up.
+    # The first items went with app1's data.
+    run.step("17-forget-markers", lambda: run.ssh("DEV", f"rm {shlex.quote(base)}/markers-app1.json"))  # fmt: skip
+    guest("17-markers-create", "app1-markers-create", role="DEV")
+    run.step("17-persistent-before", lambda: run.persistent_state("before"))
+    working = {}
+    run.step("17-state-before", lambda: working.update(refusals.state()))
+
+    def not_started():
+        check_documented("never starts")
+        check_refused(manual_run.run_step(run, "runtime", values, expect=1), values, app1_not_started)  # fmt: skip
+
+    def failed_start():
+        """What systemd and Podman have of it; a record, as only app1 running is wrong."""
+        run.meta["recovery"]["failed_start"] = json.loads(run.guest("PROD", "app1-failed-start"))  # fmt: skip
+
+    def pods_left():
+        """The planted pod is the only one left, and stops the uninstall in time."""
+        check_documented("pods left")
+        output = manual_run.run_step(run, "uninstall", values, expect=1, **uninstall("app1")[1])  # fmt: skip
+        check_refused(output, values, rf"ERROR: app1 is stopped, but pods of it are left \({LEFT_POD}\); nothing more was removed")  # fmt: skip
+        for line in (
+            f"WARNING: giving up the unfinished installation of app1 also removes the version installed before it, {versions['app1']} build {NEXT_BUILD}. Its data is kept",
+            f"[OK] The unfinished installation of app1 {versions['app1']} build {BROKEN_BUILD} is given up",
+        ):  # fmt: skip
+            require(line in manual_run.lines(output), "the output lacks: " + line)
+        check_stopped(working, refusals.state(), product, "app1")
+
+    def give_up():
+        uninstalled("app1")(manual_run.run_step(run, "uninstall", values, **uninstall("app1")[1]))  # fmt: skip
+        check_given_up(working, refusals.state(), product, "app1", versions["app1"], BROKEN_BUILD)  # fmt: skip
+
+    with medium("17", "broken-app1"):
+        manual("17-manual-admin-broken", "admin",
+               delivered(["app1"], {"app1": BROKEN_BUILD}))  # fmt: skip
+    run.step("17-manual-runtime-never-starts", not_started)
+    run.step("17-failed-start", failed_start)
+    with medium("17", "fixed-app1"):
+        manual("17-manual-admin-fixed", "admin", lambda out: manual_run.check_admin_first(
+            out, values, {name: fixed_versions[name] for name in ("platform", "app1")}, fixed_builds))  # fmt: skip
+    # The correction cannot go first, so the release that began is tried again.
+    run.step("17-manual-runtime-still-blocked", not_started)
+    guest("17-leave-pod", "app1-leave-pod")
+    run.step("17-manual-uninstall-pod-left", pods_left)
+    guest("17-remove-pod", "app1-remove-pod")
+    run.step("17-manual-uninstall-app1", give_up)
+    others = {name: fixed_versions[name] for name in COMPONENTS if name != "app1"}
+    manual("17-manual-runtime-platform", "runtime", lambda out: manual_run.check_runtime(
+        out, values, {"platform": fixed_versions["platform"]}, others,
+        uninstalled="app1", builds=fixed_builds))  # fmt: skip
+    manual("17-manual-runtime-app1", "runtime", lambda out: manual_run.check_runtime(
+        out, values, {"app1": fixed_versions["app1"]}, fixed_versions, builds=fixed_builds),
+        component="app1")  # fmt: skip
+    installed("17-installed", fixed_builds, fixed_versions)
+    works("17")
+    guest("18-launch-audit", "launch-audit-check")
+    guest("18-offline", "offline")
     refusals.finish()
     run.finished = True

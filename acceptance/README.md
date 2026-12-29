@@ -1024,7 +1024,7 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 ```
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
-app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal). Each
+app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal), except `17`. Each
 refused command must give its reason, have exactly one row in the manual's table of
 messages, with the role and remedy the scenario uses, and leave every package, file,
 container and volume as it was, but for the files that step writes, each by its name.
@@ -1045,6 +1045,20 @@ the product.
 | `12` | Full disk during an upgrade, for the administrator's packages and for the runtime user's images | Free space; the same command |
 | `13` to `15` | The platform with other content under the same version and build; removing what others still need, as both roles; app1 before what it needs is back | Uninstall and remove in the order the refusals give, then a delivery with the replacement and every removed component |
 | `16` | app1's data was deleted on purpose, and its credentials with it | Its credentials are delivered again; the others keep theirs |
+| `17` | A build of app1 whose init container always fails; its correction needs a newer platform; a pod is left when it is uninstalled | app1's installation is given up; the platform, then the corrected app1, with the original data |
+
+In `17` no repeated command can pass, so the steps check the manual's "If a component
+never starts" instead. The correction is delivered, but `myproduct` stops on the broken
+build again: that is the block. The scenario then plants a pod without containers under
+app1's prefix. The uninstall must name that pod and no other, which shows that app1's own
+were gone, and must not have removed app1's unit files; without the pod, the same command
+completes. Then nothing of app1 is installed, its uninstall record names the broken build,
+and settings, credentials and named volumes are unchanged. `17-failed-start` puts in the
+report (`failed_start`) the states systemd gave the failing unit, how often it was started
+again, the pods `podman pod ps` showed and the init container's exit code. It fails only
+if app1 runs, its unit is not loaded, or Podman has containers in a pod of app1 that `podman pod ps` does
+not show: which states a failed start leaves is not known before the first lab run. An app
+container that starts and then crashes is not covered. Not run in the lab yet.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first
@@ -1096,7 +1110,7 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade`; real earlier code: `--upgrade-from` `*-persistent`, `*-markers` | A component's setting changed by the operator before the upgrade |
 | Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
 | Interrupted install | A newer delivery before the repeat | The install is finished, then everything is upgraded | `test_a_stopped_install_is_finished_before_a_delivery_that_needs_a_newer_web` | None | A lab run |
-| An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | None | A lab run with containers that really fail |
+| An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | `--recovery` `17-*`, not run yet | A lab run; an app container that crashes after its start |
 | Any of these | Operations in many orders, each stopped anywhere | Data and credentials kept, the same command completes | `test_sequences.py` | None | A replay on a real host |
 | Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
 | Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |
