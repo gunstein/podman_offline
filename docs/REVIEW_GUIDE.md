@@ -76,6 +76,8 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | Upgrades from earlier code are lab-verified from tools 0.3.25 and 0.3.32 (`--upgrade-from`, on `31efa77`) for platform, identity, app1 and help on P1. Not verified: the delivery on a real server, app2, app3, an environment file, P2, an interruption during the upgrade, and an upgrade that changes the platform or identity version. Deliveries with Identity before 0.4.16 have no ordinary upgrade | [Backlog 108](../BACKLOG.md#1082-upgrade-from-real-historical-deliveries) |
 | The whole catalog delivered and running together, app3 through the manual included (`--whole-catalog`), is lab-verified on `f1935dc`, P1. Not verified: P2, an upgrade of the whole catalog and an interrupted first installation of it | [Backlog 108](../BACKLOG.md#1087-deliver-and-run-the-whole-catalog-together) |
 | Recovery from each refusal, a real full disk included, is lab-verified (`--recovery`, on `c978b2c`) for platform, identity, app1 and help on P1. Not verified: a full system disk, a disk that fills between two writes of one installation, a full disk during an uninstall, an environment file (so also the refusal for several uninstalled components in one, backlog 115), app2, app3 and P2 | [Backlog 108](../BACKLOG.md#1084-follow-each-refusal-through-recovery) |
+| A component whose release cannot start leaves its install unfinished, and a correction that needs a newer platform cannot be installed | [Backlog 118](../BACKLOG.md#118-a-release-that-cannot-start-blocks-a-newer-platform) |
+| Sequences of operations (`test_sequences.py`) run on a simulated host. Not covered: an environment file, Identity and its registrations, a new major platform version, a write that stops halfway, and a replay on a real host | [Backlog 108](../BACKLOG.md#1085-exercise-repeatable-sequences-of-operations) |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
 | The dev state check (backlog 100): `03-dev-state` passed on Podman 5.8.2 (`normal-3af785a`) with running pods and a pod without infra; a pod on several networks and a stopped pod in the real `podman pod ps --format json` listing have product tests only (shape taken from the Podman 5.8.2 source). By design it does not cover standalone containers, Secret-only collisions or two checkouts with identical pod names and network | [Backlog 100](../BACKLOG.md#100-detect-an-inconsistent-podman-development-state-before-startup) |
 | YAML readers other than `render.config_layer` (manifests, image discovery's `config.defaults.yaml`, the text-preserving `environment.load`) can end with a Python traceback that shows the value for some constructor or escape errors | [Backlog 94](../BACKLOG.md#94-sanitized-failures-from-every-yaml-reader) |
@@ -169,7 +171,8 @@ must remain usable without the original source catalog or sibling release.
   record that a deletion has begun: it blocks other work and `--remove` until
   the last volume is gone, and without it a repeat never deletes kept data. It
   is written only for an installed component and dropped, never obeyed, when
-  the state does not agree (`runtime.resolve_deletion`).
+  the state does not agree (`runtime.resolve_deletion`). When `deploy.sh`
+  refuses before the first change, the command that wrote it removes it again.
   The stored data choice is compared before a resumed uninstall stops anything.
 - Component IDs that are another ID plus `-` are refused on a host, also
   against uninstalled components (`host.check_names`); volume ownership is
@@ -203,6 +206,10 @@ must remain usable without the original source catalog or sibling release.
   unregistered.
 - Refuse conflicting retry flags/operations clearly. Never acknowledge or remove
   another operation's pending work.
+- An unfinished install blocks every other component, so `<product>` finishes it
+  first. When its newest release needs a newer version of what is installed, the
+  release that began it does so (`runtime.resumed_release`);
+  `<product>-admin` keeps that package until then (`admin.keep_reason`).
 - When a field, layout or placeholder leaves the product, search `acceptance/`
   (lab code and harness tests) for it in the same change and add it to
   `REMOVED` in `acceptance/test_removed_concepts.py`. Harness fixtures are built

@@ -82,6 +82,30 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 118. A release that cannot start blocks a newer platform
+
+**Open; needs a decision. Found 2026-12-29 by
+[108.5](#1085-exercise-repeatable-sequences-of-operations), in a product test.**
+
+An app is installed, but its containers never become healthy. The install stays
+unfinished, and an unfinished install blocks every other component. If the supplier's
+correction comes with a newer platform version that the corrected app needs, nothing
+can go first: the app needs the platform, the platform waits for the app, and
+`myproduct --uninstall` asks to finish the install first. No data is lost.
+
+A supplier can avoid it today: build the corrected app against the platform version
+that is installed, deliver and install it, then deliver the newer platform.
+
+Alternatives:
+
+1. Let `myproduct --uninstall <component>` give up an unfinished install, with data
+   kept unless `--delete-data` is given. The operator then upgrades the platform and
+   installs the app again. The unfinished work for registration owners must be taken
+   over by the uninstall. Recommended: one known command, and also a way out when no
+   correction exists.
+2. Let the platform be installed while an app's install is unfinished. That needs a
+   record for two unfinished operations, and is harder to repeat safely.
+
 ## 117. A repeated delivery warns about credentials already in use
 
 **Done 2026-12-29 (tools `0.3.42`), lab-verified on `f1935dc`**
@@ -1435,6 +1459,32 @@ free space, repeat the same command and check that generated secrets, records an
 retained data are complete.
 
 ### 108.5. Exercise repeatable sequences of operations
+
+**Implemented 2026-12-29, product tests only; the replay on a VM remains.**
+[`test_sequences.py`](tests/platform_tests/test_sequences.py) runs both commands and
+the releases' real lifecycle code on one simulated host: `rpm`, `dnf`, systemd and
+Podman are simulated. A gateway, an app with a database and a worker with a delivered
+key each have four builds. 25 seeds give sequences of up to 14 operations. A separate
+test stops each command of one product life before every change it makes and repeats
+it. The expected state is the test's own model. A failure prints the seed and a list
+of actions that can be replayed.
+
+Found and fixed in tools `0.3.49`, each with a short deterministic test:
+
+1. A refused `myproduct --uninstall platform --delete-data` left its deletion record.
+   `myproduct-admin --remove` of any other component then stopped and asked for the
+   interrupted command, whose repeat was refused and left the record again.
+2. An app's install was interrupted, and the next delivery had a newer platform that
+   the new app needs. `myproduct` tried to finish the install with the new app, which
+   the old platform refused, and the unfinished install kept the platform from being
+   upgraded. It now finishes with the release that began it.
+
+Also found, not fixed: [118](#118-a-release-that-cannot-start-blocks-a-newer-platform).
+Accepted: when a delivery that also holds older, still installed builds is repeated
+after those are retired, it is refused as older. Its work is done by then.
+
+Not covered: an environment file, Identity and its registrations, a new major version
+of the platform and a write that stops halfway. Close this item after the replay below.
 
 Start with a small seeded Python test using existing fixtures. Vary delivery,
 activation, upgrade, repeat, uninstall, removal, interruption and retry.

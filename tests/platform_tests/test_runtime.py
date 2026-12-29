@@ -1953,13 +1953,11 @@ class EnvironmentTests(RuntimeTests):
         self.releases.overrides["worker"] = {"main": {"MODE": "fast"}}
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
         self.releases.volumes = ["worker-data"]
-        self.releases.fail.add("worker")
-        self.assertEqual(self.run_command("--uninstall", "worker", "--delete-data"), 1)
-        self.releases.fail.clear()
+        # A --delete-data command was killed before its deploy.sh changed anything.
         marker = self.lib / "cedar/state" / runtime.DELETION
+        marker.write_text("worker\n")
         config = self.lib / "cedar/state/worker/config.yaml"
         kept = config.read_bytes()
-        self.assertTrue(marker.is_file())
         self.assertEqual(self.run_command("worker"), 1)
         error = self.stderr.getvalue()
         self.assertFalse(marker.exists())

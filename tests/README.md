@@ -112,7 +112,11 @@ answers through the fixtures' recorded `podman pod ps`), installed
 status, scoped install/uninstall and fresh-process retry. Backlog 69's RPM
 delivery has `test_rpms.py` and `test_admin.py` (real `rpmbuild`/`rpm -qp` with a
 fake host; skipped without `rpmbuild`) and `test_runtime.py` (the runtime
-command against a fake `deploy.sh`). Demo tests additionally
+command against a fake `deploy.sh`). `test_sequences.py` runs both commands with the
+real `deploy.sh` code on one simulated host, in orders chosen by fixed seeds, with
+commands stopped before any of their changes; it takes about a minute. To look
+further, raise `SEEDS` locally. A failure prints its actions: keep them, shortened,
+as a test that calls `self.replay()`. Demo tests additionally
 check application behavior and the shipped declarations. Keep assertions about
 expected paths, resource names and bytes independent of production helpers.
 

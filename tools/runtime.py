@@ -959,6 +959,32 @@ def environment_releases(product, args, found):
     return {name: found[name] for name in components}
 
 
+def resumed_release(product, component, found, report):
+    """The release that finishes component's stopped install: (package, path, descriptor).
+
+    Normally the newest one. When that one needs a newer version of what is
+    installed, neither can go first: the stopped install blocks every other
+    component. The release that began it still fits, and <product>-admin keeps
+    its package until the install is finished.
+    """
+    newest = found[component]
+    versions = {item["name"]: item["version"] for item in report["components"]}
+    if all(
+        versions.get(name) and compatible(versions[name], requirement)
+        for name, requirement in newest[2]["requires"].items()
+    ):
+        return newest
+    path = host.LIB / product / "state/pending-operation.json"
+    pending = json.loads(read_bytes(str(path)).decode("utf-8"))
+    began = component, pending["version"], pending["build"]
+    for package in host.installed(product):
+        if (package.component, package.version, package.build) == began:
+            release = host.release_path(product, package)
+            descriptor = yaml.safe_load((release / "bundle.yaml").read_text())
+            return package, release, descriptor
+    return newest  # Its deploy.sh names the dependency.
+
+
 def install(product, args):
     check_account(product)
     found = releases(product)
@@ -1063,8 +1089,8 @@ def install(product, args):
     deployed(first, "init-layout")
     done = []
 
-    def install_component(component):
-        package, path, descriptor = found[component]
+    def install_component(component, release):
+        package, path, descriptor = release
         config = host.LIB / product / "state" / component / "config.yaml"
         if not config.exists():
             settings = []
@@ -1090,7 +1116,7 @@ def install(product, args):
     # so every component is then decided in order (Identity before its APIs),
     # the resumed one included.
     if resumed:
-        install_component(resumed)
+        install_component(resumed, resumed_release(product, resumed, found, report))
         report = status_report(first)
     targets = selected(
         report, order, packages, args.component, product, removed, args.environment
@@ -1111,7 +1137,7 @@ def install(product, args):
                 f"{args.environment}"
             )
             continue
-        install_component(component)
+        install_component(component, found[component])
     shown = deploy(found[order[-1]][1], "status")
     # Delivered credentials are taken only by an install of their component;
     # say so last, below the status table, where PASS would otherwise read as done.
@@ -1302,7 +1328,16 @@ def uninstall(product, component, delete_data):
             write_record(state / DELETION, component + "\n")
         if resumed:
             stop_resumed(product, component)
-        deployed(path, "uninstall", *(["--delete-data"] if delete_data else []))
+        try:
+            deployed(path, "uninstall", *(["--delete-data"] if delete_data else []))
+        except ToolError:
+            # Refused before the first change, by a dependent component: nothing
+            # is unfinished, and the record would stop <product>-admin --remove.
+            if delete_data and not deletion_begun(
+                state, component, status_report(path), uninstalled(state)
+            ):
+                forget_deletion(state)
+            raise
     if delete_data and exists(state / DELETION):
         delete_volumes(product, component)
         forget_deletion(state)
