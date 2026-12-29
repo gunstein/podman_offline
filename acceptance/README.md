@@ -991,8 +991,7 @@ The second administrator command copies the same credentials to `incoming/` agai
 runtime command then removes the copies, since they match the files in `state/`, and gives
 no warning; PROD is searched for copies left behind.
 
-Lab-verified [with tools `0.3.41`](RESULTS.md#the-whole-catalog-in-one-delivery), before
-the runtime command removed those copies. Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
+[Lab-verified](RESULTS.md#the-whole-catalog-in-one-delivery). Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
 Local checks: `acceptance/test_catalog_run.py`.
 
 ## Recovery from each refusal

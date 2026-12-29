@@ -84,7 +84,9 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 117. A repeated delivery warns about credentials already in use
 
-**Fixed in tools `0.3.42` (2026-12-29); the lab run remains.** Found while building
+**Done 2026-12-29 (tools `0.3.42`), lab-verified on `f1935dc`**
+([whole catalog, P1](acceptance/RESULTS.md#the-whole-catalog-in-one-delivery);
+[the manual, P1 and P2](acceptance/RESULTS.md#first-installation-from-one-exact-file-name)). Found while building
 [108.7](#1087-deliver-and-run-the-whole-catalog-together) and confirmed by an
 independent review. When an administrator runs `sudo myproduct-admin /mnt`
 again with the same delivery, the same credentials are copied to `incoming/`

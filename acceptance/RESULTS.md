@@ -166,9 +166,9 @@ again after a reboot, with data, credentials and configuration kept.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--whole-catalog` | `catalog-d0549f7` | 65 | CLEAN PASS |
+| `--whole-catalog` | `catalog-f1935dc` | 66 | CLEAN PASS |
 
-`d0549f7` (`d0549f79dbf94a8ae5ba5266b2e479b336fb44db`, backlog 108.7, tools `0.3.41`,
+`f1935dc` (`f1935dc60aa09f28a43a0d8db68fbf64c9a4e603`, backlog 117, tools `0.3.42`,
 2026-12-29), from a clean checkout. OL 9.8, Podman 5.8.2, fapolicyd `1.4.5-1.1.el9_8` P1,
 SELinux Enforcing; no FANOTIFY or AVC event.
 
@@ -177,16 +177,16 @@ SELinux Enforcing; no FANOTIFY or AVC event.
   `0.1.4`.
 - Transferred: those six release RPMs and `myproduct-tools.rpm`. PROD computed the same
   seven SHA-256 values from the medium as DEV did after the build.
-- One `sudo myproduct-admin /mnt` (34 s) and one `myproduct --environment prod1` (215 s)
+- One `sudo myproduct-admin /mnt` (34 s) and one `myproduct --environment prod1` (204 s)
   installed everything. The same two commands again changed and restarted nothing.
+- The repeat delivered the same credentials once more. The runtime command gave no
+  warning, and no copy was left in `incoming/` (`08-copies-removed`).
 - After the reboot (new boot ID) every component was active before any other command.
   The to-do items and the app3 session from before were still there.
-- `whoami-d0549f7` is CLEAN PASS on the same revision, with app3's CA chain in
+- `whoami-d0549f7` (`d0549f79dbf94a8ae5ba5266b2e479b336fb44db`, tools `0.3.41`, the same
+  day) is CLEAN PASS with app3's CA chain in
   `app3/credentials/trust-chain/`: sign-in, the refusal without the environment's CA,
   and the internal variant.
-- An earlier run on `d33986f` was **NOT CLEAN**: it stopped in `07-help-content`, a check
-  of the scenario that needs a page only the harness's Help upgrade build has. The
-  product code is the same; the check was removed, since the smoke test reads Help.
 - Collected: both reports. Not collected: the step logs.
 - Not covered: fapolicyd P2, an upgrade, an interrupted first installation and an
   operator who follows the manual unassisted.
@@ -306,8 +306,8 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-5b32e05` | 159 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-5b32e05` | 161 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-f1935dc` | 160 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f1935dc` | 162 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
@@ -316,8 +316,8 @@ The first row is in the batch on `083cb1b` above, the others are described below
 
 ### First installation from one exact file name
 
-Both `--rpm-manual` runs (2026-12-29, tools `0.3.41`) came from a clean detached checkout
-of `5b32e0523b9a39eb7fe27efdb8ced95b69754ca8`, both install probes (2026-12-28, tools
+Both `--rpm-manual` runs (2026-12-29, tools `0.3.42`) came from a clean detached checkout
+of `f1935dc60aa09f28a43a0d8db68fbf64c9a4e603`, both install probes (2026-12-28, tools
 `0.3.39`) from one of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb` (backlog 114 and 116.1),
 each batch one after the other. All four were CLEAN PASS and without FANOTIFY or AVC
 events. `renamed` last passed on `48b6f51` (tools `0.3.37`). Each step fails when what
@@ -337,15 +337,17 @@ it asserts is not so, so they show, on P1 and P2:
 - The changed preflight passed on the lab's PROD, and without the runtime account it
   stopped with its heading before any component or server setting was changed
   (`06-manual-admin-no-account`, `06-nothing-changed`).
+- With the platform's certificate removed from `state/` and its credentials delivered
+  again, plain `<product>` warned that they wait, and `<product> platform` took them
+  (`08-certificate-lost` to `08-credentials-taken`).
 
-Collected: of the runs on `5b32e05` the verdict, revision, step count and number of audit
-events; of the install probes the reports (Oracle Linux 9.8, Podman 5.8.2, systemd 252
+Collected: the four reports (Oracle Linux 9.8, Podman 5.8.2, systemd 252
 and fapolicyd `1.4.5-1.1.el9_8`). The step logs are on the controller. Not covered: an unusable
 `/etc/resolv.conf` or missing OS packages, which the lab's servers never have (see
 [above](#minimal-server-from-the-ol9-dvd)); a real interruption of these commands, a
 physical medium and an operator who follows the manual unassisted. The rest of the matrix was not run on
-this code; since `083cb1b` the installed product differs in messages, the preflight's
-checks of the fapolicyd packages and `/etc/resolv.conf`, and the build in the tools
+this code; since `083cb1b` the installed product differs in messages, the removal of
+delivered credentials that match those in `state/`, the preflight's checks of the fapolicyd packages and `/etc/resolv.conf`, and the build in the tools
 RPM's name in a delivery.
 
 ### Earlier runs of these scenarios
