@@ -4357,6 +4357,13 @@ rpm-runtime-check)
     invocations > "$base/invocations-first"
     echo "PASS: platform and help installed; /livez 204, /help/ 200"
     ;;
+no-credential-copies)
+    # Neither a delivered copy nor an unfinished one is left, hidden names included.
+    copies=$(sudo -n find "$install_root/incoming" -mindepth 1 && \
+        sudo -n find "$state" -maxdepth 1 -name .credential-copy)
+    [[ -z $copies ]] || { echo "FAIL: copies of credentials are left: $copies"; exit 1; }
+    echo "PASS: incoming/ is empty and state/ holds no unfinished copy"
+    ;;
 rpm-no-restart)
     # Capture first: diff reads everything, but keep one pattern for all checks.
     now=$(invocations)

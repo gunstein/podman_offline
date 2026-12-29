@@ -7,6 +7,7 @@ it installed. The credential move runs for real on temporary directories.
 """
 
 import contextlib
+import errno
 import fcntl
 import io
 import itertools
@@ -1196,43 +1197,128 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.run_command(), 0)
         self.assertNotIn("does not use yet", self.stderr.getvalue())
 
-    def test_a_repeated_delivery_of_the_files_in_use_asks_for_nothing(self):
+    def delivered_worker(self):
+        """worker installed with a credential; its state/ folder."""
         self.first_run()
-        value = self.deliver("worker", "credentials/token/value", "token\n")
-        self.assertEqual(self.run_command("worker"), 0)
-        state = self.lib / "cedar/state/worker/credentials/token"
-
-        def repeat():
-            """Plain cedar, which installs nothing; what it says of worker's files."""
-            self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
-            self.assertNotIn("install", self.releases.commands())
-            return "does not use yet; run cedar worker" in self.stderr.getvalue()
-
         self.deliver("worker", "credentials/token/value", "token\n")
-        self.assertFalse(repeat())
+        self.assertEqual(self.run_command("worker"), 0)
+        return self.lib / "cedar/state/worker/credentials/token"
+
+    def repeat(self):
+        """Plain cedar, which installs nothing; its errors and warnings."""
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        self.assertNotIn("install", self.releases.commands())
+        return self.stderr.getvalue()
+
+    WAITING = "does not use yet; run cedar worker"
+
+    def test_a_repeated_delivery_of_the_same_files_asks_for_nothing(self):
+        state = self.delivered_worker()
+        self.deliver("worker", "credentials/token/value", "token\n")
+        before = os.stat(str(state / "value"))
+        # Nothing is written in state/, not even for a moment.
+        with mock.patch.object(runtime, "place_credential") as place:
+            self.assertEqual(self.repeat(), "")
+        place.assert_not_called()
+        self.assertEqual(os.stat(str(state / "value")), before)
         self.assertFalse((self.lib / "cedar/incoming/worker").exists())
-        self.assertIn("already in use; removed them from", self.stdout.getvalue())
-        self.assertEqual((state / "value").read_text(), "token\n")
-        # One file that is new or differs, and all of them wait as they are.
+        self.assertIn("match those in", self.stdout.getvalue())
+
+    def test_one_new_or_different_file_keeps_the_whole_delivery_waiting(self):
+        state = self.delivered_worker()
         for name, text in (("value", "other\n"), ("extra", "new\n")):
             with self.subTest(name=name):
-                self.deliver("worker", "credentials/token/value", "token\n")
+                value = self.deliver("worker", "credentials/token/value", "token\n")
                 waiting = self.deliver("worker", "credentials/token/" + name, text)
-                self.assertTrue(repeat())
+                self.assertIn(self.WAITING, self.repeat())
                 self.assertEqual(waiting.read_text(), text)
                 self.assertTrue(value.exists())
                 self.assertEqual([path.name for path in state.iterdir()], ["value"])
                 self.assertEqual((state / "value").read_text(), "token\n")
-        # What cannot be compared is not removed, and does not fail this command.
-        for name in ("value", "extra"):
-            (value.parent / name).unlink()
-        partial = self.deliver("worker", "credentials/token/value.partial", "token\n")
-        self.assertTrue(repeat())
-        self.assertTrue(partial.exists())
-        partial.unlink()
-        value.symlink_to(state / "value")
-        self.assertTrue(repeat())
-        self.assertTrue(value.is_symlink())
+
+    def test_files_for_an_uninstalled_component_wait_for_its_next_install(self):
+        self.delivered_worker()
+        self.releases.uninstall("worker", ("1.0.0", 1), delete_data=False)
+        value = self.deliver("worker", "credentials/token/value", "token\n")
+        self.assertIn(self.WAITING, self.repeat())
+        self.assertTrue(value.exists())
+        self.assertNotIn("match those in", self.stdout.getvalue())
+
+    def test_a_file_that_changes_while_copies_are_removed_is_kept(self):
+        state = self.delivered_worker()
+        read = runtime.credential_files
+        for changed in ("delivered", "state"):
+            with self.subTest(changed):
+                value = self.deliver("worker", "credentials/token/value", "token\n")
+
+                def then_change(directory, path, changed=changed, value=value):
+                    files = read(directory, path)
+
+                    class Files(dict):
+                        def __iter__(self):
+                            # Between the comparison and the first removal.
+                            if changed == "delivered":
+                                value.write_text("new\n")
+                            else:
+                                (state / "value").unlink()
+                            return super().__iter__()
+
+                    return Files(files)
+
+                with mock.patch.object(runtime, "credential_files", then_change):
+                    self.assertIn(self.WAITING, self.repeat())
+                self.assertTrue(value.exists())
+                # A file lost from state/ is not made again without an install.
+                self.assertEqual((state / "value").exists(), changed == "delivered")
+
+    def test_delivered_files_that_cannot_be_checked_are_named_with_the_cause(self):
+        state = self.delivered_worker()
+        folder = self.lib / "cedar/incoming/worker"
+        value = folder / "credentials/token/value"
+
+        def partial():
+            self.deliver("worker", "credentials/token/value.partial", "token\n")
+
+        def link():
+            value.parent.mkdir(parents=True)
+            value.symlink_to(state / "value")
+
+        def broken_folder():
+            folder.symlink_to(self.root / "nowhere")
+
+        for make, cause in (
+            (partial, "is an unfinished copy"),
+            (link, "is a link or special file"),
+            (broken_folder, "is a link or not a directory"),
+        ):
+            with self.subTest(cause):
+                make()
+                message = self.repeat()
+                self.assertIn(f"files in {folder} could not be checked: ", message)
+                self.assertIn(cause, message)
+                self.assertNotIn(self.WAITING, message)
+                self.assertTrue(folder.is_symlink() or any(folder.rglob("value*")))
+                if folder.is_symlink():
+                    folder.unlink()
+                else:
+                    shutil.rmtree(str(folder))
+        # What the system refuses: reading a folder, or removing a copy.
+        for function in ("open", "unlink"):
+            with self.subTest(function):
+                self.deliver("worker", "credentials/token/value", "token\n")
+                real = getattr(os, function)
+                refused = {"open": "worker", "unlink": "value"}[function]
+
+                def denied(path, *args, real=real, refused=refused, **options):
+                    if path == refused and options.get("dir_fd") is not None:
+                        raise PermissionError(errno.EACCES, "Permission denied", path)
+                    return real(path, *args, **options)
+
+                with mock.patch.object(os, function, denied):
+                    message = self.repeat()
+                self.assertIn("could not be checked: Permission denied", message)
+                self.assertNotIn(self.WAITING, message)
+                self.assertTrue(value.exists())
 
     def test_identical_credentials_are_kept_and_links_and_partial_copies_refused(self):
         self.first_run()

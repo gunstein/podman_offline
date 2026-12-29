@@ -52,11 +52,11 @@ done
 """
 
 
-def check_credentials_in_use(output, components):
-    """The delivery's credentials are those in use: no copy waits, no warning."""
-    require("does not use yet" not in output, "credentials in use were reported as new")
+def check_same_credentials(output, components):
+    """The delivery's credentials match those in state/, so none asks for an install."""
+    require("WARNING:" not in output, "the same credentials gave a warning")
     for component in components:
-        require(f"[OK] {component}: the delivered credential files are already in use" in output,
+        require(f"[OK] {component}: the delivered credential files match those in " in output,
                 f"{component}'s delivered copies were not removed")  # fmt: skip
 
 
@@ -272,7 +272,8 @@ def execute(run):
     packages("08-packages")
     manual("08-manual-runtime-repeat", "runtime-environment",
            lambda out: (manual_run.check_runtime(out, values, {}, versions),
-                        check_credentials_in_use(out, CREDENTIALS)))  # fmt: skip
+                        check_same_credentials(out, CREDENTIALS)))  # fmt: skip
+    guest("08-copies-removed", "no-credential-copies")
     installed("08-nothing-changed", nothing_changed)
     works("08")
     data_kept("08")

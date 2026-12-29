@@ -93,14 +93,20 @@ once more. `myproduct` then installs nothing, but warns for each component that
 installs the component again. The files are identical to those in use, so an
 operator who follows the warning restarts the component for nothing.
 
-The warning now appears only when a delivered file is new or differs from the
-one in use. The runtime command compares them, because only its account may read
-`state/`, and it already does so when it installs a component. When every file
-is in use already, it removes the copies from `incoming/`, so no extra copy of a
-private key stays there.
+The runtime command now compares the files, because only its account may read
+`state/`. When all of a completed component's delivered files match those in
+`state/`, it removes the copies from `incoming/`, so no extra copy of a private
+key stays there, and it writes nothing in `state/`. The warning remains for a new
+or different file and for an uninstalled component; files that cannot be checked
+get a warning with the cause.
 
-`--rpm-manual` had delivered files already in use and required the warning. It now
+Limits, accepted: matching files do not prove that a running container uses them
+(the manual says when to install the component again), and with an environment
+file only its components are looked at.
+
+`--rpm-manual` had delivered files that matched and required the warning. It now
 removes the platform's certificate first, so that a file really is missing.
+`--whole-catalog` requires that the repeat gives no warning and leaves no copy.
 
 ## 116. Prepare a physical server for offline installation
 

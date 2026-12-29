@@ -223,8 +223,9 @@ class FakeLab:
                     for name, version in self.versions.items()]  # fmt: skip
         printed.append("Product: myproduct")
         if repeat:
-            printed += [f"[OK] {name}: the delivered credential files are already in use; "
-                        f"removed them from /var/lib/myproduct/incoming/{name}"
+            printed += [f"[OK] {name}: the delivered credential files match those in "
+                        f"/var/lib/myproduct/state/{name}; removed the extra copies from "
+                        f"/var/lib/myproduct/incoming/{name}"
                         for name in catalog_run.CREDENTIALS]  # fmt: skip
         return "\n".join([*printed, "PASS: myproduct completed\n"])
 
@@ -467,14 +468,44 @@ class ScenarioTests(unittest.TestCase):
         self.stops("08-manual-runtime-repeat", "other components were installed",
                    lambda text: "[OK] help 0.4.3 build 1 installed\n" + text)  # fmt: skip
 
-    def test_a_repeat_that_asks_for_credentials_in_use_is_found(self):
+    def test_a_repeat_that_warns_about_the_same_credentials_is_found(self):
         for change, cause in (
             (lambda text: "WARNING: x holds delivered files that app1 does not use yet\n" + text,
-             "reported as new"),
+             "gave a warning"),
             (lambda text: text.replace("[OK] app3: the delivered", "[OK] x: the delivered"),
              "app3's delivered copies"),
         ):  # fmt: skip
             self.stops("08-manual-runtime-repeat", cause, change)
+
+    def test_a_copy_left_behind_is_found_whatever_the_command_said(self):
+        self.assertIn(("08-copies-removed", "PROD", "no-credential-copies"),
+                      scenario().actions)  # fmt: skip
+        check = REMOTE.split("\nno-credential-copies)\n")[1].split("\n    ;;\n")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "incoming").mkdir()
+            (root / "state/app1").mkdir(parents=True)
+
+            def run():
+                script = (
+                    'set -euo pipefail; sudo() { shift; "$@"; }; '
+                    "install_root=$1 state=$1/state\n" + check
+                )
+                return subprocess.run(["bash", "-c", script, "-", folder],
+                                      check=False, capture_output=True, text=True)  # fmt: skip
+
+            self.assertEqual(run().returncode, 0)
+            for left in ("incoming/app1/.key", "state/.credential-copy"):
+                with self.subTest(left=left):
+                    path = root / left
+                    path.parent.mkdir(exist_ok=True)
+                    path.write_text("secret")
+                    result = run()
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(left, result.stdout)
+                    path.unlink()
+                    if path.parent.name == "app1":
+                        path.parent.rmdir()
 
 
 class ScriptTests(unittest.TestCase):

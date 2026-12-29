@@ -327,7 +327,8 @@ admin command on the credentials-only medium delivers them (a repeat
 keeps them). On both, a different file on another medium is refused
 without `PASS`, and the next `myproduct` installs platform and help
 (`/livez` 204, `/help/` 200); a repeat restarts
-nothing and `myproduct help` restarts only help. The platform credentials,
+nothing and `myproduct help` restarts only help. The platform's
+certificate is removed from `state/`, and its credentials,
 sent again with `scp` from the controller as the runtime user's laptop, make
 plain `myproduct` warn that platform does not use them yet, and `myproduct
 platform` takes them. A newer help release follows on its own medium: one
@@ -987,10 +988,11 @@ The report's `whole_catalog` records the expected versions, the SHA-256 of each 
 built and as received, and what ran at the end, beside the revision.
 
 The second administrator command copies the same credentials to `incoming/` again. The
-runtime command then removes the copies, since they are the files in use, and does not
-ask for an installation.
+runtime command then removes the copies, since they match the files in `state/`, and gives
+no warning; PROD is searched for copies left behind.
 
-[Lab-verified](RESULTS.md#the-whole-catalog-in-one-delivery). Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
+Lab-verified [with tools `0.3.41`](RESULTS.md#the-whole-catalog-in-one-delivery), before
+the runtime command removed those copies. Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
 Local checks: `acceptance/test_catalog_run.py`.
 
 ## Recovery from each refusal

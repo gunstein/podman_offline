@@ -414,6 +414,8 @@ folder that holds the delivered component folders, for example:
 scp -r platform produser@server1.example.org:/var/lib/myproduct/incoming/
 ```
 
+Let every `scp` finish before step 7, also here.
+
 ## 5. Log in as the runtime user
 
 Log out of the administrator account (`exit`), then log in as `produser`:
@@ -532,9 +534,10 @@ gave the directory in step 1:
 | New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7, with the deletion of a copied delivery at the end. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
 | New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. Then delete a copied delivery (end of step 7). If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
-| Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. If that delivery also holds credentials, the runtime user then runs the step 7 command once more: it removes the extra copies. |
+| Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. If that delivery also holds credentials, the runtime user then runs the step 7 command once more: it removes the extra copies of credentials that match the installed ones. With an environment file, it does this only for the components in the file. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
 | Change a setting | runtime user | Edit `/var/lib/myproduct/state/<component>/config.yaml` (for example with `vi`; see "Change a line with vi"), then `myproduct <component>`. After changing the gateway's public address, run `myproduct <component>` for every component, the gateway first. With an environment file, write `myproduct --environment prod1 <component>` each time. The HTTPS port cannot be changed after installation. |
+| A credential in `/var/lib/myproduct/state/` was changed by hand | runtime user | `myproduct <component>` (with an environment file: `myproduct --environment prod1 <component>`). Until then the component can still use the old contents, also when `myproduct` says that delivered files match. |
 
 ## 9. Remove a component
 
@@ -751,7 +754,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... these volumes remain: ...` (step 9) | runtime user | The component is removed, but not all its data. Run the same command again; if it stays, ask for help (see below). |
 | `WARNING: ... holds delivered files that the next install of ... uses` (step 9) | runtime user | Leave them if they belong to the next installation; otherwise remove them, for example `rm -r /var/lib/myproduct/incoming/<component>`. |
 | `WARNING: older releases kept ...` | administrator | Normal before the runtime user's first `myproduct`; a later step 3 removes them. If it repeats afterwards, ask for help with the reason it names; the releases are kept. |
-| `WARNING: ... holds delivered files that <component> does not use yet` | runtime user | A file there is new or differs from the one in use. Run the command it names, `myproduct <component>` (with an environment file, `myproduct --environment prod1 <component>`). |
+| `WARNING: ... holds delivered files that <component> does not use yet` | runtime user | A file there is new, differs from the one in `/var/lib/myproduct/state/`, or belongs to a component that was uninstalled. Run the command it names, `myproduct <component>` (with an environment file, `myproduct --environment prod1 <component>`). |
+| `WARNING: the delivered files in ... could not be checked: ...` | runtime user | The components keep running, and the files that could not be checked were left there. Do what the text after the colon says. If it only gives a reason, such as `Permission denied`, ask the administrator to check who owns that directory and its files: it must be the runtime user. Then run the same command again. |
 | `... is left after removing ...` or `... has no installed release package` | administrator, supplier | Files that no package owns remain in a release folder; every later step 3 stops here until it is resolved. Ask the supplier before deleting anything. |
 
 ### Change a line with vi
