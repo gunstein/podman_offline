@@ -299,21 +299,19 @@ def check_os():
         re.search(r"^ID=[\"']?ol[\"']?$", text, re.MULTILINE)
         and re.search(r"^VERSION_ID=[\"']?9(\.[0-9]+)?[\"']?$", text, re.MULTILINE)
     ):
-        raise ToolError("This host is not Oracle Linux 9; use a supported host")
+        yield "This host is not Oracle Linux 9; use a supported host"
 
 
 def check_selinux():
     mode = run(["getenforce"]).stdout.strip()
     if mode != "Enforcing":
-        raise ToolError(
-            f"SELinux is {mode}; the system administrator sets it to Enforcing"
-        )
+        yield f"SELinux is {mode}; the system administrator sets it to Enforcing"
 
 
 def check_service(service):
     state = run(["systemctl", "is-active", service], check=False).stdout.strip()
     if state != "active":
-        raise ToolError(
+        yield (
             f"{service} is {state or 'not active'}; "
             "the system administrator starts and enables it"
         )
@@ -325,10 +323,11 @@ def check_fapolicyd():
         # A comment in another encoding says nothing about the settings.
         text = FAPOLICYD_CONF.read_text(encoding="utf-8", errors="replace")
     except OSError as error:
-        raise ToolError(
+        yield (
             f"{FAPOLICYD_CONF} cannot be read ({error.strerror}); "
             "the security administrator restores it"
-        ) from None
+        )
+        return
     settings = {}
     for line in text.splitlines():
         match = re.fullmatch(r"\s*([a-z_]+)\s*=\s*(.*?)\s*", line)
@@ -336,13 +335,13 @@ def check_fapolicyd():
             settings[match.group(1)] = match.group(2)
     trust = [item.strip() for item in settings.get("trust", "rpmdb,file").split(",")]
     if "rpmdb" not in trust:
-        raise ToolError(
+        yield (
             f"fapolicyd does not trust the RPM database (trust = {settings['trust']} "
             f"in {FAPOLICYD_CONF}); the security administrator adds rpmdb"
         )
     cache = settings.get("subj_cache_size", "")
     if not cache.isdigit() or int(cache) < 16381:
-        raise ToolError(
+        yield (
             f"Set subj_cache_size = 16381 in {FAPOLICYD_CONF} and restart fapolicyd "
             "(security administrator); a smaller cache denies Podman at start"
         )
@@ -355,10 +354,11 @@ def check_resolv_conf(name):
     """
     remedy = "; Podman starts no container without it (system administrator)"
     if not RESOLV_CONF.is_file():
-        raise ToolError(
+        yield (
             f"{RESOLV_CONF} is missing or not a file; set the server's DNS server, "
             "or create an empty file if the site has none" + remedy
         )
+        return
     try:
         account = pwd.getpwnam(name)
     except KeyError:
@@ -370,12 +370,12 @@ def check_resolv_conf(name):
         check=False,
     )
     if result.returncode == 1:
-        raise ToolError(
+        yield (
             f"{RESOLV_CONF} cannot be read by {name}; run chmod 644 {RESOLV_CONF}"
             + remedy
         )
-    if result.returncode != 0:
-        raise ToolError(
+    elif result.returncode != 0:
+        yield (
             f"Could not check whether {name} can read {RESOLV_CONF} "
             f"(exit {result.returncode}): {result.stderr.strip()}"
         )
@@ -388,10 +388,11 @@ def check_journal():
     try:
         text = run(["systemd-analyze", "cat-config", "systemd/journald.conf"]).stdout
     except UnicodeDecodeError:
-        raise ToolError(
+        yield (
             "journald's settings are not valid UTF-8; the system administrator corrects "
             "them (systemd-analyze cat-config systemd/journald.conf shows the files)"
-        ) from None
+        )
+        return
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("[") and line.endswith("]"):
@@ -401,12 +402,12 @@ def check_journal():
             if key in values:
                 values[key] = value
     if values["Storage"] not in ("auto", "persistent"):
-        raise ToolError(
+        yield (
             f"journald has Storage={values['Storage']}; the system administrator "
             "allows persistent journals (Storage=auto or persistent)"
         )
     if values["SplitMode"] != "uid":
-        raise ToolError(
+        yield (
             f"journald has SplitMode={values['SplitMode']}; "
             "the system administrator sets SplitMode=uid"
         )
@@ -417,18 +418,17 @@ def check_account(name):
     try:
         account = pwd.getpwnam(name)
     except KeyError:
-        raise ToolError(
+        yield (
             f"Account {name} does not exist; create it with the organisation's "
             "normal procedure first"
-        ) from None
+        )
+        return
     if account.pw_uid < 1000 or 61184 <= account.pw_uid <= 65535 or account.pw_gid == 0:
-        raise ToolError(
+        yield (
             f"{name} has UID {account.pw_uid}; use an ordinary login account (UID 1000 or higher)"
         )
     if account.pw_shell.endswith(("/nologin", "/false")):
-        raise ToolError(
-            f"{name} cannot log in (shell {account.pw_shell}); use a login account"
-        )
+        yield f"{name} cannot log in (shell {account.pw_shell}); use a login account"
     groups = set()
     for gid in os.getgrouplist(name, account.pw_gid):
         try:
@@ -437,7 +437,7 @@ def check_account(name):
             groups.add(str(gid))
     privileged = sorted(groups & PRIVILEGED_GROUPS)
     if privileged:
-        raise ToolError(
+        yield (
             f"{name} is in the privileged group(s) {', '.join(privileged)}; "
             "use an account without them"
         )
@@ -447,7 +447,7 @@ def check_account(name):
     # Only the complete denial proves no grants; OL9 may exit 0 either way.
     denial = r"User " + re.escape(name) + r" is not allowed to run sudo on [^\n]+\."
     if not re.fullmatch(denial, (result.stdout + result.stderr).strip()):
-        raise ToolError(
+        yield (
             f"{name} may use sudo, or its sudo rights could not be read "
             f"(sudo -l -U {name}); the runtime account must have no sudo rights"
         )
@@ -458,7 +458,8 @@ def preflight(account):
 
     A check that needs a missing executable is skipped: it could only fail
     because of the package that is already named. Two checks need one only
-    for their last part and leave that part out themselves.
+    for their last part and leave that part out themselves. Each check yields
+    its problems, so the ones it found stay when a later part of it fails.
     """
     missing = [name for name in REQUIRED if shutil.which(name) is None]
     errors = [
@@ -484,7 +485,7 @@ def preflight(account):
         if any(name in missing for name in needed):
             continue
         try:
-            check()
+            errors.extend(check())
         except (ToolError, OSError) as error:
             errors.append(str(error))
     if missing:

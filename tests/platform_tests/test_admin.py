@@ -1079,6 +1079,45 @@ class AdminInstallTests(AdminFixture):
             ],
         )
 
+    def test_every_problem_of_one_check_is_named(self):
+        self.fapolicyd.write_text("trust = file\nsubj_cache_size = 4099\n")
+        self.host.journal = "Storage=volatile\nSplitMode=none\n"
+        self.host.sudo = "User {} may run the following commands on lab:\n    (ALL) ALL"
+        account = pwd.struct_passwd(
+            ("operator-a", "x", 990, 990, "", "/home/operator-a", "/sbin/nologin")
+        )
+        wheel = grp.struct_group(("wheel", "x", 10, []))
+        own_problems = [
+            "- operator-a has UID 990",
+            "- operator-a cannot log in (shell /sbin/nologin)",
+            "- operator-a is in the privileged group(s) wheel",
+        ]
+        with mock.patch.object(
+            admin.pwd, "getpwnam", return_value=account
+        ), mock.patch.object(admin.grp, "getgrgid", return_value=wheel):
+            self.assert_starts(
+                self.preflight_stop(),
+                [
+                    "- fapolicyd does not trust the RPM database",
+                    "- Set subj_cache_size = 16381",
+                    "- journald has Storage=volatile",
+                    "- journald has SplitMode=none",
+                    *own_problems,
+                    "- operator-a may use sudo",
+                ],
+            )
+            # What a check found stays when its last part cannot run.
+            command = self.host.command
+
+            def broken_sudo(arguments, **kwargs):
+                if arguments[0] == "sudo":
+                    raise OSError("sudo cannot be started")
+                return command(arguments, **kwargs)
+
+            self.process.side_effect = broken_sudo
+            lines = self.preflight_stop()
+        self.assert_starts(lines[-4:], [*own_problems, "- sudo cannot be started"])
+
     def test_a_comment_in_another_encoding_does_not_stop(self):
         self.fapolicyd.write_bytes(b"# st\xf8rrelse\nsubj_cache_size = 16381\n")
         self.first_install()

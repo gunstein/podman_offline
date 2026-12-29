@@ -192,10 +192,31 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-The ordinary preflight runs every check whose programs are installed, in one round, and
-changes no component or server setting. The checks of fapolicyd's settings, of
-journald's and of the account still report only their first problem. First decide what
-a separate command would add.
+**Status 2026-12-29: started; the decision below is open.** The ordinary preflight runs
+every check whose programs are installed, in one round, and changes no component or
+server setting. Since tools 0.3.43 the checks of fapolicyd's settings, of journald's and
+of the account name all their problems too, not only the first (product tests; not run
+on a real server).
+
+What a separate command would add, from the code and product tests:
+
+- The tools come with the delivery, so `--check` before a delivery is available needs
+  the supplier to send the tools RPM ahead. A directory with only that file already
+  works with `sudo myproduct-admin <directory>`: it runs the whole preflight and stops
+  on any problem. If there is none it also prepares the server (account directories,
+  the port in the firewall, the journal), warns that no release is installed and ends
+  with `PASS`.
+- So `--check` adds one thing: the same answer without preparing the server.
+- Two causes of a later stop are checked by neither: another program that already uses
+  the HTTPS port, and too little free disk space. Both are first seen when packages or
+  components are installed. The ordinary preflight can check them, and then every
+  delivery and upgrade gets the check without a new command.
+
+**Proposal:** no `--check`; add the port and the free space to the ordinary preflight.
+**Open, product owner:** does a site need the answer without preparing the server? If
+so, `--check` is built as the same preflight, stopped before the first change.
+
+The original task:
 
 Evaluate `sudo myproduct-admin --check` after tools installation, before a
 component delivery is available. Reuse the normal checks and account/port

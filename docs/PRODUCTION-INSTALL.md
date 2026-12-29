@@ -684,6 +684,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any component or server setting was changed:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
+| `- produser has UID ...`, `- produser cannot log in ...`, `- produser is in the privileged group(s) ...` or `- produser may use sudo ...` | account administrator | The runtime user must be an ordinary account, as "Before you begin" says. If you typed the wrong name, repeat step 3 with the right one. Otherwise correct the account; membership of `wheel` often gives both of the last two lines. |
 | `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. If the command there does not have a package the message names, add its name at the end of the command. |
 | `- Checks that need a missing package were skipped ...` | administrator | Fix the lines above it and repeat step 3. It then does the skipped checks and can name something new. |
 | `- firewalld is inactive ...` | system administrator | `sudo systemctl enable --now firewalld` |
