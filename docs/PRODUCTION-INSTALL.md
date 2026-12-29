@@ -53,6 +53,8 @@ the steps themselves too. On a new server, first do what "Before you begin" says
 - **With an environment file:** step 6, and in step 7
   `myproduct --environment prod1` instead of `myproduct`.
 - **If it asks something:** step 2, 3 or 7 shows the question and the answer.
+- **If step 3 prints a `WARNING:` about the HTTPS port or the disk:** solve it before
+  step 7, also when the last line is `PASS`.
 - **If the last line is another one:** stop, and read "If a command stops".
 
 ## Before you begin
@@ -78,7 +80,8 @@ repeat step 3 then.
 - **DNS:** the file `/etc/resolv.conf`. It is there when a DNS server is set in the
   server's network settings. Without it no component can start. A site without a DNS
   server uses an empty file.
-- **Runtime user:** an ordinary login account (UID 1000 or higher, a login
+- **Runtime user:** an ordinary login account (UID 1000 or higher, but not
+  61184 to 65535, a login
   shell), with no `sudo` rights and not a member of `wheel`, `adm` or
   `systemd-journal`. Create it with your organisation's normal procedure; its
   user knows how to log in (password or SSH key).
@@ -362,6 +365,10 @@ contents are never shown. Finally:
 [OK] next: log in as produser (at the console, or ssh produser@<server>) and run myproduct
 PASS: myproduct-admin completed
 ```
+
+If you see a `WARNING:` about the HTTPS port or disk space, solve it before step 7,
+also when the command ends with `PASS`. It comes twice, the last time just above
+`PASS`; "If a command stops" says what to do.
 
 Lines beginning with `HOST-PHASE:` name the part of the server it is preparing,
 and come on every run; `running` and `success` between them are the firewall's
@@ -684,7 +691,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any component or server setting was changed:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
-| `- produser has UID ...`, `- produser cannot log in ...`, `- produser is in the privileged group(s) ...` or `- produser may use sudo ...` | account administrator | The runtime user must be an ordinary account, as "Before you begin" says. If you typed the wrong name, repeat step 3 with the right one. Otherwise correct the account; membership of `wheel` often gives both of the last two lines. |
+| `- produser has UID ...`, `- produser has the primary group GID 0 ...`, `- produser cannot log in ...`, `- produser is in the privileged group(s) ...` or `- produser may use sudo ...` | account administrator | The runtime user must be an ordinary account, as "Before you begin" says. If you typed the wrong name, repeat step 3 with the right one. Otherwise correct the account; membership of `wheel` often gives both of the last two lines. |
 | `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. If the command there does not have a package the message names, add its name at the end of the command. |
 | `- Checks that need a missing package were skipped ...` | administrator | Fix the lines above it and repeat step 3. It then does the skipped checks and can name something new. |
 | `- firewalld is inactive ...` | system administrator | `sudo systemctl enable --now firewalld` |
@@ -692,9 +699,10 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `- Set subj_cache_size = 16381 ...` | security administrator | `sudo vi /etc/fapolicyd/fapolicyd.conf`, set the line `subj_cache_size = 16381` (see "Change a line with vi" below), then `sudo systemctl restart fapolicyd`. |
 | `- /etc/resolv.conf is missing or not a file ...` | system administrator | Type `ls -l /etc/resolv.conf`. If it says `No such file or directory`, the server has no DNS server set: set the site's in the network settings. If the site has none, an empty file is enough: `sudo touch /etc/resolv.conf`, then `sudo chmod 644 /etc/resolv.conf`. If something is there, a directory or a link to a file that is gone, find out what made it before you change it. |
 | `- /etc/resolv.conf cannot be read by ...` | system administrator | `sudo chmod 644 /etc/resolv.conf` |
-| `- HTTPS port 8443 is used by another program ...` | system administrator | `sudo ss -ltnp` shows the programs; look for the line with `:8443`. Stop that program, or move it to another port. On a new server you can instead repeat step 3 and answer with another port; the port in the public address must then be the same. |
-| `WARNING: another program uses port 8443 on the address ...` (step 3) | system administrator | Step 3 continues. If that is the address step 7 will use, stop or move the program first, as in the row above. |
-| `WARNING: the disk with ... has ... GiB free ...` (step 3) | system administrator | Step 3 continues. The size needed is an estimate. Make room before step 7, as the row about a full disk above says; otherwise step 7 can stop with a full disk. |
+| `- HTTPS port 8443 is used by another program ...` | system administrator | `sudo ss -ltnp 'sport = :8443'` shows the program. Do not stop it on your own: ask the one responsible for it to stop it or move it to another port. On a new server you can instead repeat step 3 and answer with another port; the port in the public address must then be the same. |
+| `WARNING: another program uses port 8443 on ...` (step 3) | system administrator | Step 3 continues. If the message names the address step 7 will use, or every IPv6 address, clear it up with the one responsible for the program before step 7, as in the row above. If it names another address, or the product already runs, nothing needs to be done. |
+| `WARNING: the disk with ... has ... GiB free ...` (step 3) | system administrator | Step 3 continues. The size needed is an estimate. Make room before step 7, as the row about a full disk above says; otherwise step 7 can stop with a full disk. The warning is gone if step 3 is repeated, but the room is still needed until step 7 is done. |
+| `WARNING: the free disk space could not be estimated ...` (step 3) | system administrator | Step 3 continues. Check the free space with `df -h /var/lib/myproduct /var/tmp` before step 7. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
 | `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |
 | `... is installed with other content ...` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |

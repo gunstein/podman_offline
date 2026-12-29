@@ -1133,46 +1133,108 @@ class AdminInstallTests(AdminFixture):
 
     USED = "- HTTPS port 8443 is used by another program"
 
+    EVERY_IPV4 = "00000000:20FB"
+    EVERY_IPV6 = "0" * 32 + ":20FB"
+    SERVER = "0A0200C0:20FB"  # 192.0.2.10
+
+    def warnings(self):
+        """The port and disk warnings, each shown in the preflight and at the end."""
+        lines = [
+            line
+            for line in self.stderr.getvalue().splitlines()
+            if "port 8443" in line or "disk" in line
+        ]
+        half = len(lines) // 2
+        self.assertEqual(lines[:half], lines[half:])
+        return lines[:half]
+
     def test_another_program_on_the_port_is_named_among_the_other_problems(self):
         self.host.selinux = "Permissive"
-        self.listening(("00000000:20FB", "0A", 990))
+        self.listening((self.EVERY_IPV4, "0A", 990))
         self.assert_starts(
             self.preflight_stop(), ["- SELinux is Permissive", self.USED]
         )
+        self.assertIn("sudo ss -ltnp 'sport = :8443'", self.stderr.getvalue())
         self.host.selinux = "Enforcing"
-        self.listening()
-        self.listening(("0" * 32 + ":20FB", "0A", 0), name="tcp6")
-        self.assert_starts(self.preflight_stop(), [self.USED])
         with mock.patch.object(admin.pwd, "getpwnam", side_effect=KeyError):
             self.assert_starts(
                 self.preflight_stop(),
                 ["- Account operator-a does not exist", self.USED],
             )
-        self.listening(name="tcp6")
+        # Nothing of the product runs on a new server, whoever owns the program.
+        self.listening((self.EVERY_IPV4, "0A", 1000))
+        self.assert_starts(self.preflight_stop(), [self.USED])
+        self.listening()
         self.first_install()
 
-    def test_what_does_not_occupy_the_port_does_not_stop(self):
+    def test_what_does_not_occupy_the_port_gives_no_warning(self):
         for name, socket in (
             ("another port", ("00000000:20FC", "0A", 990)),
-            ("a connection, not a listener", ("00000000:20FB", "01", 990)),
-            ("the running product", ("0A0200C0:20FB", "0A", 1000)),
+            ("a connection, not a listener", (self.EVERY_IPV4, "01", 990)),
         ):
             with self.subTest(name):
                 self.listening(socket)
                 self.first_install()
-                self.assertNotIn("port 8443", self.stderr.getvalue())
+                self.assertEqual(self.warnings(), [])
 
-    def test_a_program_on_one_address_only_gives_a_warning(self):
-        self.listening(("0A0200C0:20FB", "0A", 990))
+    def test_the_running_product_does_not_hide_another_program(self):
         self.first_install()
-        self.assertIn(
-            "WARNING: another program uses port 8443 on the address 192.0.2.10;",
-            self.stderr.getvalue(),
-        )
+        product = (self.SERVER, "0A", 1000)
+        self.listening(product)
+        self.first_install()
+        self.assertEqual(self.warnings(), [])
+        self.listening(product, ("0100007F:20FB", "0A", 0))
+        self.first_install()
+        (warning,) = self.warnings()
+        self.assertIn("another program uses port 8443 on 127.0.0.1 (", warning)
+        self.listening(("0100007F:20FB", "0A", 1000), (self.SERVER, "0A", 0))
+        self.first_install()
+        (warning,) = self.warnings()
+        self.assertIn("another program uses port 8443 on 192.0.2.10 (", warning)
+
+    def test_a_program_that_may_be_in_the_way_gives_a_warning(self):
         self.listening()
-        self.listening(("B80D0120000000000000000001000000:20FB", "0A", 0), name="tcp6")
-        self.first_install()
-        self.assertIn("on the address 2001:db8::1;", self.stderr.getvalue())
+        for address, place in (
+            (self.EVERY_IPV6, "every IPv6 address, and perhaps on IPv4 too"),
+            ("B80D0120000000000000000001000000:20FB", "2001:db8::1"),
+        ):
+            with self.subTest(place):
+                self.listening((address, "0A", 0), name="tcp6")
+                self.first_install()
+                (warning,) = self.warnings()
+                self.assertIn(f"uses port 8443 on {place} (", warning)
+                # Also below the many lines of the installation.
+                self.assertEqual(
+                    self.stderr.getvalue().splitlines()[-1],
+                    warning,
+                )
+
+    def test_a_failed_estimate_does_not_hide_the_problems(self):
+        self.host.selinux = "Permissive"
+        with mock.patch.object(
+            admin.shutil, "disk_usage", side_effect=OSError("no answer")
+        ):
+            self.assertEqual(
+                self.admin(self.delivery, "--user", "operator-a", "--port", "8443"), 1
+            )
+            errors = self.stderr.getvalue()
+            self.assertIn("- SELinux is Permissive", errors)
+            self.assertIn("space could not be estimated (no answer)", errors)
+            self.host.selinux = "Enforcing"
+            self.first_install()
+
+    def test_a_refused_account_is_told_the_real_reason(self):
+        for uid, gid, reason in (
+            (62000, 62000, "- operator-a has UID 62000; 61184 to 65535 are reserved"),
+            (1000, 0, "- operator-a has the primary group GID 0 (root)"),
+        ):
+            account = pwd.struct_passwd(
+                ("operator-a", "x", uid, gid, "", "/home/operator-a", "/bin/bash")
+            )
+            with self.subTest(uid=uid, gid=gid), mock.patch.object(
+                admin.pwd, "getpwnam", return_value=account
+            ):
+                self.assert_starts(self.preflight_stop(), [reason])
 
     def size(self):
         """The release's size in bytes once unpacked."""
@@ -1191,8 +1253,8 @@ class AdminInstallTests(AdminFixture):
             self.assertIn("- SELinux is Permissive", errors)
             self.host.selinux = "Enforcing"
             self.first_install()
-            self.assertIn("WARNING: the disk with", self.stderr.getvalue())
-            # Installed now, so the delivery needs no more room.
+            self.assertEqual(len(self.warnings()), 1)
+            # The packages are installed now, and the estimate is for those that are not.
             self.first_install()
             self.assertNotIn("WARNING: the disk with", self.stderr.getvalue())
 
@@ -1228,13 +1290,12 @@ class AdminInstallTests(AdminFixture):
                 side_effect=lambda path, free=free, other=product_free: mock.Mock(
                     free=free.get(Path(path), other)
                 ),
-            ), self.assertLogs(admin.log, "WARNING") as logs:
-                admin.log.warning("end")
+            ):
                 package = host.Package("new", "1.0.0", 1, "new", self.release_rpm)
-                admin.warn_space("cedar", [package])
-            self.assertEqual(len(logs.output), 1 if named is None else 2)
+                warnings = admin.space_warnings("cedar", [package])
+            self.assertEqual(len(warnings), 0 if named is None else 1, warnings)
             if named:
-                self.assertIn(f"the disk with {named}", logs.output[1])
+                self.assertIn(f"the disk with {named}", warnings[0])
 
     def test_a_comment_in_another_encoding_does_not_stop(self):
         self.fapolicyd.write_bytes(b"# st\xf8rrelse\nsubj_cache_size = 16381\n")

@@ -426,10 +426,18 @@ def check_account(name):
             "normal procedure first"
         )
         return
-    if account.pw_uid < 1000 or 61184 <= account.pw_uid <= 65535 or account.pw_gid == 0:
+    if account.pw_uid < 1000:
         yield (
-            f"{name} has UID {account.pw_uid}; use an ordinary login account (UID 1000 or higher)"
+            f"{name} has UID {account.pw_uid}, a system account's; use an ordinary "
+            "login account (UID 1000 or higher)"
         )
+    if 61184 <= account.pw_uid <= 65535:
+        yield (
+            f"{name} has UID {account.pw_uid}; 61184 to 65535 are reserved for the "
+            "system, so use an account with another UID from 1000 up"
+        )
+    if account.pw_gid == 0:
+        yield f"{name} has the primary group GID 0 (root); use an account without it"
     if account.pw_shell.endswith(("/nologin", "/false")):
         yield f"{name} cannot log in (shell {account.pw_shell}); use a login account"
     groups = set()
@@ -474,78 +482,100 @@ def listeners(port):
     return found
 
 
-def check_port(name, port):
-    """Another program on the HTTPS port would keep the gateway from starting.
+def check_port(product, name, port, warnings):
+    """Another program on the HTTPS port can keep the gateway from starting.
 
-    A listener of the runtime account is the running product. The address the
-    product uses is chosen later, by the runtime user, so only a program that
-    listens on every address is certain to be in the way.
+    The runtime user chooses the product's address later, normally an IPv4 one.
+    Only a program on every IPv4 address is certain to be in the way; others are
+    added to warnings. The kernel does not say whether one on every IPv6 address
+    takes the IPv4 ones too. On a prepared host the runtime account's own
+    listeners are the running product.
     """
-    found = listeners(port)
-    try:
-        own = pwd.getpwnam(name).pw_uid
-    except KeyError:
-        own = None  # check_account names it
-    if own in [uid for _, uid in found]:
-        return
-    if any(address.is_unspecified for address, _ in found):
+    prepared = prepared_account(product)
+    own = prepared.pw_uid if prepared else None
+    others = [address for address, uid in listeners(port) if uid != own]
+    find = f"sudo ss -ltnp 'sport = :{port}' shows it"
+    if ipaddress.ip_address("0.0.0.0") in others:
         yield (
-            f"HTTPS port {port} is used by another program; the system administrator "
-            "stops or moves it (sudo ss -ltnp shows it), or on a new server choose "
-            "another port"
+            f"HTTPS port {port} is used by another program ({find}); the system "
+            "administrator asks its owner to free the port, or on a new server "
+            "choose another port"
         )
         return
-    for address, _ in found:
-        log.warning(
-            f"WARNING: another program uses port {port} on the address {address}; the "
-            "product cannot start on that address (sudo ss -ltnp shows the program)"
+    for address in others:
+        place = "every IPv6 address" if address.is_unspecified else str(address)
+        reach = ", and perhaps on IPv4 too" if address.is_unspecified else ""
+        warnings.append(
+            f"another program uses port {port} on {place}{reach} ({find}); "
+            f"{name} cannot use the same address and port for {product}. The system "
+            "administrator checks this before the runtime user installs components"
         )
 
 
-def warn_space(product, packages):
-    """Warn when the disks may be too small for the releases not yet installed.
+def space_warnings(product, packages):
+    """Warnings when the disks may be too small for the releases not yet installed.
 
-    An estimate, so it never stops: images can share layers with each other and
-    with installed ones. dnf itself refuses packages that do not fit. A release is
-    almost only its images, so they take about its size once more in Podman's
-    storage, and the largest one again while Podman unpacks it.
+    An estimate, so it never stops, also when it cannot be made: images can share
+    layers with each other and with installed ones. dnf itself refuses packages
+    that do not fit. A release is almost only its images, so they take about its
+    size once more in Podman's storage, and the largest one again while Podman
+    unpacks it.
     """
-    present = {package.name for package in installed(product)}
-    sizes = [
-        int(run(["rpm", "-qp", "--queryformat", "%{LONGSIZE}", str(p.file)]).stdout)
-        for p in newest_releases(packages).values()
-        if p.name not in present
-    ]
-    if not sizes:
-        return
-    root = host.LIB / product
-    file_systems = {}  # device: [a directory on it, bytes needed]
-    for path, size in (
-        (root / "releases", sum(sizes)),
-        (root / "storage", sum(sizes)),
-        (VAR_TMP, max(sizes)),
-    ):
-        while not path.exists():  # a new server: the nearest directory there is
-            path = path.parent
-        file_systems.setdefault(path.stat().st_dev, [path, 0])[1] += size
-    for path, needed in file_systems.values():
-        free = shutil.disk_usage(str(path)).free
-        if free < needed:
-            log.warning(
-                f"WARNING: the disk with {path} has {free / 2**30:.1f} GiB free; this "
-                f"delivery may need about {needed / 2**30:.1f} GiB there. The system "
-                "administrator makes room before the runtime user installs it"
+    try:
+        present = {package.name for package in installed(product)}
+        query = ["rpm", "-qp", "--queryformat", "%{LONGSIZE}"]
+        sizes = [
+            int(run([*query, str(package.file)]).stdout)
+            for package in newest_releases(packages).values()
+            if package.name not in present
+        ]
+        if not sizes:
+            return []
+        root = host.LIB / product
+        file_systems = {}  # device: [a directory on it, bytes needed]
+        for path, size in (
+            (root / "releases", sum(sizes)),
+            (root / "storage", sum(sizes)),
+            (VAR_TMP, max(sizes)),
+        ):
+            while not path.exists():  # a new server: the nearest directory there is
+                path = path.parent
+            file_systems.setdefault(path.stat().st_dev, [path, 0])[1] += size
+        warnings = []
+        for path, needed in file_systems.values():
+            free = shutil.disk_usage(str(path)).free
+            if free < needed:
+                warnings.append(
+                    f"the disk with {path} has {free / 2**30:.1f} GiB free; this "
+                    f"delivery may need about {needed / 2**30:.1f} GiB there. The "
+                    "system administrator makes room before the runtime user "
+                    "installs components"
+                )
+        return warnings
+    except (ToolError, OSError, ValueError) as error:
+        return [
+            (
+                f"the free disk space could not be estimated ({error}); the system "
+                "administrator checks it before the runtime user installs components"
             )
+        ]
 
 
-def preflight(account, port):
+def show_warnings(warnings):
+    for warning in warnings:
+        log.warning(f"WARNING: {warning}")
+
+
+def preflight(product, account, port, packages):
     """Every check before a component or server setting changes, naming who acts.
 
     A check that needs a missing executable is skipped: it could only fail
     because of the package that is already named. Two checks need one only
     for their last part and leave that part out themselves. Each check yields
     its problems, so the ones it found stay when a later part of it fails.
+    Returns the warnings, already shown once, for the end of the command.
     """
+    warnings = space_warnings(product, packages)
     missing = [name for name in REQUIRED if shutil.which(name) is None]
     errors = [
         f"{name} is missing; install the OL9 package {REQUIRED[name]} from the OS media"
@@ -566,7 +596,7 @@ def preflight(account, port):
         ((), lambda: check_resolv_conf(account)),
         (("systemd-analyze",), check_journal),
         ((), lambda: check_account(account)),
-        ((), lambda: check_port(account, port)),
+        ((), lambda: check_port(product, account, port, warnings)),
     ):
         if any(name in missing for name in needed):
             continue
@@ -579,9 +609,11 @@ def preflight(account, port):
             "Checks that need a missing package were skipped; install the packages "
             "and run this command again"
         )
+    show_warnings(warnings)
     if errors:
         raise ToolError(PREFLIGHT_STOP + "\n- ".join(errors))
     log.info("[OK] preflight")
+    return warnings
 
 
 # Packages ----------------------------------------------------------------
@@ -1397,8 +1429,7 @@ def install_delivery(product, args, directory, top, private):
         hand_over_credentials(product, top, directory, credentials)
         return
     account_name, port = answers(product, args)
-    warn_space(product, packages)
-    preflight(account_name, port)
+    warnings = preflight(product, account_name, port, packages)
     account = pwd.getpwnam(account_name)
     install_packages(product, args, account_name, port, packages, private)
     prepare_host(product, account, port)
@@ -1410,6 +1441,8 @@ def install_delivery(product, args, directory, top, private):
         f"[OK] next: log in as {account_name} (at the console, or ssh "
         f"{account_name}@<server>) and run {product}"
     )
+    # Again, because many lines have passed since the preflight.
+    show_warnings(warnings)
 
 
 # Credentials -------------------------------------------------------------

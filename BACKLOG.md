@@ -192,7 +192,7 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.44); product tests only,
+**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.45); product tests only,
 not run on a real server.**
 
 **Decision (product owner, 2026-12-29):** no separate `--check`; the ordinary preflight
@@ -204,20 +204,33 @@ same answer without preparing the server.
 
 - The checks of fapolicyd's settings, of journald's and of the account name all their
   problems, not only the first.
-- Another program that listens on the HTTPS port on every address stops the preflight.
-  On one address it gives a warning, because the runtime user chooses the product's
-  address in step 7. A listener of the runtime account counts as the running product,
-  so another program run by that account is not found.
+- Another program that listens on the HTTPS port on every IPv4 address stops the
+  preflight. On one address, or on every IPv6 address, it gives a warning: the runtime
+  user chooses the product's address in step 7, and the kernel does not say whether an
+  IPv6 listener takes IPv4 too. On a prepared server the runtime account's own
+  listeners count as the running product, so another program of that account is not
+  found there.
 - Too little free disk space gives a warning before anything is installed: about twice
   the size of the releases that are not installed yet, and the largest once more in
   `/var/tmp`. Space on a shared file system is added up. It is an estimate, because
   images share layers, so it never stops. dnf still refuses packages that do not fit.
   The estimate has not been compared with a real installation.
+- These warnings are repeated just above `PASS`.
 
 Left out: the journal's and the delivery copy's space, local addressing, name resolution
 and the clock. The public name and the address are first chosen in step 7; the login
 check in the browser after it tests them. The clock is not checked anywhere.
-Remaining: a run on a real server with the port occupied and with little disk space.
+
+**Known gap:** the estimate counts packages that are not installed, not images that are
+not loaded. If step 3 is repeated before step 7, the disk warning is gone although the
+images still need the room. The manual says so. Follow-up: let the runtime command
+estimate the room for the components it is about to install, before it loads images.
+
+Remaining before closing, on a real OL9 server:
+
+- the port occupied, little disk space, and step 3 repeated before step 7;
+- the highest disk use *during* a new installation and an upgrade, compared with the
+  estimate. Values from before and after miss the temporary peak.
 
 The original task:
 
