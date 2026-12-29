@@ -84,7 +84,7 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 117. A repeated delivery warns about credentials already in use
 
-**Open (2026-12-29).** Found while building
+**Fixed in tools `0.3.42` (2026-12-29); the lab run remains.** Found while building
 [108.7](#1087-deliver-and-run-the-whole-catalog-together) and confirmed by an
 independent review. When an administrator runs `sudo myproduct-admin /mnt`
 again with the same delivery, the same credentials are copied to `incoming/`
@@ -93,8 +93,14 @@ once more. `myproduct` then installs nothing, but warns for each component that
 installs the component again. The files are identical to those in use, so an
 operator who follows the warning restarts the component for nothing.
 
-Required outcome: the warning appears only for files that differ from those in
-use or are new. Which command compares them is not decided.
+The warning now appears only when a delivered file is new or differs from the
+one in use. The runtime command compares them, because only its account may read
+`state/`, and it already does so when it installs a component. When every file
+is in use already, it removes the copies from `incoming/`, so no extra copy of a
+private key stays there.
+
+`--rpm-manual` had delivered files already in use and required the warning. It now
+removes the platform's certificate first, so that a file really is missing.
 
 ## 116. Prepare a physical server for offline installation
 

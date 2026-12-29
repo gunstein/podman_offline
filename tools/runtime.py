@@ -36,8 +36,9 @@ across releases):
    removed once the state copy is verified.
 6. deploy.sh install. A failure stops; the next run resumes it first.
 7. deploy.sh status.
-8. A warning names each component that is not installed now but has
-   delivered files waiting in incoming/ (<product> <component> takes them).
+8. Of a component not installed now, delivered files that are all identical
+   to those in use are removed from incoming/. A warning names each such
+   component with any other file there (<product> <component> takes them).
 
 With --environment <environment> the operator's file
 /var/lib/<product>/state/<environment>.yaml decides the components: only
@@ -643,8 +644,10 @@ def credential_files(directory, path):
 COPY = ".credential-copy"
 
 
-def move_credentials(product, component):
+def move_credentials(product, component, only_used=False):
     """Step 5: incoming/<component>/ to state/<component>/, one move at a time.
+
+    only_used: do nothing unless state/ already holds every delivered file.
 
     The lock lets one move of this account finish before the next reads
     anything; it ends with the process.
@@ -652,7 +655,7 @@ def move_credentials(product, component):
     with open_directory(host.LIB / product, "incoming") as locked:
         if locked is not None:
             fcntl.flock(locked, fcntl.LOCK_EX)
-            move_delivered(product, component)
+            move_delivered(product, component, only_used)
 
 
 def place_credential(top, directory, name, data):
@@ -675,7 +678,7 @@ def place_credential(top, directory, name, data):
         os.unlink(COPY, dir_fd=state)
 
 
-def move_delivered(product, component):
+def move_delivered(product, component, only_used):
     """Move the files with the lock held, never printing contents.
 
     Everything on both sides is read and compared before the first copy.
@@ -690,14 +693,19 @@ def move_delivered(product, component):
         if source is None:
             return
         files = credential_files(source, incoming)
-        different = []
+        missing, different = [], []
         for relative, data in sorted(files.items()):
             *parents, name = relative.split("/")
             with open_directory(top, "state", component, *parents) as directory:
-                if directory is not None and read_credential(
-                    state / relative, directory
-                ) not in (None, data):
+                current = None
+                if directory is not None:
+                    current = read_credential(state / relative, directory)
+                if current is None:
+                    missing.append(relative)
+                elif current != data:
                     different.append(relative)
+        if only_used and (missing or different):
+            return
         if different:
             raise ToolError(
                 f"{', '.join(different)} in {incoming} differ from the files in {state}; "
@@ -741,10 +749,33 @@ def move_delivered(product, component):
                 f"New files arrived during the move and were kept in {incoming}. Wait "
                 "until the delivery is finished, then run the same command again"
             ) from None
-    if files:
+    if files and only_used:
+        log.info(
+            f"[OK] {component}: the delivered credential files are already in use; "
+            f"removed them from {incoming}"
+        )
+    elif files:
         log.info(
             f"[OK] {component}: {len(files)} delivered credential file(s) in {state}"
         )
+
+
+def credentials_waiting(product, component):
+    """Whether incoming/ holds files the component does not use yet.
+
+    A repeated delivery brings the files in use once more; those are removed.
+    Files that cannot be compared keep waiting: the component's next install
+    names what is wrong with them.
+    """
+    incoming = host.LIB / product / "incoming" / component
+
+    def holds_files():
+        return incoming.is_dir() and any(incoming.iterdir())
+
+    if holds_files():
+        with contextlib.suppress(ToolError, OSError):
+            move_credentials(product, component, only_used=True)
+    return holds_files()
 
 
 def environment_components(product, name):
@@ -996,8 +1027,8 @@ def install(product, args):
     # Delivered credentials are taken only by an install of their component;
     # say so last, below the status table, where PASS would otherwise read as done.
     for component in order:
-        incoming = host.LIB / product / "incoming" / component
-        if component not in done and incoming.is_dir() and any(incoming.iterdir()):
+        if component not in done and credentials_waiting(product, component):
+            incoming = host.LIB / product / "incoming" / component
             log.warning(
                 f"WARNING: {incoming} holds delivered files that {component} does not "
                 f"use yet; run {again} {component} to install it with them"

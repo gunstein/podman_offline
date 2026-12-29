@@ -707,7 +707,9 @@ are written into the new config in one step (`init-config <component> --set
 KEY=VALUE`), so an interruption before that asks again. Delivered credentials
 move from `incoming/<component>/` to `state/<component>/` (identical files
 kept, a different one stops, the incoming copy is removed once verified), then
-`deploy.sh install` and finally `status`. Without a terminal, a missing answer
+`deploy.sh install` and finally `status`. For a component that is not installed now,
+delivered files that are all in use already are removed from `incoming/`; with any
+other file there, a warning names the command that takes them. Without a terminal, a missing answer
 names its option (`--public-origin`, `--ip-address`). The
 [production manual](docs/PRODUCTION-INSTALL.md) describes this flow (WP5).
 

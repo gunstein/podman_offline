@@ -221,7 +221,12 @@ class FakeLab:
         printed += ["Pending: none", "COMPONENT VERSION BUILD UNIT STATE INSTALLATION"]
         printed += [f"{name} {version} 1 myproduct-{name}.service active installed"
                     for name, version in self.versions.items()]  # fmt: skip
-        return "\n".join([*printed, "Product: myproduct", "PASS: myproduct completed\n"])  # fmt: skip
+        printed.append("Product: myproduct")
+        if repeat:
+            printed += [f"[OK] {name}: the delivered credential files are already in use; "
+                        f"removed them from /var/lib/myproduct/incoming/{name}"
+                        for name in catalog_run.CREDENTIALS]  # fmt: skip
+        return "\n".join([*printed, "PASS: myproduct completed\n"])
 
     def laptop_step(self, run, step, values, directory):
         assert run is self and step == "environment-scp"
@@ -461,6 +466,15 @@ class ScenarioTests(unittest.TestCase):
                    lambda text: "[OK] installed myproduct-help-0.4.3-1\n" + text)  # fmt: skip
         self.stops("08-manual-runtime-repeat", "other components were installed",
                    lambda text: "[OK] help 0.4.3 build 1 installed\n" + text)  # fmt: skip
+
+    def test_a_repeat_that_asks_for_credentials_in_use_is_found(self):
+        for change, cause in (
+            (lambda text: "WARNING: x holds delivered files that app1 does not use yet\n" + text,
+             "reported as new"),
+            (lambda text: text.replace("[OK] app3: the delivered", "[OK] x: the delivered"),
+             "app3's delivered copies"),
+        ):  # fmt: skip
+            self.stops("08-manual-runtime-repeat", cause, change)
 
 
 class ScriptTests(unittest.TestCase):

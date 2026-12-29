@@ -1196,6 +1196,44 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.run_command(), 0)
         self.assertNotIn("does not use yet", self.stderr.getvalue())
 
+    def test_a_repeated_delivery_of_the_files_in_use_asks_for_nothing(self):
+        self.first_run()
+        value = self.deliver("worker", "credentials/token/value", "token\n")
+        self.assertEqual(self.run_command("worker"), 0)
+        state = self.lib / "cedar/state/worker/credentials/token"
+
+        def repeat():
+            """Plain cedar, which installs nothing; what it says of worker's files."""
+            self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+            self.assertNotIn("install", self.releases.commands())
+            return "does not use yet; run cedar worker" in self.stderr.getvalue()
+
+        self.deliver("worker", "credentials/token/value", "token\n")
+        self.assertFalse(repeat())
+        self.assertFalse((self.lib / "cedar/incoming/worker").exists())
+        self.assertIn("already in use; removed them from", self.stdout.getvalue())
+        self.assertEqual((state / "value").read_text(), "token\n")
+        # One file that is new or differs, and all of them wait as they are.
+        for name, text in (("value", "other\n"), ("extra", "new\n")):
+            with self.subTest(name=name):
+                self.deliver("worker", "credentials/token/value", "token\n")
+                waiting = self.deliver("worker", "credentials/token/" + name, text)
+                self.assertTrue(repeat())
+                self.assertEqual(waiting.read_text(), text)
+                self.assertTrue(value.exists())
+                self.assertEqual([path.name for path in state.iterdir()], ["value"])
+                self.assertEqual((state / "value").read_text(), "token\n")
+        # What cannot be compared is not removed, and does not fail this command.
+        for name in ("value", "extra"):
+            (value.parent / name).unlink()
+        partial = self.deliver("worker", "credentials/token/value.partial", "token\n")
+        self.assertTrue(repeat())
+        self.assertTrue(partial.exists())
+        partial.unlink()
+        value.symlink_to(state / "value")
+        self.assertTrue(repeat())
+        self.assertTrue(value.is_symlink())
+
     def test_identical_credentials_are_kept_and_links_and_partial_copies_refused(self):
         self.first_run()
         self.deliver("worker", "credentials/token/value", "token\n")

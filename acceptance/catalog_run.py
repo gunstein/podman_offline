@@ -52,6 +52,14 @@ done
 """
 
 
+def check_credentials_in_use(output, components):
+    """The delivery's credentials are those in use: no copy waits, no warning."""
+    require("does not use yet" not in output, "credentials in use were reported as new")
+    for component in components:
+        require(f"[OK] {component}: the delivered credential files are already in use" in output,
+                f"{component}'s delivered copies were not removed")  # fmt: skip
+
+
 def environment_script(account, product):
     """Print the environment file as PROD has it, as one JSON object."""
     path = f"/var/lib/{product}/state/prod1.yaml"
@@ -263,7 +271,8 @@ def execute(run):
     manual("08-manual-umount", "umount")
     packages("08-packages")
     manual("08-manual-runtime-repeat", "runtime-environment",
-           lambda out: manual_run.check_runtime(out, values, {}, versions))  # fmt: skip
+           lambda out: (manual_run.check_runtime(out, values, {}, versions),
+                        check_credentials_in_use(out, CREDENTIALS)))  # fmt: skip
     installed("08-nothing-changed", nothing_changed)
     works("08")
     data_kept("08")

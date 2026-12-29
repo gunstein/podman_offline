@@ -986,9 +986,9 @@ no component by name, except which of them get demo credentials.
 The report's `whole_catalog` records the expected versions, the SHA-256 of each file as
 built and as received, and what ran at the end, beside the revision.
 
-The second administrator command copies the same credentials to `incoming/` again, and
-the runtime command then warns that they wait there. Nothing is installed; see
-[backlog 117](../BACKLOG.md#117-a-repeated-delivery-warns-about-credentials-already-in-use).
+The second administrator command copies the same credentials to `incoming/` again. The
+runtime command then removes the copies, since they are the files in use, and does not
+ask for an installation.
 
 [Lab-verified](RESULTS.md#the-whole-catalog-in-one-delivery). Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
 Local checks: `acceptance/test_catalog_run.py`.

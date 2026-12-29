@@ -1150,8 +1150,11 @@ def execute(run, strict=False):
     runtime("07-manual-runtime-help", lambda out: check_runtime(out, values, {"help": old}, first),
             component="help")  # fmt: skip
     run.step("07-help-restarted-only", lambda: run.guest("PROD", "rpm-reinstall-check"))
-    # The scp alternative: credentials for the installed platform. Plain
-    # myproduct says they wait; myproduct platform takes them.
+    # The scp alternative: the installed platform's certificate was lost and is
+    # delivered again. Plain myproduct says it waits; myproduct platform takes it.
+    lost = shlex.quote(f"/var/lib/{product}/state/platform/credentials/web/web.crt")
+    run.step("08-certificate-lost", lambda: run.ssh(
+        "PROD", f"sudo -n -H -u {shlex.quote(values['account'])} rm {lost}"))  # fmt: skip
     run.step("08-manual-credentials-scp",
              lambda: laptop_step(run, "credentials-scp", values, run.private / "medium"))  # fmt: skip
     waiting = (f"/var/lib/{product}/incoming/platform holds delivered files that platform "
