@@ -94,8 +94,8 @@ EXAMPLE = {
 # Runs in a pseudo-terminal on the host: python3 -I - <command> <answers> <stop>.
 # answers is a JSON list of [question, answer]; each answer is typed only once
 # its question is the last thing printed. stop, if not empty, closes the
-# terminal (SIGHUP to the command's process group) once that text was printed,
-# as a dropped SSH session would. Exit: the command's status, 129 when the closed
+# terminal (SIGHUP to the command's process group) once that text was printed or, for
+# an absolute path, once that file is there, as a dropped SSH session would. Exit: the command's status, 129 when the closed
 # terminal ended the command, 3 when it did not or for a missing or unexpected
 # prompt, 124 after the time limit.
 DRIVER = r"""
@@ -139,8 +139,15 @@ def stop_child(sig):
     return os.WIFSIGNALED(status) and os.WTERMSIG(status) == sig
 
 
+# A stop that is a path: the file may be there for a few milliseconds before the command
+# writes more, so it is looked for all the time.
+published = stop.startswith("/")
 while True:
-    ready, _, _ = select.select([fd], [], [], 1)
+    ready, _, _ = select.select([fd], [], [], 0.001 if published else 1)
+    if published and os.path.exists(stop):
+        if not stop_child(signal.SIGHUP):
+            finish(3, "FAIL: closing the terminal did not end the command")
+        finish(129, "INTERRUPTED: terminal closed after " + stop + " was written")
     if ready:
         try:
             data = os.read(fd, 4096)
@@ -153,7 +160,7 @@ while True:
         printed += data
         tail += data
         idle = time.monotonic()
-        if stop and stop.encode() in printed:
+        if stop and not published and stop.encode() in printed:
             if not stop_child(signal.SIGHUP):
                 finish(3, "FAIL: closing the terminal did not end the command")
             finish(129, "INTERRUPTED: terminal closed after " + stop)

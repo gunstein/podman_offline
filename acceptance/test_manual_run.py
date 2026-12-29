@@ -7,6 +7,7 @@ case that fails for exactly the defect they report.
 
 import contextlib
 import io
+import json
 import os
 import re
 import shlex
@@ -171,6 +172,31 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3, result.stdout)
         self.assertIn("FAIL: unexpected prompt: Different question:", result.stdout)
         self.assertNotIn("ops", result.stdout.replace("Runtime account", ""))
+
+    def test_the_terminal_closes_when_the_product_has_recorded_an_installation(self):
+        # The product's own writes, in its order, then what must not be reached.
+        install = """
+import sys, time
+from pathlib import Path
+from deployment import common, deploy, registrations
+common.STATE = Path(sys.argv[1])
+descriptor = {"name": "app1", "product": "myproduct", "version": "1.0.0", "build": 6}
+print("Loaded image: one", flush=True)
+time.sleep(0.05)
+registrations.begin_install("app1", descriptor)
+deploy.write_installed_metadata(descriptor)
+time.sleep(0.05)
+Path(sys.argv[1], "too-late").touch()
+time.sleep(30)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            record = Path(directory, "pending-operation.json")
+            line = f"PYTHONPATH={manual_run.ROOT} {sys.executable} -c {shlex.quote(install)} {directory}"
+            result = self.drive(line, stop=str(record))
+            self.assertEqual(result.returncode, 129, result.stdout + result.stderr)
+            self.assertIn(f"INTERRUPTED: terminal closed after {record} was written", result.stdout)  # fmt: skip
+            self.assertEqual(json.loads(record.read_text())["build"], 6)
+            self.assertFalse(Path(directory, "too-late").exists())
 
     def test_other_prompt_forms_and_a_prompt_after_the_last_answer_fail(self):
         for command in (

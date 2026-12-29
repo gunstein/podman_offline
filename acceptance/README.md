@@ -1061,11 +1061,15 @@ again, the pods `podman pod ps` showed and the init container's exit code. It fa
 if app1 runs, its unit is not loaded, or Podman has containers in a pod of app1 that `podman pod ps` does
 not show.
 
-In `18` and `19` nothing may repair the unfinished operation at boot: the other components
-start by themselves, no file is changed and the pending record is still there. In `19`
-the connection is lost before app1's unit file is written, so the uninstall meets a unit
-that systemd does not know. Before each reboot the audit log is checked. `18` and `19` are
-not run in the lab yet.
+In `18` and `19` a reboot comes in an unfinished installation. Before it, the pending
+record must name exactly the build that was being installed, and app1's marker the build
+before it, or be absent. After it, the product's file system is mounted, the other components
+have started by themselves and no file is changed. In `18` only app1's backend may have stopped the
+installation, and Podman must have restarted it; its exit code (4), where the account can read Podman's events, and the state systemd gives
+app1's unit after the reboot are put in the report. In `19` the terminal is closed as soon as the
+pending record is written, and the step fails if app1's unit files are written too.
+systemd must then not know the unit when it is uninstalled. Before each
+reboot the audit log is checked. `18` and `19` are not run in the lab yet.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first
@@ -1114,9 +1118,10 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Component uninstalled | Data deleted, older release | Accepted, with no old data | `test_an_older_delivery_comes_back_once_the_data_is_deleted` | normal: `10-older-app1` | |
 | Existing environment file | Change, remove, return | Only what changed is installed | `test_environment_components.py` | `--whoami` `10-environment-*` | An environment made with earlier code |
 | Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade`; real earlier code: `--upgrade-from` `*-persistent`, `*-markers` | A component's setting changed by the operator before the upgrade |
-| Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between them: `--recovery` `19-*`, not run yet |
+| Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
 | Interrupted install | A newer delivery before the repeat | The install is finished, then everything is upgraded | `test_a_stopped_install_is_finished_before_a_delivery_that_needs_a_newer_web` | `--recovery` `18-*`, with a reboot, not run yet | A lab run where the newer delivery also has other components |
-| An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | `--recovery` `17-*`: an upgrade whose init container fails; `19-*`: a first installation, not run yet | |
+| An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | `--recovery` `17-*`: an upgrade whose init container fails | |
+| Interrupted first installation | Reboot, uninstall it, the same command | It is installed with the credentials the first attempt made | `test_an_install_stopped_at_any_change_can_be_given_up`, without the reboot | `--recovery` `19-*`, not run yet | |
 | Any of these | Operations in many orders, each stopped anywhere | Data and credentials kept, the same command completes | `test_sequences.py` | `--recovery` `17-*` to `19-*`: three chosen sequences | |
 | Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
 | Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |

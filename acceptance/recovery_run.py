@@ -151,8 +151,17 @@ def app1_not_started(output, values):
 
 
 def app1_crashed(output, values):
-    """app1's installation stopped on its crashing container"""
-    return app1_not_started(output, values) and "app1-todo-backend" in errors(output)[0]
+    """app1's installation stopped on its backend alone, which was there"""
+    unit = re.escape(values["product"] + "-app1.service")
+    crashed = (
+        rf"ERROR: {unit} is active, but after \d+s these containers are not running and "
+        r"healthy: app1-todo-backend \((?!missing\))[a-z/]+\)\. Troubleshoot: .*"
+        r"|ERROR: Container app1-todo-backend is unhealthy\. Troubleshoot: "
+        rf"journalctl --user -u {unit} and podman logs app1-todo-backend"
+    )
+    return app1_not_started(output, values) and bool(
+        re.fullmatch(crashed, errors(output)[0])
+    )
 
 
 def generated(component):
@@ -306,19 +315,41 @@ def check_stopped(before, now, product, component):
     """component is down, but what its uninstall needs to be finished is there."""
     running = [name for name in now["containers"] if name.startswith(component + "-")]
     require(not running, "still there: " + ", ".join(sorted(running)))
-    needed = [f"config/containers/systemd/{product}-{component}.{kind}" for kind in ("kube", "yaml")]  # fmt: skip
-    needed.append("state/pending-operation.json")
-    missing = [name for name in needed if name not in now["files"]]
-    require(not missing, "removed too early: " + ", ".join(missing))
+    require(len(unit_files(now, product, component)) == 2, "its unit files are removed too early")  # fmt: skip
+    require("state/pending-operation.json" in now["files"], "no uninstall is unfinished")  # fmt: skip
     changed = differences(private(before), private(now))
     require(not changed, "data changed: " + ", ".join(changed))
 
 
+def unit_files(state, product, component):
+    """The files that make component's unit, of those in state."""
+    names = (f"config/containers/systemd/{product}-{component}.{kind}" for kind in ("kube", "yaml"))  # fmt: skip
+    return [name for name in names if name in state["files"]]
+
+
+def check_unfinished(state, product, component, version, build, earlier=None):
+    """The installation of exactly this delivery is recorded as unfinished.
+
+    earlier: the build that was completed before, or None for a first installation,
+    which must also have stopped before component's unit files were written.
+    """
+    pending = {"operation": "install", "component": component, "product": product,
+               "version": version, "build": build}  # fmt: skip
+    require(state["pending"] is not None, "stopped too early: nothing is recorded as unfinished")  # fmt: skip
+    wrong = differences(pending, state["pending"])
+    require(not wrong, "the unfinished operation has another " + ", ".join(wrong))
+    completed = state["installed"].get(component)
+    expected = [version, earlier] if earlier else None
+    require(completed == expected, f"the completed version is {completed}, not {expected}")  # fmt: skip
+    if not earlier:
+        written = unit_files(state, product, component)
+        require(not written, "stopped too late: " + ", ".join(written) + " is written")
+
+
 def check_still_unfinished(before, now):
-    """A reboot changed no file, and the unfinished operation is still recorded."""
+    """A reboot changed no file, so the unfinished operation is recorded as before."""
     changed = differences(before["files"], now["files"])
     require(not changed, "files changed: " + ", ".join(changed))
-    require("state/pending-operation.json" in now["files"], "no operation is unfinished")  # fmt: skip
 
 
 def check_given_up(before, now, product, component, version, build):
@@ -944,23 +975,44 @@ def execute(run):
     installed("17-installed", fixed_builds, fixed_versions)
     works("17")
 
-    def reboot(phase, unfinished):
-        """Restart the host in an unfinished operation; unfinished() is the state before."""
+    def reboot(phase, unfinished, unit):
+        """Restart the host in an unfinished operation of app1.
+
+        unfinished() is the state before; unit is what systemd must say of app1's unit.
+        """
+
+        def started():
+            """The others run; what app1's own unit does is recorded, not decided here."""
+            output = manual_run.lines(run.guest("PROD", "app1-unfinished-boot"))[-1]
+            run.meta["recovery"][f"app1_unit_after_reboot_{phase}"] = output
+            require(re.fullmatch(unit, output), "app1's unit after the reboot: " + output)  # fmt: skip
+
         # What a reboot removes from the journal is looked at first.
         guest(phase + "-launch-audit", "launch-audit-check")
         run.step(phase + "-reboot", run.reboot)
-        guest(phase + "-wait-boot-service", "wait-boot-service")
+        run.step(phase + "-others-started", started)
         run.step(phase + "-still-unfinished", lambda: check_still_unfinished(unfinished(), refusals.state()))  # fmt: skip
 
     # An upgrade whose app container crashes, a reboot, and then the correction: it needs
     # nothing newer, so the ordinary command finishes with it.
     corrected = {**fixed_builds, "app1": CORRECTED_BUILD}
     crashed = {}
+
+    def crashing():
+        crashed.update(refusals.state())
+        check_unfinished(crashed, product, "app1", versions["app1"], CRASHING_BUILD, earlier=FIXED_BUILD)  # fmt: skip
+
+    def backend_crashes(name):
+        run.step(name, lambda: run.meta["recovery"].update(
+            {name: json.loads(run.guest("PROD", "app1-backend-crashes"))}))  # fmt: skip
+
     with medium("18", "crashing-app1"):
         manual("18-manual-admin-crashing", "admin", delivered(["app1"], {"app1": CRASHING_BUILD}))  # fmt: skip
     run.step("18-manual-runtime-crashes", lambda: not_started(app1_crashed))
-    run.step("18-state-before", lambda: crashed.update(refusals.state()))
-    reboot("18", lambda: crashed)
+    backend_crashes("18-backend-crashes")
+    run.step("18-state-before", crashing)
+    reboot("18", lambda: crashed, "ActiveState=[a-z]+ LoadState=loaded")
+    backend_crashes("18-backend-crashes-again")
     with medium("18", "corrected-app1"):
         manual("18-manual-admin-corrected", "admin", delivered(["app1"], corrected))
     manual("18-manual-runtime-corrected", "runtime", lambda out: manual_run.check_runtime(
@@ -968,21 +1020,30 @@ def execute(run):
     installed("18-installed", corrected, fixed_versions)
     works("18")
 
-    # A first installation, without data from before, that loses its connection before
-    # systemd knows app1's unit. After a reboot it is given up; the same command as before
-    # then installs app1 with the credentials the first attempt made.
+    # A first installation, without data from before, that loses its connection right after
+    # it is recorded as unfinished, before app1 has a unit. After a reboot it is given up;
+    # the same command as before then installs app1 with the credentials the first
+    # attempt made.
     run.step("19-manual-delete-data", delete_data)
     with medium("19", "app1-credentials"):
         manual("19-manual-admin-credentials", "admin", credentials_only(lambda: of("app1")))  # fmt: skip
+    # What the installation writes after its pending record, in its order; how far it came
+    # is for check_unfinished to say.
+    begun = ["state/pending-operation.json", "state/metadata/app1.json", "state/routes/app1.conf",
+             "state/clients/app1/client.json", "state/clients/app1/client.crt",
+             "state/app1/files/app1-seed.tar",
+             *(f"config/containers/systemd/{product}-app1.{kind}" for kind in ("yaml", "kube"))]  # fmt: skip
     refused("19-manual-runtime-interrupted", "interrupted",
             "INTERRUPTED: terminal closed", runtime("app1"),
-            stop="Loaded image:", component="app1",
-            allowed=["state/pending-operation.json", "state/metadata/app1.json"])  # fmt: skip
+            stop=f"/var/lib/{product}/state/pending-operation.json", component="app1",
+            allowed=begun)  # fmt: skip
 
     def interrupted():
         return refusals.states["19-manual-runtime-interrupted"]
 
-    reboot("19", interrupted)
+    run.step("19-state-before", lambda: check_unfinished(
+        interrupted(), product, "app1", versions["app1"], CORRECTED_BUILD))  # fmt: skip
+    reboot("19", interrupted, "ActiveState=inactive LoadState=not-found")
 
     def give_up_first():
         output = manual_run.run_step(run, "uninstall", values, **uninstall("app1")[1])

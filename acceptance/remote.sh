@@ -567,8 +567,9 @@ facts() {
 }
 # Wait for automatic start after reboot without starting or restarting the service.
 wait_boot_service() {
+    # The components in $1, or all that are installed.
     local component components
-    components=$(installed_components)
+    components=${1:-$(installed_components)}
     for component in $components; do
     for _ in {1..120}; do
         status=0
@@ -4260,8 +4261,17 @@ for line in podman("volume", "ls", "--format", "{{.Anonymous}} {{.Name}}"):
         users = podman("ps", "--all", "--filter", "volume=" + name, "--format", "{{.Names}}")
         name = " ".join(sorted(users)) + " (anonymous)" if users else name
     volumes.append(name)
+# What is unfinished, and which delivery each marker names: nothing private.
+pending, record = None, ROOT / "state/pending-operation.json"
+if record.exists():
+    try:
+        content = json.loads(record.read_text())
+        pending = {name: str(content.get(name)) for name in ("operation", "component", "product", "version", "build")}
+    except (ValueError, AttributeError):
+        raise SystemExit("FAIL: the pending record is not valid") from None
+installed = {path.name: path.read_text().split() for path in (ROOT / "state/installed").glob("[!.]*")}
 print(json.dumps({"files": files, "directories": directories, "containers": containers,
-                  "volumes": sorted(volumes)}))
+                  "volumes": sorted(volumes), "pending": pending, "installed": installed}))
 RECOVERY_STATE
     ;;
 app1-failed-start)
@@ -4332,6 +4342,59 @@ def main():
 
 main()
 FAILED_START
+    ;;
+app1-backend-crashes)
+    # app1's backend starts and ends again: Podman has restarted this container, and its
+    # events have the exit codes, where the account can read them.
+    as_product python3 - <<'BACKEND_CRASHES'
+import json
+import subprocess
+import time
+
+
+def command(*arguments):
+    """The output of a query; its error text is never printed."""
+    return subprocess.run(arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True, check=True, timeout=30).stdout
+
+
+def main():
+    """Print the restarts and exit codes as one JSON object."""
+    restarts = 0
+    for _ in range(120):
+        try:
+            row = json.loads(command("podman", "container", "inspect", "app1-todo-backend"))[0]
+            restarts = row["RestartCount"]
+        except subprocess.CalledProcessError:
+            pass  # Not made yet, after a reboot.
+        if restarts:
+            break
+        time.sleep(1)
+    else:
+        raise SystemExit("FAIL: app1-todo-backend was never restarted")
+    try:
+        events = [json.loads(line) for line in command(
+            "podman", "events", "--stream=false", "--since", "10m", "--filter", "container=" + row["Id"],
+            "--filter", "event=died", "--format", "json").splitlines()]
+        codes = sorted({event["ContainerExitCode"] for event in events if "ContainerExitCode" in event})
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        codes = []
+    if codes not in ([], [4]):
+        raise SystemExit("FAIL: app1-todo-backend ended with " + ", ".join(map(str, codes)) + ", not 4")
+    print(json.dumps({"restarts": restarts, "exit_codes": codes}))
+
+
+main()
+BACKEND_CRASHES
+    ;;
+app1-unfinished-boot)
+    # After a reboot in an unfinished operation of app1: the product's file system is
+    # there and the other components start by themselves. app1's unit is only reported,
+    # as the last line.
+    mountpoint "$install_root" || { echo "FAIL: $install_root is not mounted"; exit 1; }
+    others=$(installed_components | grep -vx app1)
+    wait_boot_service "$others"
+    user_service show --property=LoadState --property=ActiveState "$product_name-app1.service" | sort | paste -sd ' '
     ;;
 app1-leave-pod)
     # A pod of app1 that stopping its unit does not remove. It has no container, so it

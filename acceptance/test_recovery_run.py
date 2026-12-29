@@ -244,9 +244,9 @@ class CheckTests(Checks):
         check(state())
         for cause, change in (
             ("still there: app1-web", lambda s: s["containers"].update({"app1-web": "x"})),
-            ("removed too early: config/containers/systemd/myproduct-app1.kube",
+            ("its unit files are removed too early",
              lambda s: s["files"].pop("config/containers/systemd/myproduct-app1.kube")),
-            ("removed too early: state/pending-operation.json",
+            ("no uninstall is unfinished",
              lambda s: s["files"].pop("state/pending-operation.json")),
             ("data changed: app1-data", lambda s: s["volumes"].remove("app1-data")),
         ):  # fmt: skip
@@ -303,9 +303,8 @@ class CheckTests(Checks):
             with self.subTest(lines=lines):
                 self.assertEqual(recovery_run.app1_not_started("\n".join(lines), VALUES), expected)  # fmt: skip
 
-    def test_a_reboot_may_change_no_file_and_keeps_the_unfinished_operation(self):
+    def test_a_reboot_may_change_no_file(self):
         check, before = recovery_run.check_still_unfinished, host_state()
-        self.fails("no operation is unfinished", check, before, before)
         before["files"]["state/pending-operation.json"] = ["p", 9]
         now = copy.deepcopy(before)
         now["containers"].clear()  # They have started again, or not yet.
@@ -315,11 +314,51 @@ class CheckTests(Checks):
             del other["files"][path]
             self.fails("files changed: " + path, check, before, other)
 
-    def test_the_crash_must_be_that_of_the_app_container(self):
+    def test_exactly_the_expected_installation_is_unfinished(self):
+        pending = {"operation": "install", "component": "app1", "product": "myproduct",
+                   "version": "1.0.0", "build": "5"}  # fmt: skip
+        kube = "config/containers/systemd/myproduct-app1.kube"
+
+        def check(change=lambda s: None, earlier="4"):
+            state = host_state()
+            state["pending"] = dict(pending)
+            state["installed"] = {"app1": ["1.0.0", "4"]} if earlier else {}
+            change(state)
+            recovery_run.check_unfinished(state, "myproduct", "app1", "1.0.0", "5", earlier)  # fmt: skip
+
+        check()
+        check(earlier=None)
+        check(lambda s: s["files"].update({kube: ["u", 9]}))  # The earlier build's.
+        for name, other in (("operation", "uninstall"), ("component", "help"),
+                            ("product", "other"), ("version", "1.0.1"), ("build", "4")):  # fmt: skip
+            with self.subTest(name=name):
+                self.fails("has another " + name, check,
+                           lambda s, name=name, other=other: s["pending"].update({name: other}))  # fmt: skip
+        for cause, change, earlier in (
+            ("stopped too early", lambda s: s.update(pending=None), "4"),
+            ("the completed version is None", lambda s: s["installed"].clear(), "4"),
+            ("the completed version is ['1.0.0', '5']",
+             lambda s: s["installed"].update(app1=["1.0.0", "5"]), "4"),
+            ("the completed version is ['1.0.0', '4']",
+             lambda s: s["installed"].update(app1=["1.0.0", "4"]), None),
+            ("stopped too late: " + kube, lambda s: s["files"].update({kube: ["u", 9]}), None),
+        ):  # fmt: skip
+            with self.subTest(cause=cause):
+                self.fails(cause, check, change, earlier)
+
+    def test_the_crash_must_be_that_of_the_app_container_alone(self):
         stopped = "\nERROR: deploy.sh install stopped; fix what it names, then run the same command again"
+        active = "ERROR: myproduct-app1.service is active, but after 150s these containers are not running and healthy: {}. Troubleshoot: journalctl --user -u myproduct-app1.service and podman logs <container>"
+        unhealthy = "ERROR: Container {0} is unhealthy. Troubleshoot: journalctl --user -u myproduct-app1.service and podman logs {0}"
         for line, expected in (
-            ("ERROR: myproduct-app1.service is active, but after 150s these containers are not running and healthy: app1-todo-backend (running/starting). Troubleshoot", True),
-            ("ERROR: Container app1-todo-backend is unhealthy. Troubleshoot: journalctl --user -u myproduct-app1.service and podman logs app1-todo-backend", True),
+            (active.format("app1-todo-backend (running/starting)"), True),
+            (active.format("app1-todo-backend (exited)"), True),
+            (unhealthy.format("app1-todo-backend"), True),
+            (active.format("app1-todo-backend (missing)"), False),
+            (active.format("app1-postgres-postgres (missing), app1-todo-backend (exited)"), False),
+            (active.format("app1-todo-backend (exited), app1-todo-frontend (exited)"), False),
+            (unhealthy.format("app1-todo-frontend"), False),
+            ("ERROR: myproduct-app1.service and app1-todo-backend: another failure", False),
             ("ERROR: Command '['systemctl', '--user', 'restart', 'myproduct-app1.service']' returned", False),
         ):  # fmt: skip
             with self.subTest(line=line):
@@ -685,8 +724,13 @@ sudo() {{ echo "sudo $*" >&2; }}
         body = REMOTE.split("\nrecovery-state)\n", 1)[1].split("\n    ;;\n", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("state/app1", "incoming/app1", "bin"):
+            for name in ("state/app1", "state/installed", "incoming/app1", "bin"):
                 (root / name).mkdir(parents=True)
+            (root / "state/installed/app1").write_text("1.0.0\n4\n")
+            (root / "state/installed/.install-1").write_text("interrupted")
+            (root / "state/pending-operation.json").write_text(json.dumps(
+                {"operation": "install", "component": "app1", "product": "myproduct",
+                 "version": "1.0.0", "build": 5, "owners": ["owner-name"]}))  # fmt: skip
             (root / "state/app1/password").write_text("synthetic-secret")
             (root / "state/app1/.generated-1").write_text("interrupted")
             (root / "incoming/app1/key").write_text("synthetic-secret")
@@ -711,9 +755,17 @@ sudo() {{ echo "sudo $*" >&2; }}
         self.assertEqual(
             set(state["files"]),
             {"state/app1/password", "state/app1/.generated-1", "incoming/app1/key",
-             "incoming/app1/other.partial"},
+             "incoming/app1/other.partial", "state/installed/app1", "state/installed/.install-1",
+             "state/pending-operation.json"},
         )  # fmt: skip
-        self.assertEqual(state["directories"], ["app1"])
+        self.assertNotIn("owner-name", result.stdout)
+        self.assertCountEqual(state["directories"], ["app1", "installed"])
+        self.assertEqual(state["installed"], {"app1": ["1.0.0", "4"]})
+        self.assertEqual(
+            state["pending"],
+            {"operation": "install", "component": "app1", "product": "myproduct",
+             "version": "1.0.0", "build": "5"},
+        )  # fmt: skip
         self.assertEqual(state["files"]["state/app1/password"][1], 16)
         self.assertEqual(
             state["containers"], {"app1-web": "c1 running 2026-01-01 10:00"}
@@ -821,6 +873,66 @@ sudo() {{ echo "sudo $*" >&2; }}
                 result = self.failed_start(**options)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("FAIL: " + cause, result.stderr)
+
+    def backend_crashes(self, restarts=3, events="", status=0):
+        """app1-backend-crashes' status and output, without its waits."""
+        body = REMOTE.split("\napp1-backend-crashes)\n", 1)[1].split("\n    ;;\n", 1)[0]
+        rows = json.dumps([{"Id": "c1", "RestartCount": restarts}])
+        with tempfile.TemporaryDirectory() as directory:
+            podman = Path(directory, "podman")
+            podman.write_text(
+                f"#!/bin/sh\ncase \"$*\" in container*) echo '{rows}';;\n"
+                f"*container=c1*died*) echo '{events}'; exit {status};; *) exit 2;; esac\n"
+            )
+            podman.chmod(0o755)
+            return subprocess.run(
+                ["bash", "-c", 'as_product() { "$@"; }\n'
+                 + body.replace("time.sleep(1)", "pass").replace("range(120)", "range(2)")],
+                env=dict(os.environ, PATH=f"{directory}:{os.environ['PATH']}"),
+                capture_output=True, text=True, check=False,
+            )  # fmt: skip
+
+    def test_the_backend_must_have_started_and_ended_again(self):
+        died = json.dumps({"Name": "app1-todo-backend", "ContainerExitCode": 4})
+        for options, codes in (
+            ({"events": died + "\n" + died}, [4]),
+            ({"events": "", "status": 125}, []),  # The account cannot read them.
+        ):
+            result = self.backend_crashes(**options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {"restarts": 3, "exit_codes": codes})  # fmt: skip
+        result = self.backend_crashes(restarts=0)
+        self.assertIn("FAIL: app1-todo-backend was never restarted", result.stderr)
+        result = self.backend_crashes(events=died.replace("4}", "137}"))
+        self.assertIn("ended with 137, not 4", result.stderr)
+
+    def unfinished_boot(self, mounted=0):
+        body = REMOTE.split("\napp1-unfinished-boot)\n", 1)[1].split("\n    ;;\n", 1)[0]
+        waiter = REMOTE.split("\nwait_boot_service() {\n", 1)[1].split("\n}\n", 1)[0]
+        stubs = f"""set -euo pipefail
+product_name=myproduct install_root=/product
+mountpoint() {{ return {mounted}; }}
+installed_components() {{ printf 'app1\\nhelp\\nplatform\\n'; }}
+user_service() {{
+    case "$*" in
+        *app1*) [[ $1 == show ]] || return 9; printf 'LoadState=loaded\\nActiveState=deactivating\\n';;
+        *) echo "asked $2" >&2; echo active;;
+    esac
+}}
+wait_boot_service() {{
+{waiter}
+}}
+"""
+        return subprocess.run(["bash", "-c", stubs + body], capture_output=True,
+                              text=True, check=False)  # fmt: skip
+
+    def test_after_the_reboot_only_the_others_must_be_active(self):
+        result = self.unfinished_boot()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1], "ActiveState=deactivating LoadState=loaded")  # fmt: skip
+        for name in ("help", "platform"):
+            self.assertIn(f"asked myproduct-{name}.service", result.stderr)
+        self.assertIn("FAIL: /product is not mounted", self.unfinished_boot(mounted=1).stdout)  # fmt: skip
 
     def test_the_planted_pod_is_the_one_the_refusal_must_name(self):
         for action, line in (("app1-leave-pod", f"--name {recovery_run.LEFT_POD} "),
@@ -959,7 +1071,7 @@ class ScenarioTests(unittest.TestCase):
             for function in ("check_refused", "check_generated", "check_delivered_kept",
                              "check_delivered_moved", "check_deleted",
                              "check_removed", "check_stopped", "check_given_up",
-                             "check_still_unfinished"):  # fmt: skip
+                             "check_unfinished", "check_still_unfinished"):  # fmt: skip
                 stack.enter_context(mock.patch.object(recovery_run, function))
             for function in ("check_image", "check_delivered", "check_inventory", "check_installed"):  # fmt: skip
                 stack.enter_context(mock.patch.object(upgrade_run, function))
@@ -1053,11 +1165,12 @@ class ScenarioTests(unittest.TestCase):
 
     def test_the_host_restarts_in_an_unfinished_upgrade_and_first_installation(self):
         names, _, _ = self.scenario()
-        order = ["17-markers", "18-manual-admin-crashing", "18-manual-runtime-crashes", "18-state-before",
-                 "18-launch-audit", "18-reboot", "18-wait-boot-service", "18-still-unfinished",
+        order = ["17-markers", "18-manual-admin-crashing", "18-manual-runtime-crashes",
+                 "18-backend-crashes", "18-state-before", "18-launch-audit", "18-reboot",
+                 "18-others-started", "18-still-unfinished", "18-backend-crashes-again",
                  "18-manual-admin-corrected", "18-manual-runtime-corrected", "18-installed", "18-markers",
                  "19-manual-delete-data", "19-manual-admin-credentials", "19-manual-runtime-interrupted",
-                 "19-launch-audit", "19-reboot", "19-still-unfinished", "19-manual-uninstall-app1",
+                 "19-state-before", "19-launch-audit", "19-reboot", "19-others-started", "19-still-unfinished", "19-manual-uninstall-app1",
                  "19-manual-runtime-app1", "19-installed", "19-e2e", "20-launch-audit"]  # fmt: skip
         self.assertEqual(sorted(order, key=names.index), order)
 

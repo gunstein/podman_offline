@@ -1531,7 +1531,9 @@ simulated host cannot show; a new scenario was not needed. `17` (lab-verified, s
 a start that fails, given up. `18`: an upgrade whose container crashes, a reboot, and a
 newer delivery that finishes it. `19`: a first installation that is interrupted, a
 reboot, and giving it up. An uninstall that a reboot interrupts is in `--rpm-manual` `11-*`.
-Close this item when `18` and `19` have passed.
+Close this item when `18` and `19` have passed. Not replayed: an environment file, a changed
+Identity, P2, an app's own pods that outlive its unit, and repeating an interrupted
+installation directly after a reboot.
 
 ### 108.6. Review lifecycle and operator experience independently
 
