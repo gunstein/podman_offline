@@ -80,7 +80,10 @@ class WhoamiCredentialTests(CertificateFixture):
         )
         cert = self.project / "build/dev/app3/credentials/trust-chain"
         snapshots = []
-        for _ in range(2):
+        # An interrupted copy and one of an earlier CA are repaired by a repeat.
+        for damaged in (None, b"", b"another CA\n"):
+            if damaged is not None:
+                (cert / "root.crt").write_bytes(damaged)
             result = subprocess.run(
                 ["bash", str(script)],
                 env=self.environment,
@@ -96,8 +99,9 @@ class WhoamiCredentialTests(CertificateFixture):
                 self.assertEqual((cert / name).read_bytes(), ca, name)
                 self.assertEqual(stat.S_IMODE((cert / name).stat().st_mode), 0o600)
             snapshots.append(self.fingerprints(self.project / "build/dev"))
-        # A repeat keeps every file.
+        # A repeat keeps everything else.
         self.assertEqual(snapshots[0], snapshots[1])
+        self.assertEqual(snapshots[0], snapshots[2])
 
     def test_demo_credentials_report_a_refusal_without_a_traceback(self):
         """A missing variable is ERROR: <message>, nothing issued.

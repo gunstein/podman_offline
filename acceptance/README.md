@@ -973,7 +973,7 @@ environment file lists the same components, with the Identity settings of
 | `03-*`, `04-*` | The expected components are read; one build; the supplier's credentials | `dist/delivery/` holds exactly one RPM for each component and the tools, and each file holds the package it is named after |
 | `05-*`, `06-insert` | The medium is sent and mounted | Exactly the built files, by SHA-256 computed on PROD, and the credentials |
 | `06-*` | The tools, then one `sudo myproduct-admin /mnt` | Every release installed; the exact package inventory of the host |
-| `07-*` | The environment file, then one `myproduct --environment prod1` | Exactly the catalog is complete and active with its releases' own images; the checks below |
+| `07-*` | The environment file, then one `myproduct --environment prod1` | The file on PROD lists exactly the catalog and has app3's Identity settings. Exactly the catalog is complete and active with its releases' own images; the checks below |
 | `08-*` | The same medium and the same two commands | No package, file in `state/`, unit, service or container changed or restarted |
 | `09-*` | Reboot | Everything is active before any command that could repair it, from unchanged files; still offline; the checks below |
 
@@ -987,8 +987,8 @@ The report's `whole_catalog` records the expected versions, the SHA-256 of each 
 built and as received, and what ran at the end, beside the revision.
 
 The second administrator command copies the same credentials to `incoming/` again, and
-the runtime command then warns that they wait there. That is the product's normal answer
-to a repeated delivery with credentials; nothing is installed.
+the runtime command then warns that they wait there. Nothing is installed; see
+[backlog 117](../BACKLOG.md#117-a-repeated-delivery-warns-about-credentials-already-in-use).
 
 Not covered: fapolicyd P2, upgrades, and a first installation that is interrupted.
 Local checks: `acceptance/test_catalog_run.py`.

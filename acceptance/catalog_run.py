@@ -38,13 +38,26 @@ python3 -B acceptance/catalog_inputs.py
 
 
 def build_script(base):
-    """Build the whole catalog; print each delivered file's digest and package."""
+    """Build the whole catalog; print each delivered file's digest and package.
+
+    dotglob: a hidden file in the delivery is reported too.
+    """
     return f"""set -euo pipefail
 cd {shlex.quote(base)}/src
 ./build-bundle.sh
+shopt -s dotglob
 {upgrade_run.digest_script("dist/delivery")}for name in *; do
     echo "PACKAGE $name $(rpm -qp --queryformat '%{{NAME}}-%{{VERSION}}-%{{RELEASE}}.%{{ARCH}}' "$name")"
 done
+"""
+
+
+def environment_script(account, product):
+    """Print the environment file as PROD has it, as one JSON object."""
+    path = f"/var/lib/{product}/state/prod1.yaml"
+    return f"""set -euo pipefail
+sudo -n -H -u {shlex.quote(account)} cat {shlex.quote(path)} \\
+    | python3 -c 'import json, sys, yaml; print(json.dumps(yaml.safe_load(sys.stdin)))'
 """
 
 
@@ -95,6 +108,7 @@ def execute(run):
         versions.update(found["versions"])
         builds.update(dict.fromkeys(versions, BUILD))
         known["environment"] = found["environment"]
+        known["overrides"] = found["overrides"]
         record["expected"] = {"tools": tools, "build": BUILD, "components": dict(versions)}  # fmt: skip
 
     def build():
@@ -138,6 +152,17 @@ def execute(run):
         folder.mkdir()
         (folder / "prod1.yaml").write_text(known["environment"])
         manual_run.laptop_step(run, "environment-scp", values, folder)
+
+    def environment_placed():
+        """The file itself, so that no command is trusted to report what it leaves out."""
+        placed = json.loads(
+            run.ssh("PROD", environment_script(values["account"], product))
+        )
+        listed = placed["components"]
+        require(sorted(listed) == sorted(versions),
+                "the environment file does not list exactly the catalog: " + ", ".join(listed))  # fmt: skip
+        require(placed["overrides"] == known["overrides"],
+                "the environment file lacks the settings of config/whoami.yaml")  # fmt: skip
 
     def admin(name, check, answers=()):
         def checked(output):
@@ -207,7 +232,7 @@ def execute(run):
     run.step("04-credentials", credentials)
     run.step("04-image", image)
     run.step("05-transfer-image", lambda: run.transfer_image(NAME))
-    run.step("05-transfer-medium", run.transfer_medium)
+    run.step("05-transfer-ca", run.transfer_ca)
     guest("05-strict-umask", "rpm-strict-umask")
 
     # The manual, on a server without the product.
@@ -224,6 +249,7 @@ def execute(run):
     manual("06-manual-umount", "umount")
     packages("06-packages")
     run.step("07-manual-environment-scp", environment)
+    run.step("07-environment-placed", environment_placed)
     manual("07-manual-runtime", "runtime-environment",
            lambda out: manual_run.check_runtime(out, values, versions, versions, asked=True),
            answers=[("Public address", f"https://{values['host']}:{values['port']}"),

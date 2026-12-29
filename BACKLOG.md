@@ -82,6 +82,20 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 117. A repeated delivery warns about credentials already in use
+
+**Open (2026-12-29).** Found while building
+[108.7](#1087-deliver-and-run-the-whole-catalog-together) and confirmed by an
+independent review. When an administrator runs `sudo myproduct-admin /mnt`
+again with the same delivery, the same credentials are copied to `incoming/`
+once more. `myproduct` then installs nothing, but warns for each component that
+`incoming/` holds delivered files it does not use yet, and names a command that
+installs the component again. The files are identical to those in use, so an
+operator who follows the warning restarts the component for nothing.
+
+Required outcome: the warning appears only for files that differ from those in
+use or are new. Which command compares them is not decided.
+
 ## 116. Prepare a physical server for offline installation
 
 **High priority, open (2026-12-28).** Start with an administrator with limited

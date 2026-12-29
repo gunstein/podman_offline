@@ -1271,23 +1271,15 @@ class Run:
             local.unlink(missing_ok=True)
         self.write("image=" + name + "\n")
 
-    def transfer_medium(self):
-        """The demo supplier's credential medium: DEV to PROD through private files.
+    def transfer_ca(self):
+        """The demo supplier's public CA certificate: DEV to PROD's private medium/.
 
-        PROD's private medium/ gets platform/credentials/ (the delivery
-        layout), which the harness compares with what was handed over, and
-        the public CA certificate for its own HTTPS checks; the delivery
-        media themselves are images (transfer_image). The CA key stays on
-        DEV. The controller keeps its copy in the private directory (the
-        runtime user's laptop, for scp) until cleanup.
+        For PROD's own HTTPS checks; the CA key stays on DEV.
         """
         assert self.private is not None
         base = "podman-offline-acceptance/" + self.id
         local = self.private / "medium"
         (local / "PKI/private").mkdir(parents=True, mode=0o700)
-        self.command(
-            SCP + ["-r", self.host("DEV") + ":" + base + "/medium/platform", local]
-        )
         self.command(
             SCP
             + [
@@ -1297,11 +1289,27 @@ class Run:
         )
         self.ssh("PROD", "mkdir -m 700 " + shlex.quote(base + "/medium"))
         self.command(
-            SCP
-            + ["-r", local / "platform", self.host("PROD") + ":" + base + "/medium/"]
+            SCP + ["-r", local / "PKI", self.host("PROD") + ":" + base + "/medium/"]
+        )
+
+    def transfer_medium(self):
+        """transfer_ca, and platform/credentials/ in the delivery layout beside it.
+
+        The harness compares PROD's copy with what was handed over; the delivery
+        media themselves are images (transfer_image). The controller keeps its
+        copy in the private directory (the runtime user's laptop, for scp) until
+        cleanup.
+        """
+        self.transfer_ca()
+        assert self.private is not None
+        base = "podman-offline-acceptance/" + self.id
+        local = self.private / "medium"
+        self.command(
+            SCP + ["-r", self.host("DEV") + ":" + base + "/medium/platform", local]
         )
         self.command(
-            SCP + ["-r", local / "PKI", self.host("PROD") + ":" + base + "/medium/"]
+            SCP
+            + ["-r", local / "platform", self.host("PROD") + ":" + base + "/medium/"]
         )
 
     def transfer_whoami_environment(self):

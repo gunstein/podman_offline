@@ -17,6 +17,7 @@ from unittest import mock
 
 import catalog_run
 import manual_run
+import upgrade_run
 import yaml
 from test_acceptance import runner
 
@@ -26,6 +27,7 @@ DEMO = {"platform": "0.4.1", "identity": "0.4.2", "app1": "0.5.0-rc.1",
         "app2": "0.5.0", "app3": "0.1.0", "help": "0.4.3"}  # fmt: skip
 TOOLS = (HERE.parent / "tools/VERSION").read_text().strip()
 TOOLS_PACKAGE = f"myproduct-tools-{TOOLS}-1.noarch"
+OVERRIDES = {"identity": {"ENVIRONMENT": {"app": {"A": "@@secret:app3-api-secret/value@@"}}}}  # fmt: skip
 OTHERS = "bash (none):5.1-1.x86_64\n"
 
 
@@ -65,7 +67,7 @@ class FakeLab:
     def transfer_image(self, name):
         assert name == "catalog"
 
-    def transfer_medium(self):
+    def transfer_ca(self):
         pass
 
     def credentials(self):
@@ -133,7 +135,11 @@ class FakeLab:
         digests = "".join(f"RPM {d}  {n}\n" for n, d in self.files().items())
         if "catalog_inputs.py" in script:
             value = json.dumps({"product": self.product, "versions": self.versions,
-                                "environment": "components: [all]\n"})  # fmt: skip
+                                "overrides": OVERRIDES,
+                                "environment": yaml.safe_dump(
+                                    {"components": list(self.versions), "overrides": OVERRIDES})})  # fmt: skip
+        elif "state/prod1.yaml" in script:
+            value = json.dumps(yaml.safe_load(self.placed))
         elif "build-bundle.sh" in script:
             value = digests + "".join(
                 "PACKAGE {} {}\n".format(
@@ -259,26 +265,34 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(len(builds), 1)
         # No component is named, so none can be forgotten.
         self.assertIn("\n./build-bundle.sh\n", builds[0])
-        self.assertEqual(lab.placed, "components: [all]\n")
+        self.assertEqual(yaml.safe_load(lab.placed)["components"], list(DEMO))
         # After the reboot the state is read before anything can repair it.
         after = lab.steps[lab.steps.index("09-reboot") + 1 :]
         self.assertEqual(after[:2], ["09-wait-boot-service", "09-installed"])
 
     def test_the_same_checks_after_installation_repeat_and_reboot(self):
         lab = scenario()
+        # Written out here: a probe that is dropped from the scenario must fail.
+        required = {
+            ("PROD", "check"),
+            ("PROD", "database-auth"),
+            ("PROD", "help-content", DEMO["help"], "help"),
+            ("PROD", "whoami-api-registration", DEMO["app3"], "app3"),
+            ("DEV", "prod-e2e"),
+            ("DEV", "whoami-e2e"),
+        }
         for prefix in ("07", "08", "09"):
-            found = {action for step, _, action, _, _ in lab.actions if step.startswith(prefix)}  # fmt: skip
-            self.assertLessEqual(
-                {"check", *(action for _, _, action, _ in catalog_run.PROBES)}, found
-            )
+            found = {row[1:] for row in lab.actions if row[0].startswith(prefix)}
+            found |= {row[:2] for row in found}
+            self.assertLessEqual(required, found, prefix)
         for prefix in ("08", "09"):
             for step in ("packages", "markers", "app3-session"):
                 self.assertIn(f"{prefix}-{step}", lab.steps)
-        # help-content compares the page with the version it is given.
-        self.assertIn(
-            ("07-help-content", "PROD", "help-content", DEMO["help"], "help"),
-            lab.actions,
-        )
+            for action in ("markers-check", "whoami-session-check"):
+                self.assertIn(
+                    ("DEV", action),
+                    {row[1:3] for row in lab.actions if row[0].startswith(prefix)},
+                )
 
     def test_every_remote_action_exists(self):
         for _, _, action, _, _ in scenario().actions:
@@ -371,8 +385,33 @@ class ScenarioTests(unittest.TestCase):
         self.stops("06-packages-before", "not a clean host",
                    lambda text: text + "myproduct-tools (none):0.3.1-1.noarch\n")  # fmt: skip
 
-    def test_a_component_missing_from_the_environment_file_is_found(self):
-        """The runtime command then installs the others and passes."""
+    def test_an_incomplete_environment_file_is_found_though_every_command_passes(self):
+        def without(name):
+            def change(text):
+                found = json.loads(text)
+                file = yaml.safe_load(found["environment"])
+                file["components"].remove(name)
+                return json.dumps({**found, "environment": yaml.safe_dump(file)})
+
+            return change
+
+        def no_settings(text):
+            found = json.loads(text)
+            file = dict(yaml.safe_load(found["environment"]), overrides={})
+            return json.dumps({**found, "environment": yaml.safe_dump(file)})
+
+        for change, cause in (
+            (without("app2"), "does not list exactly the catalog"),
+            (no_settings, "lacks the settings"),
+        ):
+            with self.subTest(cause=cause), self.assertRaises(Stopped) as caught:
+                scenario(change={"03-catalog": change})
+            step, message = caught.exception.args
+            self.assertEqual(step, "07-environment-placed")
+            self.assertIn(cause, message)
+
+    def test_a_component_the_runtime_command_left_out_is_found(self):
+        """It installed the others and passed."""
 
         def output(text):
             return "".join(line for line in text.splitlines(True) if "app2 " not in line)  # fmt: skip
@@ -428,7 +467,8 @@ class ScenarioTests(unittest.TestCase):
 
 class ScriptTests(unittest.TestCase):
     def test_the_scripts_are_valid_bash(self):
-        for script in (catalog_run.inputs_script("base"), catalog_run.build_script("base")):  # fmt: skip
+        for script in (catalog_run.inputs_script("base"), catalog_run.build_script("base"),
+                       catalog_run.environment_script("ops", "myproduct")):  # fmt: skip
             checked = subprocess.run(["bash", "-n"], input=script, text=True,
                                      capture_output=True, check=False)  # fmt: skip
             self.assertEqual(checked.returncode, 0, checked.stderr)
@@ -439,7 +479,7 @@ class ScriptTests(unittest.TestCase):
             source.mkdir(parents=True)
             (source / "build-bundle.sh").write_text(
                 "#!/bin/bash\n[[ $# == 0 ]] || exit 9\nmkdir -p dist/delivery\n"
-                "touch dist/delivery/a.rpm dist/delivery/notes.txt\n"
+                "touch dist/delivery/{a.rpm,.old.rpm,notes.txt}\n"
             )
             (source / "build-bundle.sh").chmod(0o755)
             tools = Path(folder, "bin")
@@ -454,6 +494,8 @@ class ScriptTests(unittest.TestCase):
         self.assertRegex(result.stdout, r"RPM [0-9a-f]{64}  a\.rpm\n")
         self.assertIn("PACKAGE a.rpm header-of-a.rpm\n", result.stdout)
         self.assertIn("PACKAGE notes.txt ", result.stdout)
+        with self.assertRaisesRegex(RuntimeError, r"\.old\.rpm"):
+            upgrade_run.digests(result.stdout, {"a.rpm"})
 
     def inputs(self, folder):
         result = subprocess.run(
@@ -480,6 +522,7 @@ class ScriptTests(unittest.TestCase):
             )
             found = self.inputs(root)
         self.assertEqual(found["product"], "oak")
+        self.assertEqual(found["overrides"], overrides)
         self.assertEqual(found["versions"], {"web": "1.10.0", "reports": "1.10.0"})
         self.assertEqual(
             yaml.safe_load(found["environment"]),

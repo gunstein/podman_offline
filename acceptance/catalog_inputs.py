@@ -1,8 +1,9 @@
 """Print what a delivery of the whole catalog must hold, read on DEV before a build.
 
 One JSON object: the product, {component: version} of every component in
-bundles.yaml, and the text of an environment file that lists all of them with the
-settings of config/whoami.yaml. Run in the checkout under test.
+bundles.yaml, the settings (overrides) of config/whoami.yaml, and the text of an
+environment file that lists all the components with those settings. Run in the
+checkout under test.
 """
 
 import json
@@ -27,6 +28,7 @@ def main():
             {
                 "product": catalog["product"],
                 "versions": versions,
+                "overrides": environment["overrides"],
                 "environment": yaml.safe_dump(environment, sort_keys=False),
             }
         )

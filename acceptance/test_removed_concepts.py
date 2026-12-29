@@ -36,6 +36,7 @@ REMOVED = {
         "./build-bundle.sh writes the release RPMs to dist/rpm/ "
         "and this run's RPMs to dist/delivery/; rpm -V verifies installed files"
     ),
+    r"app3/cert\b": "app3/credentials/trust-chain, which a delivery can hold",
 }
 
 
