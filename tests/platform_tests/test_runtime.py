@@ -280,6 +280,8 @@ class RuntimeTests(unittest.TestCase):
             mock.patch.object(subprocess, "run", side_effect=self.releases.command)
         )
         self.stack.enter_context(mock.patch.object(os, "geteuid", return_value=1000))
+        self.stack.enter_context(mock.patch.dict(os.environ))
+        os.environ.pop("TMPDIR", None)  # the one the tests themselves run with
         self.stack.enter_context(
             mock.patch.object(pwd, "getpwuid", return_value=ACCOUNT)
         )
@@ -367,6 +369,38 @@ class RuntimeTests(unittest.TestCase):
         with self.disk(OSError("no answer")):
             self.first_run()
         self.assertIn("could not be estimated (no answer)", self.stderr.getvalue())
+
+    def test_a_resumed_component_with_an_uninstall_record_is_counted(self):
+        """Its record goes away late in the install, so an interruption leaves it."""
+        self.first_run()
+        del self.releases.installed["worker"]
+        record = self.lib / "cedar/state/uninstalled/worker"
+        record.parent.mkdir(exist_ok=True)
+        for free, warnings in ((39, 1), (40, 0)):
+            record.write_text("1.0.0\n1\n")
+            self.releases.installed.pop("worker", None)
+            self.releases.pending = {"operation": "install", "component": "worker"}
+            with self.subTest(free=free), self.disk(free):
+                self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+                self.assertIn("install", self.releases.commands("worker"))
+                self.assertEqual(self.stderr.getvalue().count(self.SMALL), warnings)
+
+    def test_an_absolute_tmpdir_is_where_podman_unpacks(self):
+        for value, expected in (
+            (str(self.root / "own"), self.root / "own"),
+            ("own", host.VAR_TMP),
+            ("", host.VAR_TMP),
+        ):
+            with self.subTest(value), mock.patch.dict(
+                os.environ, TMPDIR=value
+            ), mock.patch.object(host, "small_disks", return_value=[]) as disks:
+                runtime.warn_space(
+                    "cedar", [self.lib / "cedar/releases/cedar-web-1.0.0-1"]
+                )
+                self.assertEqual(
+                    disks.call_args[0][0],
+                    ((self.lib / "cedar/storage", 100), (expected, 100)),
+                )
 
     def test_a_refusal_before_the_installation_gives_no_disk_warning(self):
         (self.root / "etc/cedar/host.conf").unlink()
@@ -2153,6 +2187,25 @@ class EnvironmentTests(RuntimeTests):
         self.assertNotIn(
             ("zed", ["install", "--environment", "prod1"]), self.releases.calls
         )
+
+    def test_an_identity_upgrade_before_a_returning_component_is_counted(self):
+        for name, version in (("zed", "1.0.0"), ("zed", "1.1.0"), ("alpha", "1.0.0")):
+            self.releases.add(
+                name, version, {"requires": {}, "accepts": {}, "identity": "zed"}
+            )
+        self.place("prod1", "components: [alpha, zed]\n")
+        record = self.lib / "cedar/state/uninstalled/alpha"
+        record.parent.mkdir()
+        for free, warnings in ((29, 1), (30, 0)):  # 10 bytes each, and one unpacked
+            record.write_text("1.0.0\n1\n")
+            self.releases.installed.pop("alpha", None)
+            self.releases.installed["zed"] = ("1.0.0", 1)
+            with self.subTest(free=free), self.disk(free):
+                self.assertEqual(
+                    self.environment_run("alpha"), 0, self.stderr.getvalue()
+                )
+                self.assertEqual(self.releases.installed["zed"], ("1.1.0", 1))
+                self.assertEqual(self.stderr.getvalue().count(self.SMALL), warnings)
 
     def test_identity_comes_before_the_components_it_may_register(self):
         identity = {"requires": {}, "accepts": {}, "identity": "zed"}

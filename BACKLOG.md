@@ -192,7 +192,7 @@ dependencies may conflict.
 
 ### 116.2 Offer a read-only readiness check
 
-**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.47); product tests only,
+**Implemented 2026-12-29 in the ordinary preflight (tools 0.3.48); product tests only,
 not run on a real server.**
 
 **Decision (product owner, 2026-12-29):** no separate `--check`; the ordinary preflight
@@ -224,13 +224,15 @@ check in the browser after it tests them. The clock is not checked anywhere.
 The administrator's estimate counts packages that are not installed, so it is gone when
 step 3 is repeated. The runtime command therefore makes its own before it changes
 anything: the images of the components that are not complete, in Podman's storage, and
-the largest archive once more in `/var/tmp`. It only warns, and goes on.
+the largest archive once more in `/var/tmp`, or in the runtime user's `TMPDIR`. It only
+warns, and goes on. A complete component that is installed again is not counted,
+although Podman may need temporary room for it too.
 
 Remaining before closing, on a real OL9 server:
 
 - the port occupied, little disk space, and step 3 repeated before step 7;
-- the highest disk use *during* a new installation and an upgrade, compared with the
-  estimate. Values from before and after miss the temporary peak.
+- the highest disk use *during* a new installation, an upgrade and a repeated
+  installation of the same build, compared with the estimate. Values from before and after miss the temporary peak.
 
 The original task:
 

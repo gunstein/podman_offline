@@ -81,6 +81,7 @@ import socket
 import stat
 import sys
 import tempfile
+from pathlib import Path
 
 import host
 import yaml
@@ -511,6 +512,20 @@ def selected(
     return targets
 
 
+def with_identity(targets, report, found, component):
+    """targets, with the installed Identity before a component that comes back.
+
+    The environment file can make the component an API again. Its install registers
+    it only when the installed Identity lists it, and Identity cannot be installed
+    by name while the file lists an uninstalled component.
+    """
+    identity = found[component][2].get("identity")
+    installed = [item["name"] for item in report["components"]]
+    if identity in found and identity in installed and identity not in targets:
+        return [identity, *targets]
+    return targets
+
+
 def warn_space(product, paths):
     """Warn when the disks may be too small for the images of these releases.
 
@@ -524,12 +539,17 @@ def warn_space(product, paths):
         "room; then run it again"
     )
     try:
+        # Podman unpacks there. deploy.sh changes directory, so where a relative
+        # TMPDIR leads is not known here.
+        temporary = Path(os.environ.get("TMPDIR", ""))
+        if not temporary.is_absolute():
+            temporary = host.VAR_TMP
         sizes = [(path / "images/images.tar").stat().st_size for path in paths]
         if not sizes:
             return
         places = (
             (host.LIB / product / "storage", sum(sizes)),
-            (host.VAR_TMP, max(sizes)),
+            (temporary, max(sizes)),
         )
         for disk in host.small_disks(places):
             log.warning(f"WARNING: {disk}. {stopped}")
@@ -1021,11 +1041,23 @@ def install(product, args):
             f"sudo {product}-admin <delivery directory> with the original HTTPS "
             "port. Then retry this command as the runtime user"
         )
+    # The install finished first below; selected leaves out one that still has
+    # its uninstall record.
+    resumed = None
+    if (
+        pending
+        and pending["operation"] == "install"
+        and pending["component"] in order
+        and not args.component
+    ):
+        resumed = pending["component"]
+    if args.environment and returning:
+        planned = with_identity(planned, report, found, args.component)
     # A complete component's images are loaded already, also when it is named.
-    warn_space(
-        product,
-        [found[n][1] for n in planned if not complete(report, n, packages[n])],
-    )
+    loading = {name for name in planned if not complete(report, name, packages[name])}
+    if resumed:
+        loading.add(resumed)
+    warn_space(product, [found[name][1] for name in sorted(loading)])
     if older:
         accept_older(product, packages[args.component])
     deployed(first, "init-layout")
@@ -1057,25 +1089,14 @@ def install(product, args):
     # An unfinished install is finished first, then the status is read again,
     # so every component is then decided in order (Identity before its APIs),
     # the resumed one included.
-    if (
-        pending
-        and pending["operation"] == "install"
-        and pending["component"] in order
-        and not args.component
-    ):
-        install_component(pending["component"])
+    if resumed:
+        install_component(resumed)
         report = status_report(first)
     targets = selected(
         report, order, packages, args.component, product, removed, args.environment
     )
     if args.environment and returning:
-        # The file can make the component an API again. Its install registers
-        # it only when the installed Identity lists it, and Identity cannot be
-        # installed by name while the file lists an uninstalled component.
-        identity = found[args.component][2].get("identity")
-        installed = [item["name"] for item in report["components"]]
-        if identity in found and identity in installed and identity not in targets:
-            targets.insert(0, identity)
+        targets = with_identity(targets, report, found, args.component)
     for component in targets:
         package, path, _ = found[component]
         # At its turn: an install before it (Identity) can change its API role.
