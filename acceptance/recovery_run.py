@@ -9,7 +9,9 @@ command must pass (Refusals).
 
 Last comes a release of app1 that never starts, and whose correction needs a newer
 platform. No repeated command can pass there: app1's installation is given up, as the
-manual says, and the correction must find the data of the version that worked.
+manual says, and the correction must find the data of the version that worked. Then the
+host restarts twice in an unfinished installation of app1: in an upgrade that crashes,
+which the next delivery finishes, and in a first installation, which is given up.
 
 The product's directory is a file system of its own, so that it can be filled without
 taking the space the host's audit log needs.
@@ -32,6 +34,8 @@ from upgrade_run import COMPONENTS, CREDENTIALS, INVENTORY, differences
 NEXT_BUILD = "2"
 # Then one whose init container always fails, and its correction, with a newer platform.
 BROKEN_BUILD, FIXED_BUILD = "3", "4"
+# Then one whose app container crashes, and its correction, which needs nothing newer.
+CRASHING_BUILD, CORRECTED_BUILD = "5", "6"
 # A pod nobody stops, planted under app1's prefix by remote.sh.
 LEFT_POD = "app1-lab-left"
 WEB_KEY = "platform/credentials/web/web.key"
@@ -144,6 +148,11 @@ def app1_not_started(output, values):
         and f"{values['product']}-app1.service" in found[0]
         and found[1].startswith("ERROR: deploy.sh install stopped")
     )
+
+
+def app1_crashed(output, values):
+    """app1's installation stopped on its crashing container"""
+    return app1_not_started(output, values) and "app1-todo-backend" in errors(output)[0]
 
 
 def generated(component):
@@ -305,6 +314,13 @@ def check_stopped(before, now, product, component):
     require(not changed, "data changed: " + ", ".join(changed))
 
 
+def check_still_unfinished(before, now):
+    """A reboot changed no file, and the unfinished operation is still recorded."""
+    changed = differences(before["files"], now["files"])
+    require(not changed, "files changed: " + ", ".join(changed))
+    require("state/pending-operation.json" in now["files"], "no operation is unfinished")  # fmt: skip
+
+
 def check_given_up(before, now, product, component, version, build):
     """Nothing of component is installed or runs; its data is there, and the others'.
 
@@ -336,28 +352,29 @@ def check_removed(output, values, names):
     require(printed[-1] == f"PASS: {values['product']}-admin completed", "no PASS line")
 
 
-def next_build_script(base):
-    """app1's next build from a clone, beside the first build of the same source."""
+def app1_build_script(base, folder, build, edit=""):
+    """Another build of app1 from a clone, beside the first build of the same source.
+
+    edit: shell lines that change the clone's $manifest and stop if they did not.
+    """
+    change = f"""manifest=components/app1/manifests/60-todo.yaml
+{edit}
+git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -q -am "acceptance app1 build {build}"
+"""
     return f"""set -euo pipefail
 cd {shlex.quote(base)}
-git clone -q src next
-cd next
-./build-bundle.sh app1 --build {NEXT_BUILD}
+git clone -q src {folder}
+cd {folder}
+{change if edit else ""}./build-bundle.sh app1 --build {build}
 {upgrade_run.digest_script("dist/delivery")}"""
 
 
-def broken_script(base):
-    """app1's next build with an init container that always fails."""
-    return f"""set -euo pipefail
-cd {shlex.quote(base)}
-git clone -q src broken
-cd broken
-manifest=components/app1/manifests/60-todo.yaml
-sed -i "s|command: \\[python, /app/schema.py\\]|command: [python, -c, 'raise SystemExit(3)']|" "$manifest"
-[[ $(grep -c "raise SystemExit(3)" "$manifest") == 1 ]] || {{ echo "FAIL: $manifest was not changed"; exit 1; }}
-git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -q -am "acceptance app1 that never starts"
-./build-bundle.sh app1 --build {BROKEN_BUILD}
-{upgrade_run.digest_script("dist/delivery")}"""
+# An init container that always fails, so that app1's start itself fails.
+BROKEN_EDIT = """sed -i "s|command: \\[python, /app/schema.py\\]|command: [python, -c, 'raise SystemExit(3)']|" "$manifest"
+[[ $(grep -c "raise SystemExit(3)" "$manifest") == 1 ]]"""
+# An app container that starts and ends again after some seconds, every time.
+CRASHING_EDIT = """sed -i "/^  - name: backend$/a\\    command: [python, -c, 'import time; time.sleep(3); raise SystemExit(4)']" "$manifest"
+[[ $(grep -c "raise SystemExit(4)" "$manifest") == 1 ]]"""
 
 
 def fixed_script(base, platform):
@@ -510,7 +527,8 @@ def execute(run):
     fixed_versions = {**versions, "platform": next_version(versions["platform"])}
     fixed_builds = {**first_builds, "platform": FIXED_BUILD, "app1": FIXED_BUILD}
     run.meta["recovery"] = {"tools": tools, "components": versions,
-                            "app1_builds": [BUILD, NEXT_BUILD, BROKEN_BUILD, FIXED_BUILD],
+                            "app1_builds": [BUILD, NEXT_BUILD, BROKEN_BUILD, FIXED_BUILD,
+                                            CRASHING_BUILD, CORRECTED_BUILD],
                             "newer_platform": fixed_versions["platform"]}  # fmt: skip
 
     def guest(name, action, role="PROD", **options):
@@ -669,11 +687,16 @@ def execute(run):
     build("04-delivery", "src",
           lambda: run.ssh("DEV", upgrade_run.delivery_script(base, "src", BUILD)),
           [("tools",), *((component,) for component in COMPONENTS)])  # fmt: skip
-    build("04-next-app1", "next", lambda: run.ssh("DEV", next_build_script(base)),
-          [("tools",), ("app1", NEXT_BUILD)])  # fmt: skip
+    for folder, number, change in (
+        ("next", NEXT_BUILD, ""),
+        ("broken", BROKEN_BUILD, BROKEN_EDIT),
+        ("crashing", CRASHING_BUILD, CRASHING_EDIT),
+        ("corrected", CORRECTED_BUILD, ""),
+    ):
+        script = app1_build_script(base, folder, number, change)
+        build(f"04-{folder}-app1", folder, lambda script=script: run.ssh("DEV", script),
+              [("tools",), ("app1", number)])  # fmt: skip
     build("04-other-platform", "other-platform", other_platform, [("tools",), ("platform",)])  # fmt: skip
-    build("04-broken-app1", "broken", lambda: run.ssh("DEV", broken_script(base)),
-          [("tools",), ("app1", BROKEN_BUILD)])  # fmt: skip
     build("04-fixed-app1", "fixed",
           lambda: run.ssh("DEV", fixed_script(base, fixed_versions["platform"])),
           [("tools",), ("platform", FIXED_BUILD), ("app1", FIXED_BUILD)])  # fmt: skip
@@ -691,6 +714,8 @@ def execute(run):
                           ("next", "app1", NEXT_BUILD), ("src", "help")])  # fmt: skip
     image("broken-app1", [("broken", "app1", BROKEN_BUILD)])
     image("fixed-app1", [("fixed", "platform", FIXED_BUILD), ("fixed", "app1", FIXED_BUILD)])  # fmt: skip
+    image("crashing-app1", [("crashing", "app1", CRASHING_BUILD)])
+    image("corrected-app1", [("corrected", "app1", CORRECTED_BUILD)])
     image("app1-credentials", sources=["medium/app1"], files=lambda: of("app1"))
     run.step("05-transfer-medium", run.transfer_medium)
     guest("05-strict-umask", "rpm-strict-umask")
@@ -871,9 +896,9 @@ def execute(run):
     working = {}
     run.step("17-state-before", lambda: working.update(refusals.state()))
 
-    def not_started():
+    def not_started(reason=app1_not_started):
         check_documented("never starts")
-        check_refused(manual_run.run_step(run, "runtime", values, expect=1), values, app1_not_started)  # fmt: skip
+        check_refused(manual_run.run_step(run, "runtime", values, expect=1), values, reason)  # fmt: skip
 
     def failed_start():
         """What systemd and Podman have of it; a record, as only app1 running is wrong."""
@@ -918,7 +943,63 @@ def execute(run):
         component="app1")  # fmt: skip
     installed("17-installed", fixed_builds, fixed_versions)
     works("17")
-    guest("18-launch-audit", "launch-audit-check")
-    guest("18-offline", "offline")
+
+    def reboot(phase, unfinished):
+        """Restart the host in an unfinished operation; unfinished() is the state before."""
+        # What a reboot removes from the journal is looked at first.
+        guest(phase + "-launch-audit", "launch-audit-check")
+        run.step(phase + "-reboot", run.reboot)
+        guest(phase + "-wait-boot-service", "wait-boot-service")
+        run.step(phase + "-still-unfinished", lambda: check_still_unfinished(unfinished(), refusals.state()))  # fmt: skip
+
+    # An upgrade whose app container crashes, a reboot, and then the correction: it needs
+    # nothing newer, so the ordinary command finishes with it.
+    corrected = {**fixed_builds, "app1": CORRECTED_BUILD}
+    crashed = {}
+    with medium("18", "crashing-app1"):
+        manual("18-manual-admin-crashing", "admin", delivered(["app1"], {"app1": CRASHING_BUILD}))  # fmt: skip
+    run.step("18-manual-runtime-crashes", lambda: not_started(app1_crashed))
+    run.step("18-state-before", lambda: crashed.update(refusals.state()))
+    reboot("18", lambda: crashed)
+    with medium("18", "corrected-app1"):
+        manual("18-manual-admin-corrected", "admin", delivered(["app1"], corrected))
+    manual("18-manual-runtime-corrected", "runtime", lambda out: manual_run.check_runtime(
+        out, values, {"app1": fixed_versions["app1"]}, fixed_versions, builds=corrected))  # fmt: skip
+    installed("18-installed", corrected, fixed_versions)
+    works("18")
+
+    # A first installation, without data from before, that loses its connection before
+    # systemd knows app1's unit. After a reboot it is given up; the same command as before
+    # then installs app1 with the credentials the first attempt made.
+    run.step("19-manual-delete-data", delete_data)
+    with medium("19", "app1-credentials"):
+        manual("19-manual-admin-credentials", "admin", credentials_only(lambda: of("app1")))  # fmt: skip
+    refused("19-manual-runtime-interrupted", "interrupted",
+            "INTERRUPTED: terminal closed", runtime("app1"),
+            stop="Loaded image:", component="app1",
+            allowed=["state/pending-operation.json", "state/metadata/app1.json"])  # fmt: skip
+
+    def interrupted():
+        return refusals.states["19-manual-runtime-interrupted"]
+
+    reboot("19", interrupted)
+
+    def give_up_first():
+        output = manual_run.run_step(run, "uninstall", values, **uninstall("app1")[1])
+        uninstalled("app1")(output)
+        line = f"[OK] The unfinished installation of app1 {versions['app1']} build {CORRECTED_BUILD} is given up"  # fmt: skip
+        require(line in manual_run.lines(output), "the output lacks: " + line)
+        require("WARNING: giving up" not in output, "an earlier version is claimed")
+        check_given_up(interrupted(), refusals.state(), product, "app1", versions["app1"], CORRECTED_BUILD)  # fmt: skip
+
+    run.step("19-manual-uninstall-app1", give_up_first)
+    recovered("19-manual-runtime-app1", "19-manual-runtime-interrupted",
+              lambda out: manual_run.check_runtime(
+                  out, values, {"app1": fixed_versions["app1"]}, fixed_versions, builds=corrected),
+              component="app1")  # fmt: skip
+    installed("19-installed", corrected, fixed_versions)
+    works("19", kept=False)
+    guest("20-launch-audit", "launch-audit-check")
+    guest("20-offline", "offline")
     refusals.finish()
     run.finished = True

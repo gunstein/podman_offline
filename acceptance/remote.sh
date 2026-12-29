@@ -4157,7 +4157,12 @@ own-filesystem)
     free=$(df --output=avail -B1 /var/lib | tail -n 1)
     ((free >= 2000 << 20)) || { echo "FAIL: /var/lib has only $free bytes left beside $image"; exit 1; }
     sudo -n mkdir -m 0755 "$install_root"
-    sudo -n mount -o loop "$image" "$install_root"
+    # Mounted by systemd, as at boot: one that cannot be mounted stops here, and not the
+    # reboots after the installation.
+    echo "$image $install_root xfs loop 0 0" | sudo -n tee -a /etc/fstab >/dev/null
+    sudo -n systemctl daemon-reload
+    sudo -n systemctl start "$(systemd-escape --path --suffix=mount "$install_root")"
+    mountpoint "$install_root" || { echo "FAIL: $install_root is not mounted"; exit 1; }
     sudo -n restorecon "$install_root"
     [[ $(stat -c '%U %a' "$install_root") == "root 755" ]] || { echo "FAIL: $install_root is not root 755"; exit 1; }
     df -h "$install_root" /var/lib

@@ -1024,7 +1024,7 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 ```
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
-app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal). Each
+app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal), except `18` and `19`. Each
 refused command must give its reason, have exactly one row in the manual's table of
 messages, with the role and remedy the scenario uses, and leave every package, file,
 container and volume as it was, but for the files that step writes, each by its name.
@@ -1046,6 +1046,8 @@ the product.
 | `13` to `15` | The platform with other content under the same version and build; removing what others still need, as both roles; app1 before what it needs is back | Uninstall and remove in the order the refusals give, then a delivery with the replacement and every removed component |
 | `16` | app1's data was deleted on purpose, and its credentials with it | Its credentials are delivered again; the others keep theirs |
 | `17` | A build of app1 whose init container always fails; its correction needs a newer platform; a pod is left when it is uninstalled | app1's installation is given up; the platform, then the corrected app1, with the original data |
+| `18` | A build of app1 whose app container crashes after every start; the host restarts | The correction, which needs nothing newer, is delivered; the ordinary command finishes with it, with the data |
+| `19` | A first installation of app1 loses its connection; the host restarts | app1's installation is given up; the same command as before installs it with the credentials the first attempt made |
 
 In `17` no repeated command can pass, so the steps check the manual's "If a component
 never starts" instead. The correction is delivered, but `myproduct` stops on the broken
@@ -1057,7 +1059,13 @@ and settings, credentials and named volumes are unchanged. `17-failed-start` put
 report (`failed_start`) the states systemd gave the failing unit, how often it was started
 again, the pods `podman pod ps` showed and the init container's exit code. It fails only
 if app1 runs, its unit is not loaded, or Podman has containers in a pod of app1 that `podman pod ps` does
-not show. An app container that starts and then crashes is not covered.
+not show.
+
+In `18` and `19` nothing may repair the unfinished operation at boot: the other components
+start by themselves, no file is changed and the pending record is still there. In `19`
+the connection is lost before app1's unit file is written, so the uninstall meets a unit
+that systemd does not know. Before each reboot the audit log is checked. `18` and `19` are
+not run in the lab yet.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first
@@ -1069,9 +1077,8 @@ PROD needs 12 GiB free in `/var/lib` after the media are transferred, of which a
 must show the operation it stopped: copying credentials, dnf, writing the settings,
 or `podman load`; the runtime command must have warned about the disk before it
 stopped. Podman writes also when the images are there already, so a disk that
-is full from the start never stops a command at the product's own records. The
-file system is not there after a reboot,
-so this scenario has none.
+is full from the start never stops a command at the product's own records. The file
+system is in `/etc/fstab`, and `05-own-filesystem` mounts it through systemd as a boot does.
 
 Not covered: a full system disk (`/usr`, `/etc`, `/tmp`), a disk that fills between
 two writes of one installation, a full disk during an uninstall, an environment file, app2 and app3, and fapolicyd
@@ -1107,10 +1114,10 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Component uninstalled | Data deleted, older release | Accepted, with no old data | `test_an_older_delivery_comes_back_once_the_data_is_deleted` | normal: `10-older-app1` | |
 | Existing environment file | Change, remove, return | Only what changed is installed | `test_environment_components.py` | `--whoami` `10-environment-*` | An environment made with earlier code |
 | Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade`; real earlier code: `--upgrade-from` `*-persistent`, `*-markers` | A component's setting changed by the operator before the upgrade |
-| Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
-| Interrupted install | A newer delivery before the repeat | The install is finished, then everything is upgraded | `test_a_stopped_install_is_finished_before_a_delivery_that_needs_a_newer_web` | None | A lab run |
-| An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | `--recovery` `17-*`: an upgrade whose init container fails | A first installation; an app container that crashes after its start |
-| Any of these | Operations in many orders, each stopped anywhere | Data and credentials kept, the same command completes | `test_sequences.py` | None | A replay on a real host |
+| Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between them: `--recovery` `19-*`, not run yet |
+| Interrupted install | A newer delivery before the repeat | The install is finished, then everything is upgraded | `test_a_stopped_install_is_finished_before_a_delivery_that_needs_a_newer_web` | `--recovery` `18-*`, with a reboot, not run yet | A lab run where the newer delivery also has other components |
+| An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | `--recovery` `17-*`: an upgrade whose init container fails; `19-*`: a first installation, not run yet | |
+| Any of these | Operations in many orders, each stopped anywhere | Data and credentials kept, the same command completes | `test_sequences.py` | `--recovery` `17-*` to `19-*`: three chosen sequences | |
 | Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
 | Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |
 | Full disk | Free space, same command | No incomplete secret or record | Only a generated secret whose writing stops: `test_a_generated_secret_is_never_published_incomplete` | `--recovery` `08-*`, `09-*`, `12-*` | A disk that fills between two writes of one installation |

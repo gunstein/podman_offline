@@ -303,6 +303,28 @@ class CheckTests(Checks):
             with self.subTest(lines=lines):
                 self.assertEqual(recovery_run.app1_not_started("\n".join(lines), VALUES), expected)  # fmt: skip
 
+    def test_a_reboot_may_change_no_file_and_keeps_the_unfinished_operation(self):
+        check, before = recovery_run.check_still_unfinished, host_state()
+        self.fails("no operation is unfinished", check, before, before)
+        before["files"]["state/pending-operation.json"] = ["p", 9]
+        now = copy.deepcopy(before)
+        now["containers"].clear()  # They have started again, or not yet.
+        check(before, now)
+        for path in ("state/pending-operation.json", "state/app1/config.yaml"):
+            other = copy.deepcopy(now)
+            del other["files"][path]
+            self.fails("files changed: " + path, check, before, other)
+
+    def test_the_crash_must_be_that_of_the_app_container(self):
+        stopped = "\nERROR: deploy.sh install stopped; fix what it names, then run the same command again"
+        for line, expected in (
+            ("ERROR: myproduct-app1.service is active, but after 150s these containers are not running and healthy: app1-todo-backend (running/starting). Troubleshoot", True),
+            ("ERROR: Container app1-todo-backend is unhealthy. Troubleshoot: journalctl --user -u myproduct-app1.service and podman logs app1-todo-backend", True),
+            ("ERROR: Command '['systemctl', '--user', 'restart', 'myproduct-app1.service']' returned", False),
+        ):  # fmt: skip
+            with self.subTest(line=line):
+                self.assertEqual(recovery_run.app1_crashed(line + stopped, VALUES), expected)  # fmt: skip
+
     def test_exactly_the_named_packages_are_removed(self):
         done = "PASS: myproduct-admin completed"
         names = ["myproduct-app1-1.0.0-1", "myproduct-app1-1.0.0-2"]
@@ -595,7 +617,7 @@ as_product() {{ [[ $1 != env ]] || {{ echo "sh: {probe}"; [[ -z "{probe}" ]]; }}
         result = self.run_disk_action("own-filesystem", [12 * gib, 2 * gib])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         # Reserved first, and not given back by mkfs.
-        self.assertRegex(result.stderr, r"fallocate -l 10G (?s:.*)mkfs\.xfs -q -K (?s:.*)mount")  # fmt: skip
+        self.assertRegex(result.stderr, r"fallocate -l 10G (?s:.*)mkfs\.xfs -q -K (?s:.*)systemctl start")  # fmt: skip
         self.assertNotIn("truncate", result.stderr)
         # df rounds up in larger units: one block too little is too little.
         result = self.run_disk_action("own-filesystem", [12 * gib - 4096])
@@ -710,12 +732,14 @@ sudo() {{ echo "sudo $*" >&2; }}
         self.assertNotIn("private", result.stderr)
 
     def test_the_scripts_are_valid_bash(self):
-        for script in (recovery_run.next_build_script("base"), recovery_run.broken_script("base"),
+        build = recovery_run.app1_build_script
+        for script in (build("base", "next", "2"), build("base", "broken", "3", recovery_run.BROKEN_EDIT),
                        recovery_run.fixed_script("base", "1.0.1"), recovery_run.other_key_script("base"),
                        upgrade_run.credentials_script("base", "prod.lab.test", "src")):  # fmt: skip
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
-    def test_the_broken_release_differs_only_in_its_failing_init_container(self):
+    def changed_manifest(self, folder, build, edit):
+        """app1's manifest before and after the edit, as the lab's script makes it."""
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory, "base/src")
             manifest = Path("components/app1/manifests/60-todo.yaml")
@@ -727,18 +751,29 @@ sudo() {{ echo "sudo $*" >&2; }}
             )
             (source / "build-bundle.sh").chmod(0o755)
             git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]  # fmt: skip
-            subprocess.run([*git, "init", "-q"], check=True)
-            subprocess.run([*git, "add", "."], check=True)
-            subprocess.run([*git, "commit", "-q", "-m", "source"], check=True)
-            result = subprocess.run(["bash", "-c", recovery_run.broken_script("base")],
-                                    cwd=directory, capture_output=True, text=True, check=True)  # fmt: skip
-            self.assertIn("built app1 --build 3", result.stdout)
-            changed = Path(directory, "base/broken", manifest).read_text()
-        before, after = yaml.safe_load(original), yaml.safe_load(changed)
+            for arguments in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "source"]):  # fmt: skip
+                subprocess.run([*git, *arguments], check=True)
+            script = recovery_run.app1_build_script("base", folder, build, edit)
+            result = subprocess.run(["bash", "-c", script], cwd=directory,
+                                    capture_output=True, text=True, check=True)  # fmt: skip
+            self.assertIn("built app1 --build " + build, result.stdout)
+            changed = Path(directory, "base", folder, manifest).read_text()
+        return yaml.safe_load(original), yaml.safe_load(changed)
+
+    def test_the_releases_that_fail_differ_only_in_one_command(self):
+        before, after = self.changed_manifest("broken", "3", recovery_run.BROKEN_EDIT)
         first = after["spec"]["initContainers"][0]
         self.assertEqual(first["name"], "prepare-database")
         self.assertEqual(first["command"], ["python", "-c", "raise SystemExit(3)"])
         first["command"] = before["spec"]["initContainers"][0]["command"]
+        self.assertEqual(after, before)
+        before, after = self.changed_manifest("crashing", "5", recovery_run.CRASHING_EDIT)  # fmt: skip
+        backend = after["spec"]["containers"][0]
+        self.assertEqual(backend["name"], "backend")
+        self.assertEqual(backend.pop("command"),
+                         ["python", "-c", "import time; time.sleep(3); raise SystemExit(4)"])  # fmt: skip
+        self.assertEqual(after, before)
+        before, after = self.changed_manifest("corrected", "6", "")
         self.assertEqual(after, before)
 
     def failed_start(self, state="activating auto-restart exit-code", backend="created",
@@ -923,7 +958,8 @@ class ScenarioTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(recovery_run, "require"))
             for function in ("check_refused", "check_generated", "check_delivered_kept",
                              "check_delivered_moved", "check_deleted",
-                             "check_removed", "check_stopped", "check_given_up"):  # fmt: skip
+                             "check_removed", "check_stopped", "check_given_up",
+                             "check_still_unfinished"):  # fmt: skip
                 stack.enter_context(mock.patch.object(recovery_run, function))
             for function in ("check_image", "check_delivered", "check_inventory", "check_installed"):  # fmt: skip
                 stack.enter_context(mock.patch.object(upgrade_run, function))
@@ -959,7 +995,7 @@ class ScenarioTests(unittest.TestCase):
         images = {}
 
         def action(name, act):
-            if name.startswith(("04-delivery", "04-next", "04-other-p", "04-broken", "04-fixed", "04-image-")):  # fmt: skip
+            if name.startswith(("04-delivery", "04-next", "04-other-p", "04-broken", "04-fixed", "04-crash", "04-corr", "04-image-")):  # fmt: skip
                 act()
 
         def image_script(base, name, paths):
@@ -1012,7 +1048,17 @@ class ScenarioTests(unittest.TestCase):
                  "17-manual-admin-fixed", "17-manual-runtime-still-blocked", "17-leave-pod",
                  "17-manual-uninstall-pod-left", "17-remove-pod", "17-manual-uninstall-app1",
                  "17-manual-runtime-platform", "17-manual-runtime-app1", "17-installed",
-                 "17-persistent", "17-markers", "18-launch-audit"]  # fmt: skip
+                 "17-persistent", "17-markers"]  # fmt: skip
+        self.assertEqual(sorted(order, key=names.index), order)
+
+    def test_the_host_restarts_in_an_unfinished_upgrade_and_first_installation(self):
+        names, _, _ = self.scenario()
+        order = ["17-markers", "18-manual-admin-crashing", "18-manual-runtime-crashes", "18-state-before",
+                 "18-launch-audit", "18-reboot", "18-wait-boot-service", "18-still-unfinished",
+                 "18-manual-admin-corrected", "18-manual-runtime-corrected", "18-installed", "18-markers",
+                 "19-manual-delete-data", "19-manual-admin-credentials", "19-manual-runtime-interrupted",
+                 "19-launch-audit", "19-reboot", "19-still-unfinished", "19-manual-uninstall-app1",
+                 "19-manual-runtime-app1", "19-installed", "19-e2e", "20-launch-audit"]  # fmt: skip
         self.assertEqual(sorted(order, key=names.index), order)
 
     def test_the_flag_stands_alone(self):

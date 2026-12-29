@@ -1485,7 +1485,7 @@ retained data are complete.
 
 ### 108.5. Exercise repeatable sequences of operations
 
-**Implemented 2026-12-29, product tests only; the replay on a VM remains.**
+**Implemented 2026-12-29; the lab run of the replay remains.**
 [`test_sequences.py`](tests/platform_tests/test_sequences.py) runs both commands and
 the releases' real lifecycle code on one simulated host: `rpm`, `dnf`, systemd and
 Podman are simulated. A gateway, an app with a database and a worker with a delivered
@@ -1524,6 +1524,14 @@ step check the expected dependencies, package inventory, unrelated data,
 credentials and ability to continue, allowing documented intermediate states.
 Derive expectations from the scenario independently of product decisions.
 Replay selected sequences on a disposable VM for reboot and service behavior.
+
+The replay is three short sequences at the end of `--recovery`
+([description](acceptance/README.md#recovery-from-each-refusal)), chosen for what the
+simulated host cannot show; a new scenario was not needed. `17` (lab-verified, see 118):
+a start that fails, given up. `18`: an upgrade whose container crashes, a reboot, and a
+newer delivery that finishes it. `19`: a first installation that is interrupted, a
+reboot, and giving it up. An uninstall that a reboot interrupts is in `--rpm-manual` `11-*`.
+Close this item when `18` and `19` have passed.
 
 ### 108.6. Review lifecycle and operator experience independently
 
