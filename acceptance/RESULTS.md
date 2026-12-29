@@ -276,8 +276,8 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-606e6b2` | 159 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-606e6b2` | 161 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-5b32e05` | 159 | CLEAN PASS |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-5b32e05` | 161 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
@@ -286,10 +286,10 @@ The first row is in the batch on `083cb1b` above, the others are described below
 
 ### First installation from one exact file name
 
-Four runs (2026-12-28, backlog 114 and 116.1, tools `0.3.39`; not repeated on
-newer tools), one after the other from a clean detached checkout of
-`606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb`: both
-`--rpm-manual` runs and both install probes, all CLEAN PASS and without FANOTIFY or AVC
+Both `--rpm-manual` runs (2026-12-29, tools `0.3.41`) came from a clean detached checkout
+of `5b32e0523b9a39eb7fe27efdb8ced95b69754ca8`, both install probes (2026-12-28, tools
+`0.3.39`) from one of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb` (backlog 114 and 116.1),
+each batch one after the other. All four were CLEAN PASS and without FANOTIFY or AVC
 events. `renamed` last passed on `48b6f51` (tools `0.3.37`). Each step fails when what
 it asserts is not so, so they show, on P1 and P2:
 
@@ -308,8 +308,9 @@ it asserts is not so, so they show, on P1 and P2:
   stopped with its heading before any component or server setting was changed
   (`06-manual-admin-no-account`, `06-nothing-changed`).
 
-Oracle Linux 9.8, Podman 5.8.2, systemd 252 and fapolicyd `1.4.5-1.1.el9_8`. Collected:
-the four reports; the step logs are on the controller. Not covered: an unusable
+Collected: of the runs on `5b32e05` the verdict, revision, step count and number of audit
+events; of the install probes the reports (Oracle Linux 9.8, Podman 5.8.2, systemd 252
+and fapolicyd `1.4.5-1.1.el9_8`). The step logs are on the controller. Not covered: an unusable
 `/etc/resolv.conf` or missing OS packages, which the lab's servers never have (see
 [above](#minimal-server-from-the-ol9-dvd)); a real interruption of these commands, a
 physical medium and an operator who follows the manual unassisted. The rest of the matrix was not run on
