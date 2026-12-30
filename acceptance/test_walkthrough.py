@@ -3,9 +3,11 @@
 import contextlib
 import copy
 import io
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -37,6 +39,8 @@ class WalkthroughTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
+        (root / "private").mkdir()
+        (root / "private/runtime-key").write_text("synthetic-key")
         run = mock.Mock(id="walk-1", private=root / "private", cfg={"SSH_USER": "lab"})
         with mock.patch.object(walkthrough, "FOLDERS", root / "reviewers"):
             return walkthrough.write_folder(
@@ -47,7 +51,7 @@ class WalkthroughTests(unittest.TestCase):
         folder = self.folder()
         self.assertEqual(folder.stat().st_mode & 0o077, 0)
         self.assertEqual({path.name for path in folder.iterdir()},
-                         {"PRODUCTION-INSTALL.md", "TASK.md", "ssh-config"})  # fmt: skip
+                         {"PRODUCTION-INSTALL.md", "TASK.md", "ssh-config", "runtime-key"})  # fmt: skip
         self.assertEqual(
             (folder / "PRODUCTION-INSTALL.md").read_bytes(),
             walkthrough.MANUAL.read_bytes(),
@@ -56,6 +60,9 @@ class WalkthroughTests(unittest.TestCase):
         for value in ("`myproduct-ops`", "`/dev/loop7`", "`platform`, `app1`", "9443"):
             self.assertIn(value, task)
         self.assertNotIn("$", task)
+        self.assertEqual((folder / "runtime-key").stat().st_mode & 0o777, 0o600)
+        # Nothing leads to the run's own directory, which holds the users' passwords.
+        self.assertNotIn("/private/", (folder / "ssh-config").read_text())
 
     def test_ssh_reads_both_logins(self):
         config = self.folder() / "ssh-config"
@@ -68,7 +75,7 @@ class WalkthroughTests(unittest.TestCase):
             options = result.stdout.splitlines()
             self.assertIn("user " + user, options)
             self.assertIn("hostname 192.0.2.77", options)
-            key = [line for line in options if line.endswith("/private/runtime-key")]
+            key = [line for line in options if line.endswith("/runtime-key")]
             self.assertEqual(len(key), int(name == "runtime"))
 
     def test_the_task_does_not_say_what_can_go_wrong(self):
@@ -88,12 +95,41 @@ class WalkthroughTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "device"):
             walkthrough.attached_device("DEVICE \n")
 
-    def test_settings_and_credentials_must_be_kept_and_the_certificate_new(self):
+    def test_the_certificate_in_use_must_be_the_delivered_one(self):
+        output = "".join(f"NEW new {name}\n" for name in walkthrough.CERTIFICATE)
+        delivered = walkthrough.delivered_certificate(output)
+        walkthrough.check_certificate(delivered, finished())
+        for other in ("old", "third"):
+            now = finished()
+            now["files"]["state/platform/credentials/web/web.key"] = other
+            with self.assertRaisesRegex(RuntimeError, "web.key"):
+                walkthrough.check_certificate(delivered, now)
+        with self.assertRaisesRegex(RuntimeError, "did not name"):
+            walkthrough.delivered_certificate("")
+
+    def test_every_check_runs_and_one_failure_is_a_failure(self):
+        ran = []
+
+        def step(name, action):
+            ran.append(name)
+            action()
+
+        def fails():
+            raise RuntimeError("STOP")
+
+        checks = [("a", fails), ("b", lambda: None), ("c", fails)]
+        with self.assertRaisesRegex(RuntimeError, "failed a, c"):
+            walkthrough.check_result(mock.Mock(step=step), checks)
+        self.assertEqual(ran, ["a", "b", "c"])
+        walkthrough.check_result(mock.Mock(step=step), checks[1:2])
+
+    def test_older_packages_may_remain_but_the_new_ones_must_be_there(self):
+        walkthrough.check_packages("old\nnew\nother\n", ["new"])
+        with self.assertRaisesRegex(RuntimeError, "not installed: new"):
+            walkthrough.check_packages("old\nother\n", ["new"])
+
+    def test_settings_and_credentials_must_be_kept(self):
         walkthrough.check_kept(state(), finished())
-        unchanged = finished()
-        unchanged["files"]["state/platform/credentials/web/web.crt"] = "old"
-        with self.assertRaisesRegex(RuntimeError, "not in use"):
-            walkthrough.check_kept(state(), unchanged)
         for name in ("state/platform/config.yaml", "state/app1/credentials/database/password"):  # fmt: skip
             for value in ("new", None):
                 now = finished()
@@ -105,17 +141,46 @@ class WalkthroughTests(unittest.TestCase):
                     walkthrough.check_kept(state(), now)
 
     def test_the_old_key_must_be_deleted(self):
-        now = finished()
-        walkthrough.check_old_deleted(now)
-        now["files"]["state/platform/old/web.key"] = "old"
-        with self.assertRaisesRegex(RuntimeError, "old/web.key"):
-            walkthrough.check_old_deleted(now)
+        before, now = state(), finished()
+        before["files"]["state/platform/credentials/web/web.key"] = "old key"
+        walkthrough.check_old_deleted(before, now)
+        now["files"]["state/platform/saved/key"] = "old key"
+        with self.assertRaisesRegex(RuntimeError, "saved/key"):
+            walkthrough.check_old_deleted(before, now)
 
-    def test_only_the_word_ends_the_wait(self):
-        with mock.patch("builtins.input", side_effect=["", "no", "done"]) as asked, \
-                contextlib.redirect_stdout(io.StringIO()):  # fmt: skip
-            walkthrough.wait(Path("/reviewers/walk-1"))
-        self.assertEqual(asked.call_count, 3)
+    def test_the_colleague_tries_app1_until_the_reviewer_is_done(self):
+        folder, output = self.folder(), io.StringIO()
+        sign_in = mock.Mock(side_effect=[RuntimeError("STOP"), None])
+        with mock.patch("builtins.input", side_effect=["", "try", "try", "done"]), \
+                mock.patch.object(walkthrough.signal, "signal"), \
+                contextlib.redirect_stdout(output):  # fmt: skip
+            walkthrough.wait(folder, sign_in)
+        self.assertRegex(output.getvalue(), r"did NOT work(.|\n)*works, and")
+        self.assertFalse((folder / "runtime-key").exists())
+
+    def test_a_closed_terminal_ends_the_wait_and_removes_the_key(self):
+        """In a process of its own: a real SIGHUP while it waits for the answer."""
+        folder = self.folder()
+        code = (
+            "import sys, pathlib; sys.path[:0] = sys.argv[1:3]\n"
+            "import walkthrough\n"
+            "try:\n"
+            "    walkthrough.wait(pathlib.Path(sys.argv[3]), None)\n"
+            "except KeyboardInterrupt:\n"
+            "    print('cannot be shown', flush=True); sys.exit(7)\n"
+        )
+        here = Path(__file__).resolve().parent
+        with subprocess.Popen(
+            [sys.executable, "-B", "-c", code, str(here), str(here.parent), str(folder)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as process:  # fmt: skip
+            assert process.stdout is not None
+            while "the answer." not in process.stdout.readline():
+                pass
+            time.sleep(0.5)  # the handler is set right after that line
+            process.send_signal(signal.SIGHUP)
+            self.assertEqual(process.wait(timeout=20), 7)
+        self.assertFalse((folder / "runtime-key").exists())
 
     def test_the_flag_needs_an_earlier_commit_and_a_terminal(self):
         base = ["acceptance.py", "--run", "x", "--walkthrough"]

@@ -89,18 +89,14 @@ than that change. An upgrade replaces the import archives, then the YAML, then t
 file. Each file is whole, but if the power goes between them and the server restarts, the
 old application can start with the new release's `VOLUME_FILES`. If the format of those
 files changed, it may fail to start or read them wrongly. Repeating the command writes
-everything again and mends it, but systemd tries to start the component first.
+every file again, but systemd tries to start the component first, and what the old
+application did with the new files, in its database for example, is not undone.
 
-To decide: is that acceptable until the command is repeated? If not, one possibility is an
-archive name that belongs to the release, which only the new YAML refers to, with the old
+To decide before the first customer installation: is that acceptable until the command is
+repeated? If not, one possibility is an archive name that belongs to the release, which only the new YAML refers to, with the old
 archives removed after a completed install. A general transaction over all files is not
 wanted. The simulated host in `test_sequences.py` does not look at an archive's contents,
 so it must do that first.
-
-Smaller, from the same review: a generated signing PFX (`deployment/certificates.py`) gets
-its name by `os.link` without being synchronized first, unlike other generated secrets
-(`render.publish_new`). A power loss just after it is made can leave an empty file, which
-the next install refuses.
 
 ## 118. A release that cannot start blocks a newer platform
 
@@ -1571,6 +1567,13 @@ worked on the code. It is prepared, not run: `--upgrade-from 1393db2 --walkthrou
 ([description](acceptance/README.md#a-reviewer-does-the-upgrade)) gives an installation of
 tools 0.3.25 with a user's data, and asks for an upgrade that also adds Help and replaces
 the web certificate.
+
+*Kept back from the walkthrough's reviewer, and not changed in the manual before it.* An
+external review of `b026603` read the manual with this task. "Replace a certificate" is
+written for a delivery of only credentials. When the certificate comes with an upgrade,
+its administrator part is already done, and it ends with `myproduct platform`: nothing
+there says to run the first command again, so the other components can stay on the old
+release. Compare with what the reviewer does, then correct the manual.
 
 *Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual

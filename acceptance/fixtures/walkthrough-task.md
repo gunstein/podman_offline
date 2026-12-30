@@ -22,16 +22,22 @@ use and nothing is left to do.
 | Value | Yours |
 | --- | --- |
 | Product name | `$product` |
-| Administrator: log in with | `ssh -t -F ssh-config administrator` |
+| Administrator: account `$administrator`, log in with | `ssh -t -F ssh-config administrator` |
 | Runtime user: account `$account`, log in with | `ssh -t -F ssh-config runtime` |
 | Public name, port and IP address | `$host`, `$port`, `$ip` |
 | The medium, already inserted | `$device` |
 | Components that run today | $components |
 | Environment file | none |
+| Browser | A colleague has one, and is a user of `app1` |
 
 Run the two `ssh` commands in this folder. The administrator's `sudo` asks for no password.
 The server has no Internet access. The directory `podman-offline-acceptance` in the
-administrator's home belongs to the laboratory: leave it alone.
+administrator's home belongs to the laboratory: leave it alone. The network, DNS, the
+accounts and the unsigned packages were approved when the server was new.
+
+When you want something tried in a browser, ask your colleague, the person who gave you
+this task. They answer only whether signing in to `app1` works and whether the to-do items
+are there.
 
 ## Rules
 

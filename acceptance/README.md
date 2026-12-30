@@ -971,16 +971,25 @@ and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
 2. One new medium holds the whole new delivery and a new web certificate. It is attached
    to PROD as a disk, not mounted.
 3. `~/podman-offline-walkthrough/<run>/` on the controller gets the manual, `TASK.md` with
-   the server's values, and an `ssh-config` with the two logins. The run waits. The
-   reviewer, a person or an AI agent started **in that folder**, writes `REPORT.md` there.
-   Do not help: note what was asked. The seconds of `08-walkthrough` are the time used.
-4. Type `done`, also when the reviewer stopped. Then `09-*` checks that all four
-   components run at the new build, that settings, credentials, to-do items and sign-in
-   from before are kept, that the new certificate is served and that the old key is
-   deleted. A reviewer who did not finish gives a FAIL there: that is a result.
+   the server's values, and the two logins. The run waits. The reviewer, a person or an AI
+   agent started **in that folder**, writes `REPORT.md` there. Do not help: note what was
+   asked. The seconds of `08-walkthrough` are the time used.
+4. You are the reviewer's colleague with a browser. When asked to try app1, type `try`:
+   DEV signs in as both users and looks for their to-do items. Pass on only the answer.
+5. Type `done`, also when the reviewer stopped. Then every `09-*` check runs, also after a
+   failed one: the state is read; all four components run at the new build; the packages
+   of the new delivery are installed; settings, credentials, to-do items and sign-in from
+   before are kept; the delivered certificate is the one in use; and the old private key
+   is nowhere in `state/`. A failed check means NOT CLEAN: for a task half done that is a
+   result, not a fault in the run.
 
-The logins stop working when the run ends, and PROD keeps the state until the next run.
-If PROD is restarted during the walkthrough, the medium is gone; start again.
+The reviewer's copy of the runtime user's key is deleted when the wait ends, also by Ctrl+C
+or a closed terminal. The administrator's login is your own and goes on working. After a
+run that was killed, delete `runtime-key` in the reviewer's folder and
+`$XDG_RUNTIME_DIR/podman-offline-*`. PROD keeps its state, the public key included, until
+the next run. If PROD is restarted during the walkthrough, the medium is gone; start again.
+An AI agent runs as you and could read other folders: ask what it read, or give it an
+account of its own.
 Local checks: `acceptance/test_walkthrough.py`.
 
 ## The whole catalog in one delivery

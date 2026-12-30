@@ -633,8 +633,9 @@ class ScenarioTests(unittest.TestCase):
         recorded = {
             upgrade_run: ("check_image", "check_inventory", "check_installed", "check_changes"),
             manual_run: ("run_step", "runtime_login", "check_medium"),
-            walkthrough: ("attached_device", "write_folder", "wait", "check_kept",
-                          "check_old_deleted"),
+            walkthrough: ("attached_device", "delivered_certificate", "write_folder",
+                          "wait", "check_kept", "check_certificate",
+                          "check_old_deleted", "check_packages"),
         }  # fmt: skip
         with contextlib.ExitStack() as stack:
             for module, functions in recorded.items():
@@ -711,6 +712,8 @@ class ScenarioTests(unittest.TestCase):
         after = names[names.index("08-walkthrough") + 1 :]
         self.assertTrue(all(name.startswith("09-") for name in after), after)
         self.assertIn("09-markers", after)
+        for check in ("check_kept", "check_certificate", "check_old_deleted", "check_packages"):  # fmt: skip
+            self.assertIn(by_name[check][0], after)
         self.assertFalse(any("-manual-" in name for name in names))
         for call in run.guest.call_args_list:
             self.assertRegex(

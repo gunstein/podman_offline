@@ -204,16 +204,22 @@ def check_delivered(output, expected):
     require(not changed, "not the file DEV built: " + ", ".join(changed))
 
 
+def package_rows(product, tools, releases):
+    """The INVENTORY lines of the tools and of releases (component, version, build)."""
+    rows = [f"{product}-tools (none):{tools}-1.noarch"]
+    for component, version, build in releases:
+        name = release({"product": product}, component, version, build)
+        rows.append(f"{name} (none):{version.replace('-', '~')}-{build}.noarch")
+    return rows
+
+
 def check_inventory(output, before, product, tools, releases):
     """The product's packages are exactly tools and releases; others are as before.
 
     releases: (component, version, build) of every release that must be installed.
     before: the output on the host without the product.
     """
-    expected = Counter([f"{product}-tools (none):{tools}-1.noarch"])
-    for component, version, build in releases:
-        name = release({"product": product}, component, version, build)
-        expected[f"{name} (none):{version.replace('-', '~')}-{build}.noarch"] += 1
+    expected = Counter(package_rows(product, tools, releases))
     # Counted: a package that was installed twice and is now there once is lost.
     rows = Counter(filter(None, manual_run.lines(output)))
     ours = Counter(
@@ -373,6 +379,7 @@ def execute(run, earlier):
         run.step(name, action)
 
     content, delivered = {}, {}
+    reviewed = {}  # what the checks after a walkthrough compare
 
     def credentials():
         output = run.ssh("DEV", credentials_script(base, values["host"]))
@@ -469,8 +476,14 @@ def execute(run, earlier):
         with_credentials=True,
     )
     if run.walkthrough:
-        run.step("04-new-certificate", lambda: run.ssh(
-            "DEV", walkthrough.certificate_script(base, values["host"])))  # fmt: skip
+
+        def new_certificate():
+            output = run.ssh(
+                "DEV", walkthrough.certificate_script(base, values["host"])
+            )
+            reviewed["certificate"] = walkthrough.delivered_certificate(output)
+
+        run.step("04-new-certificate", new_certificate)
         image("new", ["src/dist/delivery/*.rpm", "new/platform"],
               new_rpms | set(walkthrough.CERTIFICATE))  # fmt: skip
     else:
@@ -509,7 +522,6 @@ def execute(run, earlier):
     guest("07-markers-create", "app1-markers-create", role="DEV")
     if run.walkthrough:
         installed("07-earlier-installed", old, old_builds)
-        reviewed = {}
 
         def attach():
             output = run.ssh("PROD", walkthrough.attach_script(base, "new"))
@@ -523,14 +535,42 @@ def execute(run, earlier):
 
         run.step("08-insert-new", attach)
         run.step("08-reviewer-folder", folder)
-        run.step("08-walkthrough", lambda: walkthrough.wait(reviewed["folder"]))
-        installed("09-installed", new, new_builds)
-        run.step("09-kept", lambda: walkthrough.check_kept(
-            reviewed["before"], recorded["state"]))  # fmt: skip
-        guest("09-certificates-in-use", "certificates-in-use")
-        data_kept("09", after=False)
-        run.step("09-old-certificate-deleted",
-                 lambda: walkthrough.check_old_deleted(recorded["state"]))  # fmt: skip
+        run.step("08-walkthrough", lambda: walkthrough.wait(
+            reviewed["folder"],
+            lambda: run.guest("DEV", "app1-markers-check")))  # fmt: skip
+
+        def read_state():
+            answer = run.guest("PROD", "upgrade-state", log_stdout=False)
+            reviewed["now"] = json.loads(answer)
+
+        def compare(check):
+            """check of what was recorded; it fails when the state was not read."""
+
+            def action():
+                require("now" in reviewed, "not checked: the state was not read")
+                check(reviewed["before"], reviewed["now"])
+
+            return action
+
+        packages = package_rows(product, tools, releases(new, CANDIDATE_BUILD))
+        walkthrough.check_result(run, [
+            ("09-state", read_state),
+            ("09-installed", compare(
+                lambda _, now: check_installed(now, new, new_builds))),
+            ("09-packages", lambda: walkthrough.check_packages(
+                run.ssh("PROD", INVENTORY), packages)),
+            ("09-kept", compare(
+                lambda before, now: walkthrough.check_kept(before, now))),
+            ("09-certificate", compare(
+                lambda _, now: walkthrough.check_certificate(reviewed["certificate"], now))),
+            ("09-certificates-in-use", lambda: run.guest("PROD", "certificates-in-use")),
+            ("09-old-key-deleted", compare(
+                lambda before, now: walkthrough.check_old_deleted(before, now))),
+            ("09-check", lambda: run.guest("PROD", "check")),
+            ("09-database-auth", lambda: run.guest("PROD", "database-auth")),
+            ("09-e2e", lambda: run.guest("DEV", "app1-e2e")),
+            ("09-markers", lambda: run.guest("DEV", "app1-markers-check")),
+        ])  # fmt: skip
         run.finished = True
         return
     data_kept("07-earlier", after=False)
