@@ -1491,7 +1491,7 @@ retained data are complete.
 
 ### 108.5. Exercise repeatable sequences of operations
 
-**Done 2026-12-29; the replay is lab-verified on `ed501e1`, P1
+**Done 2026-12-29; the replay is lab-verified, latest on `46d5ac2`, P1
 ([result](acceptance/RESULTS.md#a-reboot-in-an-unfinished-installation-backlog-1085)).**
 [`test_sequences.py`](tests/platform_tests/test_sequences.py) runs both commands and
 the releases' real lifecycle code on one simulated host: `rpm`, `dnf`, systemd and
@@ -1549,7 +1549,7 @@ has the questions and how the independent walkthrough is done. The refusals are 
 against the manual, below. **The walkthrough remains**: it needs a reviewer who has not
 worked on the code.
 
-*Refusals without a way forward.* Every error the two commands and the releases' install,
+*Refusals without a way forward.* **Findings 1–4 are closed; 5 is open.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual
 (2026-12-30, on `c950070`). The remedies were followed by reading, by the agent that knows
 the code, not on a host. Only the refusal and the way round it in finding 1 were tried,
@@ -1563,7 +1563,8 @@ with the runtime command's real file handling in a temporary directory.
    ["Replace a certificate"](docs/PRODUCTION-INSTALL.md#replace-a-certificate), and both
    messages name it. No new command: the refusal says which files are replaced, so the
    operator confirms them by moving them away. A database password must never be replaced
-   this way ([2](#2-postgresql-password-rotation)). Lab run remains (`--recovery` `20-*`).
+   this way ([2](#2-postgresql-password-rotation)). Lab-verified on
+   `46d5ac2`, P1 ([result](acceptance/RESULTS.md#certificates-replaced-while-in-use-backlog-1086)).
    Left to 45c: a warning before a certificate expires, and a check that a new HTTPS
    certificate fits its key and name before the restart.
 2. **Three messages named a script the manual does not have**

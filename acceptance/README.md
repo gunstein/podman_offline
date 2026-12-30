@@ -1028,7 +1028,7 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 ```
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
-app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal), except `20`. Each
+app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal). Each
 refused command must give its reason, have exactly one row in the manual's table of
 messages, with the role and remedy the scenario uses, and leave every package, file,
 container and volume as it was, but for the files that step writes, each by its name.
@@ -1083,7 +1083,7 @@ get and Identity's signing key, the only one it publishes, must be the ones in `
 must work before `old` is deleted. Identity is last: app1 has then used the earlier signing
 key, and its backend must accept the new one without a restart. The new certificates are
 from the same CA. Not covered: going back to the old files and a full disk between the two
-files (product tests do), and a certificate that has really expired. `20` is not run in the lab yet.
+files (product tests do), and a certificate that has really expired.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first

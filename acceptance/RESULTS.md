@@ -189,13 +189,13 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-ed501e1-12292034` | 214 | CLEAN PASS |
+| `--recovery` | `recovery-46d5ac2-12300801` | 252 | CLEAN PASS |
 
-2026-12-29, from a clean checkout of `ed501e1c94ad87af009d9f4532141d50c149d83c` (`main`,
-tools `0.3.50`), with [`--rpm-manual` on P2](#one-denial-at-boot-for-another-account) after it. Oracle Linux 9.8, Podman 5.8.2,
+2026-12-30, from a clean checkout of `46d5ac2d26ece8e5b8cbc4cbc432d8aee88e2963` (`main`,
+tools `0.3.51`). Oracle Linux 9.8, Podman 5.8.2,
 systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1); no FANOTIFY or AVC
-event, two reboots included. Collected: the report and the end of eight step logs of `18`
-and `19`. The other step logs are on the controller.
+event, two reboots included. Collected: the report and the end of the step logs of `20`.
+The other step logs are on the controller.
 
 What each step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
@@ -223,9 +223,9 @@ app1 build 2 was upgraded to build 3, whose init container always exits with 3.
   record named build 3.
 - Platform `0.4.15` and then app1 build 4 were installed. The to-do items and
   configuration from before were there.
-- What systemd and Podman had of the failed start, in 40 looks during 59 s
-  (`17-failed-start`): the unit was always loaded and went between `activating` (24) and
-  `deactivating` after an exit code (16), never `active` or `failed`. systemd had started
+- What systemd and Podman had of the failed start, in 40 looks during 53 s
+  (`17-failed-start`): the unit was always loaded and went between `activating` (26) and
+  `deactivating` after an exit code (14), never `active` or `failed`. systemd had started
   it again 16 times, and **does not give up by itself**. `podman pod ps` showed both of
   app1's pods.
 
@@ -256,6 +256,23 @@ when it was recorded as unfinished, before its unit files were written.
 
 Not covered: repeating the interrupted installation directly after the reboot, P2, an
 environment file and a changed identity.
+
+### Certificates replaced while in use (backlog 108.6)
+
+In `20` one delivery held new certificates from the same CA for HTTPS, app1 and the signing
+of logins. They were replaced in that order.
+
+- Each command first refused and named exactly the two files of its component. The manual's
+  lines moved those away, and the same command then took the new ones: 17 s for the
+  platform, 39 s for app1 and 21 s for identity.
+- After each one the HTTPS certificate served and the only signing key Identity published
+  were the ones in `state/`, and no other credential had changed.
+- Sign-in to app1 and its to-do list worked after each one, before `old` was deleted.
+- app1's backend had signed users in with the earlier signing key and accepted the new one
+  without its container being restarted.
+
+Not covered: going back to the old files, a certificate that has expired, another CA, an
+environment file and P2.
 
 ## Five runs on `33847b3`
 
