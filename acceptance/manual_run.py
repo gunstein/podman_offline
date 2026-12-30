@@ -70,6 +70,9 @@ STEPS = {
     "environment-scp": "laptop",  # the operator's environment file
     "runtime": "runtime",
     "runtime-environment": "runtime",
+    "certificate-date": "runtime",
+    "certificate-move": "runtime",
+    "certificate-delete": "runtime",
     "uninstall": "runtime",
     "remove": "admin",
     "tools-version": "admin",

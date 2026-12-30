@@ -31,8 +31,9 @@ SECRET_FILES:
   demo, cannot hold `;`, quotes, `@@` or control characters, or begin or end with
   a space; that is also checked before anything is made.
 - An expired certificate stops install, upgrades included. Keep the files and
-  ask the supplier for a new PFX; replacing one is not supported yet (backlog
-  45c).
+  ask the supplier for a new PFX, which replaces the old one as
+  [the manual](PRODUCTION-INSTALL.md#replace-a-certificate) says. It must be a PFX: a PEM
+  pair beside an existing PFX is ignored.
 - No CA is involved: clients get the public key from Identity over HTTPS. A
   client that validates the certificate's issuer needs a delivered PFX.
 - If the installed release uses the PFX and the file is gone, install stops and

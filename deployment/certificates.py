@@ -119,7 +119,8 @@ def check_certificate(pem, key, where):
         )
     if openssl("x509", "-noout", "-checkend", "0", data=pem) is None:
         raise common.DeployError(
-            f"{where}: the certificate has expired; deliver a new one"
+            f"{where}: the certificate has expired; deliver a new one, and see "
+            '"Replace a certificate" in the manual'
         )
 
 

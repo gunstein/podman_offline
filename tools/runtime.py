@@ -765,8 +765,9 @@ def move_delivered(product, component):
         if different:
             raise ToolError(
                 f"{', '.join(different)} in {incoming} differ from the files in {state}; "
-                "nothing was copied. Remove the wrong copy, then run the same command "
-                "again"
+                "nothing was copied. If the delivered files are wrong, remove them from "
+                f"{incoming}. If they are a new certificate, see "
+                '"Replace a certificate" in the manual. Then run the same command again'
             )
         for relative, data in sorted(files.items()):
             *parents, name = relative.split("/")

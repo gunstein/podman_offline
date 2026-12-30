@@ -376,6 +376,35 @@ class InstalledCredentialTests(ProductFixture):
         self.quiet(deploy.install)
         self.assertEqual(self.installed(), delivered)
 
+    def test_a_delivered_pfx_replaces_one_that_was_moved_away(self):
+        self.write_product(PRODUCT)
+        self.use_root(self.build_and_unpack()["accounts"])
+        self.quiet(lambda: deploy.init_config("accounts"))
+        signing = common.STATE / "accounts/credentials/signing"
+        signing.mkdir(parents=True)
+        pfx, password = signing / "signing-cert.pfx", signing / "pfx-password"
+        password.write_text(PASSWORD)
+        password.chmod(0o600)
+        self.quiet(deploy.install)
+        first = self.installed()
+        # The supplier's new pair: another key, opened with another password.
+        delivered = self.root / "delivered"
+        delivered.mkdir(mode=0o700)
+        (delivered / "pfx-password").write_text("another-password")
+        (delivered / "pfx-password").chmod(0o600)
+        self.quiet(
+            lambda: certificates.provision(delivered / "signing-cert.pfx", "accounts")
+        )
+        new = (delivered / "signing-cert.pfx").read_bytes()
+        for path in (pfx, password):
+            path.rename(self.root / path.name)
+            (delivered / path.name).rename(path)
+        self.quiet(deploy.install)
+        now = self.installed()
+        self.assertEqual(now["accounts-signing"], {"signing-cert.pfx": new})
+        self.assertNotEqual(first["accounts-signing"], now["accounts-signing"])
+        self.assertEqual(pfx.read_bytes(), new)
+
     def test_a_lost_volume_file_and_its_archive(self):
         product = copy.deepcopy(PRODUCT)
         product["accounts"]["manifests"] = [

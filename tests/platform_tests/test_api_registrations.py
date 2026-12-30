@@ -622,8 +622,8 @@ class ApiRegistrationTests(ProductFixture):
             (common.STATE / "ledger/credentials/api-secret/value").write_text("third")
             with self.assertRaisesRegex(
                 common.DeployError,
-                r"Restore that file from backup, then run ./deploy.sh install "
-                r"from this bundle again",
+                r"Restore that file from backup, then run the same command "
+                r"again to finish the pending install",
             ) as raised:
                 self.install(releases["ledger"])
             self.assertNotIn("third", str(raised.exception))

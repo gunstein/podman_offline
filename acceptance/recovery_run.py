@@ -30,6 +30,14 @@ import upgrade_run
 from manual_run import BUILD, MANUAL, MOUNT, ROOT, release, require
 from upgrade_run import COMPONENTS, CREDENTIALS, INVENTORY, differences
 
+# The certificates the manual replaces: {component: its files below credentials/}, in the
+# order the scenario takes them.
+CERTIFICATES = {
+    "platform": ("web/web.crt", "web/web.key"),
+    "app1": ("todo/todo-client.crt", "todo/todo-client.key"),
+    "identity": ("signing/signing-cert.pfx", "signing/pfx-password"),
+}
+
 # app1's next delivery: the same content as a new build.
 NEXT_BUILD = "2"
 # Then one whose init container always fails, and its correction, with a newer platform.
@@ -65,7 +73,7 @@ ROWS = {
     "no package": (["requires ..., which is not installed"], "supplier, administrator", ["install it with step 3"]),
     "no credential": (["`Missing .../credentials/...`"], "administrator", ["Repeat step 3 with the delivery"]),
     "delivered differs": (["already exist with other content"], "credential provider", ["the runtime user removes the old one"]),
-    "in use differs": (["`... differ from the files in"], "credential provider", ["the runtime user removes the delivered copy"]),
+    "in use differs": (["`... differ from the files in"], "credential provider", ["the runtime user removes the delivered copy", 'see "Replace a certificate"']),
     "other content": (["is installed with other content"], "supplier", ['"Remove the packages as well" in step 9']),
     "required": (["is still required by: ..."], "runtime user", ["Remove the named components first"]),
     "package required": (["is required by ..., whose packages are still installed"], "runtime user, then administrator", ["Uninstall and remove the named components first"]),
@@ -435,6 +443,56 @@ openssl genpkey -quiet -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out other
 """
 
 
+def new_certificates_script(base, host):
+    """New certificates from the same supplier, for everything the manual replaces."""
+    return f"""set -euo pipefail
+umask 077
+cd {shlex.quote(base)}
+mkdir -p new/PKI
+cp -R medium/PKI/private new/PKI/
+make() {{ bash src/dev/generate-certificates.sh --root "$PWD/new" "$@"; }}
+for component in {" ".join(CERTIFICATES)}; do make "$component" {shlex.quote(host)}; done
+make --component identity --purpose signing --pfx
+rm -r new/identity/credentials/users new/identity/credentials/signing/signing-cert.{{crt,key}}
+for file in {" ".join(certificates())}; do ! cmp -s "new/$file" "medium/$file"; done
+(cd new && find . -type f ! -path './PKI/*' | LC_ALL=C sort)
+"""
+
+
+def certificates(component=None):
+    """The paths on a medium of the files the manual replaces, of one or every component."""
+    return [f"{name}/credentials/{file}" for name, files in CERTIFICATES.items()
+            for file in files if component in (None, name)]  # fmt: skip
+
+
+def move_block(block, component):
+    """The manual's lines for platform's certificate, for another of its table's rows."""
+    here = " ".join("credentials/" + file for file in CERTIFICATES["platform"])
+    require(
+        here in block and "/state/platform" in block, "the manual moves other files"
+    )
+    there = " ".join("credentials/" + file for file in CERTIFICATES[component])
+    return block.replace(here, there).replace("/state/platform", "/state/" + component)
+
+
+def check_replaced(before, now, component):
+    """The delivered files are in use, the earlier ones moved away and no other file of
+    component's credentials changed; before is the state at the refusal."""
+    for path in certificates(component):
+        earlier, later = before["files"], now["files"]
+        old = f"state/{component}/old/" + path.rsplit("/", 1)[1]
+        require(later.get("state/" + path) == earlier["incoming/" + path], path + " was not replaced")  # fmt: skip
+        require(
+            later.get(old) == earlier["state/" + path], path + " was not kept aside"
+        )
+    replaced = {"state/" + path for path in certificates()}
+    changed = [name for name in differences(before["files"], now["files"])
+               if re.match(r"state/[^/]+/credentials/", name) and name not in replaced]  # fmt: skip
+    require(not changed, "other credentials changed: " + ", ".join(changed))
+    left = [name for name in now["files"] if name.startswith(f"incoming/{component}/")]
+    require(not left, "left in incoming/: " + ", ".join(left))
+
+
 class Refusals:
     """Commands that were refused, until the same command has passed.
 
@@ -604,6 +662,12 @@ def execute(run):
         output = run.ssh("DEV", upgrade_run.credentials_script(base, values["host"], "src"))  # fmt: skip
         credentials.update(upgrade_run.credential_files(output))
 
+    new = set()  # The files of the delivery that replaces certificates.
+
+    def make_new_certificates():
+        output = run.ssh("DEV", new_certificates_script(base, values["host"]))
+        new.update(upgrade_run.credential_files(output, CERTIFICATES))
+
     def of(component):
         """The credentials made for component."""
         return {path for path in credentials if path.startswith(component + "/")}
@@ -733,6 +797,7 @@ def execute(run):
           [("tools",), ("platform", FIXED_BUILD), ("app1", FIXED_BUILD)])  # fmt: skip
     run.step("04-credentials", make_credentials)
     run.step("04-other-key", lambda: run.ssh("DEV", other_key_script(base)))
+    run.step("04-new-certificates", make_new_certificates)
     guest("04-venv", "venv", role="DEV")
     image("without-identity", [("src", name) for name in ("platform", "app1", "help")])  # fmt: skip
     image("identity", [("src", "identity")])
@@ -747,6 +812,8 @@ def execute(run):
     image("fixed-app1", [("fixed", "platform", FIXED_BUILD), ("fixed", "app1", FIXED_BUILD)])  # fmt: skip
     image("crashing-app1", [("crashing", "app1", CRASHING_BUILD)])
     image("corrected-app1", [("corrected", "app1", CORRECTED_BUILD)])
+    image("new-certificates", sources=["new/" + name for name in CERTIFICATES],
+          files=lambda: new)  # fmt: skip
     image("app1-credentials", sources=["medium/app1"], files=lambda: of("app1"))
     run.step("05-transfer-medium", run.transfer_medium)
     guest("05-strict-umask", "rpm-strict-umask")
@@ -1060,7 +1127,49 @@ def execute(run):
               component="app1")  # fmt: skip
     installed("19-installed", corrected, fixed_versions)
     works("19", kept=False)
-    guest("20-launch-audit", "launch-audit-check")
-    guest("20-offline", "offline")
+
+    # New certificates for files in use. Each command first refuses them by name, the
+    # operator moves those files away as the manual says, and the same command then takes
+    # the new ones. Identity is last: app1 must accept its new signing key by itself.
+    def in_use(name):
+        def action():
+            used[name] = manual_run.lines(run.guest("PROD", "certificates-in-use"))
+            require(len(used[name]) == 2, "the certificates in use are not shown")
+
+        run.step(f"20-certificates-{name}", action)
+
+    def typed(name, step, component):
+        """A manual step of only host commands, for component's certificate."""
+        block = manual_run.command(step, values)
+        if step == "certificate-move":
+            block = move_block(block, component)
+        else:
+            block = block.replace("/state/platform", "/state/" + component)
+        run.step(name, lambda: run.command([*run.operator_ssh, "set -e\n" + block]))
+
+    used = {}
+    in_use("before")
+    typed("20-manual-date", "certificate-date", "platform")
+    with medium("20", "new-certificates"):
+        manual("20-manual-admin-certificates", "admin", credentials_only(lambda: new))
+    for component, files in CERTIFICATES.items():
+        refusal = f"20-manual-runtime-{component}-differs"
+        # Sorted, as the message names them, and no other file.
+        named = ", ".join(sorted("credentials/" + file for file in files))
+        refused(refusal, "in use differs",
+                rf"ERROR: {re.escape(named)} in \S+ differ from the files in", runtime(component))  # fmt: skip
+        typed(f"20-manual-move-{component}", "certificate-move", component)
+        recovered(f"20-manual-runtime-{component}", refusal,
+                  lambda out, c=component: manual_run.check_runtime(
+                      out, values, {c: fixed_versions[c]}, fixed_versions, builds=corrected))  # fmt: skip
+        run.step(f"20-replaced-{component}", lambda r=refusal, c=component: check_replaced(
+            refusals.states[r], refusals.state(), c))  # fmt: skip
+        typed(f"20-manual-delete-{component}", "certificate-delete", component)
+    in_use("after")
+    run.step("20-certificates-new", lambda: require(
+        not set(used["before"]) & set(used["after"]), "an earlier certificate is still used"))  # fmt: skip
+    works("20", kept=False)
+    guest("21-launch-audit", "launch-audit-check")
+    guest("21-offline", "offline")
     refusals.finish()
     run.finished = True

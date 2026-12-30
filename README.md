@@ -1731,8 +1731,8 @@ be valid and is retained byte-for-byte. If it is missing, `podman volume exists`
 must explicitly report absence before generation is allowed. An existing volume
 is conservatively treated as retained database state, even if empty or there is
 no installed marker. Podman failures stop the operation. The error names the file
-and volume and tells the operator to restore the password from backup or follow a
-separate recovery procedure. No volume is deleted, inspected for reinitialization,
+and volume and tells the operator to restore the password from backup, or to ask the
+supplier. No volume is deleted, inspected for reinitialization,
 or repaired automatically. Dev preparation now needs access to its rootless Podman
 volume store when a DB password is missing; `dev/dev.sh up` performs this preflight
 before creating certificate state, and `./deploy.sh prepare` performs it before

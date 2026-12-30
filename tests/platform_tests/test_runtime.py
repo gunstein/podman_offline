@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import pwd
+import re
 import shutil
 import stat
 import subprocess
@@ -1257,6 +1258,69 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse((existing.parent / "web.crt").exists())
         self.assertTrue(new.exists())
         self.assertNotIn("install", self.releases.commands())
+
+    def test_the_manuals_lines_replace_a_certificate_and_go_back(self):
+        """The refusal names the files; the printed lines move them; both ways complete."""
+        manual = (ROOT / "docs/PRODUCTION-INSTALL.md").read_text()
+        move, delete = (
+            re.search(
+                rf"<!-- operator: certificate-{step} -->\n```sh\n(.*?)\n```",
+                manual,
+                re.DOTALL,
+            ).group(1)
+            for step in ("move", "delete")
+        )
+        back = "mv old/web.crt old/web.key credentials/web/\nrmdir old"
+        for part in back.splitlines():
+            self.assertIn(f"`{part}`", manual)
+        self.first_run()
+        folder = self.lib / "cedar/state/web"
+        files = [folder / "credentials/web" / name for name in ("web.crt", "web.key")]
+        other = folder / "credentials/other/key"
+        other.parent.mkdir(parents=True)
+        other.write_text("kept")
+        files[0].parent.mkdir()
+        for path in files:
+            path.write_text("old " + path.name)
+
+        def typed(lines):
+            lines = lines.replace("/var/lib/myproduct/state/platform", str(folder))
+            # Not subprocess.run, which is the fake host here.
+            with subprocess.Popen(
+                ["bash", "-ec", lines], cwd=str(folder), stderr=subprocess.PIPE
+            ) as shell:
+                error = shell.communicate()[1]
+            return shell.returncode, error
+
+        def contents():
+            return [path.read_text() for path in files]
+
+        for path in files:
+            self.deliver("web", f"credentials/web/{path.name}", "new " + path.name)
+        self.assertEqual(self.run_command("web"), 1)
+        message = self.stderr.getvalue()
+        self.assertIn(
+            "ERROR: credentials/web/web.crt, credentials/web/web.key in", message
+        )
+        self.assertIn('see "Replace a certificate" in the manual', message)
+        self.assertEqual(contents(), ["old web.crt", "old web.key"])
+
+        self.assertEqual(typed(move), (0, b""))
+        # Interrupted here, a second attempt must not lose the old files.
+        self.assertIn(b"exist", typed(move)[1])
+        self.assertEqual(self.run_command("web"), 0, self.stderr.getvalue())
+        self.assertIn("install", " ".join(self.releases.commands()))
+        self.assertEqual(contents(), ["new web.crt", "new web.key"])
+        self.assertFalse((self.lib / "cedar/incoming/web").exists())
+
+        self.assertEqual(typed(back), (0, b""))
+        self.assertEqual(contents(), ["old web.crt", "old web.key"])
+        self.assertEqual(self.run_command("web"), 0)
+
+        (folder / "old").mkdir()
+        self.assertEqual(typed(delete), (0, b""))
+        self.assertFalse((folder / "old").exists())
+        self.assertEqual(other.read_text(), "kept")
 
     def test_files_for_a_component_not_installed_now_are_named(self):
         self.first_run()

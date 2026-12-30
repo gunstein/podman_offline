@@ -1028,7 +1028,7 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 ```
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
-app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal). Each
+app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal), except `20`. Each
 refused command must give its reason, have exactly one row in the manual's table of
 messages, with the role and remedy the scenario uses, and leave every package, file,
 container and volume as it was, but for the files that step writes, each by its name.
@@ -1052,6 +1052,7 @@ the product.
 | `17` | A build of app1 whose init container always fails; its correction needs a newer platform; a pod is left when it is uninstalled | app1's installation is given up; the platform, then the corrected app1, with the original data |
 | `18` | A build of app1 whose app container crashes after every start; the host restarts | The correction, which needs nothing newer, is delivered; the ordinary command finishes with it, with the data |
 | `19` | A first installation of app1 loses its connection; the host restarts | app1's installation is given up; the same command as before installs it with the credentials the first attempt made |
+| `20` | New certificates are delivered for files in use: HTTPS, app1's own, and the signing of logins | The files the refusal names are moved away with the manual's lines ("Replace a certificate"); the same command takes the new ones |
 
 In `17` no repeated command can pass, so the steps check the manual's "If a component
 never starts" instead. The correction is delivered, but `myproduct` stops on the broken
@@ -1074,6 +1075,15 @@ app1's unit after the reboot are put in the report. In `19` the terminal is clos
 pending record is written, and the step fails if app1's unit files are written too.
 systemd must then not know the unit when it is uninstalled. Before each
 reboot the audit log is checked.
+
+In `20` each refusal must name exactly the files to replace. Afterwards the delivered files
+are in `state/`, the earlier ones were kept aside until the manual's last line deleted
+them, and no other credential changed. The HTTPS certificate users get is the installed
+one, and it and Identity's public signing keys are others than before. Sign-in must work
+without app1 being restarted after identity: app1 has to accept the new signing key, and
+identity app1's new certificate. The new certificates are from the same CA. Not covered:
+going back to the old files (a product test does), and a certificate that has really
+expired. `20` is not run in the lab yet.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first

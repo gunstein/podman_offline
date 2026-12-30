@@ -227,7 +227,13 @@ def install_root(product, values, path):
     return expected
 
 
-def check_protected(path):
+def prepare_again(product):
+    return (
+        f"ask the administrator to run sudo {product}-admin <delivery directory> again"
+    )
+
+
+def check_protected(path, product):
     """A root-owned directory no other user can replace or write; no ACL grants."""
     info = path.lstat()
     if (
@@ -237,7 +243,7 @@ def check_protected(path):
     ):
         raise common.DeployError(
             f"{path} must be a root-owned directory without group/other write "
-            "access; ask the administrator to run scripts/prepare-host.sh"
+            f"access; {prepare_again(product)}"
         )
     check_no_acl(path)
 
@@ -253,15 +259,12 @@ def check_no_acl(path):
             raise common.DeployError(f"Refuse ACL on installation path {path}")
 
 
-def check_private(path):
+def check_private(path, product):
     """A directory prepared for this account: owned by it, mode 0700, no links."""
     try:
         info = path.lstat()
     except FileNotFoundError:
-        raise common.DeployError(
-            f"Missing {path}; ask the administrator to run scripts/prepare-host.sh "
-            "for this account"
-        ) from None
+        raise common.DeployError(f"Missing {path}; {prepare_again(product)}") from None
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
         raise common.DeployError(f"{path} must be a directory owned by you")
     if info.st_mode & 0o077:
@@ -275,9 +278,9 @@ def check_root(root):
     while chain[-1] != TRUSTED_TOP and chain[-1] != chain[-1].parent:
         chain.append(chain[-1].parent)
     for path in reversed(chain):
-        check_protected(path)
+        check_protected(path, root.name)
     for name in ("state",) + tuple(DIRECTORIES.values()):
-        check_private(root / name)
+        check_private(root / name, root.name)
 
 
 def environment(root):
@@ -339,7 +342,5 @@ def check_user_manager(root):
         if actual.get(name) != value:
             raise common.DeployError(
                 f"The user systemd manager has {name}={actual.get(name, '')!r}, "
-                f"expected {value!r}. Ask the administrator to run "
-                "scripts/prepare-host.sh for this account (it installs the "
-                "user@<uid>.service drop-in and restarts the user manager)"
+                f"expected {value!r}; {prepare_again(root.name)}"
             )

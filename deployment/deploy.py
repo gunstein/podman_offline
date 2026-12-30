@@ -527,7 +527,7 @@ def check_database_volume_absent(claim, password):
     if result.returncode == 0:
         raise common.DeployError(
             f"Missing database password file {password} with existing volume {claim}; "
-            "restore the password from backup or use a separate recovery procedure; no password generated"
+            "restore the password from backup, or ask the supplier; no password generated"
         )
     if result.returncode != 1:
         raise common.DeployError(
@@ -1089,7 +1089,7 @@ def replace_owner_secrets(owner, imports, known):
         raise common.DeployError(
             f"Cannot read the installed YAML of {owner} ({output}) to update its "
             f"registration Secret {name}. Restore that file from backup, then run "
-            "./deploy.sh install from this bundle again to finish the pending install"
+            "the same command again to finish the pending install"
         ) from None
     positions = [
         position

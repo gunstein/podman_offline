@@ -539,12 +539,75 @@ gave the directory in step 1:
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
 | After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user (with an environment file: `myproduct --environment prod1`); if they were down, that login normally starts them again. |
 | New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7, with the deletion of a copied delivery at the end. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
-| New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. Then delete a copied delivery (end of step 7). If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. To replace one, ask the supplier first. |
+| New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. Then delete a copied delivery (end of step 7). If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. If it is a new certificate, see "Replace a certificate" below. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. If that delivery also holds credentials, the runtime user then runs the step 7 command once more: it removes the extra copies of credentials that match the installed ones. With an environment file, it does this only for the components in the file. |
 | Change an exported value (`@@$NAME@@`) | runtime user | Export the new value, then run the step 7 command. With an environment file, a component whose overrides use it is installed again; for a value used in a `config.yaml`, add the component (`myproduct --environment prod1 <component>`). |
 | Change a setting | runtime user | Edit `/var/lib/myproduct/state/<component>/config.yaml` (for example with `vi`; see "Change a line with vi"), then `myproduct <component>`. After changing the gateway's public address, run `myproduct <component>` for every component, the gateway first. With an environment file, write `myproduct --environment prod1 <component>` each time. The HTTPS port cannot be changed after installation. |
 | A credential in `/var/lib/myproduct/state/` was changed by hand | runtime user | `myproduct <component>` (with an environment file: `myproduct --environment prod1 <component>`). Until then the component can still use the old contents, also when `myproduct` says that delivered files match. |
+
+### Replace a certificate
+
+A certificate works only until its end date, and **nothing warns you before that**.
+Write the date down, and ask the supplier for a new certificate in good time. **Server,
+runtime user**, for the HTTPS certificate:
+
+<!-- operator: certificate-date -->
+```sh
+openssl x509 -noout -enddate -in /var/lib/myproduct/state/platform/credentials/web/web.crt
+```
+
+**Expected:** one line, for example `notAfter=Mar  1 12:00:00 2028 GMT`.
+
+Only these files can be replaced this way:
+
+| Certificate | Component | Files, below `credentials/` |
+| --- | --- | --- |
+| HTTPS, for the browser | `platform` | `web/web.crt`, `web/web.key` |
+| Signing of logins | `identity` | `signing/signing-cert.pfx`, `signing/pfx-password` |
+| An application's own certificate | the application | the ones the supplier names, for example `todo/todo-client.crt`, `todo/todo-client.key` |
+
+**Never do this with any other file**, such as a database password or a key this server
+made itself: the data or the logins that depend on it would be lost.
+
+The supplier delivers the new files under the same names, as a delivery of credentials
+only. For the signing of logins it must be the `.pfx` file. Then, with `platform` as the
+example:
+
+1. **Administrator:** steps 1, 3 and 4. A certificate and its key belong together:
+   deliver both, unless the supplier says that the key is the same.
+2. **Runtime user:** log in (step 5) and run `myproduct platform`. It stops with `ERROR:`
+   and names the files that `differ from the files in` use. Nothing is changed yet. If it
+   names a file that is not in the table above, stop and ask the supplier.
+3. **Runtime user:** move **the files it named**, and no others, out of the way:
+
+<!-- operator: certificate-move -->
+```sh
+cd /var/lib/myproduct/state/platform
+mkdir old
+mv credentials/web/web.crt credentials/web/web.key old/
+```
+
+If `mkdir` says `File exists`, an earlier replacement was not finished: ask for help.
+
+4. **Runtime user:** run `myproduct platform` again. **Expected:** `PASS: myproduct
+   completed`. The product runs on the old files until this command restarts it. If it is
+   interrupted, run it again.
+5. Open the product in a browser and log in. After a new signing certificate
+   users may have to log in again.
+6. When that works, delete the old files. They hold a private key:
+
+<!-- operator: certificate-delete -->
+```sh
+rm -r /var/lib/myproduct/state/platform/old
+```
+
+**If it does not work,** go back to the old files, as the runtime user: `cd` to the same
+directory, `mv old/web.crt old/web.key credentials/web/` and `rmdir old`, then
+`myproduct platform`. Tell the supplier. An expired signing certificate cannot be used
+again: `identity` then stops until the right file is delivered.
+
+With an environment file, write `myproduct --environment prod1 platform` each time.
 
 ## 9. Remove a component
 
@@ -740,14 +803,15 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `/mnt/... is not a readable RPM package` (step 3) | supplier | Nothing was changed. The file is damaged; ask the supplier for a new copy of the delivery. |
 | `/mnt/... is a link; deliver the files and folders themselves` (step 3) | supplier | Nothing was changed. A delivery holds its files and folders themselves; ask the supplier for a delivery without links. |
 | `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
-| `This host is not prepared for myproduct` | administrator | Step 3 first. |
+| `This host is not prepared for myproduct`, or `... ask the administrator to run sudo myproduct-admin ...` (step 7) | administrator | Step 3 first. |
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
-| `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied for that component, and it was not installed; components the command finished before it are kept. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is meant to replace it, stop and ask the supplier: replacing a credential in use is not part of this manual. |
+| `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied for that component, and it was not installed; components the command finished before it are kept. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is a new certificate that is meant to replace it, see "Replace a certificate" in step 8. For anything else, stop and ask the supplier. |
 | `... changed during the move and may differ from the files in ...; both were kept ...` (step 7) | runtime user | Another program or person wrote the same credential at the same time. Neither file was overwritten or removed, and the component was not installed. Files and components the command finished before it are kept. Make sure nobody else is working with the files, then run the same command again. If the files differ, it says so (the row above). |
 | `New files arrived during the move and were kept in ...` (step 7) | runtime user | Files were delivered while the command ran. None is lost. Wait until the delivery (step 3) has finished, then run the same command again. |
 | `... is a link or not a directory and was left as it is ...` or `... is a link or special file and was left as it is ...` (step 7) | runtime user | Credentials are kept only in ordinary directories and files under `/var/lib/myproduct/incoming/` and `/var/lib/myproduct/state/`. The component was not installed. A delivered file is still in `incoming/`, or already in place in `state/`; none is lost. Move the real directory or file to the path in the message, in place of the link, then run the same command again. If you do not know who made the link, ask for help. |
 | `Missing ..., which the installed ... uses; restore it from backup ...` (step 7) | runtime user | Nothing was changed. A key this server made earlier is gone. Put the file back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: a new key would break what is in use. |
-| `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Keep the files that are there and ask the supplier for a delivery with the right file. |
+| `... database password file ...` (step 7) | runtime user | Nothing was changed. Put the file the message names back from the backup of `/var/lib/myproduct/state/`, with the same name, and repeat the command. Without a backup, stop and ask the supplier: the database can only be opened with that password. |
+| `Missing .../pfx-password ...`, `... cannot be opened with .../pfx-password ...` or `... the certificate has expired ...` (step 7) | supplier | No key was made or replaced. Keep the files that are there and ask the supplier for a delivery with the right file. If the message names a file in `/var/lib/myproduct/state/`, the new one replaces it as "Replace a certificate" in step 8 says. |
 | `Missing .../credentials/...`, with none of the texts in the two rows above (step 7) | administrator | The named credential was not delivered. Repeat step 3 with the delivery that holds it. If you do not have it, ask the supplier. |
 | `... uses key ... of Secret ..., which provides only ...` (step 7) | supplier, then administrator | The component was not installed. Send the supplier the message: either a file is missing in the component's delivered credentials, or the release itself is wrong. The administrator installs the corrected delivery with step 3. |
 | `Other accounts may read ...; run chmod 600 ...` (step 7) | runtime user | Nothing was changed. Run the command it names, then repeat the command. |

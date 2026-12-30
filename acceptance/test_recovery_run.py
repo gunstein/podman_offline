@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -940,6 +941,47 @@ wait_boot_service() {{
             body = REMOTE.split(f"\n{action})\n", 1)[1].split("\n    ;;\n", 1)[0]
             self.assertIn(line, body)
 
+    def certificates_in_use(self, served):
+        """remote.sh's action, with a server that answers with the certificate served."""
+        body = REMOTE.split("\ncertificates-in-use)\n", 1)[1].split("\n    ;;\n", 1)[0]
+        stubs = """set -euo pipefail
+prod_ip=192.0.2.77 port=9443 prod_host=prod.lab.test state=/state
+as_product() { echo installed; }
+openssl() {
+    if [[ $1 == s_client ]]; then echo "$served"; else read -r name; [[ $name ]] && echo "sha256 Fingerprint=$name"; fi
+}
+curl() { echo '{"keys": [{"n": "two"}, {"n": "one"}]}'; }
+"""
+        return subprocess.run(["bash", "-c", f"served={shlex.quote(served)}\n" + stubs + body],
+                              capture_output=True, text=True, check=False)  # fmt: skip
+
+    def test_the_certificate_served_must_be_the_installed_one(self):
+        result = self.certificates_in_use("installed")
+        self.assertEqual(result.stdout, "HTTPS installed\nSIGNING one two\n", result.stderr)  # fmt: skip
+        result = self.certificates_in_use("another")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL: another HTTPS certificate is served", result.stdout)
+        self.assertNotEqual(self.certificates_in_use("").returncode, 0)
+
+    def test_a_replacement_takes_the_new_files_and_no_other(self):
+        paths = recovery_run.certificates("platform")
+        other = "state/identity/credentials/identity-db/password"
+        before = {"files": {other: "kept"}}
+        now = {"files": {other: "kept"}}
+        for path in paths:
+            before["files"] |= {"state/" + path: "old " + path, "incoming/" + path: "new " + path}  # fmt: skip
+            now["files"] |= {"state/" + path: "new " + path,
+                             "state/platform/old/" + path.rsplit("/", 1)[1]: "old " + path}  # fmt: skip
+        recovery_run.check_replaced(before, now, "platform")
+        for change, cause in (
+            ({"state/" + paths[0]: "old " + paths[0]}, "was not replaced"),
+            ({"state/platform/old/web.key": "lost"}, "was not kept aside"),
+            ({other: "made again"}, "other credentials changed: " + other),
+            ({"incoming/" + paths[1]: "new"}, "left in incoming/"),
+        ):
+            with self.subTest(cause=cause), self.assertRaisesRegex(RuntimeError, cause):
+                recovery_run.check_replaced(before, {"files": now["files"] | change}, "platform")  # fmt: skip
+
     def test_the_other_key_is_a_private_key_of_its_own(self):
         with tempfile.TemporaryDirectory() as directory:
             key = Path(directory, "base/medium", recovery_run.WEB_KEY)
@@ -1071,7 +1113,7 @@ class ScenarioTests(unittest.TestCase):
             for function in ("check_refused", "check_generated", "check_delivered_kept",
                              "check_delivered_moved", "check_deleted",
                              "check_removed", "check_stopped", "check_given_up",
-                             "check_unfinished", "check_still_unfinished"):  # fmt: skip
+                             "check_unfinished", "check_still_unfinished", "check_replaced"):  # fmt: skip
                 stack.enter_context(mock.patch.object(recovery_run, function))
             for function in ("check_image", "check_delivered", "check_inventory", "check_installed"):  # fmt: skip
                 stack.enter_context(mock.patch.object(upgrade_run, function))
@@ -1094,9 +1136,17 @@ class ScenarioTests(unittest.TestCase):
         self.assertIn("myproduct --uninstall app1 --delete-data", commands)
         removal = [call.args[0] for call in lab.command.call_args_list]
         self.assertEqual(
-            removal,
+            removal[:2],
             [["ssh", "rm /var/lib/myproduct/incoming/platform/credentials/web/web.key"]] * 2,
         )  # fmt: skip
+        typed = [command for _, command in removal[2:]]
+        self.assertIn("openssl x509 -noout -enddate", typed[0])
+        self.assertEqual(typed[-2:], [
+            ("set -e\ncd /var/lib/myproduct/state/identity\nmkdir old\n"
+             "mv credentials/signing/signing-cert.pfx credentials/signing/pfx-password old/"),
+            "set -e\nrm -r /var/lib/myproduct/state/identity/old",
+        ])  # fmt: skip
+        self.assertEqual(len(typed), 1 + 2 * len(recovery_run.CERTIFICATES))
         for action, options in guests:
             self.assertRegex(REMOTE, r"(?m)^([a-z0-9|-]*\|)?" + action + r"(\|[a-z0-9|-]*)?\)")  # fmt: skip
             # Both answers hold digests of private files.
@@ -1171,8 +1221,35 @@ class ScenarioTests(unittest.TestCase):
                  "18-manual-admin-corrected", "18-manual-runtime-corrected", "18-installed", "18-markers",
                  "19-manual-delete-data", "19-manual-admin-credentials", "19-manual-runtime-interrupted",
                  "19-state-before", "19-launch-audit", "19-reboot", "19-others-started", "19-still-unfinished", "19-manual-uninstall-app1",
-                 "19-manual-runtime-app1", "19-installed", "19-e2e", "20-launch-audit"]  # fmt: skip
+                 "19-manual-runtime-app1", "19-installed", "19-e2e", "21-launch-audit"]  # fmt: skip
         self.assertEqual(sorted(order, key=names.index), order)
+
+    def test_each_certificate_is_refused_moved_and_then_replaced(self):
+        names, _, _ = self.scenario()
+        order = ["20-certificates-before", "20-manual-admin-certificates"]
+        for component in ("platform", "app1", "identity"):
+            order += [f"20-manual-runtime-{component}-differs", f"20-manual-move-{component}",
+                      f"20-manual-runtime-{component}", f"20-replaced-{component}",
+                      f"20-manual-delete-{component}"]  # fmt: skip
+        order += ["20-certificates-after", "20-certificates-new", "20-e2e", "21-launch-audit"]  # fmt: skip
+        self.assertEqual(sorted(order, key=names.index), order)
+
+    def test_an_earlier_certificate_still_in_use_fails(self):
+        for after, passes in ((["HTTPS c", "SIGNING d"], True), (["HTTPS a", "SIGNING d"], False),
+                              (["HTTPS c", "SIGNING b"], False)):  # fmt: skip
+            answers = iter((["HTTPS a", "SIGNING b"], after))
+
+            def step(name, action, answers=answers):
+                if name.startswith("20-certificates-"):
+                    action()
+
+            run = mock.Mock()
+            run.guest.side_effect = lambda *a, answers=answers, **k: "\n".join(next(answers))  # fmt: skip
+            if passes:
+                self.scenario(step, run)
+            else:
+                with self.assertRaisesRegex(RuntimeError, "still used"):
+                    self.scenario(step, run)
 
     def test_the_flag_stands_alone(self):
         for extra in (["--rpm-manual"], ["--status-retry"], ["--first-app", "app2"],

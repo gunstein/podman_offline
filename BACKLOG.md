@@ -1555,34 +1555,26 @@ status and uninstall code can raise was listed by a script and compared with the
 the code, not on a host. Only the refusal and the way round it in finding 1 were tried,
 with the runtime command's real file handling in a temporary directory.
 
-1. **A credential in use cannot be replaced (dead end).** A delivered file that differs
-   from the one in `state/` stops step 7, and the manual says that replacing it "is not
-   part of this manual".
-   - *HTTPS certificate:* when it expires, every browser warns. The new certificate is
-     refused. Nothing reads or reports the expiry date before that.
-   - *Signing PFX:* when a delivered one expires, every install and upgrade of Identity
-     stops with `the certificate has expired; deliver a new one`, and the new one is then
-     refused. One made on the server lasts 10 years.
-   - *Client certificate of an app:* refused in the same way. What Identity does with an
-     expired one was not checked.
-   - What works in the code, but is in no manual: the runtime user moves the old files
-     out of `state/`, and `myproduct <component>` then takes the new ones and restarts
-     the component. A new signing key makes tokens that were already issued invalid. A
-     database password must never be replaced this way
-     ([2](#2-postgresql-password-rotation)).
-   - 45c in [45](#45-production-pki-from-the-certificate-provisioning-tool) covers renewal,
-     but with medium priority and after item 39.
-2. **Three messages name a script the manual does not have.** `deployment/layout.py` says
-   `ask the administrator to run scripts/prepare-host.sh`, for a missing or changed
-   directory and for a user manager with the wrong settings. The supported command is
-   step 3, `sudo <product>-admin <delivery>`, which runs that script.
+1. **A credential in use could not be replaced (dead end).** A delivered file that differs
+   from the one in `state/` stops step 7, and the manual said that replacing it was not
+   part of it. An expired HTTPS certificate therefore had no remedy. With an expired
+   signing PFX every install and upgrade of Identity stopped and asked for a new one, which
+   was then refused. **Fixed 2026-12-30 (tools `0.3.51`)** for certificates: the manual has
+   ["Replace a certificate"](docs/PRODUCTION-INSTALL.md#replace-a-certificate), and both
+   messages name it. No new command: the refusal says which files are replaced, so the
+   operator confirms them by moving them away. A database password must never be replaced
+   this way ([2](#2-postgresql-password-rotation)). Lab run remains (`--recovery` `20-*`).
+   Left to 45c: a warning before a certificate expires, and a check that a new HTTPS
+   certificate fits its key and name before the restart.
+2. **Three messages named a script the manual does not have**
+   (`scripts/prepare-host.sh`, in `deployment/layout.py`). Fixed: they name
+   `sudo <product>-admin <delivery directory>`, which runs it, and the manual has the row.
 3. **Some messages name `./deploy.sh install`,** which the manual tells the operator not
-   to use (`deploy.py`: damaged installed YAML of an owner, an unfinished first install;
-   `registrations.py`: another component's pending work). `<product>` normally handles the
-   last two before a release can say it; the first one can reach the operator.
-4. **A lost database password has no row in the manual.** The message asks for the backup
-   or "a separate recovery procedure", which does not exist. Without a backup the way
-   forward is the supplier, as for other lost keys.
+   to use. The one that can reach the operator, for a damaged installed YAML of an owner,
+   now says to run the same command again. The others (an unfinished first install,
+   another component's pending work) are answers to someone who uses `deploy.sh` directly.
+4. **A lost database password had no row in the manual,** and the message named a recovery
+   procedure that does not exist. Fixed: the backup, or the supplier.
 
 Refused on purpose, with no way on a prepared server: another runtime account and
 another HTTPS port. The manual says so for the port. Asking the supplier, or for help, is
@@ -11895,9 +11887,11 @@ separately. Identify any unverified local behavior explicitly before closure.
 
 ### 45c. Renewal and expiry (medium; after item 39)
 
-[108.6](#1086-review-lifecycle-and-operator-experience-independently) found that not only
-issued but also delivered certificates cannot be renewed on a server, and that an expired
-HTTPS certificate therefore has no remedy in the manual.
+[108.6](#1086-review-lifecycle-and-operator-experience-independently) found that an
+expired certificate had no remedy. Since 2026-12-30 the manual has a procedure by hand,
+["Replace a certificate"](docs/PRODUCTION-INSTALL.md#replace-a-certificate). What remains
+here: renewal of certificates issued on the server, a warning before expiry, and a check
+of a new HTTPS certificate before the restart.
 
 1. Renew issued certificates before expiry without silently replacing keys or
    the CA; define when renewal is allowed and how consumers (nginx, Identity,

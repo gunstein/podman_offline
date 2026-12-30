@@ -190,7 +190,7 @@ class RootTests(LayoutFixture):
         (self.install / "storage").chmod(0o700)
         (self.install / "config").rmdir()
         with self.assertRaisesRegex(
-            common.DeployError, "Missing .*config.*prepare-host"
+            common.DeployError, "Missing .*config.*sudo orders-admin"
         ):
             layout.select(PRODUCT)
         (self.install / "config").symlink_to(self.root, target_is_directory=True)
@@ -224,7 +224,7 @@ class UserManagerTests(LayoutFixture):
                 with self.manager(text.format(self.install)):
                     with self.assertRaisesRegex(
                         common.DeployError,
-                        "user systemd manager has XDG_.*prepare-host",
+                        "user systemd manager has XDG_.*sudo orders-admin",
                     ):
                         layout.check_user_manager(self.install)
 

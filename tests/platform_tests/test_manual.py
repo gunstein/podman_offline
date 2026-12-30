@@ -344,7 +344,9 @@ class ManualTests(unittest.TestCase):
     def test_every_manual_section_a_message_names_exists(self):
         source = "".join(
             (ROOT / "tools" / name).read_text() for name in ("admin.py", "runtime.py")
-        )
+        ) + (ROOT / "deployment/certificates.py").read_text()
+        # One text from literals on several lines.
+        source = re.sub(r"[\"']\n\s+f?[\"']", "", source)
         cited = set(re.findall(r'see \\?"([^"\\]+)\\?" in the manual', source))
         headings = set(
             re.findall(r"^#+ (?:\d+\. )?(.+)$", MANUAL.read_text(), re.MULTILINE)
@@ -356,6 +358,7 @@ class ManualTests(unittest.TestCase):
                 "Before you begin",
                 "Place the environment file",
                 "Remove a component",
+                "Replace a certificate",
             },
         )
         self.assertLessEqual(cited, headings)
