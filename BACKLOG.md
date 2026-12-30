@@ -1567,7 +1567,10 @@ installation directly after a reboot.
 **Begun 2026-12-30.** [The review guide](docs/REVIEW_GUIDE.md#questions-for-a-server-that-is-already-installed)
 has the questions and how the independent walkthrough is done. The refusals are read
 against the manual, below. **The walkthrough remains**: it needs a reviewer who has not
-worked on the code.
+worked on the code. It is prepared, not run: `--upgrade-from 1393db2 --walkthrough`
+([description](acceptance/README.md#a-reviewer-does-the-upgrade)) gives an installation of
+tools 0.3.25 with a user's data, and asks for an upgrade that also adds Help and replaces
+the web certificate.
 
 *Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual

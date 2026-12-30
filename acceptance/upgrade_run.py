@@ -18,6 +18,7 @@ from pathlib import PurePath
 
 import disk_use
 import manual_run
+import walkthrough
 from manual_run import BUILD, MOUNT, ROOT, release, require
 
 # A database, sign-in, a proxy and a static site: the smallest set where each
@@ -41,7 +42,9 @@ def number(version):
 def manual_steps(text):
     """{step ID: command block} of MANUAL_STEPS in an earlier edition's text."""
     found = dict(
-        re.findall(r"<!-- operator: ([a-z0-9-]+) -->\n```sh\n(.*?)\n```", text, re.DOTALL)
+        re.findall(
+            r"<!-- operator: ([a-z0-9-]+) -->\n```sh\n(.*?)\n```", text, re.DOTALL
+        )
     )
     missing = sorted(set(MANUAL_STEPS) - set(found))
     require(not missing, "the earlier manual has no step " + ", ".join(missing))
@@ -335,9 +338,8 @@ def execute(run, earlier):
     old_builds = dict.fromkeys(COMPONENTS, BUILD)
     new_builds = dict.fromkeys(COMPONENTS, CANDIDATE_BUILD)
     # The earlier sources deliver the tools under their versioned name.
-    old_rpms = rpm_names(
-        product, f"{product}-tools-{old_tools}-1.noarch.rpm", old, BUILD
-    )
+    old_tools_rpm = f"{product}-tools-{old_tools}-1.noarch.rpm"
+    old_rpms = rpm_names(product, old_tools_rpm, old, BUILD)
     tools_rpm = product + "-tools.rpm"
     new_rpms = rpm_names(product, tools_rpm, new, CANDIDATE_BUILD)
     run.meta["upgrade_from"] = {
@@ -456,16 +458,26 @@ def execute(run, earlier):
     run.step("04-earlier-credentials", credentials)
     build("04-delivery", "src", CANDIDATE_BUILD, new_rpms)
     guest("04-venv", "venv", role="DEV")
+    if run.walkthrough:
+        old = {name: old[name] for name in COMPONENTS if name != walkthrough.ADDED}
+        old_rpms = rpm_names(product, old_tools_rpm, old, BUILD)
     image(
         "earlier",
-        ["earlier/dist/delivery/*.rpm"] + ["medium/" + name for name in CREDENTIALS],
+        ["earlier/dist/delivery/" + name for name in sorted(old_rpms)]
+        + ["medium/" + name for name in CREDENTIALS],
         old_rpms,
         with_credentials=True,
     )
-    image("tools", ["src/dist/delivery/" + tools_rpm], {tools_rpm})
-    app1_rpms = rpm_names(product, "", {"app1": new["app1"]}, CANDIDATE_BUILD)
-    image("app1", ["src/dist/delivery/" + name for name in app1_rpms], app1_rpms)
-    image("product", ["src/dist/delivery/*.rpm"], new_rpms)
+    if run.walkthrough:
+        run.step("04-new-certificate", lambda: run.ssh(
+            "DEV", walkthrough.certificate_script(base, values["host"])))  # fmt: skip
+        image("new", ["src/dist/delivery/*.rpm", "new/platform"],
+              new_rpms | set(walkthrough.CERTIFICATE))  # fmt: skip
+    else:
+        image("tools", ["src/dist/delivery/" + tools_rpm], {tools_rpm})
+        app1_rpms = rpm_names(product, "", {"app1": new["app1"]}, CANDIDATE_BUILD)
+        image("app1", ["src/dist/delivery/" + name for name in app1_rpms], app1_rpms)
+        image("product", ["src/dist/delivery/*.rpm"], new_rpms)
     run.step("05-transfer-medium", run.transfer_medium)
     guest("05-strict-umask", "rpm-strict-umask")
 
@@ -495,6 +507,32 @@ def execute(run, earlier):
     run.step("07-credentials", run.credentials)
     run.step("07-persistent-before", lambda: run.persistent_state("before"))
     guest("07-markers-create", "app1-markers-create", role="DEV")
+    if run.walkthrough:
+        installed("07-earlier-installed", old, old_builds)
+        reviewed = {}
+
+        def attach():
+            output = run.ssh("PROD", walkthrough.attach_script(base, "new"))
+            reviewed["device"] = walkthrough.attached_device(output)
+
+        def folder():
+            reviewed["before"] = recorded["state"]
+            reviewed["folder"] = walkthrough.write_folder(
+                run, values, old, reviewed["device"]
+            )
+
+        run.step("08-insert-new", attach)
+        run.step("08-reviewer-folder", folder)
+        run.step("08-walkthrough", lambda: walkthrough.wait(reviewed["folder"]))
+        installed("09-installed", new, new_builds)
+        run.step("09-kept", lambda: walkthrough.check_kept(
+            reviewed["before"], recorded["state"]))  # fmt: skip
+        guest("09-certificates-in-use", "certificates-in-use")
+        data_kept("09", after=False)
+        run.step("09-old-certificate-deleted",
+                 lambda: walkthrough.check_old_deleted(recorded["state"]))  # fmt: skip
+        run.finished = True
+        return
     data_kept("07-earlier", after=False)
 
     # The tools alone: the earlier components keep running, untouched.

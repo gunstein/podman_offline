@@ -146,6 +146,7 @@ class Run:
         self.rpm_manual = False
         self.install_probe = False
         self.upgrade_from = None
+        self.walkthrough = False
         self.recovery = False
         self.whole_catalog = False
         self.strict_fapolicyd = False
@@ -1617,6 +1618,11 @@ def main():
         help="Install the delivery of an earlier commit and upgrade it to this checkout's",
     )
     parser.add_argument(
+        "--walkthrough",
+        action="store_true",
+        help="With --upgrade-from: leave the upgrade to a reviewer, then check it",
+    )
+    parser.add_argument(
         "--recovery",
         action="store_true",
         help="Follow the manual from each refusal, a full disk included, to a working end",
@@ -1642,6 +1648,10 @@ def main():
         args.status_retry or args.first_app != "app1"
     ):
         parser.error("--upgrade-from is a separate focused scenario with app1")
+    if args.walkthrough and args.upgrade_from is None:
+        parser.error("--walkthrough needs --upgrade-from")
+    if args.walkthrough and not sys.stdin.isatty():
+        parser.error("--walkthrough waits for an answer: run it in a terminal")
     if args.recovery and (args.status_retry or args.first_app != "app1"):
         parser.error("--recovery is a separate focused scenario with app1")
     if args.whole_catalog and (args.status_retry or args.first_app != "app1"):
@@ -1683,6 +1693,7 @@ def main():
     run.rpm_manual = args.rpm_manual
     run.install_probe = args.install_probe
     run.upgrade_from = args.upgrade_from
+    run.walkthrough = args.walkthrough
     run.recovery = args.recovery
     run.whole_catalog = args.whole_catalog
     run.strict_fapolicyd = args.strict_fapolicyd

@@ -957,6 +957,32 @@ fapolicyd P2, an interruption during the upgrade, and the earlier RPM files
 themselves: they are rebuilt, with today's base images.
 Local checks: `acceptance/test_upgrade_run.py`.
 
+### A reviewer does the upgrade
+
+```bash
+python3 acceptance/acceptance.py --run walkthrough-1 --upgrade-from 1393db2 --walkthrough run
+```
+
+With `--walkthrough` the run prepares the server for the
+[independent walkthrough](../docs/REVIEW_GUIDE.md#independent-walkthrough-on-an-installed-server)
+and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
+
+1. The earlier delivery is installed without help and used, as `06-*` and `07-*` above.
+2. One new medium holds the whole new delivery and a new web certificate. It is attached
+   to PROD as a disk, not mounted.
+3. `~/podman-offline-walkthrough/<run>/` on the controller gets the manual, `TASK.md` with
+   the server's values, and an `ssh-config` with the two logins. The run waits. The
+   reviewer, a person or an AI agent started **in that folder**, writes `REPORT.md` there.
+   Do not help: note what was asked. The seconds of `08-walkthrough` are the time used.
+4. Type `done`, also when the reviewer stopped. Then `09-*` checks that all four
+   components run at the new build, that settings, credentials, to-do items and sign-in
+   from before are kept, that the new certificate is served and that the old key is
+   deleted. A reviewer who did not finish gives a FAIL there: that is a result.
+
+The logins stop working when the run ends, and PROD keeps the state until the next run.
+If PROD is restarted during the walkthrough, the medium is gone; start again.
+Local checks: `acceptance/test_walkthrough.py`.
+
 ## The whole catalog in one delivery
 
 ```bash

@@ -16,6 +16,7 @@ from unittest import mock
 import disk_use
 import manual_run
 import upgrade_run
+import walkthrough
 from test_acceptance import runner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -152,7 +153,9 @@ class BaselineTests(unittest.TestCase):
 
 class DeliveryTests(unittest.TestCase):
     def test_the_build_must_deliver_exactly_what_the_scenario_expects(self):
-        expected = upgrade_run.rpm_names("oak", "oak-tools.rpm", {"app1": "1.2.0-rc.1"}, "2")
+        expected = upgrade_run.rpm_names(
+            "oak", "oak-tools.rpm", {"app1": "1.2.0-rc.1"}, "2"
+        )
         self.assertEqual(expected, {
             "oak-app1-1.2.0-rc.1-2-1.2.0~rc.1-2.noarch.rpm",
             "oak-tools.rpm",
@@ -601,8 +604,8 @@ class RemoteStateTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
-    def scenario(self):
-        run = mock.Mock()
+    def scenario(self, reviewed=False):
+        run = mock.Mock(walkthrough=reviewed)
         run.id, run.product, run.meta = "upgrade-1", "myproduct", {}
         run.cfg = {"PROD_HOST": "prod.lab.test", "PROD_IP": "192.0.2.77", "HTTPS_PORT": "9443"}  # fmt: skip
         names, actions = [], {}
@@ -621,15 +624,17 @@ class ScenarioTests(unittest.TestCase):
         upgrade_run.execute(run, earlier)
         return names, actions, run
 
-    def run_all(self):
+    def run_all(self, reviewed=False):
         """Run every step's own action; the host answers, and the checks only record."""
-        names, actions, run = self.scenario()
+        names, actions, run = self.scenario(reviewed)
         calls = {}
         run.guest.return_value = "{}"
         run.ssh.return_value = ""
         recorded = {
             upgrade_run: ("check_image", "check_inventory", "check_installed", "check_changes"),
             manual_run: ("run_step", "runtime_login", "check_medium"),
+            walkthrough: ("attached_device", "write_folder", "wait", "check_kept",
+                          "check_old_deleted"),
         }  # fmt: skip
         with contextlib.ExitStack() as stack:
             for module, functions in recorded.items():
@@ -678,6 +683,39 @@ class ScenarioTests(unittest.TestCase):
         for call in run.guest.call_args_list:
             if call.args[1] == "upgrade-state":
                 self.assertEqual(call.kwargs, {"log_stdout": False})
+
+    def test_a_reviewer_upgrades_and_adds_help_between_the_checks(self):
+        names, calls, run = self.run_all(reviewed=True)
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(run.finished)
+        first = [name for name in COMPONENTS if name != "help"]
+        by_name = {
+            name: (step, arguments)
+            for step, recorded in calls.items()
+            for name, arguments, _ in recorded
+        }
+        images = [arguments for recorded in calls.values()
+                  for name, arguments, _ in recorded if name == "check_image"]  # fmt: skip
+        earlier, new = (files for _, files in images)
+        self.assertFalse(any("-help-" in name for name in earlier))
+        self.assertTrue(any("-help-" in name for name in new))
+        self.assertLessEqual(set(walkthrough.CERTIFICATE), new)
+        installed = {step: list(arguments[1]) for step, recorded in calls.items()
+                     for name, arguments, _ in recorded if name == "check_installed"}  # fmt: skip
+        self.assertEqual(
+            installed,
+            {"07-earlier-installed": first, "09-installed": list(COMPONENTS)},
+        )
+        self.assertEqual(by_name["wait"][0], "08-walkthrough")
+        # Nothing but the checks after the reviewer, and no manual step before.
+        after = names[names.index("08-walkthrough") + 1 :]
+        self.assertTrue(all(name.startswith("09-") for name in after), after)
+        self.assertIn("09-markers", after)
+        self.assertFalse(any("-manual-" in name for name in names))
+        for call in run.guest.call_args_list:
+            self.assertRegex(
+                REMOTE, r"(?m)^([a-z0-9|-]*\|)?" + call.args[1] + r"(\|[a-z0-9|-]*)?\)"
+            )
 
     def test_the_earlier_delivery_follows_the_earlier_manual(self):
         _, calls, _ = self.run_all()

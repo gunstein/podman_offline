@@ -431,7 +431,8 @@ prepares the server knows it, so that person is not the reviewer; an AI agent ru
 directory without the repository. The reviewer stops rather than improvises. Record the
 starting release, the first blocker, commands, role changes, time, and the final checks:
 the goal, the data and the credentials from before. State whether a person or an AI did
-it, and whether the commands ran on a real host.
+it, and whether the commands ran on a real host. `--walkthrough` prepares such a server and
+checks it afterwards ([description](../acceptance/README.md#a-reviewer-does-the-upgrade)).
 
 ### Same procedure in manual and acceptance harness
 
