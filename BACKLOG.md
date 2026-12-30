@@ -124,7 +124,8 @@ stop the giving up at every change and repeat it.
 In the lab, `--recovery` `17-*` has a release whose init container really fails, then
 `--uninstall`, the newer platform and the corrected release
 ([description](acceptance/README.md#recovery-from-each-refusal)). Not run there: an app
-container that crashes after its start, and giving up a first installation.
+container that crashes after its start, which has only product tests for giving up.
+Giving up a first installation has since passed there too (`19-*`).
 
 ## 117. A repeated delivery warns about credentials already in use
 
@@ -992,6 +993,9 @@ a boot, and a real denial of `user@<uid>` itself during a boot. The interval bet
 watch and the kernel's two openings is still inferred, though the denials before the
 ready message on both versions support it.
 
+It hit the lab administrator's unit again the same evening, at one of three reboots on `ed501e1`
+([results](acceptance/RESULTS.md#one-denial-at-boot-for-another-account)).
+
 Any other account with linger on a customer's server can be hit in the same way,
 on both versions. The product does not change other accounts. In the lab this means
 that a P2 run can be NOT CLEAN because of the lab administrator alone. Read the
@@ -1485,7 +1489,8 @@ retained data are complete.
 
 ### 108.5. Exercise repeatable sequences of operations
 
-**Implemented 2026-12-29; the lab run of the replay remains.**
+**Done 2026-12-29; the replay is lab-verified on `ed501e1`, P1
+([result](acceptance/RESULTS.md#a-reboot-in-an-unfinished-installation-backlog-1085)).**
 [`test_sequences.py`](tests/platform_tests/test_sequences.py) runs both commands and
 the releases' real lifecycle code on one simulated host: `rpm`, `dnf`, systemd and
 Podman are simulated. A gateway, an app with a database and a worker with a delivered
@@ -1514,7 +1519,7 @@ after those are retired, it is refused as older. Its work is done by then.
 
 Not covered by the random sequences: an environment file (two short tests have one),
 Identity and its registrations, a new major version
-of the platform and a write that stops halfway. Close this item after the replay below.
+of the platform and a write that stops halfway.
 
 Start with a small seeded Python test using existing fixtures. Vary delivery,
 activation, upgrade, repeat, uninstall, removal, interruption and retry.
@@ -1531,7 +1536,7 @@ simulated host cannot show; a new scenario was not needed. `17` (lab-verified, s
 a start that fails, given up. `18`: an upgrade whose container crashes, a reboot, and a
 newer delivery that finishes it. `19`: a first installation that is interrupted, a
 reboot, and giving it up. An uninstall that a reboot interrupts is in `--rpm-manual` `11-*`.
-Close this item when `18` and `19` have passed. Not replayed: an environment file, a changed
+All three have passed. Not replayed: an environment file, a changed
 Identity, P2, an app's own pods that outlive its unit, and repeating an interrupted
 installation directly after a reboot.
 

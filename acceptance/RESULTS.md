@@ -189,13 +189,13 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-3066124-12291854` | 171 | CLEAN PASS |
+| `--recovery` | `recovery-ed501e1-12292034` | 214 | CLEAN PASS |
 
-2026-12-29, from a clean checkout of `306612469b32cb70eeff44677669b92aa4f96d44` (`main`,
-tools `0.3.50`), with `--rpm-manual` on P1 after it. Oracle Linux 9.8, Podman 5.8.2,
+2026-12-29, from a clean checkout of `ed501e1c94ad87af009d9f4532141d50c149d83c` (`main`,
+tools `0.3.50`), with [`--rpm-manual` on P2](#one-denial-at-boot-for-another-account) after it. Oracle Linux 9.8, Podman 5.8.2,
 systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1); no FANOTIFY or AVC
-event in either run. Collected: both reports and the end of four step logs of `17`. The
-other step logs are on the controller.
+event, two reboots included. Collected: the report and the end of eight step logs of `18`
+and `19`. The other step logs are on the controller.
 
 What each step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
@@ -223,15 +223,39 @@ app1 build 2 was upgraded to build 3, whose init container always exits with 3.
   record named build 3.
 - Platform `0.4.15` and then app1 build 4 were installed. The to-do items and
   configuration from before were there.
-- What systemd and Podman had of the failed start, in 40 looks during 57 s
-  (`17-failed-start`): the unit was always loaded and went between `activating` (23) and
-  `deactivating` after an exit code (17), never `active` or `failed`. systemd had started
+- What systemd and Podman had of the failed start, in 40 looks during 59 s
+  (`17-failed-start`): the unit was always loaded and went between `activating` (24) and
+  `deactivating` after an exit code (16), never `active` or `failed`. systemd had started
   it again 16 times, and **does not give up by itself**. `podman pod ps` showed both of
   app1's pods.
 
-Not covered: an app container that crashes after its start, a first installation that is
-given up, a unit that systemd has not loaded, and pods of app1's own that outlive its unit.
-None were left here.
+Not covered: giving up an app container that crashes after its start, and pods of app1's
+own that outlive its unit. None were left here.
+
+### A reboot in an unfinished installation (backlog 108.5)
+
+In `18` app1 was upgraded to build 5, whose app container exits with 4 after 3 s.
+
+- `myproduct` stopped after its 150 s: the unit was active, and the only container it named
+  was `app1-todo-backend` (`18-manual-runtime-crashes`). Podman had restarted that container
+  46 times; every exit code was 4.
+- After the reboot the product's file system was mounted, the platform, identity and help
+  started by themselves, and no file was changed. app1's unit was loaded and `activating`,
+  and its container was crashing again.
+- With build 6 delivered, the ordinary `myproduct` finished with it (21 s). The to-do
+  items, configuration and credentials from before were there.
+
+In `19` app1 and its data had been deleted, and its first installation lost its terminal
+when it was recorded as unfinished, before its unit files were written.
+
+- After the reboot the others started by themselves, nothing was changed, and systemd did
+  not know app1's unit (`LoadState=not-found`).
+- `--uninstall app1` gave the installation up in 2 s, and the same `myproduct app1` as
+  before then installed it, with the credentials the first attempt had made. Sign-in and
+  the to-do list worked.
+
+Not covered: repeating the interrupted installation directly after the reboot, P2, an
+environment file and a changed identity.
 
 ## Five runs on `33847b3`
 
@@ -244,8 +268,8 @@ The rest of the product matrix was not run on this code.
 
 Collected: the five reports, with the end of each step log of the P2 run. The other step
 logs are on the controller. The warnings were about the SSH key exchange and pip on the
-lab hosts. `--recovery` and `--rpm-manual` on P1 have passed again since, with tools
-`0.3.50` ([result](#recovery-from-each-refusal)); the tables show those runs, and the text below is about this batch.
+lab hosts. `--recovery` and `--rpm-manual` on P1 and P2 have run again since, with tools
+`0.3.50`; the tables show those runs, and the text below is about this batch.
 
 ### The preflight's port check (backlog 116.2)
 
@@ -299,6 +323,19 @@ a boot since the product repairs it. No process of the product was denied.
   HTTPS was not asked in that boot. After the second nothing was installed.
 - Not tested, because the run stopped: P2 from copied directories (`12-reset-prod` to
   `13-manual-help-journal`). That part last passed on P2 in `rpm-manual-p2-f1935dc`.
+
+### One denial at boot, for another account
+
+`rpm-manual-p2-ed501e1-12292034` (2026-12-29, `ed501e1`, tools `0.3.50`) is **NOT CLEAN**:
+142 steps passed before `12-prod-audit` stopped it, for one denial at the last of three
+reboots (21:16:33.400 VM time, PID 788, `pattern=ld_so`). It hit `user-runtime-dir@1000`,
+the lab administrator's unit, not the product's account and no process of the product.
+
+- That account has none of the product's settings. Its manager was up again 1.9 s later.
+- `user-runtime-dir@1001`, the runtime account's, started 8 ms after fapolicyd began to
+  listen. Its manager ran without a restart (`NRestarts=0`), so this run does not
+  show the repair of a real denial.
+- Not tested, because the run stopped: P2 from copied directories, as above.
 
 ## Minimal server from the OL9 DVD
 
@@ -383,13 +420,13 @@ the repository removed that option.
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
 | `--rpm-manual` (fapolicyd P1) | `rpm-manual-3066124-12291854` | 167 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-33847b3-12291602` | 145 | **NOT CLEAN**: [two denials at boot](#two-real-denials-at-boot) |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-ed501e1-12292034` | 145 | **NOT CLEAN**: [one denial at boot, for another account](#one-denial-at-boot-for-another-account) |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
-The first row is in the batch on `083cb1b` above, the P1 `--rpm-manual`
-row with [`--recovery` on `3066124`](#recovery-from-each-refusal), the P2 row in
-[the one on `33847b3`](#five-runs-on-33847b3), the others are described below. The
+The first row is in the batch on `083cb1b` above. The P1 `--rpm-manual` run (2026-12-29) is
+from a clean checkout of `306612469b32cb70eeff44677669b92aa4f96d44` (`main`, tools
+`0.3.50`), without a FANOTIFY or AVC event. The others are described at their links or below. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
 ### First installation from one exact file name

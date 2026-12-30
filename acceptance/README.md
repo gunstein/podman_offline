@@ -1024,7 +1024,7 @@ python3 acceptance/acceptance.py --run "recovery-$(git rev-parse --short HEAD)" 
 ```
 
 `--recovery` (`acceptance/recovery_run.py`) gives the operator platform, identity,
-app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal), except `18` and `19`. Each
+app1 and help with the mistakes and faults below. [Lab-verified](RESULTS.md#recovery-from-each-refusal). Each
 refused command must give its reason, have exactly one row in the manual's table of
 messages, with the role and remedy the scenario uses, and leave every package, file,
 container and volume as it was, but for the files that step writes, each by its name.
@@ -1069,7 +1069,7 @@ installation, and Podman must have restarted it; its exit code (4), where the ac
 app1's unit after the reboot are put in the report. In `19` the terminal is closed as soon as the
 pending record is written, and the step fails if app1's unit files are written too.
 systemd must then not know the unit when it is uninstalled. Before each
-reboot the audit log is checked. `18` and `19` are not run in the lab yet.
+reboot the audit log is checked.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first
@@ -1119,9 +1119,9 @@ Which test proves each starting state. Evidence levels, never to be mixed:
 | Existing environment file | Change, remove, return | Only what changed is installed | `test_environment_components.py` | `--whoami` `10-environment-*` | An environment made with earlier code |
 | Edited `config.yaml`, credentials, database | Upgrade | Kept unchanged and still used | `test_registration_removal.py`, `test_retry.py` | normal: `10-persistent-after`, `10-markers-upgrade`; real earlier code: `--upgrade-from` `*-persistent`, `*-markers` | A component's setting changed by the operator before the upgrade |
 | Interrupted install | New login, same command | Completed | `test_a_failed_install_stops_and_the_next_run_resumes_it_first` | `--rpm-manual` `09-manual-runtime-interrupted`; `--status-retry` | A reboot between the interruption and the repeat |
-| Interrupted install | A newer delivery before the repeat | The install is finished, then everything is upgraded | `test_a_stopped_install_is_finished_before_a_delivery_that_needs_a_newer_web` | `--recovery` `18-*`, with a reboot, not run yet | A lab run where the newer delivery also has other components |
+| Interrupted install | A newer delivery before the repeat | The install is finished, then everything is upgraded | `test_a_stopped_install_is_finished_before_a_delivery_that_needs_a_newer_web` | `--recovery` `18-*`, with a reboot | A lab run where the newer delivery also has other components |
 | An install that can never finish | Uninstall it, upgrade the platform, install the correction | The others are upgraded; the component returns with its data | `test_a_release_that_never_starts_does_not_block_its_correction`, `test_an_install_stopped_at_any_change_can_be_given_up` | `--recovery` `17-*`: an upgrade whose init container fails | |
-| Interrupted first installation | Reboot, uninstall it, the same command | It is installed with the credentials the first attempt made | `test_an_install_stopped_at_any_change_can_be_given_up`, without the reboot | `--recovery` `19-*`, not run yet | |
+| Interrupted first installation | Reboot, uninstall it, the same command | It is installed with the credentials the first attempt made | `test_an_install_stopped_at_any_change_can_be_given_up`, without the reboot | `--recovery` `19-*` | |
 | Any of these | Operations in many orders, each stopped anywhere | Data and credentials kept, the same command completes | `test_sequences.py` | `--recovery` `17-*` to `19-*`: three chosen sequences | |
 | Interrupted uninstall | Reboot, same command | Completed | `test_each_interruption_is_finished_by_the_same_command` | `--rpm-manual` `11-uninstall-interrupted` to `11-manual-uninstall-resumed` | |
 | Interrupted RPM removal | Same command | Completed | `test_an_interrupted_removal_is_finished_by_the_same_command` | None | A lab interruption |
