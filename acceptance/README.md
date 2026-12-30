@@ -828,6 +828,10 @@ Python standard library. VM-1 uses a separate venv for the HTTP tests.
    sudo -n true
    ```
 
+   After each rollback the harness turns lingering off again for this user on VM-2, so
+   that the user's own manager does not start at boot, where fapolicyd can deny it. The
+   product's runtime account keeps it, and any denial still fails the run.
+
    These are lab permissions, not a production recommendation. The journal should be
    persistent. Check the clock/NTP before the offline test.
 4. Create a Proxmox API token user limited to these two VM IDs with

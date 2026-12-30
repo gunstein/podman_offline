@@ -1367,6 +1367,12 @@ clean)
     if [[ $role == PROD ]]; then
         if getent passwd "$service_user"; then echo "FAIL: $service_user account already exists"; exit 1; fi
         sudo -n test ! -e "$install_root"
+        # Linger would start this account's user manager at boot, where fapolicyd can
+        # deny it: a denial that says nothing about the product. A login starts it.
+        account=$(id -un)
+        sudo -n loginctl disable-linger "$account"
+        linger=$(loginctl show-user "$account" -p Linger --value)
+        [[ $linger == no ]] || { echo "FAIL: linger is still on for $account"; exit 1; }
     fi
     test ! -e "$base"
     ;;

@@ -610,6 +610,54 @@ echo '** WARNING: connection is not using a post-quantum key exchange algorithm.
         self.assertEqual(result.stdout, "")
         self.assertIn("resource warning", result.stderr)
 
+    def clean_calls(self, role, linger="no"):
+        """Run the clean check with an empty host stubbed; the loginctl calls it made."""
+        remote = Path(__file__).with_name("remote.sh").read_text()
+        block = re.sub(
+            r"^\s*facts\s*$", "", shell_code(remote, action="clean"), flags=re.MULTILINE
+        )
+        calls = self.root / "loginctl-calls"
+        calls.write_text("")
+        stubs = """
+podman() { :; }
+getent() { return 2; }
+id() { echo lab; }
+sudo() { shift; [[ $1 == find ]] || "$@"; }
+loginctl() { echo "$*" >> "$calls"; [[ $1 != show-user ]] || echo "$linger"; }
+"""
+        values = {
+            "role": role,
+            "linger": linger,
+            "calls": calls,
+            "product_name": "shop",
+            "service_user": "shop-ops",
+            "install_root": self.root / "no-product",
+            "base": self.root / "no-run",
+        }
+        settings = "".join(f"{k}={shlex.quote(str(v))}\n" for k, v in values.items())
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", settings + stubs + block],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result, calls.read_text().splitlines()
+
+    def test_only_prods_administrator_loses_linger(self):
+        """DEV keeps it: its rootless containers must survive the SSH session."""
+        result, calls = self.clean_calls("PROD")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            calls, ["disable-linger lab", "show-user lab -p Linger --value"]
+        )
+        result, calls = self.clean_calls("DEV")
+        self.assertEqual((result.returncode, calls), (0, []))
+
+    def test_linger_that_stays_on_fails_the_reset(self):
+        result, _calls = self.clean_calls("PROD", linger="yes")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL: linger is still on for lab", result.stdout)
+
     def test_boot_id_rejects_empty_or_mixed_stdout(self):
         """Accept only one valid boot ID from stdout."""
         boot = "12345678-1234-1234-1234-123456789abc"
