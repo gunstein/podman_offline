@@ -968,6 +968,7 @@ With `--walkthrough` the run prepares the server for the
 and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
 
 1. The earlier delivery is installed without help and used, as `06-*` and `07-*` above.
+   The latest result is [here](RESULTS.md#a-reviewer-does-the-upgrade-backlog-1086).
 2. One new medium holds the whole new delivery and a new web certificate. It is attached
    to PROD as a disk, not mounted.
 3. `~/podman-offline-walkthrough/<run>/` on the controller gets the manual, `TASK.md` with

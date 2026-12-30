@@ -538,7 +538,7 @@ gave the directory in step 1:
 | --- | --- | --- |
 | Check the status | runtime user | `myproduct` (with an environment file: `myproduct --environment prod1`). When nothing is new it installs nothing, restarts nothing and shows the status table. |
 | After a reboot | nobody | The services start by themselves. Check with `myproduct` as the runtime user (with an environment file: `myproduct --environment prod1`); if they were down, that login normally starts them again. |
-| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7, with the deletion of a copied delivery at the end. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. |
+| New delivery with RPM files (upgrade) | administrator, then runtime user | Steps 1, 3 and 4. Then steps 5 and 7, with the deletion of a copied delivery at the end. Settings, credentials, data and the environment file are kept, and nothing is asked again. If the delivery also holds credentials, look for a `WARNING:` just above `PASS:` and do what it says. If it holds a new certificate, step 7 stops with `ERROR:` and names its files: go to "Replace a certificate" below, which also finishes the upgrade. |
 | New credentials for an installed component | administrator, then runtime user | Steps 1, 3 and 4. Then step 5, and `myproduct <component>` for each component the credentials belong to. With an environment file, write `myproduct --environment prod1 <component>` instead. Then delete a copied delivery (end of step 7). If it is interrupted, repeat the same command. A credential already in use is never replaced by other contents: the command stops and names the file. If it is a new certificate, see "Replace a certificate" below. |
 | Remove a component, also one a delivery no longer contains | runtime user | Step 9. |
 | Remove old releases | administrator | Nothing extra: step 3 removes them once the runtime user has installed the newer version. To do it right after an upgrade, repeat step 3 with the same new delivery, so do not delete its copy before that. If that delivery also holds credentials, the runtime user then runs the step 7 command once more: it removes the extra copies of credentials that match the installed ones. With an environment file, it does this only for the components in the file. |
@@ -572,15 +572,16 @@ certificate itself:
 **Never do this with any other file.** With another database password, for example, the
 component can no longer open its database.
 
-The supplier delivers the new files under the same names, as a delivery of credentials
-only: the certificate together with its key, or the `.pfx` file together with its password.
+The supplier delivers the new files under the same names, alone or together with new RPM
+files: the certificate together with its key, or the `.pfx` file together with its password.
 One of them alone is right only if the supplier says that the other is unchanged. For the
 signing of logins it must be a `.pfx` file. Replace one component's certificate at a time.
 
 These steps show `platform`; for another component, write its name instead. **With an
 environment file,** write `myproduct --environment prod1 platform` each time.
 
-1. **Administrator:** steps 1, 3 and 4.
+1. **Administrator:** steps 1, 3 and 4. If you came here because step 7 stopped, they are
+   already done: go on to point 2.
 2. **Runtime user:** log in (step 5) and run `myproduct platform`. It stops with `ERROR:`
    and names the files that `differ from the files in` use. Nothing is changed yet. Write
    the names down. If one of them is not in the table above, or only one of the two is
@@ -633,6 +634,13 @@ mv credentials/todo/todo-client.crt credentials/todo/todo-client.key old/
 rm -r /var/lib/myproduct/state/platform/old
 ```
 
+7. **Runtime user:** if the delivery also had RPM files, run the step 7 command for the
+   whole product again, `myproduct` without a component name (with an environment file:
+   `myproduct --environment prod1`). Until then the other components can still be the old
+   ones. **Expected:** `PASS: myproduct completed`. If it stops at another component's
+   certificate, start again at point 2 for that component. Last, delete a copied delivery
+   (end of step 7).
+
 **If the new files do not work,** go back to the old ones, as the **runtime user**.
 For `platform`:
 
@@ -661,7 +669,8 @@ cd /var/lib/myproduct/state/app1 &&
 If you were interrupted, type the lines again. `cannot stat 'old/*'` then only means that
 the old files are already back.
 
-Then run `myproduct platform` (or the other component) again, and tell the supplier. If it
+Then run `myproduct platform` (or the other component) again, and tell the supplier. After
+its `PASS:`, point 7 finishes a delivery that also had RPM files. If the command
 names delivered files that `differ from the files in` use, they are left of the new
 delivery: remove those files, as the message says, and run it again. An expired signing
 certificate cannot be used again: `identity` then stops until the right file is delivered.

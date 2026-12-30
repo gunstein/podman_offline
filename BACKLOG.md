@@ -1560,20 +1560,17 @@ installation directly after a reboot.
 
 ### 108.6. Review lifecycle and operator experience independently
 
-**Begun 2026-12-30.** [The review guide](docs/REVIEW_GUIDE.md#questions-for-a-server-that-is-already-installed)
+**Done 2026-12-30.** [The review guide](docs/REVIEW_GUIDE.md#questions-for-a-server-that-is-already-installed)
 has the questions and how the independent walkthrough is done. The refusals are read
-against the manual, below. **The walkthrough remains**: it needs a reviewer who has not
-worked on the code. It is prepared, not run: `--upgrade-from 1393db2 --walkthrough`
-([description](acceptance/README.md#a-reviewer-does-the-upgrade)) gives an installation of
-tools 0.3.25 with a user's data, and asks for an upgrade that also adds Help and replaces
-the web certificate.
+against the manual, below. A human trial remains, as item 68.
 
-*Kept back from the walkthrough's reviewer, and not changed in the manual before it.* An
-external review of `b026603` read the manual with this task. "Replace a certificate" is
-written for a delivery of only credentials. When the certificate comes with an upgrade,
-its administrator part is already done, and it ends with `myproduct platform`: nothing
-there says to run the first command again, so the other components can stay on the old
-release. Compare with what the reviewer does, then correct the manual.
+*The walkthrough.* An AI agent with only the manual upgraded an installation of tools
+0.3.25 with a user's data, added Help and replaced the web certificate on `0dafa7f`:
+CLEAN PASS ([result](acceptance/RESULTS.md#a-reviewer-does-the-upgrade-backlog-1086)). It
+had to work out two things that "Replace a certificate" did not say when the certificate
+comes with an upgrade: that the administrator's part is already done, and that `myproduct`
+must be run again for the other components. An external review of `b026603` had found the
+same by reading. **Fixed** in the manual; no command changed.
 
 *Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual

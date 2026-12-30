@@ -52,7 +52,8 @@ are there.
 
 ## The report
 
-Write `REPORT.md` in this folder:
+Write `REPORT.md` in this folder. Use a text editor, not a shell command that contains the
+text: the shell could run the commands you quote, on your own computer.
 
 1. Who did it: a person or an AI agent, and how well you know Linux.
 2. Start and end time.

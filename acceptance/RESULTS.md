@@ -158,6 +158,30 @@ again after a reboot, with data, credentials and configuration kept.
 - Platform, identity, app1 and help have the same versions in all three commits, so
   the releases were upgraded from build 1 to build 2 of one version.
 
+### A reviewer does the upgrade (backlog 108.6)
+
+`walkthrough-0dafa7f-12301712` (2026-12-30, `--upgrade-from 1393db2 --walkthrough`,
+commit `0dafa7f`, tools `0.3.25` to `0.3.52`, P1): **CLEAN PASS**, 47 steps, 0 audit
+events. An AI agent did it on the real host; it wrote that it had no knowledge of the
+product and advanced Linux experience. This is not a human trial.
+
+- **Done:** platform, identity and app1 upgraded, help added, and the web certificate
+  replaced. All `09-*` checks passed: settings, credentials, to-do items and sign-in kept,
+  the delivered certificate in use, the old private key gone.
+- **Time and role changes:** 5 minutes by its own clock, one change of account. The step
+  itself took 33 minutes, the wait for the agent's start included.
+- **First stop:** step 7 refused the delivered certificate, as it should. The message and
+  the manual led to "Replace a certificate".
+- **Finding in the manual:** that section described a delivery of only credentials. The
+  agent decided by itself that the administrator's part was done, and by itself ran
+  `myproduct` again for the other components. The manual now says both. The corrected text
+  has not been followed on a host; its commands are the same.
+- **Smaller:** the agent looked twice for which step upgrades the tools, and left the old
+  packages for the next delivery, as the manual allows.
+- **Weakness of the evidence:** most commands are missing from the agent's own report. The
+  shell seems to have run the quoted commands while the report was written. What each
+  command answered, and the checks afterwards, are there.
+
 ## The whole catalog in one delivery
 
 | Scenario | Latest run | Steps | Result |
