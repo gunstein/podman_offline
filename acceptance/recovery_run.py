@@ -54,14 +54,14 @@ GENERATED = {
     "app1": {"database/password": 32, "todo/session-key": 32, "report/password": 32},
 }  # fmt: skip
 # New files of an interrupted write, by the names the product gives them and only
-# where it writes them. The dot files are never read; a .partial is replaced by the
-# next run.
+# where it writes them. The dot files are never read; the next run replaces a .partial
+# and removes an .install-.
 TEMPORARY = re.compile(
     r"incoming/.*\.partial$"
     r"|state/[^/]+/(config\.yaml\.partial$|\.generated-[^/]+$)"
     r"|state/[^/]+/credentials/signing/\.pfx-[^/]+/[^/]+$"
-    r"|state/(\.credential-copy$|\.(pending|record)-[^/]+$|uninstalled/\.record-[^/]+$)"
-    r"|state/([^/]+/(files/)?)?\.install-[^/]+$"
+    r"|state/(\.credential-copy$|\.(install|record)-[^/]+$|uninstalled/\.record-[^/]+$)"
+    r"|state/(installed|metadata|environment|uninstalled|[^/]+/files)/\.install-[^/]+$"
     r"|config/containers/systemd/\.(install|network)-[^/]+$"
 )
 # The manual's row for each refusal: parts of its messages, its role, parts of its
@@ -566,7 +566,7 @@ class Refusals:
         def action():
             check(self.attempt(step, options, remedied))
             now = self.state()
-            left = [n for n in now["files"] if n.endswith(".partial") and TEMPORARY.match(n)]  # fmt: skip
+            left = [n for n in now["files"] if (n.endswith(".partial") or "/.install-" in n) and TEMPORARY.match(n)]  # fmt: skip
             require(not left, "unfinished copies left: " + ", ".join(left))
             if component:
                 before = self.states[after]

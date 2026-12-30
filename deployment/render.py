@@ -8,6 +8,7 @@ its first stage, so nothing is generated from declarations that do not check.
 
 import base64
 import contextlib
+import fcntl
 import os
 import re
 import secrets
@@ -1064,19 +1065,12 @@ def generate_secrets(config, base_dir):
                     f"Generated secret file {path} is empty or not a regular file"
                 )
             continue
-        missing, parent = [], path.parent
-        while not parent.exists():
-            missing.append(parent)
-            parent = parent.parent
-        for directory in reversed(missing):
-            directory.mkdir(mode=0o700, exist_ok=True)
+        make_directory(path.parent, 0o700)
         path.parent.chmod(0o700)
         value = "".join(
             secrets.choice(string.ascii_letters + string.digits) for _ in range(32)
         )
         if publish_new(path, value, 0o600, base_dir.resolve(), ".generated-"):
-            for directory in missing:
-                sync_directory(directory.parent)
             log.info(f"[OK] Generated secret file {path}")
         elif not path.is_file() or path.stat().st_size == 0:
             raise common.DeployError(
@@ -1154,33 +1148,61 @@ def sync_directory(path):
         os.close(descriptor)
 
 
+def make_directory(path, mode=0o777):
+    """Make the directory and missing parents; their names survive a power loss."""
+    if not path.is_dir():
+        make_directory(path.parent, mode)
+        path.mkdir(mode=mode, exist_ok=True)
+        sync_directory(path.parent)
+
+
+# The private names of files being written (replacing).
+UNFINISHED = ".install-"
+
+
 @contextlib.contextmanager
 def replacing(path, mode=0o600, work=None):
     """A binary stream whose contents become path when all is written.
 
     The contents are written and synchronized under a private name in work (path's
-    own directory without one; on the same file system) and then renamed. An error
-    or a power loss leaves the path as it was, and at most the private name.
+    own directory without one; on the same mount) and then renamed. An error or a
+    power loss leaves the complete old file or the complete new one. After a power
+    loss the private name can be left too, and it can hold secrets:
+    remove_unfinished removes it. The lock tells it that the writer is alive.
     """
     descriptor, private = tempfile.mkstemp(
-        prefix=".install-", dir=str(work or path.parent)
+        prefix=UNFINISHED, dir=str(work or path.parent)
     )
     try:
         with os.fdopen(descriptor, "wb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
             yield stream
             stream.flush()
             os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
-        os.replace(private, str(path))
+            os.replace(private, str(path))
     finally:
         if os.path.exists(private):
             os.unlink(private)
     sync_directory(path.parent)
 
 
+def remove_unfinished(directories):
+    """Remove what interrupted writes left directly in these directories."""
+    for directory in directories:
+        for path in sorted(directory.glob(UNFINISHED + "*")):
+            # Locked: another command is writing it now. Not found: it is finished.
+            with contextlib.suppress(  # noqa: SIM117 - Python 3.6
+                BlockingIOError, FileNotFoundError
+            ):
+                with path.open("rb") as stream:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    path.unlink()
+
+
 def write_private(path, text, work=None):
-    """Replace the file, complete or not at all; mode 0600 from the first byte."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Replace the file with a complete new one; mode 0600 from the first byte."""
+    make_directory(path.parent)
     with replacing(path, work=work) as stream:
         stream.write(text.encode("utf-8"))
 

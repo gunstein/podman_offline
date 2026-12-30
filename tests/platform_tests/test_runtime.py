@@ -1392,6 +1392,18 @@ class RuntimeTests(unittest.TestCase):
                     if way == "repeat":
                         shutil.rmtree(str(credentials.parent / "old"))
 
+    def test_going_back_changes_nothing_when_its_directory_is_wrong(self):
+        elsewhere = self.root / "old"  # in the directory the operator stands in
+        elsewhere.mkdir()
+        for component, played, _ in self.CERTIFICATES:
+            with self.subTest(component=component):
+                status, error = self.typed(
+                    "certificate-back-" + component, component, played + "-mistyped"
+                )
+                self.assertNotEqual(status, 0)
+                self.assertIn(b"cd:", error)
+                self.assertTrue(elsewhere.is_dir())
+
     def test_going_back_is_repeated_from_any_point_and_deletes_no_delivery(self):
         self.first_run()
         component, played, files = self.CERTIFICATES[0]

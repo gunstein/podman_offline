@@ -357,6 +357,19 @@ class VolumeTests(DeployFixture):
         self.assertEqual({path: path.read_bytes() for path in before}, before)
         self.assertEqual(list(common.BUILD.rglob(".install-*")), [])
 
+    def test_only_what_an_interrupted_write_left_is_removed(self):
+        directory = common.BUILD
+        left = self.write("build/.install-left", "partial")
+        other = self.write("build/other", "kept")
+        below = self.write("build/below/.install-other", "kept")
+        path = directory / "app.yaml"
+        with rendering.replacing(path) as stream:
+            stream.write(b"new")
+            rendering.remove_unfinished([directory, directory / "missing"])
+            self.assertFalse(left.exists())
+        self.assertEqual(path.read_bytes(), b"new")
+        self.assertTrue(other.exists() and below.exists())
+
     def test_claim_points_at_requested_archive(self):
         claims = rendering.volume_claims(
             {"one": [], "two": []}, (self.root / "home/files")

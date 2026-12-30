@@ -15,11 +15,9 @@ is rendered.
 
 import base64
 import json
-import os
 import re
 import shutil
 import ssl
-import tempfile
 from pathlib import Path
 
 import yaml
@@ -493,8 +491,7 @@ def write_registrations(updates, state=None, removals=()):
         target = state / relative
         if target.is_file() and target.read_bytes() == data:
             continue
-        for parent in reversed(list(Path(relative).parents)[:-1]):
-            (state / parent).mkdir(mode=0o700, exist_ok=True)
+        rendering.make_directory(target.parent, 0o700)
         target.parent.chmod(0o700)
         # Another name beside a registration would make it invalid.
         rendering.write_private(target, data.decode("utf-8"), work=state)
@@ -704,36 +701,15 @@ def check_pending(operation, component, product, delete_data=False):
     return state
 
 
-def sync_pending_directory():
-    """Make journal replacement/removal durable before proceeding to side effects."""
-    descriptor = os.open(str(common.STATE), os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def save_pending(state):
-    """Atomically replace private metadata; an interrupted write retains the old record."""
-    path = pending_path()
-    descriptor, temporary = tempfile.mkstemp(prefix=".pending-", dir=str(common.STATE))
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(state, stream, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, str(path))
-        sync_pending_directory()
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    """Replace the private record; an interrupted write retains the old one."""
+    rendering.write_private(pending_path(), json.dumps(state, sort_keys=True) + "\n")
 
 
 def clear_pending():
     """Remove only the successfully completed current operation's record."""
     pending_path().unlink()
-    sync_pending_directory()
+    rendering.sync_directory(common.STATE)
 
 
 def acknowledge_owner(state, owner):

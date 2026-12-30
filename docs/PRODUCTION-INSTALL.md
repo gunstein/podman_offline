@@ -639,8 +639,7 @@ For `platform`:
 <!-- operator: certificate-back-platform -->
 ```sh
 cd /var/lib/myproduct/state/platform &&
-mv old/* credentials/web/
-rmdir old
+{ mv old/* credentials/web/; rmdir old; }
 ```
 
 For `identity`:
@@ -648,8 +647,7 @@ For `identity`:
 <!-- operator: certificate-back-identity -->
 ```sh
 cd /var/lib/myproduct/state/identity &&
-mv old/* credentials/signing/
-rmdir old
+{ mv old/* credentials/signing/; rmdir old; }
 ```
 
 For `app1`:
@@ -657,8 +655,7 @@ For `app1`:
 <!-- operator: certificate-back-app1 -->
 ```sh
 cd /var/lib/myproduct/state/app1 &&
-mv old/* credentials/todo/
-rmdir old
+{ mv old/* credentials/todo/; rmdir old; }
 ```
 
 If you were interrupted, type the lines again. `cannot stat 'old/*'` then only means that

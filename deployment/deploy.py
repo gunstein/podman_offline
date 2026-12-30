@@ -1135,6 +1135,20 @@ def restart_service(component):
     health.wait_healthy(service, catalog.component_paths(component)[2])
 
 
+def remove_unfinished_writes(components):
+    """Remove files an interrupted install or uninstall was writing.
+
+    They can hold the secrets of any component, outside the directory that
+    --delete-data removes. Only the directories where files are written are read.
+    """
+    state = common.STATE
+    records = [
+        state / n for n in ("installed", "metadata", "environment", "uninstalled")
+    ]
+    archives = [state / name / "files" for name in sorted(components)]
+    rendering.remove_unfinished([common.QUADLET_DIR, state, *records, *archives])
+
+
 def write_installed_metadata(descriptor):
     """Record public metadata before registrations name this component.
 
@@ -1245,6 +1259,7 @@ def apply_component_install(
             [name], known, imports, {name: (config, catalog.component_paths(name)[0])}
         )
     )
+    remove_unfinished_writes(known)
     load_and_verify_images(archive, documents)
     registrations.begin_install(name, descriptor)
     write_installed_metadata(descriptor)
@@ -1829,6 +1844,7 @@ def uninstall(component=None, delete_data=False):
     # Read before any change: an invalid marker or record stops the uninstall here.
     completed = catalog.installed_delivery(common.STATE, component)
     removed = removed_delivery(component, unfinished)
+    remove_unfinished_writes(installed)
     if state is None:
         state = uninstall_plan(
             component, delete_data, installed, descriptor["product"], unfinished

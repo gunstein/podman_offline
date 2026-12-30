@@ -97,13 +97,16 @@ class CheckTests(Checks):
             ("incoming/app1/credentials/web/key.partial", True),
             ("state/app1/config.yaml.partial", True),
             ("state/app1/.generated-1", True),
-            ("state/.pending-1", True),
             ("state/installed/.install-1", True),
             ("state/identity/credentials/signing/.pfx-1/new.key", True),
             ("state/uninstalled/.record-1", True),
             ("state/identity/credentials/signing/.pfx-backup", False),
             ("state/routes/.record-test", False),
-            ("state/app1/.install-1", True),
+            ("state/app1/.install-1", False),
+            ("state/routes/.install-1", False),
+            ("state/clients/.install-1", False),
+            ("state/apis/.install-1", False),
+            ("state/apis/app1/.install-1", False),
             ("state/app1/files/.install-1", True),
             ("state/.install-1", True),
             ("state/app1/credentials/.install-1", False),
@@ -417,7 +420,7 @@ class CheckTests(Checks):
         }  # fmt: skip
         others = (
             settings.format(": '/var/lib/myproduct/state/app10/config.yaml.partial'"),
-            "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.pending-1'\nERROR: deploy.sh install stopped; fix",
+            "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.install-1'\nERROR: deploy.sh install stopped; fix",
             packages.format("/"),
             # Another file system under the same directory.
             packages.format("/var/lib/another"),

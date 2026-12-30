@@ -82,6 +82,26 @@ Open items follow, newest first. Finished and superseded items were removed on
 | 72 | Register API resource secrets with Identity | done |
 | 76 | Reach the public origin from containers when the host maps it to loopback | done |
 
+## 119. A restart can combine an old application with a new import archive
+
+**Open, needs a decision (2026-12-30).** Found by the external review of `e69c1d4`; older
+than that change. An upgrade replaces the import archives, then the YAML, then the unit
+file. Each file is whole, but if the power goes between them and the server restarts, the
+old application can start with the new release's `VOLUME_FILES`. If the format of those
+files changed, it may fail to start or read them wrongly. Repeating the command writes
+everything again and mends it, but systemd tries to start the component first.
+
+To decide: is that acceptable until the command is repeated? If not, one possibility is an
+archive name that belongs to the release, which only the new YAML refers to, with the old
+archives removed after a completed install. A general transaction over all files is not
+wanted. The simulated host in `test_sequences.py` does not look at an archive's contents,
+so it must do that first.
+
+Smaller, from the same review: a generated signing PFX (`deployment/certificates.py`) gets
+its name by `os.link` without being synchronized first, unlike other generated secrets
+(`render.publish_new`). A power loss just after it is made can leave an empty file, which
+the next install refuses.
+
 ## 118. A release that cannot start blocks a newer platform
 
 **Done 2026-12-29 (tools `0.3.50`), lab-verified on `3066124`
@@ -1585,7 +1605,10 @@ with the runtime command's real file handling in a temporary directory.
    written in place** (review 2026-12-30, older than the certificate work). A power loss
    during that write could leave a half-written file, and the component might not start
    until the same command was repeated. Fixed: they are written beside the file and
-   renamed. Product tests only; no lab step cuts the power during a write.
+   renamed. What a power loss leaves under a private name can hold a secret, so the next
+   install or uninstall removes it. Product tests only; no lab step cuts the power during
+   a write. The files are still replaced one at a time
+   ([119](#119-a-restart-can-combine-an-old-application-with-a-new-import-archive)).
 
 Refused on purpose, with no way on a prepared server: another runtime account and
 another HTTPS port. The manual says so for the port. Asking the supplier, or for help, is

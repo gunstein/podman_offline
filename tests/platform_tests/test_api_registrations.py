@@ -628,28 +628,62 @@ class ApiRegistrationTests(ProductFixture):
             self.assertNotIn("third", str(raised.exception))
             self.assertTrue((common.STATE / "pending-operation.json").exists())
 
+    def lose_power_before(self, name, release):
+        """Install until the complete file would get its name; nothing cleans up."""
+        replace, unlink = os.replace, os.unlink
+
+        def power_loss(source, target):
+            if target == str(name):
+                raise OSError("injected power loss")
+            return replace(source, target)
+
+        def keep_unfinished(path, **options):
+            if "/.install-" not in str(path):
+                unlink(path, **options)
+
+        with mock.patch.object(os, "replace", power_loss), mock.patch.object(
+            os, "unlink", keep_unfinished
+        ), self.assertRaisesRegex(OSError, "injected power loss"):
+            self.install(release)
+
+    def holding(self, value):
+        """The files outside the releases that hold the secret, encoded or not."""
+        forms = value.encode(), base64.b64encode(value.encode())
+        return [
+            path
+            for directory in (common.STATE, common.QUADLET_DIR)
+            for path in directory.rglob("*")
+            if path.is_file() and any(form in path.read_bytes() for form in forms)
+        ]
+
+    def test_no_copy_of_a_secret_survives_delete_data(self):
+        """Not one an interrupted write left either, retried or given up."""
+        self.write_product(self.product())
+        releases = self.build_and_unpack()
+        self.install(releases["accounts"])
+        for name in (
+            common.STATE / "apis/ledger/value",
+            catalog.component_paths("ledger")[2],
+            catalog.component_paths("accounts")[2],
+        ):
+            for retried in (True, False):
+                with self.subTest(name=name.name, retried=retried):
+                    self.lose_power_before(name, releases["ledger"])
+                    value = self.value("ledger")
+                    self.assertIn(
+                        ".install-", " ".join(path.name for path in self.holding(value))
+                    )
+                    if retried:
+                        self.quiet(deploy.install)
+                    self.quiet(lambda: deploy.uninstall("ledger", delete_data=True))
+                    self.assertEqual(self.holding(value), [])
+
     def test_first_install_interrupted_before_the_value_is_retried(self):
         """A registration directory without value (power loss) does not block retry."""
         self.write_product(self.product())
         releases = self.build_and_unpack()
         self.install(releases["accounts"])
-        replace, unlink = os.replace, os.unlink
-
-        def power_loss(source, target):
-            if target == str(common.STATE / "apis/ledger/value"):
-                raise OSError("injected power loss before the value")
-            return replace(source, target)
-
-        def keep_private(path, **options):
-            # Nothing cleans up after a power loss.
-            if "/.install-" not in str(path):
-                unlink(path, **options)
-
-        with mock.patch.object(os, "replace", power_loss), mock.patch.object(
-            os, "unlink", keep_private
-        ):
-            with self.assertRaises(OSError):
-                self.install(releases["ledger"])
+        self.lose_power_before(common.STATE / "apis/ledger/value", releases["ledger"])
         self.assertEqual(list((common.STATE / "apis/ledger").iterdir()), [])
         self.assertEqual(len(list(common.STATE.rglob(".install-*"))), 1)
         self.assertTrue((common.STATE / "pending-operation.json").exists())
