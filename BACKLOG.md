@@ -1000,7 +1000,7 @@ Any other account with linger on a customer's server can be hit in the same way,
 on both versions. The product does not change other accounts. In the lab a
 P2 run could therefore be NOT CLEAN because of the lab administrator alone. Since
 2026-12-30 the harness turns that account's linger off on PROD after each rollback; no
-step there needs it. This has not been run in the lab yet. The gate stays as it is, for
+step there needs it. The P2 run after that, on `f519bbf`, was CLEAN PASS. The gate stays as it is, for
 every account: read the owner in `REPORT.md`.
 
 Reopen if the runtime account is hit with 2.0.1 or a recovery fails.

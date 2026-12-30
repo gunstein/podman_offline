@@ -322,7 +322,8 @@ a boot since the product repairs it. No process of the product was denied.
 - After the first, the installed platform's service was active (`11-platform-started`).
   HTTPS was not asked in that boot. After the second nothing was installed.
 - Not tested, because the run stopped: P2 from copied directories (`12-reset-prod` to
-  `13-manual-help-journal`). That part last passed on P2 in `rpm-manual-p2-f1935dc`.
+  `13-manual-help-journal`). That part has since passed on P2 in
+  `rpm-manual-p2-f519bbf-12300649`.
 
 ### One denial at boot, for another account
 
@@ -335,7 +336,13 @@ the lab administrator's unit, not the product's account and no process of the pr
 - `user-runtime-dir@1001`, the runtime account's, started 8 ms after fapolicyd began to
   listen. Its manager ran without a restart (`NRestarts=0`), so this run does not
   show the repair of a real denial.
-- Not tested, because the run stopped: P2 from copied directories, as above.
+- The run stopped before P2 from copied directories.
+
+The harness now turns linger off for that account on PROD, so that its manager does not
+start at boot. `rpm-manual-p2-f519bbf-12300649` then passed in full, copied directories
+included, without a FANOTIFY or AVC event at its three reboots. One run of three reboots
+does not show how often the runtime account's own unit is denied: that can still happen,
+[as above](#two-real-denials-at-boot), and still fails a run. Collected: the report.
 
 ## Minimal server from the OL9 DVD
 
@@ -420,13 +427,15 @@ the repository removed that option.
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
 | `--rpm-manual` (fapolicyd P1) | `rpm-manual-3066124-12291854` | 167 | CLEAN PASS |
-| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-ed501e1-12292034` | 145 | **NOT CLEAN**: [one denial at boot, for another account](#one-denial-at-boot-for-another-account) |
+| `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f519bbf-12300649` | 169 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
 The first row is in the batch on `083cb1b` above. The P1 `--rpm-manual` run (2026-12-29) is
 from a clean checkout of `306612469b32cb70eeff44677669b92aa4f96d44` (`main`, tools
-`0.3.50`), without a FANOTIFY or AVC event. The others are described at their links or below. The
+`0.3.50`), without a FANOTIFY or AVC event. The P2 run (2026-12-30) is from one of
+`f519bbf23910d8ce624401f9add90e7d58b5dce6`, the same product code; it follows
+[a run with one denial](#one-denial-at-boot-for-another-account). The others are described at their links or below. The
 `--host-setup` scenario was removed in backlog 69 WP6.
 
 ### First installation from one exact file name
