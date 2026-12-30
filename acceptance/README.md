@@ -965,11 +965,14 @@ python3 acceptance/acceptance.py --run walkthrough-1 --upgrade-from 1393db2 --wa
 
 With `--walkthrough` the run prepares the server for the
 [independent walkthrough](../docs/REVIEW_GUIDE.md#independent-walkthrough-on-an-installed-server)
-and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
+and leaves the upgrade to a reviewer. It needs a terminal, since it waits. Add
+`--two-certificates` for a longer task: the delivery then also replaces the certificate
+Identity signs logins with, so two components have files that differ from those in use.
+Take another reviewer for each run.
 
 1. The earlier delivery is installed without help and used, as `06-*` and `07-*` above.
    The latest result is [here](RESULTS.md#a-reviewer-does-the-upgrade-backlog-1086).
-2. One new medium holds the whole new delivery and a new web certificate. It is attached
+2. One new medium holds the whole new delivery and the new certificates. It is attached
    to PROD as a disk, not mounted.
 3. `~/podman-offline-walkthrough/<run>/` on the controller gets the manual, `TASK.md` with
    the server's values, and the two logins. The run waits. The reviewer, a person or an AI
@@ -982,8 +985,9 @@ and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
 5. Type `done`, also when the reviewer stopped. Then every `09-*` check runs, also after a
    failed one: the state is read; all four components run at the new build; the packages
    of the new delivery are installed; settings, credentials, to-do items and sign-in from
-   before are kept; the delivered certificate is the one in use; and the old private key
-   is in no file in `state/`, hidden files not read. A failed check means NOT CLEAN: for
+   before are kept; each delivered certificate is the one in use, also over HTTPS and in
+   Identity's published key; and no old private key, nor the password of one, is a file in
+   `state/`, hidden files not read. A failed check means NOT CLEAN: for
    a task half done that is a result, not a fault in the run.
 
 The reviewer's copy of the runtime user's key is deleted when the wait ends, also by

@@ -1573,8 +1573,12 @@ must be run again for the other components. An external review of `b026603` had 
 same by reading. **Fixed** in the manual; no command changed. The assessment therefore had
 a finding although the server's checks passed. Two more, from a review of the new text, are
 fixed too: a second certificate can wait behind a `PASS`, and repeating step 3 after going
-back brings the rejected certificate again. **Remaining verification:** repeat the
-walkthrough with the corrected manual, a new agent and a readable command log.
+back brings the rejected certificate again. **Remaining verification:** a walkthrough with the
+corrected manual, a new agent and a readable command log. It is prepared, not run:
+`--walkthrough --two-certificates` also replaces Identity's signing certificate. Both
+components get a new build there, so each stops at its certificate. A certificate that
+waits behind a `PASS`, for a component whose build is unchanged, is covered by a product
+test with a simulated host (`test_a_second_certificate_can_wait_behind_a_pass`).
 
 *Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual

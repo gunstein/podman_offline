@@ -10,8 +10,7 @@ the product. Everything you know about it is in this folder:
 ## What you are asked to do
 
 The supplier has sent a new delivery on a medium. It has a newer edition of what runs on the
-server, the user guide (`help`), which the server does not have yet, and a new web
-certificate that replaces the one in use.
+server, the user guide (`help`), which the server does not have yet, and $news.
 
 **Take the whole delivery into use. Users must keep their to-do items and be able to sign
 in as before.** You are finished when you, from the manual, believe that everything is in

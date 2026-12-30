@@ -27,16 +27,18 @@ from collections import Counter
 import disk_use
 import manual_run
 import upgrade_run
-from manual_run import BUILD, MANUAL, MOUNT, ROOT, release, require
+from manual_run import (
+    BUILD,
+    CERTIFICATES,
+    MANUAL,
+    MOUNT,
+    ROOT,
+    certificates,
+    new_certificates_script,
+    release,
+    require,
+)
 from upgrade_run import COMPONENTS, CREDENTIALS, INVENTORY, differences
-
-# The certificates the manual replaces: {component: its files below credentials/}, in the
-# order the scenario takes them.
-CERTIFICATES = {
-    "platform": ("web/web.crt", "web/web.key"),
-    "app1": ("todo/todo-client.crt", "todo/todo-client.key"),
-    "identity": ("signing/signing-cert.pfx", "signing/pfx-password"),
-}
 
 # app1's next delivery: the same content as a new build.
 NEXT_BUILD = "2"
@@ -441,33 +443,6 @@ mkdir -p other-key/{WEB_KEY.rsplit("/", 1)[0]}
 openssl genpkey -quiet -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out other-key/{WEB_KEY}
 ! cmp -s other-key/{WEB_KEY} medium/{WEB_KEY}
 """
-
-
-def new_certificates_script(base, host):
-    """New certificates from the same supplier, for everything the manual replaces."""
-    return f"""set -euo pipefail
-umask 077
-cd {shlex.quote(base)}
-mkdir -p new/PKI
-cp -R medium/PKI/private new/PKI/
-make() {{ bash src/dev/generate-certificates.sh --root "$PWD/new" "$@"; }}
-for component in {" ".join(CERTIFICATES)}; do make "$component" {shlex.quote(host)}; done
-make --component identity --purpose signing --pfx
-rm -r new/identity/credentials/users new/identity/credentials/signing/signing-cert.{{crt,key}}
-for file in {" ".join(certificates())}; do
-    # The first signing certificate was made on the server, so the medium has none.
-    if [[ $file == */signing-cert.pfx && ! -e medium/$file ]]; then continue; fi
-    [[ -f medium/$file ]] || {{ echo "FAIL: there is no earlier $file"; exit 1; }}
-    if cmp -s "new/$file" "medium/$file"; then echo "FAIL: $file is not new"; exit 1; fi
-done
-(cd new && find . -type f ! -path './PKI/*' | LC_ALL=C sort)
-"""
-
-
-def certificates(component=None):
-    """The paths on a medium of the files the manual replaces, of one or every component."""
-    return [f"{name}/credentials/{file}" for name, files in CERTIFICATES.items()
-            for file in files if component in (None, name)]  # fmt: skip
 
 
 def check_replaced(before, now, component):

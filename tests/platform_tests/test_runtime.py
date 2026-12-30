@@ -1346,6 +1346,32 @@ class RuntimeTests(unittest.TestCase):
                 )
                 self.assertFalse(old.exists())
 
+    def test_a_second_certificate_can_wait_behind_a_pass(self):
+        """A component that needs no upgrade is passed over; only the WARNING tells."""
+        self.first_run()
+        (component, played, files), (other, waits, other_files), _ = self.CERTIFICATES
+        waiting = self.certificate_in_use(waits, other_files)
+        self.releases.add(played, "1.1.0")
+        credentials = self.certificate_in_use(played, files)
+        self.typed("certificate-move-" + component, component, played)
+        self.assertEqual(self.run_command(played), 0, self.stderr.getvalue())
+        self.check_certificate(credentials, files, "new")
+        # The whole product, as the manual's last point says.
+        self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
+        self.assertIn(
+            f"incoming/{waits} holds delivered files that {waits} does not use yet; "
+            f"run cedar {waits}",
+            self.stderr.getvalue(),
+        )
+        self.check_certificate(waiting, other_files, "old")
+        # From the second point again, for the component it named.
+        self.assertEqual(self.run_command(waits), 1)
+        self.typed("certificate-move-" + other, other, waits)
+        self.assertEqual(self.run_command(waits), 0, self.stderr.getvalue())
+        self.check_certificate(waiting, other_files, "new")
+        self.assertEqual(self.run_command(), 0)
+        self.assertNotIn("WARNING", self.stderr.getvalue())
+
     def test_a_replacement_stopped_at_any_file_is_repeated_or_taken_back(self):
         """The disk is full at the first or the second file."""
         self.first_run()

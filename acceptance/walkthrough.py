@@ -11,30 +11,37 @@ import shutil
 import string
 from pathlib import Path
 
-from manual_run import MANUAL, ROOT, lines, require
+from manual_run import (
+    MANUAL,
+    ROOT,
+    certificates,
+    lines,
+    new_certificates_script,
+    require,
+)
 
 # Not in the earlier installation, but in the new delivery.
 ADDED = "help"
-# The files of the new delivery that replace delivered files in use.
-CERTIFICATE = ("platform/credentials/web/web.crt", "platform/credentials/web/web.key")
+# What the task says the delivery holds, by the components with new certificates.
+NEWS = {
+    ("platform",): "a new web\ncertificate that replaces the one in use",
+    ("platform", "identity"): "new\ncertificates that replace those in use, "
+    "for the web address and for the signing of logins",
+}
 TASK = ROOT / "acceptance/fixtures/walkthrough-task.md"
 APP_FAILED = 3  # markers.py: app1 was tried, and did not work
 FOLDERS = Path.home() / "podman-offline-walkthrough"
 
 
-def certificate_script(base, host):
-    """A new web certificate from the same demo supplier, below new/ on DEV."""
-    return f"""set -euo pipefail
-umask 077
-cd {shlex.quote(base)}
-mkdir -p new/PKI
-cp -R medium/PKI/private new/PKI/
-bash src/dev/generate-certificates.sh --root "$PWD/new" platform {shlex.quote(host)}
-for file in {" ".join(CERTIFICATE)}; do
-    if cmp -s "new/$file" "medium/$file"; then echo "FAIL: $file is not new" >&2; exit 1; fi
+def certificate_script(base, host, components):
+    """New certificates for components, and the digest of each file."""
+    return (
+        new_certificates_script(base, host, components)
+        + f"""for file in {" ".join(certificates(*components))}; do
     echo "NEW $(sha256sum "new/$file" | cut -d " " -f 1) $file"
 done
 """
+    )
 
 
 def attach_script(base, name):
@@ -52,8 +59,11 @@ def attached_device(output):
     return found[0]
 
 
-def write_folder(run, values, components, device):
-    """The reviewer's folder: the manual, the task and the two logins. Returns its path."""
+def write_folder(run, values, components, device, replaced):
+    """The reviewer's folder: the manual, the task and the two logins. Returns its path.
+
+    components: what runs today; replaced: those with a new certificate.
+    """
     folder = FOLDERS / run.id
     folder.mkdir(parents=True, mode=0o700)
     shutil.copyfile(str(MANUAL), str(folder / MANUAL.name))
@@ -62,6 +72,7 @@ def write_folder(run, values, components, device):
             values,
             device=device,
             administrator=run.cfg["SSH_USER"],
+            news=NEWS[replaced],
             components=", ".join(f"`{name}`" for name in components),
         )
     )
@@ -114,43 +125,47 @@ def wait(run, folder):
         run.reviewer_key.unlink(missing_ok=True)
 
 
-def delivered_certificate(output):
+def delivered_certificates(output, components):
     """{path on the medium: SHA-256} of the new files, from certificate_script."""
     found = {line.split()[2]: line.split()[1]
              for line in lines(output) if line.startswith("NEW ")}  # fmt: skip
-    require(set(found) == set(CERTIFICATE), "DEV did not name the new certificate")
+    require(
+        set(found) == set(certificates(*components)),
+        "DEV did not name the new certificates",
+    )
     return found
 
 
-def check_kept(before, now):
-    """Settings and credentials from before are unchanged, but for the certificate.
+def check_kept(delivered, before, now):
+    """Settings and credentials from before are unchanged, but for the certificates.
 
     before and now: what remote.sh's upgrade-state answered. Reports names only.
     """
-    replaced = {"state/" + name for name in CERTIFICATE}
     changed = sorted(
         name
         for name, digest in before["files"].items()
         if name.startswith("state/")
         and (name.endswith("/config.yaml") or "/credentials/" in name)
-        and name not in replaced
+        and name.removeprefix("state/") not in delivered
         and now["files"].get(name) != digest
     )
     require(not changed, "changed or gone: " + ", ".join(changed))
 
 
-def check_certificate(delivered, now):
+def check_certificates(delivered, now):
     """The files in use are the ones on the medium, not just other ones."""
-    different = [name for name in CERTIFICATE
-                 if now["files"].get("state/" + name) != delivered[name]]  # fmt: skip
+    different = [name for name, digest in delivered.items()
+                 if now["files"].get("state/" + name) != digest]  # fmt: skip
     require(not different, "not the delivered file: " + ", ".join(different))
 
 
-def check_old_deleted(before, now):
-    """No file in the product's state is the old private key; hidden files are not read."""
-    key = before["files"]["state/" + CERTIFICATE[1]]
-    left = sorted(name for name, digest in now["files"].items() if digest == key)
-    require(not left, "the old private key is still there: " + ", ".join(left))
+def check_old_deleted(delivered, before, now):
+    """No file in the product's state is an old private key, or the password of one;
+    hidden files are not read."""
+    private = {before["files"]["state/" + name]
+               for name in delivered if not name.endswith(".crt")}  # fmt: skip
+    left = sorted(name for name, digest in now["files"].items() if digest in private)
+    require(not left, "an old private key is still there: " + ", ".join(left))
 
 
 def check_packages(output, expected):

@@ -15,7 +15,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import upgrade_run
 import walkthrough
+from manual_run import ROOT, certificates
 from test_acceptance import runner
 from test_smoke_checks import write_ca
 
@@ -23,23 +25,32 @@ VALUES = {"product": "myproduct", "account": "myproduct-ops", "host": "prod.lab.
           "ip": "192.0.2.77", "port": "9443", "delivery": "/mnt"}  # fmt: skip
 
 
+WEB = ("platform",)
+BOTH = ("platform", "identity")
+
+
 def state():
     names = ("state/platform/config.yaml", "state/app1/credentials/database/password",
-             "state/installed/app1", *("state/" + n for n in walkthrough.CERTIFICATE))  # fmt: skip
-    return {"files": dict.fromkeys(names, "old")}
+             "state/installed/app1", *("state/" + n for n in certificates(*BOTH)))  # fmt: skip
+    return {"files": {name: "old " + name for name in names}}
 
 
-def finished():
-    """As the manual leaves it: the certificate replaced, app1 upgraded."""
+def delivered(replaced):
+    return {name: "new " + name for name in certificates(*replaced)}
+
+
+def finished(replaced):
+    """As the manual leaves it: the certificates replaced, app1 upgraded."""
     now = copy.deepcopy(state())
-    for name in ("state/installed/app1", *("state/" + n for n in walkthrough.CERTIFICATE)):  # fmt: skip
-        now["files"][name] = "new"
+    now["files"]["state/installed/app1"] = "new"
+    for name, digest in delivered(replaced).items():
+        now["files"]["state/" + name] = digest
     now["files"]["state/help/config.yaml"] = "new"
     return now
 
 
 class WalkthroughTests(unittest.TestCase):
-    def folder(self):
+    def folder(self, replaced=WEB):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -48,7 +59,7 @@ class WalkthroughTests(unittest.TestCase):
         run = mock.Mock(id="walk-1", private=root / "private", cfg={"SSH_USER": "lab"})
         with mock.patch.object(walkthrough, "FOLDERS", root / "reviewers"):
             return walkthrough.write_folder(
-                run, VALUES, ["platform", "app1"], "/dev/loop7"
+                run, VALUES, ["platform", "app1"], "/dev/loop7", replaced
             )
 
     def test_the_folder_holds_the_manual_the_task_and_the_logins_only(self):
@@ -83,13 +94,17 @@ class WalkthroughTests(unittest.TestCase):
             self.assertEqual(len(key), int(name == "runtime"))
 
     def test_the_task_does_not_say_what_can_go_wrong(self):
-        task = walkthrough.TASK.read_text().lower()
-        for hint in ("replace a certificate", "refus", "differs", "warning", "step "):
-            self.assertNotIn(hint, task)
+        for replaced, said in ((WEB, "a new web certificate that"),
+                               (BOTH, "for the signing of logins")):  # fmt: skip
+            task = (self.folder(replaced) / "TASK.md").read_text().lower()
+            self.assertIn(said, " ".join(task.split()))
+            for hint in ("replace a certificate", "refus", "differ", "warning", "step ",
+                         "one at a time", "myproduct platform", "myproduct identity"):  # fmt: skip
+                self.assertNotIn(hint, task)
 
     def test_the_scripts_are_valid_and_the_device_is_read(self):
         for script in (
-            walkthrough.certificate_script("base", "prod.lab.test"),
+            walkthrough.certificate_script("base", "prod.lab.test", BOTH),
             walkthrough.attach_script("base", "new"),
         ):
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
@@ -99,17 +114,46 @@ class WalkthroughTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "device"):
             walkthrough.attached_device("DEVICE \n")
 
-    def test_the_certificate_in_use_must_be_the_delivered_one(self):
-        output = "".join(f"NEW new {name}\n" for name in walkthrough.CERTIFICATE)
-        delivered = walkthrough.delivered_certificate(output)
-        walkthrough.check_certificate(delivered, finished())
-        for other in ("old", "third"):
-            now = finished()
-            now["files"]["state/platform/credentials/web/web.key"] = other
-            with self.assertRaisesRegex(RuntimeError, "web.key"):
-                walkthrough.check_certificate(delivered, now)
+    def test_the_supplier_makes_new_certificates_and_names_their_digests(self):
+        """The real scripts: the earlier delivery's credentials, then the new ones."""
+        for replaced in (WEB, BOTH):
+            with self.subTest(replaced), tempfile.TemporaryDirectory() as name:
+                (Path(name) / "src").symlink_to(ROOT)
+
+                def run(script, folder=name):
+                    return subprocess.run(["bash", "-s"], input=script, cwd=folder,
+                                          capture_output=True, text=True, check=True).stdout  # fmt: skip
+
+                run(upgrade_run.credentials_script(name, "prod.lab.test", "src"))
+                output = run(walkthrough.certificate_script(name, "prod.lab.test", replaced))  # fmt: skip
+                found = walkthrough.delivered_certificates(output, replaced)
+                made = {
+                    str(path.relative_to(Path(name) / "new"))
+                    for component in replaced
+                    for path in (Path(name) / "new" / component).rglob("*")
+                    if path.is_file()
+                }
+                # The medium gets the whole folder of each component.
+                self.assertEqual(made, set(found))
+                self.assertEqual(len(set(found.values())), len(found))
+
+    def test_each_certificate_in_use_must_be_the_delivered_one(self):
+        for replaced in (WEB, BOTH):
+            output = "".join(f"NEW {digest.replace(' ', '')} {name}\n"
+                             for name, digest in delivered(replaced).items())  # fmt: skip
+            self.assertEqual(
+                set(walkthrough.delivered_certificates(output, replaced)),
+                set(delivered(replaced)),
+            )
+            walkthrough.check_certificates(delivered(replaced), finished(replaced))
+            for name in certificates(*replaced):
+                for other in ("old " + name, "third", None):
+                    now = finished(replaced)
+                    now["files"]["state/" + name] = other
+                    with self.assertRaisesRegex(RuntimeError, name):
+                        walkthrough.check_certificates(delivered(replaced), now)
         with self.assertRaisesRegex(RuntimeError, "did not name"):
-            walkthrough.delivered_certificate("")
+            walkthrough.delivered_certificates("", WEB)
 
     def test_every_check_runs_and_one_failure_is_a_failure(self):
         ran = []
@@ -132,25 +176,33 @@ class WalkthroughTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not installed: new"):
             walkthrough.check_packages("old\nother\n", ["new"])
 
-    def test_settings_and_credentials_must_be_kept(self):
-        walkthrough.check_kept(state(), finished())
-        for name in ("state/platform/config.yaml", "state/app1/credentials/database/password"):  # fmt: skip
+    def test_settings_and_other_credentials_must_be_kept(self):
+        walkthrough.check_kept(delivered(BOTH), state(), finished(BOTH))
+        names = ["state/platform/config.yaml", "state/app1/credentials/database/password"]  # fmt: skip
+        # Only the delivered certificates may be other ones.
+        names += ["state/" + name for name in certificates("identity")]
+        for name in names:
             for value in ("new", None):
-                now = finished()
+                now = finished(WEB)
                 now["files"][name] = value
                 with (
                     self.subTest(name=name, value=value),
                     self.assertRaisesRegex(RuntimeError, "changed or gone: " + name),
                 ):
-                    walkthrough.check_kept(state(), now)
+                    walkthrough.check_kept(delivered(WEB), state(), now)
 
-    def test_the_old_key_must_be_deleted(self):
-        before, now = state(), finished()
-        before["files"]["state/platform/credentials/web/web.key"] = "old key"
-        walkthrough.check_old_deleted(before, now)
-        now["files"]["state/platform/saved/key"] = "old key"
-        with self.assertRaisesRegex(RuntimeError, "saved/key"):
-            walkthrough.check_old_deleted(before, now)
+    def test_every_old_private_key_must_be_deleted(self):
+        for name in certificates(*BOTH):
+            now = finished(BOTH)
+            now["files"]["state/platform/saved/file"] = "old state/" + name
+            with self.subTest(name):
+                if name.endswith(".crt"):
+                    walkthrough.check_old_deleted(delivered(BOTH), state(), now)
+                    continue
+                with self.assertRaisesRegex(RuntimeError, "saved/file"):
+                    walkthrough.check_old_deleted(delivered(BOTH), state(), now)
+        # Identity's key stays in use when only the web certificate is replaced.
+        walkthrough.check_old_deleted(delivered(WEB), state(), finished(WEB))
 
     def test_the_colleague_tries_app1_until_the_reviewer_is_done(self):
         folder, output = self.folder(), io.StringIO()
@@ -228,7 +280,7 @@ class WalkthroughTests(unittest.TestCase):
             run.cfg = {"SSH_USER": "lab"}
             run.guest = lambda *call: (root / "guest").write_text(" ".join(call))
             run.step("08-reviewer-folder", lambda: walkthrough.write_folder(
-                run, VALUES, ["platform"], "/dev/loop7"))  # fmt: skip
+                run, VALUES, ["platform"], "/dev/loop7", WEB))  # fmt: skip
             run.step("08-walkthrough", lambda: walkthrough.wait(run, root / "x"))
 
         child, terminal = pty.fork()
@@ -300,7 +352,7 @@ class WalkthroughTests(unittest.TestCase):
                 mock.patch.object(Path, "write_text", full),
                 self.assertRaises(OSError),
             ):
-                walkthrough.write_folder(run, VALUES, ["platform"], "/dev/loop7")
+                walkthrough.write_folder(run, VALUES, ["platform"], "/dev/loop7", WEB)
             key = root / "reviewers/walk-1/runtime-key"
             self.assertTrue(key.exists())
             run.finished = True
@@ -316,6 +368,7 @@ class WalkthroughTests(unittest.TestCase):
         for arguments, terminal, cause in (
             (base, True, "needs --upgrade-from"),
             ([*base, "--upgrade-from", "abc1234"], False, "in a terminal"),
+            ([*base[:3], "--two-certificates"], True, "needs --walkthrough"),
         ):
             error = io.StringIO()
             with (

@@ -53,6 +53,13 @@ def declared_version(text, path):
 
 
 MANUAL = ROOT / "docs/PRODUCTION-INSTALL.md"
+# The certificates the manual replaces: {component: its files below credentials/}, in the
+# order the recovery scenario takes them.
+CERTIFICATES = {
+    "platform": ("web/web.crt", "web/web.key"),
+    "app1": ("todo/todo-client.crt", "todo/todo-client.key"),
+    "identity": ("signing/signing-cert.pfx", "signing/pfx-password"),
+}
 
 # How the lab runs each operator step of the manual. A new or removed step ID
 # fails blocks(): the mapping must be reviewed with the manual.
@@ -370,6 +377,34 @@ def terminal_text(output):
     return ANSI.sub("", output.replace("\r\n", "\n"))
 
 
+def certificates(*components):
+    """The paths on a medium of the files the manual replaces, of these or all components."""
+    return [f"{name}/credentials/{file}" for name, files in CERTIFICATES.items()
+            for file in files if not components or name in components]  # fmt: skip
+
+
+def new_certificates_script(base, host, components=tuple(CERTIFICATES)):
+    """New certificates from the same demo supplier, below new/ on DEV."""
+    signing = """make --component identity --purpose signing --pfx
+rm -r new/identity/credentials/users new/identity/credentials/signing/signing-cert.{crt,key}
+"""
+    return f"""set -euo pipefail
+umask 077
+cd {shlex.quote(base)}
+mkdir -p new/PKI
+cp -R medium/PKI/private new/PKI/
+make() {{ bash src/dev/generate-certificates.sh --root "$PWD/new" "$@"; }}
+for component in {" ".join(components)}; do make "$component" {shlex.quote(host)}; done
+{signing if "identity" in components else ""}for file in {" ".join(certificates(*components))}; do
+    # The first signing certificate was made on the server, so the medium has none.
+    if [[ $file == */signing-cert.pfx && ! -e medium/$file ]]; then continue; fi
+    [[ -f medium/$file ]] || {{ echo "FAIL: there is no earlier $file" >&2; exit 1; }}
+    if cmp -s "new/$file" "medium/$file"; then echo "FAIL: $file is not new" >&2; exit 1; fi
+done
+(cd new && find . -type f ! -path './PKI/*' | LC_ALL=C sort)
+"""
+
+
 def lines(output):
     return [line.rstrip() for line in output.splitlines()]
 
@@ -384,8 +419,11 @@ def require(condition, message):
 
 def check_preflight_stop(output, account):
     """The missing account stops admin before any change, naming the remedy."""
-    require("Preflight stopped before any component or server setting was changed:"
-        in output, "no preflight stop")
+    require(
+        "Preflight stopped before any component or server setting was changed:"
+        in output,
+        "no preflight stop",
+    )
     require(
         f"- Account {account} does not exist; create it" in output,
         "the stop does not name the missing account",
@@ -615,7 +653,7 @@ def check_tools_version(output, values, version):
 
 
 def journal_entry(line, values):
-    """"<subject>: <result>" of one journal line, or None when it is not known.
+    """ "<subject>: <result>" of one journal line, or None when it is not known.
 
     The subjects are the commands of the tools, prepare-host.sh and deploy.sh
     with this scenario's own values, and the results the ones they write. The
@@ -972,7 +1010,13 @@ def execute(run, strict=False):
     ):
         def action():
             output = run_step(
-                run, step, values, answers, expect=expect, fill=fill, directory=directory
+                run,
+                step,
+                values,
+                answers,
+                expect=expect,
+                fill=fill,
+                directory=directory,
             )
             if check:
                 check(output)
@@ -1077,6 +1121,7 @@ def execute(run, strict=False):
         run.step("06-fapolicyd-p2", lambda: run.command(
             ["ssh"] + SSH_OPTIONS + [run.host("PROD"), "sudo -n bash -s"], strict_policy))  # fmt: skip
     insert("06-insert-first", "first")
+
     # Neither the tools nor their command are there before the first line.
     def no_tools(name, directory=""):
         admin(name, lambda out: require(
@@ -1122,7 +1167,9 @@ def execute(run, strict=False):
           lambda out: check_port_stop(out, values),
           answers=[("Runtime account", values["account"]), ("HTTPS port", port_answer)],
           expect=1)  # fmt: skip
-    run.step("06-port-changed-nothing", lambda: run.guest("PROD", "rpm-nothing-changed"))
+    run.step(
+        "06-port-changed-nothing", lambda: run.guest("PROD", "rpm-nothing-changed")
+    )
     run.step("06-port-released", lambda: run.guest("PROD", "port-released"))
 
     def handed_over(out, repeat=False):
@@ -1311,7 +1358,10 @@ def execute(run, strict=False):
             lambda out: check_runtime(out, values, {}, {"platform": platform},
                                       uninstalled="help"),
             step="runtime-environment")  # fmt: skip
-    admin("09-manual-admin-redeliver", lambda out: check_admin_first(out, values, on_upgrade))
+    admin(
+        "09-manual-admin-redeliver",
+        lambda out: check_admin_first(out, values, on_upgrade),
+    )
     run.step("09-manual-environment-restored", lambda: environment_scp(full))
     runtime("09-manual-runtime-environment-help",
             lambda out: check_runtime(out, values, {"help": new}, upgraded),
@@ -1361,7 +1411,9 @@ def execute(run, strict=False):
     run.step("11-start-faults", lambda: run.guest("PROD", "rpm-start-faults"))
     run.step("11-reboot-faults", run.reboot)
     run.step("11-faults-journal", lambda: run.guest("PROD", "rpm-boot-journal"))
-    run.step("11-start-recovered", lambda: run.guest("PROD", "rpm-start-recovered", new))
+    run.step(
+        "11-start-recovered", lambda: run.guest("PROD", "rpm-start-recovered", new)
+    )
     run.step("11-start-limits", lambda: run.guest("PROD", "rpm-start-limits"))
 
     def uninstalled(component):

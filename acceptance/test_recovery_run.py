@@ -1000,13 +1000,13 @@ curl() { echo "$keys"; }
             Path(
                 directory, "medium/identity/credentials/signing/signing-cert.pfx"
             ).unlink()
-            self.assertEqual(run().returncode, 0, run().stdout)
+            self.assertEqual(run().returncode, 0, run().stderr)
             same = "platform/credentials/web/web.crt"  # The first of all.
             Path(directory, "new", same).write_text("medium")
             result = run()
-            self.assertEqual((result.returncode, result.stdout), (1, f"FAIL: {same} is not new\n"))  # fmt: skip
+            self.assertEqual((result.returncode, result.stderr), (1, f"FAIL: {same} is not new\n"))  # fmt: skip
             Path(directory, "medium", same).unlink()
-            self.assertIn("there is no earlier " + same, run().stdout)
+            self.assertIn("there is no earlier " + same, run().stderr)
 
     def test_a_replacement_takes_the_new_files_and_no_other(self):
         paths = recovery_run.certificates("platform")

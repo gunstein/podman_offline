@@ -161,6 +161,7 @@ class Run:
         self.install_probe = False
         self.upgrade_from = None
         self.walkthrough = False
+        self.two_certificates = False
         self.recovery = False
         self.whole_catalog = False
         self.strict_fapolicyd = False
@@ -1653,6 +1654,11 @@ def main():
         help="With --upgrade-from: leave the upgrade to a reviewer, then check it",
     )
     parser.add_argument(
+        "--two-certificates",
+        action="store_true",
+        help="With --walkthrough: Identity's signing certificate is replaced too",
+    )
+    parser.add_argument(
         "--recovery",
         action="store_true",
         help="Follow the manual from each refusal, a full disk included, to a working end",
@@ -1680,6 +1686,8 @@ def main():
         parser.error("--upgrade-from is a separate focused scenario with app1")
     if args.walkthrough and args.upgrade_from is None:
         parser.error("--walkthrough needs --upgrade-from")
+    if args.two_certificates and not args.walkthrough:
+        parser.error("--two-certificates needs --walkthrough")
     if args.walkthrough and not sys.stdin.isatty():
         parser.error("--walkthrough waits for an answer: run it in a terminal")
     if args.recovery and (args.status_retry or args.first_app != "app1"):
@@ -1724,6 +1732,7 @@ def main():
     run.install_probe = args.install_probe
     run.upgrade_from = args.upgrade_from
     run.walkthrough = args.walkthrough
+    run.two_certificates = args.two_certificates
     run.recovery = args.recovery
     run.whole_catalog = args.whole_catalog
     run.strict_fapolicyd = args.strict_fapolicyd

@@ -604,8 +604,8 @@ class RemoteStateTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
-    def scenario(self, reviewed=False):
-        run = mock.Mock(walkthrough=reviewed)
+    def scenario(self, reviewed=False, two=False):
+        run = mock.Mock(walkthrough=reviewed, two_certificates=two)
         run.id, run.product, run.meta = "upgrade-1", "myproduct", {}
         run.cfg = {"PROD_HOST": "prod.lab.test", "PROD_IP": "192.0.2.77", "HTTPS_PORT": "9443"}  # fmt: skip
         names, actions = [], {}
@@ -624,17 +624,17 @@ class ScenarioTests(unittest.TestCase):
         upgrade_run.execute(run, earlier)
         return names, actions, run
 
-    def run_all(self, reviewed=False):
+    def run_all(self, reviewed=False, two=False):
         """Run every step's own action; the host answers, and the checks only record."""
-        names, actions, run = self.scenario(reviewed)
+        names, actions, run = self.scenario(reviewed, two)
         calls = {}
         run.guest.return_value = "{}"
         run.ssh.return_value = ""
         recorded = {
             upgrade_run: ("check_image", "check_inventory", "check_installed", "check_changes"),
             manual_run: ("run_step", "runtime_login", "check_medium"),
-            walkthrough: ("attached_device", "delivered_certificate", "write_folder",
-                          "wait", "check_kept", "check_certificate",
+            walkthrough: ("attached_device", "delivered_certificates", "write_folder",
+                          "wait", "check_kept", "check_certificates",
                           "check_old_deleted", "check_packages"),
         }  # fmt: skip
         with contextlib.ExitStack() as stack:
@@ -700,7 +700,10 @@ class ScenarioTests(unittest.TestCase):
         earlier, new = (files for _, files in images)
         self.assertFalse(any("-help-" in name for name in earlier))
         self.assertTrue(any("-help-" in name for name in new))
-        self.assertLessEqual(set(walkthrough.CERTIFICATE), new)
+        self.assertEqual(
+            {name for name in new if not name.endswith(".rpm")},
+            set(manual_run.certificates("platform")),
+        )
         installed = {step: list(arguments[1]) for step, recorded in calls.items()
                      for name, arguments, _ in recorded if name == "check_installed"}  # fmt: skip
         self.assertEqual(
@@ -714,13 +717,28 @@ class ScenarioTests(unittest.TestCase):
         self.assertIn("09-markers", after)
         # The new certificate's answer has a private file's digest.
         self.assertIn(mock.call("DEV", mock.ANY, log_stdout=False), run.ssh.mock_calls)
-        for check in ("check_kept", "check_certificate", "check_old_deleted", "check_packages"):  # fmt: skip
+        for check in ("check_kept", "check_certificates", "check_old_deleted", "check_packages"):  # fmt: skip
             self.assertIn(by_name[check][0], after)
         self.assertFalse(any("-manual-" in name for name in names))
         for call in run.guest.call_args_list:
             self.assertRegex(
                 REMOTE, r"(?m)^([a-z0-9|-]*\|)?" + call.args[1] + r"(\|[a-z0-9|-]*)?\)"
             )
+
+    def test_the_longer_walkthrough_also_replaces_the_signing_certificate(self):
+        names, calls, run = self.run_all(reviewed=True, two=True)
+        self.assertEqual(names, self.run_all(reviewed=True)[0])
+        replaced = ("platform", "identity")
+        new = calls["04-image-new"][0][1][1]
+        self.assertEqual(
+            {name for name in new if not name.endswith(".rpm")},
+            set(manual_run.certificates(*replaced)),
+        )
+        script = next(call.args[1] for call in run.ssh.mock_calls
+                      if "image" in call.args[1] and "new/identity" in call.args[1])  # fmt: skip
+        self.assertIn("new/platform", script)
+        self.assertEqual(calls["04-new-certificates"][0][1][1], replaced)
+        self.assertEqual(calls["08-reviewer-folder"][0][1][4], replaced)
 
     def test_the_earlier_delivery_follows_the_earlier_manual(self):
         _, calls, _ = self.run_all()

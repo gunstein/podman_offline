@@ -476,16 +476,17 @@ def execute(run, earlier):
         with_credentials=True,
     )
     if run.walkthrough:
+        replaced = ("platform", "identity") if run.two_certificates else ("platform",)
 
-        def new_certificate():
-            # The answer holds a private file's digest.
-            script = walkthrough.certificate_script(base, values["host"])
+        def new_certificates():
+            # The answer holds digests of private files.
+            script = walkthrough.certificate_script(base, values["host"], replaced)
             output = run.ssh("DEV", script, log_stdout=False)
-            reviewed["certificate"] = walkthrough.delivered_certificate(output)
+            reviewed["delivered"] = walkthrough.delivered_certificates(output, replaced)
 
-        run.step("04-new-certificate", new_certificate)
-        image("new", ["src/dist/delivery/*.rpm", "new/platform"],
-              new_rpms | set(walkthrough.CERTIFICATE))  # fmt: skip
+        run.step("04-new-certificates", new_certificates)
+        image("new", ["src/dist/delivery/*.rpm", *("new/" + name for name in replaced)],
+              new_rpms | set(manual_run.certificates(*replaced)))  # fmt: skip
     else:
         image("tools", ["src/dist/delivery/" + tools_rpm], {tools_rpm})
         app1_rpms = rpm_names(product, "", {"app1": new["app1"]}, CANDIDATE_BUILD)
@@ -530,7 +531,7 @@ def execute(run, earlier):
         def folder():
             reviewed["before"] = recorded["state"]
             reviewed["folder"] = walkthrough.write_folder(
-                run, values, old, reviewed["device"]
+                run, values, old, reviewed["device"], replaced
             )
 
         run.step("08-insert-new", attach)
@@ -558,12 +559,14 @@ def execute(run, earlier):
             ("09-packages", lambda: walkthrough.check_packages(
                 run.ssh("PROD", INVENTORY), packages)),
             ("09-kept", compare(
-                lambda before, now: walkthrough.check_kept(before, now))),
-            ("09-certificate", compare(
-                lambda _, now: walkthrough.check_certificate(reviewed["certificate"], now))),
+                lambda before, now: walkthrough.check_kept(
+                    reviewed["delivered"], before, now))),
+            ("09-certificates", compare(
+                lambda _, now: walkthrough.check_certificates(reviewed["delivered"], now))),
             ("09-certificates-in-use", lambda: run.guest("PROD", "certificates-in-use")),
-            ("09-old-key-deleted", compare(
-                lambda before, now: walkthrough.check_old_deleted(before, now))),
+            ("09-old-keys-deleted", compare(
+                lambda before, now: walkthrough.check_old_deleted(
+                    reviewed["delivered"], before, now))),
             ("09-check", lambda: run.guest("PROD", "check")),
             ("09-database-auth", lambda: run.guest("PROD", "database-auth")),
             ("09-e2e", lambda: run.guest("DEV", "app1-e2e")),
