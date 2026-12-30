@@ -385,7 +385,9 @@ class VolumeTests(DeployFixture):
     def test_an_unreadable_unfinished_file_is_named(self):
         left = self.write("build/.install-a1b2c3_4", "partial")
         with mock.patch.object(Path, "open", side_effect=PermissionError):
-            with self.assertRaisesRegex(common.DeployError, f"{left}.*Delete that"):
+            with self.assertRaisesRegex(
+                common.DeployError, f"{left}.*no installation is running"
+            ):
                 rendering.remove_unfinished([common.BUILD])
         self.assertTrue(left.exists())
 

@@ -1203,8 +1203,10 @@ def remove_unfinished(directories):
                     stream = path.open("rb")
                 except PermissionError:
                     raise common.DeployError(
-                        f"Cannot read {path}, which an interrupted command left. "
-                        "Delete that file, then run the same command again"
+                        f"Cannot read {path}, so it is unknown whether another "
+                        "command uses it. Make sure that no installation is running, "
+                        "and ask the system administrator to find out who made the "
+                        "file before it is deleted. Then run the same command again"
                     ) from None
                 with stream:
                     fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
