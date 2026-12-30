@@ -481,6 +481,15 @@ def check_no_pending_uninstall(product, report):
         )
 
 
+def unfinished_install(product, pending):
+    """The refusal of anything that must wait for an unfinished install."""
+    return ToolError(
+        f"The install of {pending['component']} is unfinished; finish it first "
+        f"with the {product} command that started it, or give it up with "
+        f"{product} --uninstall {pending['component']}. Nothing was changed"
+    )
+
+
 def selected(
     report, order, packages, component, product, removed, environment=None, say=True
 ):
@@ -1091,6 +1100,10 @@ def install(product, args):
         resumed = pending["component"]
     if args.environment and returning:
         planned = with_identity(planned, report, found, args.component)
+    # Before the first change: deploy.sh refuses the same, but only after this
+    # component's delivered credentials were moved.
+    if pending and planned and pending["component"] not in (resumed, *planned):
+        raise unfinished_install(product, pending)
     # A complete component's images are loaded already, also when it is named.
     loading = {name for name in planned if not complete(report, name, packages[name])}
     if resumed:
@@ -1298,11 +1311,7 @@ def uninstall(product, component, delete_data):
     pending = report["pending"]
     if pending and pending["component"] != component:
         check_no_pending_uninstall(product, report)
-        raise ToolError(
-            f"The install of {pending['component']} is unfinished; finish it first "
-            f"with the {product} command that started it, or give it up with "
-            f"{product} --uninstall {pending['component']}. Nothing was changed"
-        )
+        raise unfinished_install(product, pending)
     resumed = bool(pending and pending["operation"] == "uninstall")
     installed = [item["name"] for item in report["components"]]
     deleting = resolve_deletion(state, report, removed)

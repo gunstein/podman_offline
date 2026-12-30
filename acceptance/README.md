@@ -1076,14 +1076,14 @@ pending record is written, and the step fails if app1's unit files are written t
 systemd must then not know the unit when it is uninstalled. Before each
 reboot the audit log is checked.
 
-In `20` each refusal must name exactly the files to replace. Afterwards the delivered files
-are in `state/`, the earlier ones were kept aside until the manual's last line deleted
-them, and no other credential changed. The HTTPS certificate users get is the installed
-one, and it and Identity's public signing keys are others than before. Sign-in must work
-without app1 being restarted after identity: app1 has to accept the new signing key, and
-identity app1's new certificate. The new certificates are from the same CA. Not covered:
-going back to the old files (a product test does), and a certificate that has really
-expired. `20` is not run in the lab yet.
+In `20` each refusal must name exactly the files to replace. The manual's lines are typed
+in an ordinary shell. After each component the delivered files must be in `state/`, the
+earlier ones aside in `old`, and no other credential changed. The HTTPS certificate users
+get and Identity's only signing key must be the ones in `state/`, and a new sign-in to app1
+must work before `old` is deleted. Identity is last: app1 has then used the earlier signing
+key, and its backend must accept the new one without a restart. The new certificates are
+from the same CA. Not covered: going back to the old files and a full disk between the two
+files (product tests do), and a certificate that has really expired. `20` is not run in the lab yet.
 
 Users' to-do items, configuration and credentials are compared after the upgrade, right
 after the refused replacement and after the replacement itself. Before the first

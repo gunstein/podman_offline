@@ -50,7 +50,7 @@ def operator_blocks():
     """{step ID: the command printed for it}."""
     return dict(
         re.findall(
-            r"<!-- operator: ([a-z-]+) -->\n```sh\n(.*?)\n```",
+            r"<!-- operator: ([a-z0-9-]+) -->\n```sh\n(.*?)\n```",
             MANUAL.read_text(),
             re.DOTALL,
         )
@@ -342,9 +342,13 @@ class ManualTests(unittest.TestCase):
         self.assertEqual(sorted(set(shown)), sorted(questions))
 
     def test_every_manual_section_a_message_names_exists(self):
-        source = "".join(
-            (ROOT / "tools" / name).read_text() for name in ("admin.py", "runtime.py")
-        ) + (ROOT / "deployment/certificates.py").read_text()
+        source = (
+            "".join(
+                (ROOT / "tools" / name).read_text()
+                for name in ("admin.py", "runtime.py")
+            )
+            + (ROOT / "deployment/certificates.py").read_text()
+        )
         # One text from literals on several lines.
         source = re.sub(r"[\"']\n\s+f?[\"']", "", source)
         cited = set(re.findall(r'see \\?"([^"\\]+)\\?" in the manual', source))

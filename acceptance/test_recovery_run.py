@@ -644,6 +644,7 @@ sudo() {{
     echo "sudo $*" >&2
     case "$*" in
         *" stat "*) stat -c %b;;
+        *" tee "*) cat >/dev/null;;
         *" dd "*) echo "dd: {dd}"; [[ -z "{dd}" ]];;
     esac
 }}
@@ -941,33 +942,69 @@ wait_boot_service() {{
             body = REMOTE.split(f"\n{action})\n", 1)[1].split("\n    ;;\n", 1)[0]
             self.assertIn(line, body)
 
-    def certificates_in_use(self, served):
-        """remote.sh's action, with a server that answers with the certificate served."""
+    def certificates_in_use(self, served="installed", keys=("AQAB",)):
+        """remote.sh's action; the key in state/ is 65537, which JWKS writes as AQAB."""
         body = REMOTE.split("\ncertificates-in-use)\n", 1)[1].split("\n    ;;\n", 1)[0]
         stubs = """set -euo pipefail
 prod_ip=192.0.2.77 port=9443 prod_host=prod.lab.test state=/state
 as_product() { echo installed; }
 openssl() {
-    if [[ $1 == s_client ]]; then echo "$served"; else read -r name; [[ $name ]] && echo "sha256 Fingerprint=$name"; fi
+    if [[ $1 == s_client ]]; then echo "$served"; return; fi
+    read -r name
+    if [[ $* == *-modulus* ]]; then echo Modulus=010001; elif [[ $name ]]; then echo "Fingerprint=$name"; fi
 }
-curl() { echo '{"keys": [{"n": "two"}, {"n": "one"}]}'; }
+curl() { echo "$keys"; }
 """
-        return subprocess.run(["bash", "-c", f"served={shlex.quote(served)}\n" + stubs + body],
+        answer = json.dumps({"keys": [{"n": key} for key in keys]})
+        given = f"served={shlex.quote(served)} keys={shlex.quote(answer)}\n"
+        return subprocess.run(["bash", "-c", given + stubs + body],
                               capture_output=True, text=True, check=False)  # fmt: skip
 
-    def test_the_certificate_served_must_be_the_installed_one(self):
-        result = self.certificates_in_use("installed")
-        self.assertEqual(result.stdout, "HTTPS installed\nSIGNING one two\n", result.stderr)  # fmt: skip
+    def test_the_certificates_used_must_be_the_installed_ones(self):
+        result = self.certificates_in_use()
+        self.assertEqual((result.returncode, result.stdout.count("PASS")), (0, 2), result.stderr)  # fmt: skip
         result = self.certificates_in_use("another")
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL: another HTTPS certificate is served", result.stdout)
         self.assertNotEqual(self.certificates_in_use("").returncode, 0)
+        for keys in ((), ("AQAC",), ("AQAB", "AQAC")):
+            with self.subTest(keys=keys):
+                result = self.certificates_in_use(keys=keys)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("FAIL: Identity does not sign with exactly", result.stderr)  # fmt: skip
+
+    def test_a_new_certificate_that_is_not_new_stops_the_lab(self):
+        """The script's own check, with a generator that makes the files given."""
+        script = recovery_run.new_certificates_script("base", "prod.lab.test")
+        check = "for file in" + script.split("\nfor file in", 1)[1].split("\n(cd new", 1)[0]  # fmt: skip
+        with tempfile.TemporaryDirectory() as directory:
+            for path in recovery_run.certificates():
+                for tree in ("new", "medium"):
+                    file = Path(directory, tree, path)
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text(tree)
+
+            def run():
+                return subprocess.run(["bash", "-c", "set -euo pipefail\n" + check],
+                                      cwd=directory, capture_output=True, text=True, check=False)  # fmt: skip
+
+            Path(
+                directory, "medium/identity/credentials/signing/signing-cert.pfx"
+            ).unlink()
+            self.assertEqual(run().returncode, 0, run().stdout)
+            same = "platform/credentials/web/web.crt"  # The first of all.
+            Path(directory, "new", same).write_text("medium")
+            result = run()
+            self.assertEqual((result.returncode, result.stdout), (1, f"FAIL: {same} is not new\n"))  # fmt: skip
+            Path(directory, "medium", same).unlink()
+            self.assertIn("there is no earlier " + same, run().stdout)
 
     def test_a_replacement_takes_the_new_files_and_no_other(self):
         paths = recovery_run.certificates("platform")
+        key = "state/app1/credentials/todo/todo-client.key"
         other = "state/identity/credentials/identity-db/password"
-        before = {"files": {other: "kept"}}
-        now = {"files": {other: "kept"}}
+        before = {"files": {other: "kept", key: "kept"}}
+        now = {"files": {other: "kept", key: "kept"}}
         for path in paths:
             before["files"] |= {"state/" + path: "old " + path, "incoming/" + path: "new " + path}  # fmt: skip
             now["files"] |= {"state/" + path: "new " + path,
@@ -977,10 +1014,23 @@ curl() { echo '{"keys": [{"n": "two"}, {"n": "one"}]}'; }
             ({"state/" + paths[0]: "old " + paths[0]}, "was not replaced"),
             ({"state/platform/old/web.key": "lost"}, "was not kept aside"),
             ({other: "made again"}, "other credentials changed: " + other),
+            ({key: "lost"}, "other credentials changed: " + key),
             ({"incoming/" + paths[1]: "new"}, "left in incoming/"),
         ):
             with self.subTest(cause=cause), self.assertRaisesRegex(RuntimeError, cause):
                 recovery_run.check_replaced(before, {"files": now["files"] | change}, "platform")  # fmt: skip
+
+    def test_a_restarted_app_shows_nothing_about_the_new_signing_key(self):
+        before = {"files": {}, "containers": {"app1-todo-backend": "abc running 1"}}
+        now = {"files": {}, "containers": dict(before["containers"])}
+        for path in recovery_run.certificates("identity"):
+            before["files"] |= {"state/" + path: "old", "incoming/" + path: "new"}
+            now["files"] |= {"state/" + path: "new",
+                             "state/identity/old/" + path.rsplit("/", 1)[1]: "old"}  # fmt: skip
+        recovery_run.check_replaced(before, now, "identity")
+        now["containers"]["app1-todo-backend"] = "abc running 2"
+        with self.assertRaisesRegex(RuntimeError, "app1 backend was restarted"):
+            recovery_run.check_replaced(before, now, "identity")
 
     def test_the_other_key_is_a_private_key_of_its_own(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1142,9 +1192,9 @@ class ScenarioTests(unittest.TestCase):
         typed = [command for _, command in removal[2:]]
         self.assertIn("openssl x509 -noout -enddate", typed[0])
         self.assertEqual(typed[-2:], [
-            ("set -e\ncd /var/lib/myproduct/state/identity\nmkdir old\n"
+            ("cd /var/lib/myproduct/state/identity &&\nmkdir -m 700 old &&\n"
              "mv credentials/signing/signing-cert.pfx credentials/signing/pfx-password old/"),
-            "set -e\nrm -r /var/lib/myproduct/state/identity/old",
+            "rm -r /var/lib/myproduct/state/identity/old",
         ])  # fmt: skip
         self.assertEqual(len(typed), 1 + 2 * len(recovery_run.CERTIFICATES))
         for action, options in guests:
@@ -1226,30 +1276,14 @@ class ScenarioTests(unittest.TestCase):
 
     def test_each_certificate_is_refused_moved_and_then_replaced(self):
         names, _, _ = self.scenario()
-        order = ["20-certificates-before", "20-manual-admin-certificates"]
+        order = ["20-certificates-in-use", "20-manual-admin-certificates"]
         for component in ("platform", "app1", "identity"):
             order += [f"20-manual-runtime-{component}-differs", f"20-manual-move-{component}",
-                      f"20-manual-runtime-{component}", f"20-replaced-{component}",
-                      f"20-manual-delete-{component}"]  # fmt: skip
-        order += ["20-certificates-after", "20-certificates-new", "20-e2e", "21-launch-audit"]  # fmt: skip
+                      f"20-manual-runtime-{component}", f"20-certificates-in-use-{component}",
+                      f"20-{component}-e2e", f"20-replaced-{component}",
+                      f"20-manual-delete-{component}", f"20-deleted-{component}"]  # fmt: skip
+        order.append("21-launch-audit")
         self.assertEqual(sorted(order, key=names.index), order)
-
-    def test_an_earlier_certificate_still_in_use_fails(self):
-        for after, passes in ((["HTTPS c", "SIGNING d"], True), (["HTTPS a", "SIGNING d"], False),
-                              (["HTTPS c", "SIGNING b"], False)):  # fmt: skip
-            answers = iter((["HTTPS a", "SIGNING b"], after))
-
-            def step(name, action, answers=answers):
-                if name.startswith("20-certificates-"):
-                    action()
-
-            run = mock.Mock()
-            run.guest.side_effect = lambda *a, answers=answers, **k: "\n".join(next(answers))  # fmt: skip
-            if passes:
-                self.scenario(step, run)
-            else:
-                with self.assertRaisesRegex(RuntimeError, "still used"):
-                    self.scenario(step, run)
 
     def test_the_flag_stands_alone(self):
         for extra in (["--rpm-manual"], ["--status-retry"], ["--first-app", "app2"],

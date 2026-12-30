@@ -41,7 +41,7 @@ def number(version):
 def manual_steps(text):
     """{step ID: command block} of MANUAL_STEPS in an earlier edition's text."""
     found = dict(
-        re.findall(r"<!-- operator: ([a-z-]+) -->\n```sh\n(.*?)\n```", text, re.DOTALL)
+        re.findall(r"<!-- operator: ([a-z0-9-]+) -->\n```sh\n(.*?)\n```", text, re.DOTALL)
     )
     missing = sorted(set(MANUAL_STEPS) - set(found))
     require(not missing, "the earlier manual has no step " + ", ".join(missing))

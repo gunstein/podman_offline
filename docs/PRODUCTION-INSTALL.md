@@ -559,55 +559,111 @@ openssl x509 -noout -enddate -in /var/lib/myproduct/state/platform/credentials/w
 
 **Expected:** one line, for example `notAfter=Mar  1 12:00:00 2028 GMT`.
 
-Only these files can be replaced this way:
+Only these files can be replaced this way, also when this server made the signing
+certificate itself:
 
 | Certificate | Component | Files, below `credentials/` |
 | --- | --- | --- |
 | HTTPS, for the browser | `platform` | `web/web.crt`, `web/web.key` |
 | Signing of logins | `identity` | `signing/signing-cert.pfx`, `signing/pfx-password` |
-| An application's own certificate | the application | the ones the supplier names, for example `todo/todo-client.crt`, `todo/todo-client.key` |
+| The application's own | `app1` | `todo/todo-client.crt`, `todo/todo-client.key` |
 
-**Never do this with any other file**, such as a database password or a key this server
-made itself: the data or the logins that depend on it would be lost.
+**Never do this with a file that is not in the table.** With another database password,
+for example, the component can no longer open its database.
 
 The supplier delivers the new files under the same names, as a delivery of credentials
-only. For the signing of logins it must be the `.pfx` file. Then, with `platform` as the
-example:
+only. For the signing of logins it must be the `.pfx` file. Replace one component's
+certificate at a time. These steps show `platform`; for another component, write its name
+instead.
 
-1. **Administrator:** steps 1, 3 and 4. A certificate and its key belong together:
-   deliver both, unless the supplier says that the key is the same.
+1. **Administrator:** steps 1, 3 and 4.
 2. **Runtime user:** log in (step 5) and run `myproduct platform`. It stops with `ERROR:`
-   and names the files that `differ from the files in` use. Nothing is changed yet. If it
-   names a file that is not in the table above, stop and ask the supplier.
-3. **Runtime user:** move **the files it named**, and no others, out of the way:
+   and names the files that `differ from the files in` use. Nothing is changed yet. Write
+   the names down. If one of them is not in the table above, stop and ask the supplier.
+3. **Runtime user:** move the files it named to a new directory, `old`. Use the lines for
+   the component. **If it named only one of the two files, leave the other one out of the
+   `mv` line:** a certificate can be renewed with the same key, and a `.pfx` file with the
+   same password. If `mkdir` says `File exists`, nothing was moved: `old` holds the files
+   of an earlier replacement. Delete nothing, and ask for help.
 
-<!-- operator: certificate-move -->
+For `platform`:
+
+<!-- operator: certificate-move-platform -->
 ```sh
-cd /var/lib/myproduct/state/platform
-mkdir old
+cd /var/lib/myproduct/state/platform &&
+mkdir -m 700 old &&
 mv credentials/web/web.crt credentials/web/web.key old/
 ```
 
-If `mkdir` says `File exists`, an earlier replacement was not finished: ask for help.
+For `identity`:
+
+<!-- operator: certificate-move-identity -->
+```sh
+cd /var/lib/myproduct/state/identity &&
+mkdir -m 700 old &&
+mv credentials/signing/signing-cert.pfx credentials/signing/pfx-password old/
+```
+
+For `app1`:
+
+<!-- operator: certificate-move-app1 -->
+```sh
+cd /var/lib/myproduct/state/app1 &&
+mkdir -m 700 old &&
+mv credentials/todo/todo-client.crt credentials/todo/todo-client.key old/
+```
 
 4. **Runtime user:** run `myproduct platform` again. **Expected:** `PASS: myproduct
-   completed`. The product runs on the old files until this command restarts it. If it is
-   interrupted, run it again.
-5. Open the product in a browser and log in. After a new signing certificate
-   users may have to log in again.
-6. When that works, delete the old files. They hold a private key:
+   completed`. The product runs on the old files until this command restarts it. If the
+   command is interrupted or the disk is full, do not go back: correct the cause and run
+   the same command again.
+5. Open a private browser window, so that no earlier login is used, and log in to an
+   application (for `app1`, that one). After a new signing certificate users may have to
+   log in again.
+6. **Runtime user:** when that works, and not before, delete the old files. They hold a
+   private key:
 
 <!-- operator: certificate-delete -->
 ```sh
 rm -r /var/lib/myproduct/state/platform/old
 ```
 
-**If it does not work,** go back to the old files, as the runtime user: `cd` to the same
-directory, `mv old/web.crt old/web.key credentials/web/` and `rmdir old`, then
-`myproduct platform`. Tell the supplier. An expired signing certificate cannot be used
-again: `identity` then stops until the right file is delivered.
-
 With an environment file, write `myproduct --environment prod1 platform` each time.
+
+**If the new files do not work,** go back to the old ones. The lines also remove what is
+left of the new delivery. **Runtime user**, for `platform`:
+
+<!-- operator: certificate-back-platform -->
+```sh
+cd /var/lib/myproduct/state/platform &&
+rm -rf /var/lib/myproduct/incoming/platform &&
+mv old/* credentials/web/ &&
+rmdir old
+```
+
+For `identity`:
+
+<!-- operator: certificate-back-identity -->
+```sh
+cd /var/lib/myproduct/state/identity &&
+rm -rf /var/lib/myproduct/incoming/identity &&
+mv old/* credentials/signing/ &&
+rmdir old
+```
+
+For `app1`:
+
+<!-- operator: certificate-back-app1 -->
+```sh
+cd /var/lib/myproduct/state/app1 &&
+rm -rf /var/lib/myproduct/incoming/app1 &&
+mv old/* credentials/todo/ &&
+rmdir old
+```
+
+Then run `myproduct platform` (or the other component) again, and tell the supplier. An
+expired signing certificate cannot be used again: `identity` then stops until the right
+file is delivered.
 
 ## 9. Remove a component
 
@@ -803,7 +859,8 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `/mnt/... is not a readable RPM package` (step 3) | supplier | Nothing was changed. The file is damaged; ask the supplier for a new copy of the delivery. |
 | `/mnt/... is a link; deliver the files and folders themselves` (step 3) | supplier | Nothing was changed. A delivery holds its files and folders themselves; ask the supplier for a delivery without links. |
 | `... /credentials: no myproduct release of ... is installed` (step 3) | supplier | The credentials are for a component this server has no release of; check the folder name, or deliver the release with them. |
-| `This host is not prepared for myproduct`, or `... ask the administrator to run sudo myproduct-admin ...` (step 7) | administrator | Step 3 first. |
+| `This host is not prepared for myproduct`, or `... ask the administrator to run sudo myproduct-admin ...` (step 7) | administrator | Step 3 first, with a delivery that holds RPM files; the one this server was last installed from will do. A delivery of only credentials prepares nothing. If step 3 stops as well, follow its message. |
+| `... must be a root-owned directory ...` (steps 3 and 7) | system administrator | Someone has changed the owner or the access rights of a directory the product is in. No command here repairs that. Find out why, and ask the supplier before changing it back. |
 | `myproduct runs as produser on this host`, or `Run myproduct as the runtime account, not as root` | you | Log in as the runtime user (step 5). |
 | `... differ from the files in /var/lib/myproduct/state/...` (step 7) | credential provider | A newly delivered credential differs from the one in use. Nothing was copied for that component, and it was not installed; components the command finished before it are kept. If the one in use is right, the runtime user removes the delivered copy in `/var/lib/myproduct/incoming/...`. If the delivered one is a new certificate that is meant to replace it, see "Replace a certificate" in step 8. For anything else, stop and ask the supplier. |
 | `... changed during the move and may differ from the files in ...; both were kept ...` (step 7) | runtime user | Another program or person wrote the same credential at the same time. Neither file was overwritten or removed, and the component was not installed. Files and components the command finished before it are kept. Make sure nobody else is working with the files, then run the same command again. If the files differ, it says so (the row above). |
@@ -835,7 +892,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... version does not satisfy dependency for ...` (step 7) | runtime user | The component was not installed. It needs a newer version of the first one the message names. Run `myproduct` without a component name (`myproduct --environment prod1` if you use an environment file); it installs everything in the right order. If it gives the same message, the delivery lacks that newer version: ask the supplier, then repeat step 3. |
 | `WARNING: giving up the unfinished installation of ...` (step 9) | runtime user | For information: a version that ran before is removed too. See "If a component never starts" in step 9. |
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
-| `The install of ... is unfinished; finish it first` (step 9) | runtime user | Nothing was changed. Run the step 7 command again, then step 9. If that component never starts, see "If a component never starts" in step 9. |
+| `The install of ... is unfinished; finish it first` (steps 7, 8 and 9) | runtime user | Nothing was changed. Run `myproduct` (with `--environment prod1` if you used it), then the command that stopped. If that component never starts, see "If a component never starts" in step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
 | `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again ("To install it again" in step 9), then remove it with `--delete-data`. |
 | `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. If an operation is unfinished, repeat exactly the command that was interrupted, with the same `--environment` or `--delete-data`. Then the administrator repeats the command. |

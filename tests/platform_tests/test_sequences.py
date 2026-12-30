@@ -837,6 +837,27 @@ class SequenceTests(SequenceFixture):
         self.assertIn("The uninstall of worker is unfinished", self.stderr.getvalue())
         self.assertNotIn("was uninstalled but is in", self.stderr.getvalue())
 
+    def test_an_unfinished_install_is_named_with_commands_the_operator_has(self):
+        self.replay(
+            [
+                ("deliver", [(name, 1, False) for name in COMPONENTS], True),
+                ("activate", None),
+                ("deliver", [(name, 3, False) for name in COMPONENTS], False),
+            ]
+        )
+        self.assertEqual(self.cedar("web"), 0, self.stderr.getvalue())
+        self.broken = {("orders", 3)}
+        self.assertEqual(self.cedar("orders"), 1)
+        self.assertEqual(self.cedar("web"), 1)
+        self.assertIn(
+            "The install of orders is unfinished; finish it first",
+            self.stderr.getvalue(),
+        )
+        self.assertNotIn("deploy.sh", self.stderr.getvalue())
+        self.broken = set()
+        self.assertEqual(self.cedar(), 0, self.stderr.getvalue())
+        self.assertEqual(self.cedar("web"), 0, self.stderr.getvalue())
+
     def test_a_refused_deletion_does_not_stop_the_removal_of_another_component(self):
         self.replay(
             [

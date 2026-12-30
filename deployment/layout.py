@@ -228,12 +228,14 @@ def install_root(product, values, path):
 
 
 def prepare_again(product):
+    # A delivery of credentials only prepares nothing.
     return (
-        f"ask the administrator to run sudo {product}-admin <delivery directory> again"
+        f"ask the administrator to run sudo {product}-admin <delivery directory> with "
+        "a delivery that holds RPM files"
     )
 
 
-def check_protected(path, product):
+def check_protected(path):
     """A root-owned directory no other user can replace or write; no ACL grants."""
     info = path.lstat()
     if (
@@ -243,7 +245,7 @@ def check_protected(path, product):
     ):
         raise common.DeployError(
             f"{path} must be a root-owned directory without group/other write "
-            f"access; {prepare_again(product)}"
+            "access; ask the system administrator to inspect it"
         )
     check_no_acl(path)
 
@@ -278,7 +280,7 @@ def check_root(root):
     while chain[-1] != TRUSTED_TOP and chain[-1] != chain[-1].parent:
         chain.append(chain[-1].parent)
     for path in reversed(chain):
-        check_protected(path, root.name)
+        check_protected(path)
     for name in ("state",) + tuple(DIRECTORIES.values()):
         check_private(root / name, root.name)
 

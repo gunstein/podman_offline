@@ -71,7 +71,12 @@ STEPS = {
     "runtime": "runtime",
     "runtime-environment": "runtime",
     "certificate-date": "runtime",
-    "certificate-move": "runtime",
+    "certificate-move-platform": "runtime",
+    "certificate-move-identity": "runtime",
+    "certificate-move-app1": "runtime",
+    "certificate-back-platform": "runtime",
+    "certificate-back-identity": "runtime",
+    "certificate-back-app1": "runtime",
     "certificate-delete": "runtime",
     "uninstall": "runtime",
     "remove": "admin",
@@ -190,7 +195,7 @@ def blocks(text=None):
     """{step ID: command block} of the manual; the IDs must be exactly STEPS."""
     text = MANUAL.read_text() if text is None else text
     found = re.findall(
-        r"<!-- operator: ([a-z-]+) -->\n```sh\n(.*?)\n```", text, re.DOTALL
+        r"<!-- operator: ([a-z0-9-]+) -->\n```sh\n(.*?)\n```", text, re.DOTALL
     )
     result = dict(found)
     if len(result) != len(found) or set(result) != set(STEPS):

@@ -4403,17 +4403,25 @@ app1-unfinished-boot)
     user_service show --property=LoadState --property=ActiveState "$product_name-app1.service" | sort | paste -sd ' '
     ;;
 certificates-in-use)
-    # The HTTPS certificate users get, which must be the file in state/, and Identity's
-    # public signing keys, for the controller to compare. Nothing private.
+    # The HTTPS certificate users get and Identity's only public signing key must be the
+    # ones of the files in state/. Prints nothing private.
     served=$(openssl s_client -connect "$prod_ip:$port" -servername "$prod_host" </dev/null 2>/dev/null \
         | openssl x509 -noout -fingerprint -sha256)
     installed=$(as_product cat "$state/platform/credentials/web/web.crt" | openssl x509 -noout -fingerprint -sha256)
     [[ -n $served && $served == "$installed" ]] || { echo "FAIL: another HTTPS certificate is served"; exit 1; }
-    echo "HTTPS ${served#*=}"
+    echo "PASS: the HTTPS certificate in state/ is served"
+    signing=$state/identity/credentials/signing
+    modulus=$(as_product openssl pkcs12 -in "$signing/signing-cert.pfx" -passin "file:$signing/pfx-password" -nokeys \
+        | openssl x509 -noout -modulus)
     curl --noproxy '*' --cacert <(as_product cat "$state/PKI/private/ca.crt") \
         --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 10 \
         "https://$prod_host:$port/identity/.well-known/openid-configuration/jwks" \
-        | python3 -c 'import json, sys; print("SIGNING", *sorted(key["n"] for key in json.load(sys.stdin)["keys"]))'
+        | python3 -c '
+import base64, json, sys
+numbers = {int.from_bytes(base64.urlsafe_b64decode(key["n"] + "=="), "big") for key in json.load(sys.stdin)["keys"]}
+if numbers != {int(sys.argv[1].split("=")[1], 16)}:
+    sys.exit("FAIL: Identity does not sign with exactly the key in state/")
+print("PASS: Identity signs with the key in state/")' "$modulus"
     ;;
 app1-leave-pod)
     # A pod of app1 that stopping its unit does not remove. It has no container, so it

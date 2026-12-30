@@ -1568,13 +1568,21 @@ with the runtime command's real file handling in a temporary directory.
    certificate fits its key and name before the restart.
 2. **Three messages named a script the manual does not have**
    (`scripts/prepare-host.sh`, in `deployment/layout.py`). Fixed: they name
-   `sudo <product>-admin <delivery directory>`, which runs it, and the manual has the row.
+   `sudo <product>-admin <delivery directory>` and a delivery that holds RPM files, since
+   one of only credentials prepares nothing. A root directory with the wrong owner or mode
+   is refused there too, so that message asks the system administrator to inspect it.
 3. **Some messages name `./deploy.sh install`,** which the manual tells the operator not
    to use. The one that can reach the operator, for a damaged installed YAML of an owner,
-   now says to run the same command again. The others (an unfinished first install,
-   another component's pending work) are answers to someone who uses `deploy.sh` directly.
+   now says to run the same command again. Another component's unfinished install reached
+   the operator as well, after the named component's delivered credentials were moved. The
+   runtime command now refuses first, with its own commands. What is left (an unfinished
+   first install) answers someone who uses `deploy.sh` directly.
 4. **A lost database password had no row in the manual,** and the message named a recovery
    procedure that does not exist. Fixed: the backup, or the supplier.
+5. **The installed YAML and the import archives are written in place** (review
+   2026-12-30, older than the certificate work). A power loss during that write can leave a
+   half-written file, so the component may not start until the same command is repeated.
+   Open: write beside the file and rename, as `config.yaml` is.
 
 Refused on purpose, with no way on a prepared server: another runtime account and
 another HTTPS port. The manual says so for the port. Asking the supplier, or for help, is

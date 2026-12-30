@@ -1259,68 +1259,141 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(new.exists())
         self.assertNotIn("install", self.releases.commands())
 
-    def test_the_manuals_lines_replace_a_certificate_and_go_back(self):
-        """The refusal names the files; the printed lines move them; both ways complete."""
+    # The manual's component, the one that plays it here, and the files it replaces.
+    CERTIFICATES = (
+        ("platform", "web", ("web/web.crt", "web/web.key")),
+        (
+            "identity",
+            "api",
+            ("signing/signing-cert.pfx", "signing/pfx-password"),
+        ),
+        ("app1", "worker", ("todo/todo-client.crt", "todo/todo-client.key")),
+    )
+
+    def typed(self, block, component, played):
+        """The manual's lines in an ordinary shell, which goes on after an error."""
         manual = (ROOT / "docs/PRODUCTION-INSTALL.md").read_text()
-        move, delete = (
-            re.search(
-                rf"<!-- operator: certificate-{step} -->\n```sh\n(.*?)\n```",
-                manual,
-                re.DOTALL,
-            ).group(1)
-            for step in ("move", "delete")
-        )
-        back = "mv old/web.crt old/web.key credentials/web/\nrmdir old"
-        for part in back.splitlines():
-            self.assertIn(f"`{part}`", manual)
-        self.first_run()
-        folder = self.lib / "cedar/state/web"
-        files = [folder / "credentials/web" / name for name in ("web.crt", "web.key")]
-        other = folder / "credentials/other/key"
-        other.parent.mkdir(parents=True)
-        other.write_text("kept")
-        files[0].parent.mkdir()
-        for path in files:
-            path.write_text("old " + path.name)
+        lines = re.search(
+            rf"<!-- operator: {block} -->\n```sh\n(.*?)\n```", manual, re.DOTALL
+        ).group(1)
+        for folder in ("state", "incoming"):
+            for name in ("platform", component):
+                lines = lines.replace(
+                    f"/var/lib/myproduct/{folder}/{name}",
+                    str(self.lib / "cedar" / folder / played),
+                )
+        self.assertNotIn("/var/lib/myproduct", lines)
+        # Not subprocess.run, which is the fake host here.
+        with subprocess.Popen(
+            ["bash", "-c", lines], cwd=str(self.root), stderr=subprocess.PIPE
+        ) as shell:
+            error = shell.communicate()[1]
+        return shell.returncode, error
 
-        def typed(lines):
-            lines = lines.replace("/var/lib/myproduct/state/platform", str(folder))
-            # Not subprocess.run, which is the fake host here.
-            with subprocess.Popen(
-                ["bash", "-ec", lines], cwd=str(folder), stderr=subprocess.PIPE
-            ) as shell:
-                error = shell.communicate()[1]
-            return shell.returncode, error
-
-        def contents():
-            return [path.read_text() for path in files]
-
-        for path in files:
-            self.deliver("web", f"credentials/web/{path.name}", "new " + path.name)
-        self.assertEqual(self.run_command("web"), 1)
-        message = self.stderr.getvalue()
+    def certificate_in_use(self, played, files):
+        """An installed component with these files and one more; new ones delivered."""
+        credentials = self.lib / "cedar/state" / played / "credentials"
+        for name in (*files, "other/key"):
+            (credentials / name).parent.mkdir(parents=True, exist_ok=True)
+            (credentials / name).write_text("old " + name)
+        for name in files:
+            self.deliver(played, "credentials/" + name, "new " + name)
+        self.assertEqual(self.run_command(played), 1)
         self.assertIn(
-            "ERROR: credentials/web/web.crt, credentials/web/web.key in", message
+            "ERROR: " + ", ".join(sorted("credentials/" + n for n in files)) + " in",
+            self.stderr.getvalue(),
         )
-        self.assertIn('see "Replace a certificate" in the manual', message)
-        self.assertEqual(contents(), ["old web.crt", "old web.key"])
+        self.assertIn(
+            'see "Replace a certificate" in the manual', self.stderr.getvalue()
+        )
+        return credentials
 
-        self.assertEqual(typed(move), (0, b""))
-        # Interrupted here, a second attempt must not lose the old files.
-        self.assertIn(b"exist", typed(move)[1])
-        self.assertEqual(self.run_command("web"), 0, self.stderr.getvalue())
-        self.assertIn("install", " ".join(self.releases.commands()))
-        self.assertEqual(contents(), ["new web.crt", "new web.key"])
-        self.assertFalse((self.lib / "cedar/incoming/web").exists())
+    def check_certificate(self, credentials, files, age):
+        for name in files:
+            self.assertEqual((credentials / name).read_text(), f"{age} {name}")
+        self.assertEqual((credentials / "other/key").read_text(), "old other/key")
 
-        self.assertEqual(typed(back), (0, b""))
-        self.assertEqual(contents(), ["old web.crt", "old web.key"])
-        self.assertEqual(self.run_command("web"), 0)
+    def test_the_manuals_lines_replace_a_certificate_and_go_back(self):
+        self.first_run()
+        self.assertEqual(self.run_command("worker"), 0)
+        for component, played, files in self.CERTIFICATES:
+            with self.subTest(component=component):
+                credentials = self.certificate_in_use(played, files)
+                self.check_certificate(credentials, files, "old")
+                move = "certificate-move-" + component
+                self.assertEqual(self.typed(move, component, played), (0, b""))
+                self.assertEqual(self.run_command(played), 0, self.stderr.getvalue())
+                self.check_certificate(credentials, files, "new")
+                # Typed once more: the only copy of the old files stays.
+                old = credentials.parent / "old"
+                kept = {path.name: path.read_text() for path in old.iterdir()}
+                self.assertIn(b"exist", self.typed(move, component, played)[1])
+                self.assertEqual(
+                    {path.name: path.read_text() for path in old.iterdir()}, kept
+                )
+                self.check_certificate(credentials, files, "new")
 
-        (folder / "old").mkdir()
-        self.assertEqual(typed(delete), (0, b""))
-        self.assertFalse((folder / "old").exists())
-        self.assertEqual(other.read_text(), "kept")
+                back = "certificate-back-" + component
+                self.assertEqual(self.typed(back, component, played), (0, b""))
+                self.check_certificate(credentials, files, "old")
+                self.assertFalse(old.exists())
+                self.assertEqual(self.run_command(played), 0, self.stderr.getvalue())
+                self.check_certificate(credentials, files, "old")
+
+                old.mkdir()
+                self.assertEqual(
+                    self.typed("certificate-delete", component, played), (0, b"")
+                )
+                self.assertFalse(old.exists())
+
+    def test_a_replacement_stopped_at_any_file_is_repeated_or_taken_back(self):
+        """The disk is full at the first or the second file."""
+        self.first_run()
+        component, played, files = self.CERTIFICATES[0]
+        place = runtime.place_credential
+        for full_at in range(len(files)):
+            for way in ("repeat", "back"):
+                with self.subTest(full_at=full_at, way=way):
+                    credentials = self.certificate_in_use(played, files)
+                    move = "certificate-move-" + component
+                    self.assertEqual(self.typed(move, component, played)[0], 0)
+                    full = OSError(errno.ENOSPC, "No space left on device")
+                    steps = iter([place] * full_at)
+
+                    def stopped(*arguments, steps=steps, full=full):
+                        step = next(steps, None)
+                        if step is None:
+                            raise full
+                        step(*arguments)
+
+                    with mock.patch.object(runtime, "place_credential", stopped):
+                        self.assertEqual(self.run_command(played), 1)
+                    self.assertNotIn("install", self.releases.commands())
+                    if way == "back":
+                        back = "certificate-back-" + component
+                        self.assertEqual(self.typed(back, component, played), (0, b""))
+                    self.assertEqual(
+                        self.run_command(played), 0, self.stderr.getvalue()
+                    )
+                    age = {"repeat": "new", "back": "old"}[way]
+                    self.check_certificate(credentials, files, age)
+                    if way == "repeat":
+                        shutil.rmtree(str(credentials.parent / "old"))
+
+    def test_another_components_unfinished_install_comes_first(self):
+        """Refused before this component's delivered credentials are moved."""
+        self.first_run()
+        delivered = self.deliver("web", "credentials/web/web.crt", "certificate")
+        self.releases.pending = {"operation": "install", "component": "api"}
+        self.assertEqual(self.run_command("web"), 1)
+        self.assertIn(
+            "ERROR: The install of api is unfinished; finish it first with the cedar "
+            "command that started it, or give it up with cedar --uninstall api. "
+            "Nothing was changed",
+            self.stderr.getvalue(),
+        )
+        self.assertTrue(delivered.exists())
+        self.assertEqual(self.releases.commands(), ["status --json"])
 
     def test_files_for_a_component_not_installed_now_are_named(self):
         self.first_run()

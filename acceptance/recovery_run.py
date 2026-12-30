@@ -454,7 +454,12 @@ make() {{ bash src/dev/generate-certificates.sh --root "$PWD/new" "$@"; }}
 for component in {" ".join(CERTIFICATES)}; do make "$component" {shlex.quote(host)}; done
 make --component identity --purpose signing --pfx
 rm -r new/identity/credentials/users new/identity/credentials/signing/signing-cert.{{crt,key}}
-for file in {" ".join(certificates())}; do ! cmp -s "new/$file" "medium/$file"; done
+for file in {" ".join(certificates())}; do
+    # The first signing certificate was made on the server, so the medium has none.
+    if [[ $file == */signing-cert.pfx && ! -e medium/$file ]]; then continue; fi
+    [[ -f medium/$file ]] || {{ echo "FAIL: there is no earlier $file"; exit 1; }}
+    if cmp -s "new/$file" "medium/$file"; then echo "FAIL: $file is not new"; exit 1; fi
+done
 (cd new && find . -type f ! -path './PKI/*' | LC_ALL=C sort)
 """
 
@@ -465,19 +470,10 @@ def certificates(component=None):
             for file in files if component in (None, name)]  # fmt: skip
 
 
-def move_block(block, component):
-    """The manual's lines for platform's certificate, for another of its table's rows."""
-    here = " ".join("credentials/" + file for file in CERTIFICATES["platform"])
-    require(
-        here in block and "/state/platform" in block, "the manual moves other files"
-    )
-    there = " ".join("credentials/" + file for file in CERTIFICATES[component])
-    return block.replace(here, there).replace("/state/platform", "/state/" + component)
-
-
 def check_replaced(before, now, component):
     """The delivered files are in use, the earlier ones moved away and no other file of
-    component's credentials changed; before is the state at the refusal."""
+    component's credentials changed; before is the state at the refusal. A new signing key
+    restarts no app1 backend."""
     for path in certificates(component):
         earlier, later = before["files"], now["files"]
         old = f"state/{component}/old/" + path.rsplit("/", 1)[1]
@@ -485,12 +481,18 @@ def check_replaced(before, now, component):
         require(
             later.get(old) == earlier["state/" + path], path + " was not kept aside"
         )
-    replaced = {"state/" + path for path in certificates()}
+    replaced = {"state/" + path for path in certificates(component)}
     changed = [name for name in differences(before["files"], now["files"])
                if re.match(r"state/[^/]+/credentials/", name) and name not in replaced]  # fmt: skip
     require(not changed, "other credentials changed: " + ", ".join(changed))
     left = [name for name in now["files"] if name.startswith(f"incoming/{component}/")]
     require(not left, "left in incoming/: " + ", ".join(left))
+    if component == "identity":
+        backend = "app1-todo-backend"  # its ID, state and start time
+        require(
+            before["containers"][backend] == now["containers"].get(backend),
+            "the app1 backend was restarted, so nothing shows that it took the new key",
+        )
 
 
 class Refusals:
@@ -1130,26 +1132,16 @@ def execute(run):
 
     # New certificates for files in use. Each command first refuses them by name, the
     # operator moves those files away as the manual says, and the same command then takes
-    # the new ones. Identity is last: app1 must accept its new signing key by itself.
-    def in_use(name):
-        def action():
-            used[name] = manual_run.lines(run.guest("PROD", "certificates-in-use"))
-            require(len(used[name]) == 2, "the certificates in use are not shown")
-
-        run.step(f"20-certificates-{name}", action)
-
-    def typed(name, step, component):
-        """A manual step of only host commands, for component's certificate."""
+    # the new ones. Identity is last, after a sign-in to app1 with the earlier signing
+    # key: app1 must accept the new key without being restarted.
+    def typed(name, step, component="platform"):
+        """A manual step of only host commands, as typed in an ordinary shell."""
         block = manual_run.command(step, values)
-        if step == "certificate-move":
-            block = move_block(block, component)
-        else:
-            block = block.replace("/state/platform", "/state/" + component)
-        run.step(name, lambda: run.command([*run.operator_ssh, "set -e\n" + block]))
+        block = block.replace("/state/platform", "/state/" + component)
+        run.step(name, lambda: run.command([*run.operator_ssh, block]))
 
-    used = {}
-    in_use("before")
-    typed("20-manual-date", "certificate-date", "platform")
+    guest("20-certificates-in-use", "certificates-in-use")
+    typed("20-manual-date", "certificate-date")
     with medium("20", "new-certificates"):
         manual("20-manual-admin-certificates", "admin", credentials_only(lambda: new))
     for component, files in CERTIFICATES.items():
@@ -1158,17 +1150,18 @@ def execute(run):
         named = ", ".join(sorted("credentials/" + file for file in files))
         refused(refusal, "in use differs",
                 rf"ERROR: {re.escape(named)} in \S+ differ from the files in", runtime(component))  # fmt: skip
-        typed(f"20-manual-move-{component}", "certificate-move", component)
+        typed(f"20-manual-move-{component}", "certificate-move-" + component)
         recovered(f"20-manual-runtime-{component}", refusal,
                   lambda out, c=component: manual_run.check_runtime(
                       out, values, {c: fixed_versions[c]}, fixed_versions, builds=corrected))  # fmt: skip
+        guest(f"20-certificates-in-use-{component}", "certificates-in-use")
+        works("20-" + component, kept=False)
         run.step(f"20-replaced-{component}", lambda r=refusal, c=component: check_replaced(
             refusals.states[r], refusals.state(), c))  # fmt: skip
         typed(f"20-manual-delete-{component}", "certificate-delete", component)
-    in_use("after")
-    run.step("20-certificates-new", lambda: require(
-        not set(used["before"]) & set(used["after"]), "an earlier certificate is still used"))  # fmt: skip
-    works("20", kept=False)
+        run.step(f"20-deleted-{component}", lambda c=component: require(
+            not any(name.startswith(f"state/{c}/old/") for name in refusals.state()["files"]),
+            "the earlier files were not deleted"))  # fmt: skip
     guest("21-launch-audit", "launch-audit-check")
     guest("21-offline", "offline")
     refusals.finish()
