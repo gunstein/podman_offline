@@ -1570,7 +1570,11 @@ CLEAN PASS ([result](acceptance/RESULTS.md#a-reviewer-does-the-upgrade-backlog-1
 had to work out two things that "Replace a certificate" did not say when the certificate
 comes with an upgrade: that the administrator's part is already done, and that `myproduct`
 must be run again for the other components. An external review of `b026603` had found the
-same by reading. **Fixed** in the manual; no command changed.
+same by reading. **Fixed** in the manual; no command changed. The assessment therefore had
+a finding although the server's checks passed. Two more, from a review of the new text, are
+fixed too: a second certificate can wait behind a `PASS`, and repeating step 3 after going
+back brings the rejected certificate again. **Remaining verification:** repeat the
+walkthrough with the corrected manual, a new agent and a readable command log.
 
 *Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual
