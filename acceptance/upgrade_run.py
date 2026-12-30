@@ -478,9 +478,9 @@ def execute(run, earlier):
     if run.walkthrough:
 
         def new_certificate():
-            output = run.ssh(
-                "DEV", walkthrough.certificate_script(base, values["host"])
-            )
+            # The answer holds a private file's digest.
+            script = walkthrough.certificate_script(base, values["host"])
+            output = run.ssh("DEV", script, log_stdout=False)
             reviewed["certificate"] = walkthrough.delivered_certificate(output)
 
         run.step("04-new-certificate", new_certificate)
@@ -535,9 +535,7 @@ def execute(run, earlier):
 
         run.step("08-insert-new", attach)
         run.step("08-reviewer-folder", folder)
-        run.step("08-walkthrough", lambda: walkthrough.wait(
-            reviewed["folder"],
-            lambda: run.guest("DEV", "app1-markers-check")))  # fmt: skip
+        run.step("08-walkthrough", lambda: walkthrough.wait(run, reviewed["folder"]))
 
         def read_state():
             answer = run.guest("PROD", "upgrade-state", log_stdout=False)

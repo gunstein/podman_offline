@@ -6,12 +6,9 @@ the preparation knows. The run waits meanwhile: its secrets and what it recorded
 are needed for the checks, and are gone when it ends.
 """
 
-import os
 import shlex
 import shutil
-import signal
 import string
-import sys
 from pathlib import Path
 
 from manual_run import MANUAL, ROOT, lines, require
@@ -21,6 +18,7 @@ ADDED = "help"
 # The files of the new delivery that replace delivered files in use.
 CERTIFICATE = ("platform/credentials/web/web.crt", "platform/credentials/web/web.key")
 TASK = ROOT / "acceptance/fixtures/walkthrough-task.md"
+APP_FAILED = 3  # markers.py: app1 was tried, and did not work
 FOLDERS = Path.home() / "podman-offline-walkthrough"
 
 
@@ -33,7 +31,7 @@ mkdir -p new/PKI
 cp -R medium/PKI/private new/PKI/
 bash src/dev/generate-certificates.sh --root "$PWD/new" platform {shlex.quote(host)}
 for file in {" ".join(CERTIFICATE)}; do
-    if cmp -s "new/$file" "medium/$file"; then echo "FAIL: $file is not new"; exit 1; fi
+    if cmp -s "new/$file" "medium/$file"; then echo "FAIL: $file is not new" >&2; exit 1; fi
     echo "NEW $(sha256sum "new/$file" | cut -d " " -f 1) $file"
 done
 """
@@ -68,9 +66,10 @@ def write_folder(run, values, components, device):
         )
     )
     # A copy: the run's own directory also holds what the reviewer must not see.
-    key = folder / "runtime-key"
+    # The run knows it before it exists, so that every end of the run deletes it.
+    key = run.reviewer_key = folder / "runtime-key"
+    key.touch(mode=0o600)
     key.write_bytes((run.private / "runtime-key").read_bytes())
-    key.chmod(0o600)
     (folder / "ssh-config").write_text(
         f"Host administrator\n  User {run.cfg['SSH_USER']}\n"
         f"Host runtime\n  User {values['account']}\n"
@@ -81,21 +80,23 @@ def write_folder(run, values, components, device):
     return folder
 
 
-def hang_up(*_):
-    """The terminal was closed: end as after Ctrl+C, which removes the run's secrets.
+def try_app1(run):
+    """What a colleague with a browser would answer, or that the run could not find out."""
+    try:
+        run.guest("DEV", "app1-markers-check")
+    except RuntimeError as error:
+        if str(error) == f"Command exited {APP_FAILED}":
+            return "app1: signing in or finding the to-do items did NOT work."
+        return (
+            "NO ANSWER: the laboratory could not try app1. Tell the reviewer to wait;\n"
+            "this says nothing about the product. Look in logs/08-walkthrough.log, then\n"
+            'type "try" again.'
+        )
+    return "app1: signing in works, and the to-do items are there."
 
-    Nothing can be printed any more, and a second signal must not stop the removal.
-    """
-    signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    sys.stdout = sys.stderr = open(os.devnull, "w")  # noqa: SIM115 - until the end
-    raise KeyboardInterrupt
 
-
-def wait(folder, sign_in):
-    """Until the one who prepared the server says that the reviewer has finished.
-
-    sign_in: raises unless both users can sign in to app1 and find their to-do items.
-    """
+def wait(run, folder):
+    """Until the one who prepared the server says that the reviewer has finished."""
     print(
         f"\nThe server is ready. The reviewer starts in {folder}\n"
         "and reads TASK.md first. Leave this window open. You are the reviewer's\n"
@@ -103,21 +104,14 @@ def wait(folder, sign_in):
         "the answer.",
         flush=True,
     )
-    signal.signal(signal.SIGHUP, hang_up)
     try:
-        while True:
+        answer = ""
+        while answer != "done":
             answer = input('"try", or "done" when the reviewer has finished: ').strip()
-            if answer == "done":
-                return
             if answer == "try":
-                try:
-                    sign_in()
-                except RuntimeError:
-                    print("app1: signing in or finding the to-do items did NOT work.")
-                else:
-                    print("app1: signing in works, and the to-do items are there.")
+                print(try_app1(run), flush=True)
     finally:
-        (folder / "runtime-key").unlink()
+        run.reviewer_key.unlink(missing_ok=True)
 
 
 def delivered_certificate(output):
@@ -153,7 +147,7 @@ def check_certificate(delivered, now):
 
 
 def check_old_deleted(before, now):
-    """The old private key is nowhere in the product's state, whatever its name."""
+    """No file in the product's state is the old private key; hidden files are not read."""
     key = before["files"]["state/" + CERTIFICATE[1]]
     left = sorted(name for name, digest in now["files"].items() if digest == key)
     require(not left, "the old private key is still there: " + ", ".join(left))

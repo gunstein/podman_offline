@@ -130,6 +130,7 @@ class SmokeCheckTests(unittest.TestCase):
         (self.root / "requests.py").write_text(SITE)
         for user in ("alice", "bob"):
             (self.root / (user + "-password")).write_text("synthetic\n")
+        (self.root / "ca.crt").write_text("synthetic\n")
         self.markers = self.root / "markers.json"
         self.session = self.root / "session.json"
         self.session.write_text(
@@ -153,6 +154,7 @@ class SmokeCheckTests(unittest.TestCase):
             PUBLIC_ORIGIN="https://proxy",
             APP_BASE_PATH=base_path,
             SMOKE_PASSWORD_DIR=str(self.root),
+            SMOKE_CA_FILE=str(self.root / "ca.crt"),
             SITE_STATE=str(self.root / "state.json"),
             SITE_LOG=str(log),
             FAULT=fault,

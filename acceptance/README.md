@@ -976,12 +976,14 @@ and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
    asked. The seconds of `08-walkthrough` are the time used.
 4. You are the reviewer's colleague with a browser. When asked to try app1, type `try`:
    DEV signs in as both users and looks for their to-do items. Pass on only the answer.
+   It is a programmed sign-in, not a browser. `NO ANSWER` is a fault in the laboratory:
+   let the reviewer wait, and try again.
 5. Type `done`, also when the reviewer stopped. Then every `09-*` check runs, also after a
    failed one: the state is read; all four components run at the new build; the packages
    of the new delivery are installed; settings, credentials, to-do items and sign-in from
    before are kept; the delivered certificate is the one in use; and the old private key
-   is nowhere in `state/`. A failed check means NOT CLEAN: for a task half done that is a
-   result, not a fault in the run.
+   is in no file in `state/`, hidden files not read. A failed check means NOT CLEAN: for
+   a task half done that is a result, not a fault in the run.
 
 The reviewer's copy of the runtime user's key is deleted when the wait ends, also by Ctrl+C
 or a closed terminal. The administrator's login is your own and goes on working. After a

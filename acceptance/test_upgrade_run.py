@@ -712,6 +712,8 @@ class ScenarioTests(unittest.TestCase):
         after = names[names.index("08-walkthrough") + 1 :]
         self.assertTrue(all(name.startswith("09-") for name in after), after)
         self.assertIn("09-markers", after)
+        # The new certificate's answer has a private file's digest.
+        self.assertIn(mock.call("DEV", mock.ANY, log_stdout=False), run.ssh.mock_calls)
         for check in ("check_kept", "check_certificate", "check_old_deleted", "check_packages"):  # fmt: skip
             self.assertIn(by_name[check][0], after)
         self.assertFalse(any("-manual-" in name for name in names))

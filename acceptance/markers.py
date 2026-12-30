@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -34,9 +35,12 @@ def read_markers(path, run_id):
     return markers
 
 
-def main():
-    """Create or verify persistent Todo markers and per-user access separation."""
+def prepare():
+    """Create the markers when asked, and return them once all that a check reads is there."""
     action, filename, run_id = sys.argv[1:]
+    for user in USERS:
+        (Path(os.environ["SMOKE_PASSWORD_DIR"]) / (user + "-password")).read_text()
+    Path(os.environ["SMOKE_CA_FILE"]).read_text()
     path = Path(filename)
     if action == "create":
         if path.exists():
@@ -51,7 +55,11 @@ def main():
             response.raise_for_status()
             created[user] = {"id": response.json()["id"], "title": title}
         path.write_text(json.dumps(created))
-    markers = read_markers(path, run_id)
+    return read_markers(path, run_id)
+
+
+def check(markers):
+    """Verify persistent Todo markers and per-user access separation."""
     for user in USERS:
         session = smoke.login(user)
         response = smoke.get(session, "/api/todos")
@@ -70,11 +78,19 @@ def main():
         )
 
 
-if __name__ == "__main__":
+def main():
+    """Exit 1 when the check could not begin, 3 when the app did not pass it."""
+    status = 1
     try:
-        main()
+        markers = prepare()
+        status = 3
+        check(markers)
     except Exception:  # noqa: BLE001 - never expose auth response bodies
         print(
             "FAIL: authenticated marker operation; see preceding step", file=sys.stderr
         )
-        raise SystemExit(1)
+        raise SystemExit(status)
+
+
+if __name__ == "__main__":
+    main()

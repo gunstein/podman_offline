@@ -180,13 +180,13 @@ class HarnessTests(unittest.TestCase):
 
     def test_cleanup_local_secrets_even_if_remote_cleanup_fails(self):
         """Confirm local secret cleanup even when the SSH cleanup fails."""
-        self.harness.private = self.root / "secret"
-        self.harness.private.mkdir()
+        private = self.harness.private = self.root / "secret"
+        private.mkdir()
         self.harness.dev_private = "/run/user/1000/test"
         self.harness.guest = mock.Mock(side_effect=RuntimeError("SSH failed"))
         with self.assertRaises(RuntimeError):
             self.harness.cleanup()
-        self.assertFalse(self.harness.private.exists())
+        self.assertFalse(private.exists())
 
     def test_cleanup_failure_prevents_clean_pass(self):
         """Confirm that a cleanup failure prevents CLEAN PASS."""

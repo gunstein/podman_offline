@@ -2,6 +2,7 @@
 """One immutable run, ordered steps, first failure stops. Controller: stdlib only."""
 
 import argparse
+import contextlib
 import datetime
 import gzip
 import hashlib
@@ -11,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -102,6 +104,12 @@ def stamp():
     return datetime.datetime.now(datetime.UTC).isoformat()
 
 
+def say(text, stream=None):
+    """Show text; a terminal that was closed must not stop the run's cleanup."""
+    with contextlib.suppress(OSError):
+        print(text, file=stream or sys.stdout, flush=True)
+
+
 def validate(config):
     """Validate the lab VMs, addresses, subnet, names and HTTPS port."""
     for role in ("DEV", "PROD"):
@@ -158,6 +166,7 @@ class Run:
         self.log = None
         self.private = None
         self.dev_private = None
+        self.reviewer_key = None  # a copy of the runtime key outside private
         self.redactions = []
         self.finished = False
         self.revision = ""
@@ -284,7 +293,7 @@ class Run:
 
     def step(self, name, action):
         """Run one step once, log the outcome and stop at the first failure."""
-        print("START " + name, flush=True)
+        say("START " + name)
         started = stamp()
         clock = time.monotonic()
         result, exit_code = "PASS", 0
@@ -311,7 +320,7 @@ class Run:
         }
         with (self.folder / "record.jsonl").open("a") as stream:
             stream.write(json.dumps(record) + "\n")
-        print(f"{result} {name} ({seconds:.1f}s)", flush=True)
+        say(f"{result} {name} ({seconds:.1f}s)")
         if error is not None:
             raise RuntimeError("STOP at " + name) from None
 
@@ -913,13 +922,21 @@ class Run:
             )
 
     def cleanup(self):
-        """Delete transferred runtime secrets, even when the remote cleanup fails."""
+        """Delete transferred runtime secrets, even when the remote cleanup fails.
+
+        Can be repeated: what is already deleted is left out.
+        """
         try:
             if self.dev_private:
                 self.guest("DEV", "cleanup")
+                self.dev_private = None
         finally:
+            if self.reviewer_key:
+                self.reviewer_key.unlink(missing_ok=True)
+                self.reviewer_key = None
             if self.private:
                 shutil.rmtree(str(self.private))
+                self.private = None
                 self.write("Controller runtime secrets removed\n")
 
     def finalize(self):
@@ -933,11 +950,16 @@ class Run:
                 action = "audit-check" if checked else "audit"
                 self.step("11-prod-audit", lambda: self.guest("PROD", action))
             except Exception as error:  # noqa: BLE001 - preserve original failure and still clean up
-                print(str(error), file=sys.stderr)
+                say(str(error), sys.stderr)
         try:
             self.step("11-cleanup", self.cleanup)
         except Exception as error:  # noqa: BLE001 - cleanup failure must affect verdict
-            print(str(error), file=sys.stderr)
+            say(str(error), sys.stderr)
+            self.finished = False
+            # The step may have failed on its log, on a full disk, before the cleanup.
+            self.log = None
+            with contextlib.suppress(Exception):
+                self.cleanup()
 
     def reboot(self):
         """Schedule a prod reboot and record that SSH returns with a new boot ID.
@@ -1559,7 +1581,7 @@ class Run:
                 fence,
             ]
         (self.folder / "EVIDENCE.md").write_text("\n".join(evidence) + "\n")
-        print(verdict + ": " + str(self.folder / "EVIDENCE.md"), flush=True)
+        say(verdict + ": " + str(self.folder / "EVIDENCE.md"))
         return verdict == "CLEAN PASS"
 
 
@@ -1697,10 +1719,14 @@ def main():
     run.recovery = args.recovery
     run.whole_catalog = args.whole_catalog
     run.strict_fapolicyd = args.strict_fapolicyd
+    if args.walkthrough:
+        # Closing the terminal must not end the run with its secrets left. Without the
+        # signal, the wait for an answer ends in an error, and the cleanup follows.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
         run.execute()
     except (Exception, KeyboardInterrupt) as error:  # noqa: BLE001 - always produce evidence
-        print(str(error), file=sys.stderr)
+        say(str(error), sys.stderr)
     finally:
         run.finalize()
     return 0 if run.report() else 1

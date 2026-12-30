@@ -3,11 +3,13 @@
 import contextlib
 import copy
 import io
-import signal
+import json
+import os
+import pty
+import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -150,37 +152,128 @@ class WalkthroughTests(unittest.TestCase):
 
     def test_the_colleague_tries_app1_until_the_reviewer_is_done(self):
         folder, output = self.folder(), io.StringIO()
-        sign_in = mock.Mock(side_effect=[RuntimeError("STOP"), None])
-        with mock.patch("builtins.input", side_effect=["", "try", "try", "done"]), \
-                mock.patch.object(walkthrough.signal, "signal"), \
-                contextlib.redirect_stdout(output):  # fmt: skip
-            walkthrough.wait(folder, sign_in)
-        self.assertRegex(output.getvalue(), r"did NOT work(.|\n)*works, and")
-        self.assertFalse((folder / "runtime-key").exists())
+        # The real command: only its exit status tells the product from the laboratory.
+        run = mock.Mock(reviewer_key=folder / "runtime-key")
+        run.write = run.log_streams = lambda *_: None
+        run.guest = lambda *_: runner.Run.command(run, ["sh", "-c", f"exit {status}"])
+        for status, expected in (
+            (0, "works, and"), (3, "did NOT work"), (1, "NO ANSWER"), (255, "NO ANSWER"),
+        ):  # fmt: skip
+            answers = iter(["", "try", "done"])
+            with (
+                self.subTest(status=status),
+                mock.patch("builtins.input", lambda _, answers=answers: next(answers)),
+                contextlib.redirect_stdout(output),
+            ):
+                walkthrough.wait(run, folder)
+                self.assertIn(expected, output.getvalue().splitlines()[-1 if status in (0, 3) else -3])  # fmt: skip
+        self.assertFalse(run.reviewer_key.exists())
 
-    def test_a_closed_terminal_ends_the_wait_and_removes_the_key(self):
-        """In a process of its own: a real SIGHUP while it waits for the answer."""
-        folder = self.folder()
-        code = (
-            "import sys, pathlib; sys.path[:0] = sys.argv[1:3]\n"
-            "import walkthrough\n"
-            "try:\n"
-            "    walkthrough.wait(pathlib.Path(sys.argv[3]), None)\n"
-            "except KeyboardInterrupt:\n"
-            "    print('cannot be shown', flush=True); sys.exit(7)\n"
-        )
-        here = Path(__file__).resolve().parent
-        with subprocess.Popen(
-            [sys.executable, "-B", "-c", code, str(here), str(here.parent), str(folder)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        ) as process:  # fmt: skip
-            assert process.stdout is not None
-            while "the answer." not in process.stdout.readline():
-                pass
-            time.sleep(0.5)  # the handler is set right after that line
-            process.send_signal(signal.SIGHUP)
-            self.assertEqual(process.wait(timeout=20), 7)
-        self.assertFalse((folder / "runtime-key").exists())
+    def test_a_check_that_could_not_begin_is_not_the_apps_failure(self):
+        """markers.py's two failures: its own files are missing, or the app refuses."""
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            fake = root / "dev/smoke-test.py"
+            fake.parent.mkdir()
+            fake.write_text("BASE_PATH = '/app1'\ndef login(user): raise OSError\n")
+            (root / "acceptance").mkdir()
+            markers = Path(shutil.copy(Path(__file__).parent / "markers.py", root / "acceptance"))  # fmt: skip
+            saved = root / "markers.json"
+            saved.write_text(json.dumps({
+                user: {"id": 1, "title": f"Acceptance r /app1 {user}"}
+                for user in ("alice", "bob")}))  # fmt: skip
+            for file in ("alice-password", "bob-password", "ca.crt"):
+                (root / file).write_text("synthetic")
+
+            def status():
+                return subprocess.run(
+                    [sys.executable, str(markers), "check", str(saved), "r"],
+                    env={"SMOKE_PASSWORD_DIR": name, "SMOKE_CA_FILE": name + "/ca.crt"},
+                    capture_output=True, check=False,
+                ).returncode  # fmt: skip
+
+            self.assertEqual(status(), walkthrough.APP_FAILED)
+            for file in ("bob-password", "ca.crt", "markers.json"):
+                content = (root / file).read_text()
+                (root / file).unlink()
+                with self.subTest(file):
+                    self.assertEqual(status(), 1)
+                (root / file).write_text(content)
+
+    def test_a_closed_terminal_ends_the_run_and_removes_every_secret(self):
+        """The real run, report and cleanup, in a process whose terminal is closed."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+
+        def execute(run):
+            run.private, run.dev_private = root / "private", "/run/user/1/x"
+            run.private.mkdir()
+            (run.private / "runtime-key").write_text("synthetic-key")
+            run.cfg = {"SSH_USER": "lab"}
+            run.guest = lambda *call: (root / "guest").write_text(" ".join(call))
+            run.step("08-reviewer-folder", lambda: walkthrough.write_folder(
+                run, VALUES, ["platform"], "/dev/loop7"))  # fmt: skip
+            run.step("08-walkthrough", lambda: walkthrough.wait(run, root / "x"))
+
+        child, terminal = pty.fork()
+        if not child:
+            try:
+                sys.stdin, sys.stdout, sys.stderr = (
+                    os.fdopen(number, mode) for number, mode in enumerate("rww"))  # fmt: skip
+                sys.argv = ["acceptance.py", "--run", "walk-1", "--upgrade-from",
+                            "abc1234", "--walkthrough", "run"]  # fmt: skip
+                walkthrough.FOLDERS = root / "reviewers"
+                runner.RUNS = root / "runs"
+                runner.Run.execute = execute
+                os._exit(runner.main())
+            finally:
+                os._exit(99)
+        shown = b""
+        while b"has finished: " not in shown:
+            shown += os.read(terminal, 4096)
+        key = root / "reviewers/walk-1/runtime-key"
+        self.assertTrue(key.exists())
+        os.close(terminal)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), 1)
+        self.assertFalse(key.exists() or (root / "private").exists())
+        self.assertEqual((root / "guest").read_text(), "DEV cleanup")
+        report = (root / "runs/walk-1/REPORT.md").read_text()
+        self.assertIn("NOT CLEAN", report)
+        self.assertIn("| 11-cleanup | PASS |", report)
+
+    def test_a_full_disk_leaves_no_key(self):
+        """Neither while the folder is written nor when the cleanup cannot be logged."""
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            with mock.patch.object(runner, "RUNS", root / "runs"):
+                run = runner.Run("walk-1", "unused")
+            run.private = root / "private"
+            run.private.mkdir()
+            (run.private / "runtime-key").write_text("synthetic-key")
+            run.cfg = {"SSH_USER": "lab"}
+            write = Path.write_text
+
+            def full(path, *arguments, **options):
+                if path.name == "ssh-config":
+                    raise OSError("No space left on device")
+                return write(path, *arguments, **options)
+
+            with (
+                mock.patch.object(walkthrough, "FOLDERS", root / "reviewers"),
+                mock.patch.object(Path, "write_text", full),
+                self.assertRaises(OSError),
+            ):
+                walkthrough.write_folder(run, VALUES, ["platform"], "/dev/loop7")
+            key = root / "reviewers/walk-1/runtime-key"
+            self.assertTrue(key.exists())
+            run.finished = True
+            (run.folder / "logs").rmdir()
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
+                run.finalize()
+            self.assertFalse(key.exists() or (root / "private").exists())
+            self.assertFalse(run.finished)
 
     def test_the_flag_needs_an_earlier_commit_and_a_terminal(self):
         base = ["acceptance.py", "--run", "x", "--walkthrough"]
