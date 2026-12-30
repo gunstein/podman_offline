@@ -333,6 +333,30 @@ class VolumeTests(DeployFixture):
         self.assertEqual(self.mode(output), 0o700)
         self.assertEqual(self.mode(output / "one.tar"), 0o600)
 
+    def test_a_write_that_stops_halfway_keeps_the_installed_file(self):
+        item = self.write("item", "old")
+        files = common.BUILD / "files"
+        rendering.write_file_archives({"one": [item]}, files)
+        archive, text = files / "one.tar", common.BUILD / "app.yaml"
+        rendering.write_private(text, "old")
+        before = {path: path.read_bytes() for path in (archive, text)}
+        item.write_text("new")
+        with mock.patch.object(
+            tarfile.TarFile, "add", side_effect=OSError("disk full")
+        ), self.assertRaisesRegex(OSError, "disk full"):
+            rendering.write_file_archives({"one": [item]}, files)
+        # The power goes before the complete file has its name.
+        for write in (
+            lambda: rendering.write_file_archives({"one": [item]}, files),
+            lambda: rendering.write_private(text, "new"),
+        ):
+            with mock.patch.object(
+                os, "replace", side_effect=OSError("power")
+            ), self.assertRaisesRegex(OSError, "power"):
+                write()
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+        self.assertEqual(list(common.BUILD.rglob(".install-*")), [])
+
     def test_claim_points_at_requested_archive(self):
         claims = rendering.volume_claims(
             {"one": [], "two": []}, (self.root / "home/files")

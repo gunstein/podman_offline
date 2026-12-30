@@ -496,7 +496,8 @@ def write_registrations(updates, state=None, removals=()):
         for parent in reversed(list(Path(relative).parents)[:-1]):
             (state / parent).mkdir(mode=0o700, exist_ok=True)
         target.parent.chmod(0o700)
-        rendering.write_private(target, data.decode("utf-8"))
+        # Another name beside a registration would make it invalid.
+        rendering.write_private(target, data.decode("utf-8"), work=state)
     for relative in sorted(removals):
         target = state / relative
         if target.is_dir():

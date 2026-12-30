@@ -21,7 +21,6 @@ from unittest import mock
 
 import yaml
 from deployment import catalog, common, deploy, registrations, validation
-from deployment import render as rendering
 
 from helpers.product_fixture import ProductFixture
 from helpers.retry_fixture import DRIVER, REAL_RUN
@@ -634,17 +633,25 @@ class ApiRegistrationTests(ProductFixture):
         self.write_product(self.product())
         releases = self.build_and_unpack()
         self.install(releases["accounts"])
-        write_private = rendering.write_private
+        replace, unlink = os.replace, os.unlink
 
-        def power_loss(path, text):
-            if path == common.STATE / "apis/ledger/value":
+        def power_loss(source, target):
+            if target == str(common.STATE / "apis/ledger/value"):
                 raise OSError("injected power loss before the value")
-            return write_private(path, text)
+            return replace(source, target)
 
-        with mock.patch.object(rendering, "write_private", side_effect=power_loss):
+        def keep_private(path, **options):
+            # Nothing cleans up after a power loss.
+            if "/.install-" not in str(path):
+                unlink(path, **options)
+
+        with mock.patch.object(os, "replace", power_loss), mock.patch.object(
+            os, "unlink", keep_private
+        ):
             with self.assertRaises(OSError):
                 self.install(releases["ledger"])
         self.assertEqual(list((common.STATE / "apis/ledger").iterdir()), [])
+        self.assertEqual(len(list(common.STATE.rglob(".install-*"))), 1)
         self.assertTrue((common.STATE / "pending-operation.json").exists())
         self.process.reset_mock()
         self.quiet(deploy.install)  # The same bundle again finishes the install.

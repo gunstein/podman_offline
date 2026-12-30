@@ -7,6 +7,7 @@ its first stage, so nothing is generated from declarations that do not check.
 """
 
 import base64
+import contextlib
 import os
 import re
 import secrets
@@ -1153,13 +1154,35 @@ def sync_directory(path):
         os.close(descriptor)
 
 
-def write_private(path, text):
-    """Write the file with mode 0600 from the first byte."""
+@contextlib.contextmanager
+def replacing(path, mode=0o600, work=None):
+    """A binary stream whose contents become path when all is written.
+
+    The contents are written and synchronized under a private name in work (path's
+    own directory without one; on the same file system) and then renamed. An error
+    or a power loss leaves the path as it was, and at most the private name.
+    """
+    descriptor, private = tempfile.mkstemp(
+        prefix=".install-", dir=str(work or path.parent)
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            yield stream
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.fsync(stream.fileno())
+        os.replace(private, str(path))
+    finally:
+        if os.path.exists(private):
+            os.unlink(private)
+    sync_directory(path.parent)
+
+
+def write_private(path, text, work=None):
+    """Replace the file, complete or not at all; mode 0600 from the first byte."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        os.fchmod(f.fileno(), 0o600)  # in case the file existed with another mode
-        f.write(text)
+    with replacing(path, work=work) as stream:
+        stream.write(text.encode("utf-8"))
 
 
 def resolve_path(value, base_dir):
@@ -1440,12 +1463,9 @@ def write_file_archives(volumes, files_dir):
     files_dir.chmod(0o700)
 
     for volume_id, items in volumes.items():
-        archive = archive_path(files_dir, volume_id)
-        fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-
-        with os.fdopen(fd, "wb") as raw:
-            os.fchmod(raw.fileno(), 0o600)
-            # The offline archive must contain link targets, not links to the build machine.
+        # The offline archive must contain link targets, not links to the build machine.
+        path = archive_path(files_dir, volume_id)
+        with replacing(path) as raw:  # noqa: SIM117 - Python 3.6
             with tarfile.open(fileobj=raw, mode="w", dereference=True) as tar:
                 for item in items:
                     tar.add(str(item), arcname=item.name, filter=normalize)

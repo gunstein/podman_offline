@@ -1549,7 +1549,7 @@ has the questions and how the independent walkthrough is done. The refusals are 
 against the manual, below. **The walkthrough remains**: it needs a reviewer who has not
 worked on the code.
 
-*Refusals without a way forward.* **Findings 1–4 are closed; 5 is open.** Every error the two commands and the releases' install,
+*Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual
 (2026-12-30, on `c950070`). The remedies were followed by reading, by the agent that knows
 the code, not on a host. Only the refusal and the way round it in finding 1 were tried,
@@ -1581,10 +1581,11 @@ with the runtime command's real file handling in a temporary directory.
    first install) answers someone who uses `deploy.sh` directly.
 4. **A lost database password had no row in the manual,** and the message named a recovery
    procedure that does not exist. Fixed: the backup, or the supplier.
-5. **The installed YAML and the import archives are written in place** (review
-   2026-12-30, older than the certificate work). A power loss during that write can leave a
-   half-written file, so the component may not start until the same command is repeated.
-   Open: write beside the file and rename, as `config.yaml` is.
+5. **The installed YAML, the import archives, the unit file and the registrations were
+   written in place** (review 2026-12-30, older than the certificate work). A power loss
+   during that write could leave a half-written file, and the component might not start
+   until the same command was repeated. Fixed: they are written beside the file and
+   renamed. Product tests only; no lab step cuts the power during a write.
 
 Refused on purpose, with no way on a prepared server: another runtime account and
 another HTTPS port. The manual says so for the port. Asking the supplier, or for help, is

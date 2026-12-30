@@ -142,11 +142,11 @@ def main():
         except ValueError:
             return None
 
-    def write_private(path, text):
+    def write_private(path, text, work=None):
         failure = parameters.get("write_failure")
         if failure and relative(path) == failure:
             raise OSError("Injected registration failure")
-        return private(path, text)
+        return private(path, text, work)
 
     vars(rendering)["write_private"] = write_private
     replace = os.replace

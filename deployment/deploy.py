@@ -1053,8 +1053,8 @@ def write_component_units_and_imports(
     _, files, output, quadlet = catalog.component_paths(name)
     rendering.write_file_archives(volumes, files)
     rendering.write_private(output, text)
-    quadlet.write_text(unit_text, encoding="utf-8")
-    quadlet.chmod(0o644)
+    with rendering.replacing(quadlet, mode=0o644) as stream:
+        stream.write(unit_text.encode("utf-8"))
 
 
 def write_changed_owner_imports(name, changed, imports, known):
@@ -1074,7 +1074,7 @@ def replace_owner_secrets(owner, imports, known):
     The owner is not rendered again: only its accepted Secret (accepts.apis)
     is replaced, or added if it is missing; restarting the unit runs kube play
     with the new value. The new YAML is published atomically
-    (write_install_record), so an interruption leaves the old file and the
+    (render.write_private), so an interruption leaves the old file and the
     pending record repeats this step.
     """
     secrets = registrations.owner_secrets(owner, imports, known)
@@ -1102,7 +1102,7 @@ def replace_owner_secrets(owner, imports, known):
         documents[positions[0]] = secrets[0]
     else:
         documents.insert(0, secrets[0])
-    write_install_record(output, yaml.safe_dump_all(documents, sort_keys=False))
+    rendering.write_private(output, yaml.safe_dump_all(documents, sort_keys=False))
 
 
 def restart_order(known, names):
@@ -1135,33 +1135,13 @@ def restart_service(component):
     health.wait_healthy(service, catalog.component_paths(component)[2])
 
 
-def write_install_record(path, text):
-    """Atomically publish a private record, retaining the old file on write failure."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=".install-", dir=str(path.parent))
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, str(path))
-        directory = os.open(str(path.parent), os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
-
 def write_installed_metadata(descriptor):
     """Record public metadata before registrations name this component.
 
     Registration staging accepts only known components, and a retry or another
     bundle may need this descriptor before the completion marker exists.
     """
-    write_install_record(
+    rendering.write_private(
         catalog.metadata_path(common.STATE, descriptor["name"]),
         json.dumps(descriptor, sort_keys=True) + "\n",
     )
@@ -1203,11 +1183,11 @@ def write_installed_marker(descriptor, effect, environment_name=None):
     one) are recorded just before it (catalog.environment_record_path). An
     earlier uninstall record goes with it: the component is installed again.
     """
-    write_install_record(
+    rendering.write_private(
         catalog.environment_record_path(common.STATE, descriptor["name"]),
         json.dumps(dict(effect, environment=environment_name), sort_keys=True) + "\n",
     )
-    write_install_record(
+    rendering.write_private(
         common.STATE / "installed" / descriptor["name"],
         catalog.delivery_record(descriptor["version"], descriptor["build"]),
     )
@@ -1776,7 +1756,7 @@ def removed_delivery(component, unfinished):
 
 def record_uninstalled(component, removed):
     """Keep the component out of the next run, and an older one from its data."""
-    write_install_record(
+    rendering.write_private(
         catalog.uninstalled_path(common.STATE, component),
         catalog.delivery_record(*removed) if removed else "\n",
     )

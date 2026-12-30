@@ -61,7 +61,7 @@ TEMPORARY = re.compile(
     r"|state/[^/]+/(config\.yaml\.partial$|\.generated-[^/]+$)"
     r"|state/[^/]+/credentials/signing/\.pfx-[^/]+/[^/]+$"
     r"|state/(\.credential-copy$|\.(pending|record)-[^/]+$|uninstalled/\.record-[^/]+$)"
-    r"|state/(installed|metadata|environment|uninstalled)/\.install-[^/]+$"
+    r"|state/([^/]+/(files/)?)?\.install-[^/]+$"
     r"|config/containers/systemd/\.(install|network)-[^/]+$"
 )
 # The manual's row for each refusal: parts of its messages, its role, parts of its
