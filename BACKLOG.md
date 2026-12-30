@@ -1511,7 +1511,7 @@ retained data are complete.
 
 ### 108.5. Exercise repeatable sequences of operations
 
-**Done 2026-12-29; the replay is lab-verified, latest on `46d5ac2`, P1
+**Done 2026-12-29; the replay is lab-verified, latest on `fad13ba`, P1
 ([result](acceptance/RESULTS.md#a-reboot-in-an-unfinished-installation-backlog-1085)).**
 [`test_sequences.py`](tests/platform_tests/test_sequences.py) runs both commands and
 the releases' real lifecycle code on one simulated host: `rpm`, `dnf`, systemd and
@@ -1584,7 +1584,7 @@ with the runtime command's real file handling in a temporary directory.
    messages name it. No new command: the refusal says which files are replaced, so the
    operator confirms them by moving them away. A database password must never be replaced
    this way ([2](#2-postgresql-password-rotation)). Lab-verified on
-   `46d5ac2`, P1 ([result](acceptance/RESULTS.md#certificates-replaced-while-in-use-backlog-1086)).
+   `fad13ba`, P1 ([result](acceptance/RESULTS.md#certificates-replaced-while-in-use-backlog-1086)).
    Left to 45c: a warning before a certificate expires, and a check that a new HTTPS
    certificate fits its key and name before the restart.
 2. **Three messages named a script the manual does not have**
@@ -1606,8 +1606,8 @@ with the runtime command's real file handling in a temporary directory.
    during that write could leave a half-written file, and the component might not start
    until the same command was repeated. Fixed: they are written beside the file and
    renamed. What a power loss leaves under a private name can hold a secret, so the next
-   install or uninstall removes it. Product tests only; no lab step cuts the power during
-   a write. The files are still replaced one at a time
+   install or uninstall removes it. Ordinary use, full disks and interruptions are
+   lab-verified on `fad13ba`, P1; no lab step cuts the power during a write. The files are still replaced one at a time
    ([119](#119-a-restart-can-combine-an-old-application-with-a-new-import-archive)).
 
 Refused on purpose, with no way on a prepared server: another runtime account and
