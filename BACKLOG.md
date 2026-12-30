@@ -1575,7 +1575,8 @@ with the runtime command's real file handling in a temporary directory.
    to use. The one that can reach the operator, for a damaged installed YAML of an owner,
    now says to run the same command again. Another component's unfinished install reached
    the operator as well, after the named component's delivered credentials were moved. The
-   runtime command now refuses first, with its own commands. What is left (an unfinished
+   runtime command now refuses first, with its own commands, also when Identity would
+   come before the unfinished component. What is left (an unfinished
    first install) answers someone who uses `deploy.sh` directly.
 4. **A lost database password had no row in the manual,** and the message named a recovery
    procedure that does not exist. Fixed: the backup, or the supplier.

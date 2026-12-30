@@ -781,16 +781,8 @@ class ApiRemovalTests(RuntimeFixture):
         ):
             deploy.check_environment("prod1")
 
-    def test_an_interrupted_return_is_finished_by_the_same_command(self):
-        lines = self.product(False)
-        every = ["accounts", "ledger", "reports"]
-        self.place_environment("prod1", environment_file(every, lines))
-        self.run_runtime("prod1")
-        self.uninstall_ledger()
-        self.place_environment("prod1", environment_file(["accounts", "reports"]))
-        self.run_runtime("prod1")
-        self.place_environment("prod1", environment_file(every, lines))
-        # Identity is done; ledger's install stops at its service start.
+    def stop_at_ledger(self):
+        """Its return with the environment stops at its service start."""
         real = deploy.restart_service
 
         def restart(component):
@@ -801,6 +793,49 @@ class ApiRemovalTests(RuntimeFixture):
         with mock.patch.object(deploy, "restart_service", restart):
             with self.assertRaises(host.ToolError):
                 self.run_runtime("prod1", "ledger")
+
+    def test_an_interrupted_return_waits_with_a_newer_identity(self):
+        lines = self.product(False)
+        every = ["accounts", "ledger", "reports"]
+        self.place_environment("prod1", environment_file(every, lines))
+        self.run_runtime("prod1")
+        self.uninstall_ledger()
+        self.place_environment("prod1", environment_file(["accounts", "reports"]))
+        self.run_runtime("prod1")
+        self.place_environment("prod1", environment_file(every, lines))
+        self.stop_at_ledger()
+        # A newer Identity would come before ledger, which the unfinished install
+        # forbids: refused before its delivered file is taken.
+        built = dict(self.releases_built)
+        self.write_product(copy.deepcopy(PRODUCT), version="1.1.0")
+        newer = self.build_and_unpack()["accounts"]
+        self.releases_built = dict(built, accounts=newer)
+        with mock.patch.object(runtime, "move_credentials") as move:
+            with self.assertRaisesRegex(
+                host.ToolError,
+                "The install of ledger is unfinished; finish it first with myproduct "
+                "without a component name",
+            ):
+                self.run_runtime("prod1", "ledger")
+        move.assert_not_called()
+        # What the message says works, with the environment file unchanged.
+        # ledger is decided again after Identity; then nothing is left to do.
+        installs = self.run_runtime("prod1")
+        self.assertEqual(installs[:2], ["ledger", "accounts"])
+        self.assertEqual(self.run_runtime("prod1"), [])
+        self.assert_registered()
+
+    def test_an_interrupted_return_needs_no_other_command(self):
+        """The same command goes on when Identity has nothing left to do."""
+        lines = self.product(False)
+        every = ["accounts", "ledger", "reports"]
+        self.place_environment("prod1", environment_file(every, lines))
+        self.run_runtime("prod1")
+        self.uninstall_ledger()
+        self.place_environment("prod1", environment_file(["accounts", "reports"]))
+        self.run_runtime("prod1")
+        self.place_environment("prod1", environment_file(every, lines))
+        self.stop_at_ledger()
         self.assertEqual(self.run_runtime("prod1", "ledger"), ["ledger"])
         self.assert_registered()
 

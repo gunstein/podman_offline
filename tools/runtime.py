@@ -485,8 +485,9 @@ def unfinished_install(product, pending):
     """The refusal of anything that must wait for an unfinished install."""
     return ToolError(
         f"The install of {pending['component']} is unfinished; finish it first "
-        f"with the {product} command that started it, or give it up with "
-        f"{product} --uninstall {pending['component']}. Nothing was changed"
+        f"with {product} without a component name (with the same --environment if you "
+        f"used one), or give it up with {product} --uninstall {pending['component']}. "
+        "Nothing was changed"
     )
 
 
@@ -1100,10 +1101,23 @@ def install(product, args):
         resumed = pending["component"]
     if args.environment and returning:
         planned = with_identity(planned, report, found, args.component)
-    # Before the first change: deploy.sh refuses the same, but only after this
-    # component's delivered credentials were moved.
-    if pending and planned and pending["component"] not in (resumed, *planned):
-        raise unfinished_install(product, pending)
+
+    def up_to_date(component):
+        """Whether the environment leaves nothing to do for a component not named."""
+        package, path, _ = found[component]
+        return (
+            args.environment
+            and component != args.component
+            and complete(report, component, package)
+            and applied(path, args.environment)
+        )
+
+    # Before the first change: deploy.sh refuses the same, but only after the
+    # delivered credentials of the component that comes first were moved.
+    if pending and not resumed:
+        first_change = next((n for n in planned if not up_to_date(n)), None)
+        if first_change not in (None, pending["component"]):
+            raise unfinished_install(product, pending)
     # A complete component's images are loaded already, also when it is named.
     loading = {name for name in planned if not complete(report, name, packages[name])}
     if resumed:
@@ -1149,16 +1163,10 @@ def install(product, args):
     if args.environment and returning:
         targets = with_identity(targets, report, found, args.component)
     for component in targets:
-        package, path, _ = found[component]
         # At its turn: an install before it (Identity) can change its API role.
-        if (
-            args.environment
-            and component != args.component
-            and complete(report, component, package)
-            and applied(path, args.environment)
-        ):
+        if up_to_date(component):
             log.info(
-                f"[OK] {component} {host.delivery(package)} is installed with environment "
+                f"[OK] {component} {host.delivery(packages[component])} is installed with environment "
                 f"{args.environment}"
             )
             continue

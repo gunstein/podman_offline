@@ -942,8 +942,8 @@ wait_boot_service() {{
             body = REMOTE.split(f"\n{action})\n", 1)[1].split("\n    ;;\n", 1)[0]
             self.assertIn(line, body)
 
-    def certificates_in_use(self, served="installed", keys=("AQAB",)):
-        """remote.sh's action; the key in state/ is 65537, which JWKS writes as AQAB."""
+    def certificates_in_use(self, served="installed", keys=(("AQA", "AQAB"),)):
+        """remote.sh's action; the key in state/ has modulus 256 and exponent 65537."""
         body = REMOTE.split("\ncertificates-in-use)\n", 1)[1].split("\n    ;;\n", 1)[0]
         stubs = """set -euo pipefail
 prod_ip=192.0.2.77 port=9443 prod_host=prod.lab.test state=/state
@@ -951,11 +951,11 @@ as_product() { echo installed; }
 openssl() {
     if [[ $1 == s_client ]]; then echo "$served"; return; fi
     read -r name
-    if [[ $* == *-modulus* ]]; then echo Modulus=010001; elif [[ $name ]]; then echo "Fingerprint=$name"; fi
+    if [[ $* == *-modulus* ]]; then printf '   Exponent: 65537 (0x10001)\nModulus=0100\n'; elif [[ $name ]]; then echo "Fingerprint=$name"; fi
 }
 curl() { echo "$keys"; }
 """
-        answer = json.dumps({"keys": [{"n": key} for key in keys]})
+        answer = json.dumps({"keys": [{"n": n, "e": e} for n, e in keys]})
         given = f"served={shlex.quote(served)} keys={shlex.quote(answer)}\n"
         return subprocess.run(["bash", "-c", given + stubs + body],
                               capture_output=True, text=True, check=False)  # fmt: skip
@@ -967,7 +967,8 @@ curl() { echo "$keys"; }
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL: another HTTPS certificate is served", result.stdout)
         self.assertNotEqual(self.certificates_in_use("").returncode, 0)
-        for keys in ((), ("AQAC",), ("AQAB", "AQAC")):
+        right = ("AQA", "AQAB")
+        for keys in ((), (("AQE", "AQAB"),), (("AQA", "Aw"),), (right, ("AQE", "AQAB")), (right, right)):  # fmt: skip
             with self.subTest(keys=keys):
                 result = self.certificates_in_use(keys=keys)
                 self.assertEqual(result.returncode, 1)

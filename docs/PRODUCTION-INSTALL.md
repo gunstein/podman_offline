@@ -559,32 +559,37 @@ openssl x509 -noout -enddate -in /var/lib/myproduct/state/platform/credentials/w
 
 **Expected:** one line, for example `notAfter=Mar  1 12:00:00 2028 GMT`.
 
-Only these files can be replaced this way, also when this server made the signing
+Only these certificates can be replaced this way, also when this server made the signing
 certificate itself:
 
 | Certificate | Component | Files, below `credentials/` |
 | --- | --- | --- |
 | HTTPS, for the browser | `platform` | `web/web.crt`, `web/web.key` |
 | Signing of logins | `identity` | `signing/signing-cert.pfx`, `signing/pfx-password` |
-| The application's own | `app1` | `todo/todo-client.crt`, `todo/todo-client.key` |
+| `app1`'s own | `app1` | `todo/todo-client.crt`, `todo/todo-client.key` |
+| Another application's own | the one the supplier names | the certificate and key the supplier names |
 
-**Never do this with a file that is not in the table.** With another database password,
-for example, the component can no longer open its database.
+**Never do this with any other file.** With another database password, for example, the
+component can no longer open its database.
 
 The supplier delivers the new files under the same names, as a delivery of credentials
-only. For the signing of logins it must be the `.pfx` file. Replace one component's
-certificate at a time. These steps show `platform`; for another component, write its name
-instead.
+only: the certificate together with its key, or the `.pfx` file together with its password.
+One of them alone is right only if the supplier says that the other is unchanged. For the
+signing of logins it must be a `.pfx` file. Replace one component's certificate at a time.
+
+These steps show `platform`; for another component, write its name instead. **With an
+environment file,** write `myproduct --environment prod1 platform` each time.
 
 1. **Administrator:** steps 1, 3 and 4.
 2. **Runtime user:** log in (step 5) and run `myproduct platform`. It stops with `ERROR:`
    and names the files that `differ from the files in` use. Nothing is changed yet. Write
-   the names down. If one of them is not in the table above, stop and ask the supplier.
+   the names down. If one of them is not in the table above, or only one of the two is
+   named and the supplier has not said that the other is unchanged, stop and ask.
 3. **Runtime user:** move the files it named to a new directory, `old`. Use the lines for
-   the component. **If it named only one of the two files, leave the other one out of the
-   `mv` line:** a certificate can be renewed with the same key, and a `.pfx` file with the
-   same password. If `mkdir` says `File exists`, nothing was moved: `old` holds the files
-   of an earlier replacement. Delete nothing, and ask for help.
+   the component; for another application, the supplier gives you the lines. **If it named
+   only one of the two files, leave the other one out of the `mv` line.** If `mkdir` says
+   `File exists`, nothing was moved: `old` holds the files of an earlier replacement.
+   Delete nothing, and ask for help.
 
 For `platform`:
 
@@ -628,16 +633,13 @@ mv credentials/todo/todo-client.crt credentials/todo/todo-client.key old/
 rm -r /var/lib/myproduct/state/platform/old
 ```
 
-With an environment file, write `myproduct --environment prod1 platform` each time.
-
-**If the new files do not work,** go back to the old ones. The lines also remove what is
-left of the new delivery. **Runtime user**, for `platform`:
+**If the new files do not work,** go back to the old ones, as the **runtime user**.
+For `platform`:
 
 <!-- operator: certificate-back-platform -->
 ```sh
 cd /var/lib/myproduct/state/platform &&
-rm -rf /var/lib/myproduct/incoming/platform &&
-mv old/* credentials/web/ &&
+mv old/* credentials/web/
 rmdir old
 ```
 
@@ -646,8 +648,7 @@ For `identity`:
 <!-- operator: certificate-back-identity -->
 ```sh
 cd /var/lib/myproduct/state/identity &&
-rm -rf /var/lib/myproduct/incoming/identity &&
-mv old/* credentials/signing/ &&
+mv old/* credentials/signing/
 rmdir old
 ```
 
@@ -656,14 +657,17 @@ For `app1`:
 <!-- operator: certificate-back-app1 -->
 ```sh
 cd /var/lib/myproduct/state/app1 &&
-rm -rf /var/lib/myproduct/incoming/app1 &&
-mv old/* credentials/todo/ &&
+mv old/* credentials/todo/
 rmdir old
 ```
 
-Then run `myproduct platform` (or the other component) again, and tell the supplier. An
-expired signing certificate cannot be used again: `identity` then stops until the right
-file is delivered.
+If you were interrupted, type the lines again. `cannot stat 'old/*'` then only means that
+the old files are already back.
+
+Then run `myproduct platform` (or the other component) again, and tell the supplier. If it
+names delivered files that `differ from the files in` use, they are left of the new
+delivery: remove those files, as the message says, and run it again. An expired signing
+certificate cannot be used again: `identity` then stops until the right file is delivered.
 
 ## 9. Remove a component
 
@@ -892,7 +896,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `... version does not satisfy dependency for ...` (step 7) | runtime user | The component was not installed. It needs a newer version of the first one the message names. Run `myproduct` without a component name (`myproduct --environment prod1` if you use an environment file); it installs everything in the right order. If it gives the same message, the delivery lacks that newer version: ask the supplier, then repeat step 3. |
 | `WARNING: giving up the unfinished installation of ...` (step 9) | runtime user | For information: a version that ran before is removed too. See "If a component never starts" in step 9. |
 | `The uninstall of ... is unfinished` | runtime user | Run the same command of step 9 again, with `--delete-data` if you gave it. |
-| `The install of ... is unfinished; finish it first` (steps 7, 8 and 9) | runtime user | Nothing was changed. Run `myproduct` (with `--environment prod1` if you used it), then the command that stopped. If that component never starts, see "If a component never starts" in step 9. |
+| `The install of ... is unfinished; finish it first` (steps 7, 8 and 9) | runtime user | Nothing was changed. Run `myproduct` without a component name (with `--environment prod1` if you used it), then the command that stopped. If that component never starts, see "If a component never starts" in step 9. |
 | `... is still required by: ...` (step 9) | runtime user | Nothing was stopped. Remove the named components first, then repeat the command. |
 | `... was already uninstalled and its data kept` (step 9) | runtime user | Nothing was deleted. To delete the data, install the component again ("To install it again" in step 9), then remove it with `--delete-data`. |
 | `The remaining ... packages are kept: ...` (step 9) | runtime user, then administrator | The text after it says what the runtime user must do first, for example `myproduct --uninstall <component>`. If an operation is unfinished, repeat exactly the command that was interrupted, with the same `--environment` or `--delete-data`. Then the administrator repeats the command. |

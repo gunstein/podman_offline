@@ -1079,7 +1079,7 @@ reboot the audit log is checked.
 In `20` each refusal must name exactly the files to replace. The manual's lines are typed
 in an ordinary shell. After each component the delivered files must be in `state/`, the
 earlier ones aside in `old`, and no other credential changed. The HTTPS certificate users
-get and Identity's only signing key must be the ones in `state/`, and a new sign-in to app1
+get and Identity's signing key, the only one it publishes, must be the ones in `state/`, and a new sign-in to app1
 must work before `old` is deleted. Identity is last: app1 has then used the earlier signing
 key, and its backend must accept the new one without a restart. The new certificates are
 from the same CA. Not covered: going back to the old files and a full disk between the two

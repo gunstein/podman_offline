@@ -1372,6 +1372,18 @@ class RuntimeTests(unittest.TestCase):
                     if way == "back":
                         back = "certificate-back-" + component
                         self.assertEqual(self.typed(back, component, played), (0, b""))
+                        # What is left of the delivery is named, never deleted unseen.
+                        self.assertEqual(self.run_command(played), 1)
+                        left = files[full_at:]
+                        self.assertIn(
+                            "ERROR: "
+                            + ", ".join("credentials/" + name for name in left)
+                            + " in",
+                            self.stderr.getvalue(),
+                        )
+                        for name in left:
+                            delivered = self.lib / "cedar/incoming" / played
+                            (delivered / "credentials" / name).unlink()
                     self.assertEqual(
                         self.run_command(played), 0, self.stderr.getvalue()
                     )
@@ -1380,6 +1392,29 @@ class RuntimeTests(unittest.TestCase):
                     if way == "repeat":
                         shutil.rmtree(str(credentials.parent / "old"))
 
+    def test_going_back_is_repeated_from_any_point_and_deletes_no_delivery(self):
+        self.first_run()
+        component, played, files = self.CERTIFICATES[0]
+        back = "certificate-back-" + component
+        for moved in range(len(files) + 1):
+            with self.subTest(moved=moved):
+                credentials = self.certificate_in_use(played, files)
+                move = "certificate-move-" + component
+                self.assertEqual(self.typed(move, component, played), (0, b""))
+                self.assertEqual(self.run_command(played), 0)
+                waiting = self.deliver(played, "credentials/later/key", "later")
+                # An earlier attempt was closed after this many files.
+                old = credentials.parent / "old"
+                for name in files[:moved]:
+                    (old / Path(name).name).replace(credentials / name)
+                status, error = self.typed(back, component, played)
+                self.assertEqual(status, 0)
+                self.assertEqual(b"cannot stat" in error, moved == len(files))
+                self.check_certificate(credentials, files, "old")
+                self.assertFalse(old.exists())
+                self.assertEqual(waiting.read_text(), "later")
+                self.assertEqual(self.run_command(played), 0)
+
     def test_another_components_unfinished_install_comes_first(self):
         """Refused before this component's delivered credentials are moved."""
         self.first_run()
@@ -1387,9 +1422,9 @@ class RuntimeTests(unittest.TestCase):
         self.releases.pending = {"operation": "install", "component": "api"}
         self.assertEqual(self.run_command("web"), 1)
         self.assertIn(
-            "ERROR: The install of api is unfinished; finish it first with the cedar "
-            "command that started it, or give it up with cedar --uninstall api. "
-            "Nothing was changed",
+            "ERROR: The install of api is unfinished; finish it first with cedar "
+            "without a component name (with the same --environment if you used one), or "
+            "give it up with cedar --uninstall api. Nothing was changed",
             self.stderr.getvalue(),
         )
         self.assertTrue(delivered.exists())

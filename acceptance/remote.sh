@@ -4411,17 +4411,22 @@ certificates-in-use)
     [[ -n $served && $served == "$installed" ]] || { echo "FAIL: another HTTPS certificate is served"; exit 1; }
     echo "PASS: the HTTPS certificate in state/ is served"
     signing=$state/identity/credentials/signing
-    modulus=$(as_product openssl pkcs12 -in "$signing/signing-cert.pfx" -passin "file:$signing/pfx-password" -nokeys \
-        | openssl x509 -noout -modulus)
+    # Of an RSA key: "Exponent: 65537 (0x10001)" and "Modulus=<hexadecimal>".
+    key=$(as_product openssl pkcs12 -in "$signing/signing-cert.pfx" -passin "file:$signing/pfx-password" -nokeys \
+        | openssl x509 -noout -text -modulus | grep -oE "Exponent: [0-9]+|^Modulus=[0-9A-F]+")
     curl --noproxy '*' --cacert <(as_product cat "$state/PKI/private/ca.crt") \
         --resolve "$prod_host:$port:$prod_ip" --fail --silent --show-error --max-time 10 \
         "https://$prod_host:$port/identity/.well-known/openid-configuration/jwks" \
         | python3 -c '
 import base64, json, sys
-numbers = {int.from_bytes(base64.urlsafe_b64decode(key["n"] + "=="), "big") for key in json.load(sys.stdin)["keys"]}
-if numbers != {int(sys.argv[1].split("=")[1], 16)}:
+def number(text):
+    return int.from_bytes(base64.urlsafe_b64decode(text + "=="), "big")
+exponent, modulus = sys.argv[1].split("\n")
+expected = int(exponent.split()[1]), int(modulus.split("=")[1], 16)
+# A list, so that a key published twice is seen.
+if [(number(key["e"]), number(key["n"])) for key in json.load(sys.stdin)["keys"]] != [expected]:
     sys.exit("FAIL: Identity does not sign with exactly the key in state/")
-print("PASS: Identity signs with the key in state/")' "$modulus"
+print("PASS: Identity signs with the key in state/")' "$key"
     ;;
 app1-leave-pod)
     # A pod of app1 that stopping its unit does not remove. It has no container, so it
