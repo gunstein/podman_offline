@@ -1198,10 +1198,15 @@ def remove_unfinished(directories):
             ):
                 continue
             # Locked: another command is writing it now. Not found: it is finished.
-            with contextlib.suppress(  # noqa: SIM117 - Python 3.6
-                BlockingIOError, FileNotFoundError
-            ):
-                with path.open("rb") as stream:
+            with contextlib.suppress(BlockingIOError, FileNotFoundError):
+                try:
+                    stream = path.open("rb")
+                except PermissionError:
+                    raise common.DeployError(
+                        f"Cannot read {path}, which an interrupted command left. "
+                        "Delete that file, then run the same command again"
+                    ) from None
+                with stream:
                     fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     path.unlink()
 

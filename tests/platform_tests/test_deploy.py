@@ -382,6 +382,13 @@ class VolumeTests(DeployFixture):
         self.assertEqual(elsewhere.read_text(), "kept")
         self.assertEqual(sorted(directory.glob(".install-*")), unusual)
 
+    def test_an_unreadable_unfinished_file_is_named(self):
+        left = self.write("build/.install-a1b2c3_4", "partial")
+        with mock.patch.object(Path, "open", side_effect=PermissionError):
+            with self.assertRaisesRegex(common.DeployError, f"{left}.*Delete that"):
+                rendering.remove_unfinished([common.BUILD])
+        self.assertTrue(left.exists())
+
     def test_claim_points_at_requested_archive(self):
         claims = rendering.volume_claims(
             {"one": [], "two": []}, (self.root / "home/files")

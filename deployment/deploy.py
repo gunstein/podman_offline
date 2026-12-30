@@ -767,8 +767,9 @@ def prepare_components():
             documents.extend(rendered)
             archives.append((volumes, files))
         rendering.check_links(documents, {})
-        # Serialized before the archives and registrations are written, so a
-        # document that cannot be written changes none of them.
+        # Serialized before the archives and the other registrations are
+        # written, so a document that cannot be written changes none of them.
+        # The API registrations above are made again by the next prepare.
         text = yaml.safe_dump_all(documents, sort_keys=False)
         for volumes, files in archives:
             rendering.write_file_archives(volumes, files)
