@@ -1544,6 +1544,50 @@ installation directly after a reboot.
 
 ### 108.6. Review lifecycle and operator experience independently
 
+**Begun 2026-12-30.** [The review guide](docs/REVIEW_GUIDE.md#questions-for-a-server-that-is-already-installed)
+has the questions and how the independent walkthrough is done. The refusals are read
+against the manual, below. **The walkthrough remains**: it needs a reviewer who has not
+worked on the code.
+
+*Refusals without a way forward.* Every error the two commands and the releases' install,
+status and uninstall code can raise was listed by a script and compared with the manual
+(2026-12-30, on `c950070`). The remedies were followed by reading, by the agent that knows
+the code, not on a host. Only the refusal and the way round it in finding 1 were tried,
+with the runtime command's real file handling in a temporary directory.
+
+1. **A credential in use cannot be replaced (dead end).** A delivered file that differs
+   from the one in `state/` stops step 7, and the manual says that replacing it "is not
+   part of this manual".
+   - *HTTPS certificate:* when it expires, every browser warns. The new certificate is
+     refused. Nothing reads or reports the expiry date before that.
+   - *Signing PFX:* when a delivered one expires, every install and upgrade of Identity
+     stops with `the certificate has expired; deliver a new one`, and the new one is then
+     refused. One made on the server lasts 10 years.
+   - *Client certificate of an app:* refused in the same way. What Identity does with an
+     expired one was not checked.
+   - What works in the code, but is in no manual: the runtime user moves the old files
+     out of `state/`, and `myproduct <component>` then takes the new ones and restarts
+     the component. A new signing key makes tokens that were already issued invalid. A
+     database password must never be replaced this way
+     ([2](#2-postgresql-password-rotation)).
+   - 45c in [45](#45-production-pki-from-the-certificate-provisioning-tool) covers renewal,
+     but with medium priority and after item 39.
+2. **Three messages name a script the manual does not have.** `deployment/layout.py` says
+   `ask the administrator to run scripts/prepare-host.sh`, for a missing or changed
+   directory and for a user manager with the wrong settings. The supported command is
+   step 3, `sudo <product>-admin <delivery>`, which runs that script.
+3. **Some messages name `./deploy.sh install`,** which the manual tells the operator not
+   to use (`deploy.py`: damaged installed YAML of an owner, an unfinished first install;
+   `registrations.py`: another component's pending work). `<product>` normally handles the
+   last two before a release can say it; the first one can reach the operator.
+4. **A lost database password has no row in the manual.** The message asks for the backup
+   or "a separate recovery procedure", which does not exist. Without a backup the way
+   forward is the supplier, as for other lost keys.
+
+Refused on purpose, with no way on a prepared server: another runtime account and
+another HTTPS port. The manual says so for the port. Asking the supplier, or for help, is
+the documented end for damaged state records and for files no package owns.
+
 Extend [the review guide](docs/REVIEW_GUIDE.md) for relevant changes.
 Ask which real earlier release was exercised, what happens on a partial
 installation, repeat, interruption, reboot, changed operator decision,
@@ -11850,6 +11894,10 @@ tests, real lab runs, operator review and offline product verification
 separately. Identify any unverified local behavior explicitly before closure.
 
 ### 45c. Renewal and expiry (medium; after item 39)
+
+[108.6](#1086-review-lifecycle-and-operator-experience-independently) found that not only
+issued but also delivered certificates cannot be renewed on a server, and that an expired
+HTTPS certificate therefore has no remedy in the manual.
 
 1. Renew issued certificates before expiry without silently replacing keys or
    the CA; define when renewal is allowed and how consumers (nginx, Identity,

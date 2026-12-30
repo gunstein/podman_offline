@@ -77,6 +77,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | The whole catalog delivered and running together, app3 through the manual included (`--whole-catalog`), is lab-verified on `f1935dc`, P1. Not verified: P2, an upgrade of the whole catalog and an interrupted first installation of it | [Backlog 108](../BACKLOG.md#1087-deliver-and-run-the-whole-catalog-together) |
 | Recovery from each refusal, a real full disk included, is lab-verified (`--recovery`, on `c978b2c`) for platform, identity, app1 and help on P1. Not verified: a full system disk, a disk that fills between two writes of one installation, a full disk during an uninstall, an environment file (so also the refusal for several uninstalled components in one, backlog 115), app2, app3 and P2 | [Backlog 108](../BACKLOG.md#1084-follow-each-refusal-through-recovery) |
 | Giving up an install that never starts is lab-verified for an upgrade whose init container fails, and for an interrupted first installation after a reboot, whose unit systemd does not know (`--recovery` `17-*` and `19-*` on `ed501e1`). Only product tests cover giving up an app whose container crashes after its start, and an app's own pods that outlive its unit | [Backlog 118](../BACKLOG.md#118-a-release-that-cannot-start-blocks-a-newer-platform) |
+| Replacing a delivered credential that is in use has no supported way: step 7 refuses the new file and the manual sends the operator to the supplier. So an expired HTTPS certificate cannot be renewed with the manual, and nothing warns before it expires. An expired signing PFX stops every install of Identity, asks for a new one, and that one is refused | [Backlog 108.6](../BACKLOG.md#1086-review-lifecycle-and-operator-experience-independently), [45](../BACKLOG.md#45-production-pki-from-the-certificate-provisioning-tool) (45c) |
 | Sequences of operations (`test_sequences.py`) run on a simulated host. Not covered: an environment file, Identity and its registrations, a new major platform version and a write that stops halfway. Three chosen sequences, two with a reboot in an unfinished installation, are lab-verified on P1 (`--recovery` `17-*` to `19-*` on `ed501e1`); repeating an interrupted installation directly after a reboot is not | [Backlog 108](../BACKLOG.md#1085-exercise-repeatable-sequences-of-operations) |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
 | The dev state check (backlog 100): `03-dev-state` passed on Podman 5.8.2 (`normal-3af785a`) with running pods and a pod without infra; a pod on several networks and a stopped pod in the real `podman pod ps --format json` listing have product tests only (shape taken from the Podman 5.8.2 source). By design it does not cover standalone containers, Secret-only collisions or two checkouts with identical pod names and network | [Backlog 100](../BACKLOG.md#100-detect-an-inconsistent-podman-development-state-before-startup) |
@@ -248,6 +249,29 @@ must remain usable without the original source catalog or sibling release.
 These are additional registration-owner actions, not a claim that the selected
 application never restarts. Sibling applications must not restart as a side effect.
 
+### Questions for a server that is already installed
+
+For a change that affects installation, upgrade, removal, stored state or a refusal,
+answer these in the review, each with its evidence level (section 5) or as a gap:
+
+1. Which real earlier release was upgraded, and from which commit? A release built from
+   today's code with a higher number is not an earlier release.
+2. What happens from a partial installation, on a repeat, after an interruption at each
+   change, and after a reboot before the repeat?
+3. What if the operator decides differently the second time: other components, another
+   answer, data deleted instead of kept, an older or a newer delivery?
+4. What happens on removal and on reinstallation, with the data kept and deleted?
+5. What happens when something on the server grows old or is lost: a certificate that
+   expires, a key that must be replaced, a file missing after a restore?
+6. For each refusal: who acts, with which command in the manual, and does **exactly the
+   same command** pass afterwards? Follow the remedy through the code. A remedy that
+   another check refuses is a dead end, also when both messages are right on their own.
+7. Which assumptions do the tests share with the code? Name one that a real host could
+   break, and how it would be noticed.
+
+A refusal without a supported way forward is a finding, even when refusing is right. It
+gets a remedy in the manual, or an explicit product decision that there is none.
+
 ## 5. Assess evidence, including the tests themselves
 
 Review shared assumptions between tests and implementation. A mock accepting any
@@ -388,6 +412,24 @@ do not infer a human pass from an AI pass, an assisted demonstration or green
 automated tests. A human pass is scoped to its tested tasks/manual/host. Do not
 declare the operator flow customer-ready while required human verification is
 outstanding or unresolved findings prevent unassisted completion.
+
+### Independent walkthrough on an installed server
+
+Neither assessment above starts from a server with history. When a change affects what
+an operator does there, one of them must. The reviewer has not worked on the change and
+gets only:
+
+- a goal in the operator's words, for example "add Identity and Help, and keep
+  everything that is there";
+- a lab server where an earlier release has been used, with accounts to log in with;
+- the new delivery, the manual and the worksheet.
+
+Keep back the source code, the backlog and what is expected to go wrong. The one who
+prepares the server knows it, so that person is not the reviewer; an AI agent runs in a
+directory without the repository. The reviewer stops rather than improvises. Record the
+starting release, the first blocker, commands, role changes, time, and the final checks:
+the goal, the data and the credentials from before. State whether a person or an AI did
+it, and whether the commands ran on a real host.
 
 ### Same procedure in manual and acceptance harness
 
