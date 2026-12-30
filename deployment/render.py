@@ -1135,17 +1135,8 @@ def publish_new(path, text, mode, work, prefix):
             return False
     finally:
         os.unlink(private)
-    sync_directory(path.parent)
+    common.synchronize(path.parent)
     return True
-
-
-def sync_directory(path):
-    """Make the names in path durable."""
-    descriptor = os.open(str(path), os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
 
 
 def make_directory(path, mode=0o777):
@@ -1153,11 +1144,12 @@ def make_directory(path, mode=0o777):
     if not path.is_dir():
         make_directory(path.parent, mode)
         path.mkdir(mode=mode, exist_ok=True)
-        sync_directory(path.parent)
+        common.synchronize(path.parent)
 
 
 # The private names of files being written (replacing).
 UNFINISHED = ".install-"
+UNFINISHED_NAME = re.compile(r"\.install-[a-z0-9_]{8}")  # as mkstemp makes them
 
 
 @contextlib.contextmanager
@@ -1184,13 +1176,27 @@ def replacing(path, mode=0o600, work=None):
     finally:
         if os.path.exists(private):
             os.unlink(private)
-    sync_directory(path.parent)
+    common.synchronize(path.parent)
 
 
 def remove_unfinished(directories):
-    """Remove what interrupted writes left directly in these directories."""
+    """Remove what interrupted writes left directly in these directories.
+
+    A directory reached through a link is not one the product writes in, and
+    only a regular file with a name replacing() gives is its own; the rest stays.
+    A file another command made this instant and has not locked yet can be
+    removed too: that command then stops at the rename and keeps the old file.
+    """
     for directory in directories:
+        if directory.is_symlink() or directory.parent.is_symlink():
+            continue
         for path in sorted(directory.glob(UNFINISHED + "*")):
+            if (
+                not UNFINISHED_NAME.fullmatch(path.name)
+                or path.is_symlink()
+                or not path.is_file()
+            ):
+                continue
             # Locked: another command is writing it now. Not found: it is finished.
             with contextlib.suppress(  # noqa: SIM117 - Python 3.6
                 BlockingIOError, FileNotFoundError
@@ -1481,7 +1487,7 @@ def write_file_archives(volumes, files_dir):
     if not volumes:
         return
 
-    files_dir.mkdir(parents=True, exist_ok=True)
+    make_directory(files_dir)
     files_dir.chmod(0o700)
 
     for volume_id, items in volumes.items():

@@ -566,7 +566,7 @@ class Refusals:
         def action():
             check(self.attempt(step, options, remedied))
             now = self.state()
-            left = [n for n in now["files"] if (n.endswith(".partial") or "/.install-" in n) and TEMPORARY.match(n)]  # fmt: skip
+            left = [n for n in now["files"] if "/.install-" in n or n.endswith(".partial") and TEMPORARY.match(n)]  # fmt: skip
             require(not left, "unfinished copies left: " + ", ".join(left))
             if component:
                 before = self.states[after]

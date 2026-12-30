@@ -739,17 +739,16 @@ def prepare_components():
         for name in catalog.ROLES:
             shutil.rmtree(str(state / name), ignore_errors=True)
         # Owners render before the APIs they serve, so API secrets come first.
-        updates.update(
-            registrations.api_updates(
-                list(known),
-                known,
-                imports,
-                {
-                    component: (config, state / component / "config.yaml")
-                    for component, (config, _) in checked.items()
-                },
-            )
+        api_updates = registrations.api_updates(
+            list(known),
+            known,
+            imports,
+            {
+                component: (config, state / component / "config.yaml")
+                for component, (config, _) in checked.items()
+            },
         )
+        registrations.write_registrations(api_updates, state=state)
         documents, archives, delivered = [], [], {}
         for component, (config, component_documents) in checked.items():
             files = state / component / "files"

@@ -661,6 +661,8 @@ class RuntimeUninstallTests(RetryFixture):
                     "status_report": self.report,
                     "deployed": self.deployed,
                     "service_run": self.service_run,
+                    # It refuses the linked state directory of this fixture.
+                    "remove_credential_copy": lambda product: None,
                 },
             ),
         ):

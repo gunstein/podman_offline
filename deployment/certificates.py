@@ -195,6 +195,7 @@ def provision(pfx, name):
             raise common.DeployError(f"OpenSSL could not make {pfx}")
         check_pfx(new, password, f"The new {pfx.name}")
         new.chmod(0o600)
+        common.synchronize(new)
         try:
             os.link(str(new), str(pfx))
         except FileExistsError:
@@ -202,3 +203,4 @@ def provision(pfx, name):
                 f"{pfx} appeared while a new one was made; it is kept. Run the "
                 "command again"
             ) from None
+        common.synchronize(pfx.parent)

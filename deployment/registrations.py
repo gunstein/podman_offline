@@ -180,7 +180,7 @@ def registration_stage(
         imports[known[owners["clients"]]["accepts"]["clients"]] = client_dirs + [index]
     if owners["apis"]:
         # A Secret, not a volume: owner_secrets renders it from the staged
-        # API names, with values from staging or else from the state directory.
+        # API names, with values from the state directory.
         imports[known[owners["apis"]]["accepts"]["apis"]] = [
             directory / "apis",
             state / "apis",
@@ -410,7 +410,9 @@ def api_updates(components, known, imports, configs):
 
     configs maps each rendered component to (config, config_path); its secrets
     are generated here if missing (dev renders the owner before the API).
-    Returns the updates; the staged copies feed owner_secrets.
+    Returns the updates, which are written before owner_secrets reads them.
+    Staging gets the API's name only: a copy of the value there would outlive
+    a killed command.
     """
     owner = catalog.role_owners(known, "registration owners")["apis"]
     updates = {}
@@ -424,9 +426,6 @@ def api_updates(components, known, imports, configs):
             component, api_secret_line(component, known), config, config_path
         )
         staged.mkdir(mode=0o700)
-        rendering.write_private(
-            staged / "value", str(update["apis/" + component + "/value"], "utf-8")
-        )
         updates.update(update)
     return updates
 
@@ -435,8 +434,8 @@ def owner_secrets(component, imports, known):
     """Render the registration Secret this component accepts, or nothing.
 
     One key per registered API: ApiResources__<n>__ApiSecrets__0__Value, with
-    <n> from this owner's descriptor (api_secrets). The value comes from
-    staging (this install's API) or else the installed registration.
+    <n> from this owner's descriptor (api_secrets). Staging names the APIs; the
+    values are read from the registrations themselves.
     """
     name = known[component]["accepts"].get("apis")
     if name is None:
@@ -446,13 +445,9 @@ def owner_secrets(component, imports, known):
     if name in imports:
         staged, installed = imports[name]
         for directory in sorted(path for path in staged.iterdir() if path.is_dir()):
-            value = directory / "value"
-            if not value.is_file():
-                value = installed / directory.name / "value"
-                if value.is_symlink():
-                    raise common.DeployError(
-                        f"Refuse symlinked API registration: {value}"
-                    )
+            value = installed / directory.name / "value"
+            if value.is_symlink():
+                raise common.DeployError(f"Refuse symlinked API registration: {value}")
             if directory.name not in mapping:
                 raise common.DeployError(
                     f"{component} has no line for the registered API "
@@ -709,7 +704,7 @@ def save_pending(state):
 def clear_pending():
     """Remove only the successfully completed current operation's record."""
     pending_path().unlink()
-    rendering.sync_directory(common.STATE)
+    common.synchronize(common.STATE)
 
 
 def acknowledge_owner(state, owner):

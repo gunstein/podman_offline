@@ -359,16 +359,28 @@ class VolumeTests(DeployFixture):
 
     def test_only_what_an_interrupted_write_left_is_removed(self):
         directory = common.BUILD
-        left = self.write("build/.install-left", "partial")
+        left = self.write("build/.install-a1b2c3_4", "partial")
+        named = self.write("build/.install-notes", "kept")
+        (directory / ".install-aaaaaaaa").mkdir()
+        os.mkfifo(str(directory / ".install-bbbbbbbb"))
+        elsewhere = self.write("elsewhere/.install-cccccccc", "kept")
+        (directory / "linked").symlink_to(elsewhere.parent)
+        (directory / ".install-dddddddd").symlink_to(elsewhere)
+        unusual = sorted(directory.glob(".install-*"))
+        unusual.remove(left)
         other = self.write("build/other", "kept")
         below = self.write("build/below/.install-other", "kept")
         path = directory / "app.yaml"
         with rendering.replacing(path) as stream:
             stream.write(b"new")
-            rendering.remove_unfinished([directory, directory / "missing"])
+            rendering.remove_unfinished(
+                [directory, directory / "missing", directory / "linked"]
+            )
             self.assertFalse(left.exists())
         self.assertEqual(path.read_bytes(), b"new")
-        self.assertTrue(other.exists() and below.exists())
+        self.assertTrue(other.exists() and below.exists() and named.exists())
+        self.assertEqual(elsewhere.read_text(), "kept")
+        self.assertEqual(sorted(directory.glob(".install-*")), unusual)
 
     def test_claim_points_at_requested_archive(self):
         claims = rendering.volume_claims(

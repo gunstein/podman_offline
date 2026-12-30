@@ -1887,6 +1887,17 @@ class RuntimeTests(unittest.TestCase):
         target = self.lib / "cedar/state/worker/credentials/token/value"
         self.assertEqual(target.read_text(), "synthetic")
 
+    def test_uninstall_removes_the_copy_an_interrupted_move_left(self):
+        self.first_run()
+        left = self.lib / "cedar/state" / runtime.COPY
+        left.write_text("synthetic")
+        self.assertEqual(
+            self.run_command("--uninstall", "worker", "--delete-data"),
+            0,
+            self.stderr.getvalue(),
+        )
+        self.assertFalse(left.exists())
+
     def test_an_interrupted_move_is_completed_by_a_new_process(self):
         """Stopped before or after the copy gets its name, with the source kept.
 

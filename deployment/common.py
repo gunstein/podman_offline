@@ -65,6 +65,15 @@ class DeployError(Exception):
     """Error shown as a single ERROR line without a traceback."""
 
 
+def synchronize(path):
+    """Make a file's contents, or the names in a directory, survive a power loss."""
+    descriptor = os.open(str(path), os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def component_file(component, relative, root=None):
     """components/<component>/files/<relative>, refusing a symlink in any part.
 

@@ -597,6 +597,8 @@ class RefusalTests(Checks):
              lambda files: files.update({"incoming/" + delivered: ["secret", 9]})),
             (delivered + " is lost", lambda files: files.pop("state/" + delivered)),
             ("unfinished copies left", lambda files: files.update({"incoming/a.partial": ["x", 1]})),
+            ("unfinished copies left",
+             lambda files: files.update({"state/apis/ledger/.install-x": ["x", 1]})),
         ):  # fmt: skip
             self.state = host_state()
             self.state["files"]["incoming/" + delivered] = ["secret", 9]

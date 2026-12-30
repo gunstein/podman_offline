@@ -702,7 +702,7 @@ def credential_files(directory, path):
 
 
 # The copy being written, directly in state/: every name in state/<component>/
-# can be a file the release generates. The next move removes a leftover.
+# can be a file the release generates. The next move or uninstall removes a leftover.
 COPY = ".credential-copy"
 
 
@@ -716,6 +716,18 @@ def move_credentials(product, component):
         if locked is not None:
             fcntl.flock(locked, fcntl.LOCK_EX)
             move_delivered(product, component)
+
+
+def remove_credential_copy(product):
+    """Remove what an interrupted move left: it can hold any component's credential."""
+    top = host.LIB / product
+    with open_directory(top, "incoming") as locked:
+        if locked is not None:
+            fcntl.flock(locked, fcntl.LOCK_EX)
+        with open_directory(top, "state") as state:
+            if state is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(COPY, dir_fd=state)
 
 
 def place_credential(top, directory, name, data):
@@ -1333,6 +1345,7 @@ def uninstall(product, component, delete_data):
         )
     if delete_data:
         host.check_names([component], sorted(set(removed) | set(installed)))
+    remove_credential_copy(product)
     if component in removed and component not in installed and not pending:
         # deploy.sh has finished. Without a deletion in progress, whatever is
         # left was kept on purpose.
