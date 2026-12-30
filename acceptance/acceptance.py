@@ -110,6 +110,12 @@ def say(text, stream=None):
         print(text, file=stream or sys.stdout, flush=True)
 
 
+def terminated(*_):
+    """End as after Ctrl+C, with the cleanup; a repeated signal must not stop that."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise KeyboardInterrupt("Terminated")
+
+
 def validate(config):
     """Validate the lab VMs, addresses, subnet, names and HTTPS port."""
     for role in ("DEV", "PROD"):
@@ -931,13 +937,15 @@ class Run:
                 self.guest("DEV", "cleanup")
                 self.dev_private = None
         finally:
-            if self.reviewer_key:
-                self.reviewer_key.unlink(missing_ok=True)
-                self.reviewer_key = None
-            if self.private:
-                shutil.rmtree(str(self.private))
-                self.private = None
-                self.write("Controller runtime secrets removed\n")
+            try:
+                if self.private:
+                    shutil.rmtree(str(self.private))
+                    self.private = None
+                    self.write("Controller runtime secrets removed\n")
+            finally:
+                if self.reviewer_key:
+                    self.reviewer_key.unlink(missing_ok=True)
+                    self.reviewer_key = None
 
     def finalize(self):
         # Read-only audit evidence is required even after a failed prod step.
@@ -1723,11 +1731,14 @@ def main():
         # Closing the terminal must not end the run with its secrets left. Without the
         # signal, the wait for an answer ends in an error, and the cleanup follows.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, terminated)
     try:
         run.execute()
     except (Exception, KeyboardInterrupt) as error:  # noqa: BLE001 - always produce evidence
         say(str(error), sys.stderr)
     finally:
+        if args.walkthrough:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)  # the cleanup is under way
         run.finalize()
     return 0 if run.report() else 1
 

@@ -122,6 +122,16 @@ HELP = ["-c", CALL, "dev/smoke-test.py", "check_help"]
 ERROR = ["-c", CALL, "dev/whoami-smoke-test.py", "check_error_response"]
 
 
+def write_ca(path):
+    """A certificate that a TLS client can load; its key is not kept."""
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+         "ec_paramgen_curve:prime256v1", "-nodes", "-subj", "/CN=test",
+         "-keyout", os.devnull, "-out", str(path)],
+        check=True, capture_output=True,
+    )  # fmt: skip
+
+
 class SmokeCheckTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -130,7 +140,7 @@ class SmokeCheckTests(unittest.TestCase):
         (self.root / "requests.py").write_text(SITE)
         for user in ("alice", "bob"):
             (self.root / (user + "-password")).write_text("synthetic\n")
-        (self.root / "ca.crt").write_text("synthetic\n")
+        write_ca(self.root / "ca.crt")
         self.markers = self.root / "markers.json"
         self.session = self.root / "session.json"
         self.session.write_text(

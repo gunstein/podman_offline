@@ -7,6 +7,7 @@ import json
 import os
 import pty
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from unittest import mock
 
 import walkthrough
 from test_acceptance import runner
+from test_smoke_checks import write_ca
 
 VALUES = {"product": "myproduct", "account": "myproduct-ops", "host": "prod.lab.test",
           "ip": "192.0.2.77", "port": "9443", "delivery": "/mnt"}  # fmt: skip
@@ -182,8 +184,9 @@ class WalkthroughTests(unittest.TestCase):
             saved.write_text(json.dumps({
                 user: {"id": 1, "title": f"Acceptance r /app1 {user}"}
                 for user in ("alice", "bob")}))  # fmt: skip
-            for file in ("alice-password", "bob-password", "ca.crt"):
+            for file in ("alice-password", "bob-password"):
                 (root / file).write_text("synthetic")
+            write_ca(root / "ca.crt")
 
             def status():
                 return subprocess.run(
@@ -199,9 +202,21 @@ class WalkthroughTests(unittest.TestCase):
                 with self.subTest(file):
                     self.assertEqual(status(), 1)
                 (root / file).write_text(content)
+            (root / "ca.crt").write_text("")
+            self.assertEqual(status(), 1)
 
     def test_a_closed_terminal_ends_the_run_and_removes_every_secret(self):
-        """The real run, report and cleanup, in a process whose terminal is closed."""
+        self.ends_with_the_cleanup(lambda child, terminal: os.close(terminal))
+
+    def test_a_terminated_run_removes_every_secret(self):
+        def terminate(child, terminal):
+            self.addCleanup(os.close, terminal)
+            os.kill(child, signal.SIGTERM)
+
+        self.ends_with_the_cleanup(terminate)
+
+    def ends_with_the_cleanup(self, end):
+        """The real run, report and cleanup, in a process of its own with a terminal."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -234,13 +249,34 @@ class WalkthroughTests(unittest.TestCase):
             shown += os.read(terminal, 4096)
         key = root / "reviewers/walk-1/runtime-key"
         self.assertTrue(key.exists())
-        os.close(terminal)
+        end(child, terminal)
         self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), 1)
         self.assertFalse(key.exists() or (root / "private").exists())
         self.assertEqual((root / "guest").read_text(), "DEV cleanup")
         report = (root / "runs/walk-1/REPORT.md").read_text()
         self.assertIn("NOT CLEAN", report)
         self.assertIn("| 11-cleanup | PASS |", report)
+
+    def test_one_failed_deletion_does_not_stop_the_other(self):
+        for blocked in ("private", "reviewer_key"):
+            with self.subTest(blocked), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                with mock.patch.object(runner, "RUNS", root / "runs"):
+                    run = runner.Run("walk-1", "unused")
+                run.finished = True
+                run.private, run.reviewer_key = root / "private", root / "key"
+                run.private.mkdir()
+                run.reviewer_key.write_text("synthetic-key")
+                target, function = (
+                    (shutil, "rmtree") if blocked == "private" else (Path, "unlink")
+                )
+                with mock.patch.object(target, function, side_effect=PermissionError), \
+                        contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
+                    run.finalize()
+                self.assertEqual((root / "private").exists(), blocked == "private")
+                self.assertEqual((root / "key").exists(), blocked == "reviewer_key")
+                self.assertFalse(run.finished)
 
     def test_a_full_disk_leaves_no_key(self):
         """Neither while the folder is written nor when the cleanup cannot be logged."""

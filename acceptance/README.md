@@ -986,13 +986,13 @@ and leaves the upgrade to a reviewer. It needs a terminal, since it waits.
    is in no file in `state/`, hidden files not read. A failed check means NOT CLEAN: for
    a task half done that is a result, not a fault in the run.
 
-The reviewer's copy of the runtime user's key is deleted when the wait ends, also by Ctrl+C
-or a closed terminal. The administrator's login is your own and goes on working. After a
-run that was killed, delete `runtime-key` in the reviewer's folder and
-`$XDG_RUNTIME_DIR/podman-offline-*`. PROD keeps its state, the public key included, until
-the next run. If PROD is restarted during the walkthrough, the medium is gone; start again.
-An AI agent runs as you and could read other folders: ask what it read, or give it an
-account of its own.
+The reviewer's copy of the runtime user's key is deleted when the wait ends, also by
+Ctrl+C, `kill` or a closed terminal. The administrator's login is your own and goes on
+working. After a run that ended without its cleanup (`kill -9`, a power loss), delete
+`runtime-key` in the reviewer's folder and `$XDG_RUNTIME_DIR/podman-offline-*`. PROD keeps
+its state, the public key included, until the next run. If PROD is restarted during the
+walkthrough, the medium is gone; start again. An AI agent runs as you and could read other
+folders: ask what it read, or give it an account of its own.
 Local checks: `acceptance/test_walkthrough.py`.
 
 ## The whole catalog in one delivery

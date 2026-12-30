@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import ssl
 import sys
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def prepare():
     action, filename, run_id = sys.argv[1:]
     for user in USERS:
         (Path(os.environ["SMOKE_PASSWORD_DIR"]) / (user + "-password")).read_text()
-    Path(os.environ["SMOKE_CA_FILE"]).read_text()
+    ssl.create_default_context(cafile=os.environ["SMOKE_CA_FILE"])
     path = Path(filename)
     if action == "create":
         if path.exists():
