@@ -7,35 +7,22 @@ review, evidence levels and the required understandability check. Follow
 Planned work, not implemented behavior. Each item requires separate implementation
 and verification. Item numbers are stable references, not execution priority.
 
-## Next priorities (2026-12-27)
+## Next priorities (2026-12-31)
 
-1. Done: [112. Collect fapolicyd evidence in the acceptance lab](#112-collect-fapolicyd-evidence-in-the-acceptance-lab).
-2. Done: [111. Verify startup and recovery](#111-fapolicyd-can-deny-a-user-manager-at-boot) with fapolicyd 1.4.5 and 2.0.1.
-3. Done: [96. Investigate cache collisions under load](#96-fapolicyd-ld_so-denials-from-subject-cache-slot-collisions-above-pid-subj_cache_size) on both versions; the remaining risk with 1.4.5 is accepted.
-4. Done: [110. Review product quality and robustness](#110-independent-product-quality-and-robustness-review).
-
-The following delivery and rollout priorities still apply.
-
-**High priority (2026-12-28)** — [116. Prepare a physical server for offline installation](#116-prepare-a-physical-server-for-offline-installation).
-Start with a blank machine and the site's OL9 media. Find what the lab
-baseline already supplies and make missing prerequisites easy to resolve.
-
-**High priority (2026-12-27)** — [114. Simplify the first offline installation for administrators](#114-simplify-the-first-offline-installation-for-administrators).
-Make the first delivery as easy to start from paper as an upgrade. Check
-the procedure on a new server with no product tools installed.
-
-**High priority** — [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
-Start with a Skopeo trial against a private registry. Verify the resulting
-images on an offline OL9 host before choosing the archive format.
-
-**High priority (2026-12-23)** — [108. Test upgrades and recovery on existing installations](#108-test-upgrades-and-recovery-on-existing-installations).
-Start with real older releases and follow the operator through recovery.
-Prioritize 108.1 and 108.2 before wider rollout.
-
-**High priority (2026-12-22)** — [45b. Provision credentials on the target](#45b-provision-credentials-on-the-target).
-Give operators one workflow for the first offline installation, including
-HTTPS, Identity signing and the product's audit keys. Preserve credentials
-on retries and upgrades.
+1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
+   Start with 109.1. Try Skopeo against a private registry and verify the
+   images on an offline OL9 host before choosing the archive format.
+2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
+   and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
+   Follow the printed manual from a blank machine through the first HTTPS
+   check. Include the outstanding first-installation trial from 114 and
+   record VM and physical server results separately.
+3. [3. Back up and restore an installation](#3-database-backup-and-credential-recovery-procedures).
+   Test recovery from a pre-upgrade backup before relying on it at a customer site.
+4. [108.3. Keep a lab host with history](#1083-keep-a-lab-host-with-history).
+   Carry the same data across successive deliveries and upgrades.
+5. [45c. Certificate renewal and expiry](#45c-renewal-and-expiry-medium-after-item-39).
+   Warn before expiry and verify a replacement before restarting the service.
 
 ## Status
 
@@ -84,19 +71,25 @@ Open items follow, newest first. Finished and superseded items were removed on
 
 ## 119. A restart can combine an old application with a new import archive
 
-**Open, needs a decision (2026-12-30).** Found by the external review of `e69c1d4`; older
-than that change. An upgrade replaces the import archives, then the YAML, then the unit
-file. Each file is whole, but if the power goes between them and the server restarts, the
-old application can start with the new release's `VOLUME_FILES`. If the format of those
-files changed, it may fail to start or read them wrongly. Repeating the command writes
-every file again, but systemd tries to start the component first, and what the old
-application did with the new files, in its database for example, is not undone.
+**Risk accepted by the product owner, 2026-12-31.** No change to the installer
+is planned for this case. Revisit the decision if a customer requires recovery
+without restoring a backup or cannot accept the downtime or loss of changes
+since the backup.
 
-To decide before the first customer installation: is that acceptable until the command is
-repeated? If not, one possibility is an archive name that belongs to the release, which only the new YAML refers to, with the old
-archives removed after a completed install. A general transaction over all files is not
-wanted. The simulated host in `test_sequences.py` does not look at an archive's contents,
-so it must do that first.
+An external review of `e69c1d4` identified an existing risk. An upgrade
+replaces the import archives, then the YAML, then the unit file. If power
+fails after the archives change but before the YAML changes, systemd can
+start the old application with the new release's `VOLUME_FILES` on reboot.
+For example, the old application could run new SQL against its database.
+
+The installer must still support retrying interrupted installations. It
+does not guarantee that all files switch releases together. Repeating the
+command cannot undo database changes already made by the application.
+If data may be inconsistent, keep the service out of use, restore the
+installation to a consistent pre-upgrade point and repeat the upgrade.
+[Item 3](#3-database-backup-and-credential-recovery-procedures) must demonstrate
+that recovery before a customer site relies on it. The simulated host in
+`test_sequences.py` does not check archive contents.
 
 ## 118. A release that cannot start blocks a newer platform
 
@@ -10865,16 +10858,29 @@ Status: planned; separate from the deploy refactor.
 
 ## 3. Database backup and credential recovery procedures
 
-Status: planned; separate from password rotation.
+**Planned. Scope expanded by the product owner, 2026-12-31.** Document and
+test how to restore a consistent installation after a failed upgrade.
+This is the recovery path for the [risk accepted in 119](#119-a-restart-can-combine-an-old-application-with-a-new-import-archive).
+Password rotation remains separate.
 
-- Document and exercise coordinated backup/restore of database volumes and their
-  persistent password files, including private permissions.
-- Define an explicit recovery procedure for missing credentials or a mismatched
-  database password, with operator prerequisites and authentication checks.
-- Preserve refusal to generate a replacement password when database state exists.
-  Do not delete/reinitialize volumes or assume that changing the secret file
-  changes the PostgreSQL role password.
-- Keep credentials and connection strings out of logs and acceptance evidence.
+- Distinguish regular operational backups from a backup taken immediately
+  before an upgrade. Explain how to establish a consistent recovery point,
+  which writes must stop and what changes a restore will lose.
+- Cover databases, other persistent application data, configuration,
+  certificates, private keys, passwords, other credentials, installation
+  records and registrations. Restore matching data and credentials together,
+  including their ownership and private permissions. Record which tools
+  and component RPM versions and builds must be available offline.
+- Give the operator steps for a missing credential or a mismatched database
+  password. Preserve the refusal to generate a replacement password when
+  database state exists. Replacing a password file does not change the
+  PostgreSQL role password. Never delete or reinitialize volumes as a remedy.
+- In an acceptance test on an isolated host, back up a working installation
+  with known data, interrupt an upgrade and exercise recovery after data
+  has changed. Restore from the backup, verify versions, sign-in, database
+  access and retained data, then repeat the upgrade and verify them again.
+  Record downtime and any lost changes. Keep credentials and connection
+  strings out of logs and acceptance evidence.
 
 ## 5. Close documented runtime verification gaps
 
