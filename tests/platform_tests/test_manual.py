@@ -270,32 +270,13 @@ class ShortVersionTests(unittest.TestCase):
 
 
 class ManualTests(unittest.TestCase):
-    def test_the_os_packages_come_from_a_repository_or_the_signed_image(self):
-        lines = [shlex.split(line) for line in commands()]
-        repository, image = (
-            words
-            for words in lines
-            if words[:2] == ["sudo", "dnf"] and OS_PACKAGES[0] in words
-        )
-        self.assertEqual(repository, ["sudo", "dnf", "install", *OS_PACKAGES])
-        self.assertEqual(
-            image,
-            [
-                "sudo",
-                "dnf",
-                "--setopt=gpgcheck=1",
-                "--repofrompath=os1,/media/BaseOS",
-                "--repofrompath=os2,/media/AppStream",
-                "--repo=os1,os2",
-                "install",
-                *OS_PACKAGES,
-            ],
-        )
-        # The key comes from the installed system, not from the image, and first.
-        self.assertEqual(
-            lines[lines.index(image) - 1],
-            ["sudo", "rpm", "--import", "/etc/pki/rpm-gpg/RPM-GPG-KEY-oracle"],
-        )
+    def test_os_packages_use_only_the_configured_source(self):
+        packages = [
+            shlex.split(line)
+            for line in commands()
+            if line.startswith("sudo dnf ") and OS_PACKAGES[0] in line
+        ]
+        self.assertEqual(packages, [["sudo", "dnf", "install", *OS_PACKAGES]])
 
     def test_the_manual_lists_every_package_the_preflight_requires(self):
         manual = MANUAL.read_text()

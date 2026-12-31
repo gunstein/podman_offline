@@ -35,6 +35,11 @@ ordinary use or maintenance requires unnecessary concepts or steps.
 A moderately experienced Python developer must be able to understand,
 debug, change and test the solution without relying on an advanced AI agent.
 
+- Start the operator's work on a working Oracle Linux 9 server. The site
+  installs the OS, configures storage and networking, and provides access
+  to approved OS packages. An administrator with limited Linux experience
+  should be able to prepare the server for the product, install it and
+  verify HTTPS using the printed manual without coaching or an AI agent.
 - Implement current, explicitly supported requirements. Do not add
   flexibility, extension points or configuration for hypothetical needs.
 - Prefer one supported way to perform each ordinary task. Additional

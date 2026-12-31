@@ -212,9 +212,10 @@ python3 acceptance/acceptance.py --run "rpm-manual-$(git rev-parse --short HEAD)
 python3 acceptance/acceptance.py --run "rpm-manual-p2-$(git rev-parse --short HEAD)" --rpm-manual --strict-fapolicyd run
 ```
 
-The commands under "Prepare a new server" in the manual have no step ID and are not
-run: the lab's servers already have the OS packages, fapolicyd and DNS. They have been
-tried by hand only, on a [minimal server](RESULTS.md#minimal-server-from-the-ol9-dvd).
+The lab starts with OS packages, fapolicyd and DNS in place. It skips
+"Prepare a new server", which has no step IDs. The earlier
+[minimal server trial](RESULTS.md#minimal-server-from-the-ol9-dvd) used an
+OS DVD. It did not verify preparation with a site-configured package source.
 Every other operator block of `docs/PRODUCTION-INSTALL.md` has a step ID
 (`<!-- operator: <id> -->`), and `STEPS` in `manual_run.py` says how the lab
 runs it: as the administrator over SSH, as the runtime user through a real SSH

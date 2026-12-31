@@ -95,7 +95,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | fapolicyd 1.4.5 can deny one of the runtime account's units while it starts at boot; the repeated start is lab-verified with a provoked failure (`--rpm-manual` on `fadec15`, P1 and P2), by hand after a real denial outside a boot (1.4.5, P2), and after two real denials at boot of the account's `user-runtime-dir@` (`33847b3`, P2). With 2.0.1 the units started after fapolicyd was ready in six reboots; an account without the product's `After=` was denied. A denial still makes a lab run NOT CLEAN | [Backlog 111](../BACKLOG.md#111-fapolicyd-can-deny-a-user-manager-at-boot) |
 | A strict umask (`077`, `027`): `077` for the administrator and the runtime account is lab-verified in the `--rpm-manual` runs on `fadec15` (P1 and P2: host preparation, installation, upgrade, interruption, credentials and tools repair); `027` has product tests only; the fixed matrix with `022` is CLEAN PASS on `fadec15` and `255796f` | [Backlog 104](../BACKLOG.md#104-install-and-run-correctly-under-a-strict-umask) |
 | The disk warnings are estimates. Lab-verified, and large enough, for a first installation and an upgrade with everything on one disk (`33847b3`). Not measured there: `/tmp` or `/var/tmp` on a file system of its own. The runtime command does not count the temporary room for a complete component that is installed again | [Backlog 116.2](../BACKLOG.md#1162-offer-a-read-only-readiness-check) |
-| The manual's "Prepare a new server" (OS packages, signing key, fapolicyd, DNS) and the preflight's checks of `/etc/resolv.conf` and the fapolicyd packages (tools `0.3.41`) were tried by hand on a minimal OL9.8 VM; no acceptance scenario covers them, because the lab's servers have DNS and the packages | [Backlog 116.1](../BACKLOG.md#1161-establish-the-starting-point-and-the-offline-package-path) |
+| Server preparation on a minimal OL9.8 VM used OS installation media. That run covered missing packages, fapolicyd and DNS. The site's package availability and the revised instructions for a configured package source still need verification. | [Backlog 116.1](../BACKLOG.md#1161-establish-the-starting-point-and-the-offline-package-path) |
 | Demo apps connect to PostgreSQL as the image's superuser | Backlog 35 |
 | Demo containers run as container root without `securityContext` or resource limits | Backlog 36 |
 | Accepted exposure: Secret-derived env values are visible to the service user/root in runtime inspection and process environments; use file mounts when the app supports them | Backlog 41; [contract](COMPONENTS.md#secret-values-in-environment-and-mounts) |
@@ -366,7 +366,16 @@ understandability review in section 6, and automated acceptance tests. The targe
 operator is a human administrator or installer with limited Linux experience,
 not a developer who knows the implementation. Ordinary setup, installation,
 checks, upgrade and recovery should be quick and correct using **one simple
-manual**, without oral assistance or knowledge of the internal architecture.
+manual**, without oral assistance, an AI agent or knowledge of the internal
+architecture.
+
+Start on an installed Oracle Linux 9 server with working storage, networking
+and administrator access. The site owns OS installation and package sources.
+Check the path with packages already installed and the path with missing
+packages available through the site's configured `dnf`. If availability is
+unknown, the manual must say who confirms it and where to resume. Keep
+product delivery media separate from OS provisioning. Trace the operator's
+work through the first HTTPS check.
 
 Apply this review to changes affecting operator commands, prerequisites,
 diagnostics, recovery or instructions, including documentation-only changes.

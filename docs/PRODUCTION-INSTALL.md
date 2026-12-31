@@ -59,11 +59,14 @@ the steps themselves too. On a new server, first do what "Before you begin" says
 
 ## Before you begin
 
-On a new server, do "Prepare a new server" below first: step 2 cannot install the
-tools before some of the OS packages are there. After that the administrator's
-preflight (step 3) checks the server and the runtime user, and names what is missing
-and who fixes it. A check that needs a missing package waits until it is installed;
-repeat step 3 then.
+Start with a working Oracle Linux 9 server. Your organisation installs the
+operating system, sets up the disks, hostname and network, and gives you an
+administrator account with `sudo`. If any of these are missing, ask the system
+administrator to finish the setup before you start.
+
+On a new server, follow "Prepare a new server" below. Some OS packages must
+already be installed for step 2 to work. Step 3 checks the remaining
+requirements and tells you who can fix any problems.
 
 - **Server:** Oracle Linux 9 with SELinux `Enforcing`, and `firewalld` and
   `fapolicyd` running.
@@ -71,7 +74,7 @@ repeat step 3 then.
   `python3`, `python3-pyyaml`, `podman`, `fapolicyd`, `rpm-plugin-fapolicyd`,
   `firewalld`, `policycoreutils`, `policycoreutils-python-utils`,
   `libselinux-utils`, `shadow-utils`, `shadow-utils-subid`, `acl`,
-  `util-linux`, `openssl` and `sudo`. Nothing is downloaded during installation.
+  `util-linux`, `openssl` and `sudo`. The product installation uses no Internet access.
 - **fapolicyd setting:** `subj_cache_size = 16381` or more. A new server normally
   has `4099`; "Prepare a new server" below shows how to change it. This is
   the size of fapolicyd's cache of running processes; if it is too small,
@@ -131,7 +134,7 @@ Get these values before you start, and write them on the printed page:
 | Value | Ask | Write here |
 | --- | --- | --- |
 | Your administrator account on the server | system administrator | |
-| Where OS packages come from: an internal repository, or installation media | system administrator | |
+| Are the OS packages installed, or can I install them with `dnf` on this server? | system administrator | |
 | Runtime user's account, and how its user logs in | account administrator | |
 | The server's IP address | network administrator | |
 | DNS server, or "none" | network administrator | |
@@ -141,69 +144,33 @@ Get these values before you start, and write them on the printed page:
 
 ### Prepare a new server
 
-**Server, administrator.** Do these in order. If your organisation has already
-installed the packages, begin with number 2. Type each command as one line, also where
-the paper breaks it.
+**Server, administrator.** Do these in order.
 
-**1. Install the packages.** On a minimal installation of Oracle Linux 9.8 the five
-packages in the commands were enough, together with those dnf adds by itself. Use one
-of these two ways.
+**1. Check the OS packages.** Use the answer on your worksheet.
 
-**With your organisation's package repository**, if the system administrator says that
-the server is set up to use one and that it checks signatures:
+- **Already installed:** go to number 2.
+- **Available through `dnf`:** install them below. The system administrator
+  must first confirm that the server uses only approved local or internal
+  sources and checks package signatures.
+- **Missing or unsure:** stop and ask the system administrator to install
+  the packages listed under "Before you begin" or make them available
+  through `dnf`. Return to number 1 when ready.
+
+On a minimal Oracle Linux 9.8 server, these five packages and the dependencies
+that `dnf` adds were enough. Type the command on one line.
 
 ```sh
 sudo dnf install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
 ```
 
-If dnf asks whether to import a key, answer `y` only when the system administrator
-has confirmed it. Go on with "What dnf asks" below.
+If `dnf` asks to import a key, answer `y` only when the system administrator
+has confirmed it. At `Is this ok [y/N]:`, answer `y` only if all changes
+are under `Installing`. If it proposes upgrades, downgrades, removals or
+replacements, answer `N` and ask the system administrator to check the
+package source. If a package is missing or a signature check fails, stop
+and ask them to fix the source. Repeat number 1 after the correction.
 
-**Without a repository**, use the full Oracle Linux 9 installation image. Its name ends
-in `-dvd.iso`; the smaller one ending in `-boot.iso` is not enough. Use the same release
-as the server has, which `cat /etc/oracle-release` shows. Mount it at `/media`, since
-`/mnt` is for the delivery. Type only the line for what you have:
-
-**The image as a file on the server**, with the file's own path:
-
-```sh
-sudo mount -o loop,ro /home/admin/OL9-dvd.iso /media
-```
-
-**A USB stick, a DVD, or the image connected in the server's remote console** (the
-system administrator knows how to connect it there). Type `lsblk -f` and find the
-line with `iso9660` and a label that begins with `OL-9`. The first word is its name.
-A USB stick has two such lines; take the one ending in `1`. For a USB stick called
-`sda1`:
-
-```sh
-sudo mount -o ro /dev/sda1 /media
-```
-
-For a DVD or a remote console, often called `sr0`:
-
-```sh
-sudo mount -o ro /dev/sr0 /media
-```
-
-Type `ls /media`. **Expected:** `AppStream` and `BaseOS` are in the list. Then install:
-
-```sh
-sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
-sudo dnf --setopt=gpgcheck=1 --repofrompath=os1,/media/BaseOS --repofrompath=os2,/media/AppStream --repo=os1,os2 install python3-pyyaml podman fapolicyd rpm-plugin-fapolicyd policycoreutils-python-utils
-```
-
-The first line gives the server Oracle's key, which came with the installed system. The
-second checks the signatures with it and uses only the image, for this command only.
-Do not copy `media.repo` from the image to the server; it turns the check off.
-
-**What dnf asks:** it lists the packages, with others they need, and asks
-`Is this ok [y/N]:`. Answer `y` if they are all under `Installing`. Answer `N` if any
-is under `Upgrading:`, `Downgrading:` or `Removing:`, or if a line begins with
-`replacing`: that changes programs the server
-already uses. The system administrator decides whether that is right; an image of
-another release than the server's is a common cause. **Expected:** `Complete!`. Then
-unmount the image, if you used one: `sudo umount /media`.
+**Expected:** `Complete!`. Continue with number 2.
 
 **2. Set up fapolicyd.** If the security administrator has rules of their own for it,
 they come first. Then set the size of its cache, `subj_cache_size = 16381` or more
@@ -838,14 +805,14 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `Interrupted; run the same command again to continue` (after Ctrl+C) | you | Run the same command again. The line can come twice. |
 | `... No space left on device`, `... disk is full` or `... more space needed on the ... filesystem`, also in a line above `ERROR:` | administrator | The disk is full. What was finished is kept. `df -h /var/lib/myproduct /var/tmp` shows the two file systems the product writes most to, and which one is full. Free space there, but delete nothing in `/var/lib/myproduct`, and use no `podman` command to delete: the product's data and databases are there. If that file system holds nothing else, ask the one who manages the server's storage to make it larger. |
 | `sudo: myproduct-admin: command not found` (step 3) | administrator | On a new server: step 2, then repeat step 3. If it still says so, or the tools were installed before: "Repair the tools" below. |
-| dnf: `nothing provides ...` (step 2) | administrator | Install the named OS package as "Prepare a new server" under "Before you begin" shows. The tools were not installed, so step 2 can be repeated. |
+| dnf: `nothing provides ...` (step 2) | system administrator, then administrator | Have the named OS package installed as described in "Prepare a new server". The tools were not installed. Repeat step 2. |
 | dnf cannot open or find `myproduct-tools.rpm` (step 2) | administrator, supplier | Nothing was installed. You are probably in another directory, or the medium is not mounted: go back to step 1 and look for the file with `ls`. If the delivery has RPM files but not this one, it is incomplete; ask the supplier. A delivery of credentials only never has it. |
 | dnf: `Package myproduct-tools.rpm is not signed` (step 2) | security administrator | Nothing was installed. This server requires signed packages, and these are not signed yet. Stop unless the security administrator has accepted the exception under "Before you begin"; then see "Unsigned packages where signing is required" below. |
 | dnf: any other message about keys or signatures, also `GPG check FAILED` without the line above (step 2) | security administrator | Nothing was installed. Stop and ask the security administrator. The exception for unsigned packages does not cover this. |
 | `Preflight stopped before any component or server setting was changed:` | the person named in each line | Fix each line. |
 | `- Account produser does not exist` | account administrator | Create the account. |
 | `- produser has UID ...`, `- produser has the primary group GID 0 ...`, `- produser cannot log in ...`, `- produser is in the privileged group(s) ...` or `- produser may use sudo ...` | account administrator | The runtime user must be an ordinary account, as "Before you begin" says. If you typed the wrong name, repeat step 3 with the right one. Otherwise correct the account; membership of `wheel` often gives both of the last two lines. |
-| `- ... is missing; install ...` | system administrator | Install the packages as "Prepare a new server" under "Before you begin" shows. If the command there does not have a package the message names, add its name at the end of the command. |
+| `- ... is missing; install ...` | system administrator, then administrator | Install the named OS packages from the site's approved source. Repeat step 3. |
 | `- Checks that need a missing package were skipped ...` | administrator | Fix the lines above it and repeat step 3. It then does the skipped checks and can name something new. |
 | `- firewalld is inactive ...` | system administrator | `sudo systemctl enable --now firewalld` |
 | `- fapolicyd is inactive ...` | system administrator | `sudo systemctl enable --now fapolicyd` |

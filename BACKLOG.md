@@ -17,9 +17,9 @@ and verification. Item numbers are stable references, not execution priority.
    images on an offline OL9 host before choosing the archive format.
 3. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
-   Follow the printed manual from a blank machine through the first HTTPS
-   check. Include the outstanding first-installation trial from 114 and
-   record VM and physical server results separately.
+   Start with a working Oracle Linux 9 server. Follow the printed manual
+   through product preparation, first installation (114) and the HTTPS
+   check. Record VM and physical server results separately.
 4. [3. Back up and restore an installation](#3-database-backup-and-credential-recovery-procedures).
    Test recovery from a pre-upgrade backup before relying on it at a customer site.
 5. [108.3. Keep a lab host with history](#1083-keep-a-lab-host-with-history).
@@ -169,50 +169,57 @@ removes the platform's certificate first, so that a file really is missing.
 
 ## 116. Prepare a physical server for offline installation
 
-**High priority, open (2026-12-28).** Start with an administrator with limited
-Linux experience, a blank physical machine, approved Oracle Linux 9 media,
-the site's network and account details, a trusted delivery and the printed
-[production manual](docs/PRODUCTION-INSTALL.md). Follow the work through the
-first successful runtime installation and HTTPS check. Keep support for
-existing OL9 servers. No Internet, preinstalled product helper, custom OS
-image or mandatory extra command.
+**High priority, open. Scope agreed with the product owner on 2026-12-31.**
+The site supplies a working Oracle Linux 9 server with storage, hostname,
+networking and administrator access. Firmware, partitioning, OS installation
+and initial network configuration are outside the product's scope.
+
+Start with an administrator with limited Linux experience, the site's account
+and network details, a trusted delivery and the printed
+[production manual](docs/PRODUCTION-INSTALL.md). Follow product preparation
+through the first successful runtime installation and HTTPS check. Preserve
+support for existing OL9 servers. Require no Internet or preinstalled product
+helper.
+
+**Confirm package availability at the site.** The working assumption is that
+the required OS packages are already installed or available on the server
+through approved, configured local or internal sources. The site provides
+these sources and signature checks. If neither option is available, the
+system administrator supplies the prerequisites before the operator resumes.
+Keep OS media setup out of the product procedure. Product deliveries may
+still arrive on a DVD or USB stick or be copied to the server.
 
 [114](#114-simplify-the-first-offline-installation-for-administrators) starts
 with the OS prerequisites in place. Find out what it takes to get there.
 Today the tools RPM itself needs Python, PyYAML, util-linux, rpm and dnf
 ([rpms.py](rpms.py)). The installed administrator command therefore cannot
-diagnose every missing prerequisite on a bare machine.
+diagnose every missing prerequisite before its own installation.
 Keep the existing automation in [prepare-host.sh](scripts/prepare-host.sh)
 for directories, subordinate IDs, SELinux labels, systemd and the firewall.
 Do not ask the operator to repeat that work by hand.
 
 ### 116.1 Establish the starting point and the offline package path
 
-1. Walk through a minimal OL9 installation. Compare it with the acceptance
-   baseline, recording every assumed package, service, mount, account and
-   site setting. Separate what must exist before the tools RPM, what is
-   needed before component installation and what the product prepares.
-2. Try the approved OL9 installation DVD first. Verify which media contain
-   the required packages and dependencies. Document a short procedure that
-   works before the tools exist, uses only approved offline sources, keeps
-   OS signature checks and leaves repository configuration unchanged.
-   Test missing media, an incomplete package set and an empty DNF cache.
-   Evaluate a separately maintained offline OS package set only if needed.
-3. State who provides the login account, public name, certificate, listening
-   address and port. Include a real login check. Use one short worksheet.
+1. Compare a newly installed minimal OL9 server with the lab baseline.
+   Identify packages needed before the tools RPM, checks at step 3 and
+   work the product already automates.
+2. Verify the printed steps with all packages installed and with packages
+   available through the site's configured `dnf`. Check that an unavailable
+   package leads to a clear handoff and retry. Preserve signature checks.
+3. Use the worksheet to confirm the login account, public name, certificate,
+   address and port. Include a real login check.
 
-**Status 2026-12-28: walked through once by an AI agent on an emulated VM.**
-Open: the site's real media, hardware and accounts, a console, a delivery on a
-medium and the decisions below. Evidence and limits:
-[results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd). The new manual text
-has not been followed by an operator.
+**Earlier evidence, 2026-12-28.** An AI agent used OS media on an emulated
+VM ([results](acceptance/RESULTS.md#minimal-server-from-the-ol9-dvd)).
+The table below describes that trial. The site's package source, physical
+server, accounts and the revised operator procedure remain unverified.
 
 What a "Minimal Install" of OL9.8 (393 packages) has, and what it lacks. The
 baseline column follows from the
 [lab preparation](acceptance/README.md) and earlier runs; the snapshot itself
 was not inspected:
 
-| Subject | Minimal server | Acceptance baseline | Who supplies it |
+| Subject | Minimal server | Acceptance baseline | Who supplied it in the trial |
 | --- | --- | --- | --- |
 | Needed by the tools RPM | `python3-pyyaml` missing; `python3`, `util-linux`, `rpm`, `dnf` present | installed online before the snapshot | administrator, from the DVD |
 | Needed before step 3 | `podman`, `fapolicyd`, `rpm-plugin-fapolicyd`, `policycoreutils-python-utils` missing, and `shadow-utils-subid`, which came with `podman` | the same | administrator, from the DVD |
@@ -240,12 +247,8 @@ Problems found:
 4. **Fixed.** The manual gave no command for installing the packages or starting
    fapolicyd.
 
-The package procedure and the worksheet are in the manual ("Before you begin"). The
-full installation image has all the packages, in both `BaseOS` and `AppStream`; a
-separately maintained package set is not needed. The image was tried as a DVD and as a
-USB stick; mounting an image file was tried with a small one. Not tried: an internal
-repository, a remote console, and a server updated beyond its image, where
-dependencies may conflict.
+The OL9.8 DVD supplied the packages in that trial. This establishes what
+was missing on the minimal VM. It does not establish what the site supplies.
 
 ### 116.2 Offer a read-only readiness check
 
@@ -332,9 +335,7 @@ check. First measure which manual steps actually cause difficulty.
 - Consider offering local runtime account creation only where site policy
   permits it. Preserve centrally managed accounts, the separate login and
   the existing restrictions on privileges. Never collect or log passwords.
-- For repeated installations, evaluate an optional Kickstart profile.
-  Leave disk selection and partitioning to the site. No automatic
-  repartitioning of an existing machine.
+- Leave OS provisioning, including any Kickstart profile, to the site.
 
 ### 116.4 Evidence and completion
 
@@ -342,14 +343,15 @@ check. First measure which manual steps actually cause difficulty.
   host unchanged. Cover a missing tool alongside an independent failure,
   shared and separate filesystems, insufficient space, an occupied port,
   a prepared server, an interrupted installation and a clean repeat.
-- Exercise the printed instructions offline from a minimal OL9 installation
-  without lab provisioning that supplies the prerequisites under test.
-  Record the starting profile, package sources, corrections, commands,
-  edits, account switches and active time. Verify no network repository
-  access. Separate simulated checks, VM results and physical host evidence.
-- Compare ordinary installation with and without the optional check.
-  Preserve the two first-use administrator commands in 114 and the single
-  command for upgrades. Include the new preparation tasks in
+- Start on an installed OL9 host. Exercise both package cases in 116.1
+  without preconfiguring the product. Record the starting profile, approved
+  package sources, corrections, commands, edits, account switches and active
+  time. Verify that no Internet access is required and product RPM installation
+  uses only the delivery. Separate simulated checks, VM results and physical
+  host evidence.
+- Use the ordinary preflight in 116.2. Preserve the two first-use
+  administrator commands in 114 and the single command for upgrades.
+  Include the new preparation tasks in
   [68](#68-human-operator-trial-on-a-fresh-vm). Record human assistance and
   outstanding physical verification explicitly. Do not close on a prepared
   VM or an AI walkthrough alone.
@@ -540,7 +542,7 @@ A successful exit alone missed the downgrade in P-3 (0.3.14 to 0.3.13).
 | Starting condition | Required outcome |
 | --- | --- |
 | No tools, complete delivery | Install only the intended product tools package first. No component transaction before admin preflight. Ask account and port once on an uninterrupted run. |
-| Tools absent, wrong directory, missing or ambiguous tools, credentials alone, or a missing OS dependency | Give a specific next action. Locate the correct directory, request a complete delivery or obtain the named OS dependency from OS media. No arbitrary RPM choice, network fallback or component changes. |
+| Tools absent, wrong directory, missing or ambiguous tools, credentials alone, or a missing OS dependency | Give a specific next action. Locate the correct directory, request a complete delivery or obtain the named OS dependency from the site administrator. No arbitrary RPM choice, network fallback or component changes. |
 | Same healthy tools, with or without a prepared host | Run the admin command. Skip unchanged packages. Do any unfinished host preparation. Reuse the prepared account and saved port when available. |
 | Installed tools older | Let the installed admin validate the delivery and decide. For an accepted upgrade install tools first, restart, preflight again and only then install releases. Preserve directory, answers and verbose flag. |
 | Installed tools newer than those delivered | Refuse downgrade. Request matching or newer tools. Never repeat the initial DNF line here, even after interruption. |
@@ -10188,10 +10190,13 @@ operator flow customer-ready; does not block merging the implementation of 65.
 Coordinate with items 65–67 and repeat affected tasks when their manual changes.
 
 A person with limited Linux experience must follow the English
-[production manual](docs/PRODUCTION-INSTALL.md) on a fresh disposable VM at its
-declared OS/account baseline, without oral help or internal architecture
-knowledge. Supply only the documented delivery, substitution worksheet and
-manual. An observer records events without coaching or silently repairing state.
+[production manual](docs/PRODUCTION-INSTALL.md) on a fresh disposable VM
+with Oracle Linux 9 and networking already set up as in
+[116](#116-prepare-a-physical-server-for-offline-installation). Start with
+the site's package availability recorded. Include preparation for the
+product. Supply the delivery, worksheet and manual. The observer records
+events without coaching or silently repairing state. The participant works without AI assistance, oral help or knowledge of the
+internal architecture.
 
 Use a printed manual without copy/paste (backlog 69), with a console-only variant and one person holding both accounts. In item 69's phase 1 (unsigned RPMs) the trial has no key or fingerprint steps; repeat the affected tasks when phase 2 adds signing. Cover transfer and trusted tool bootstrap, prerequisite diagnosis/remedy, first
 setup, repeated setup and continuation after an interruption, then real SSH login
@@ -10541,7 +10546,7 @@ the closed lab are not feasible.
   release needs a new setting or credential. No values
   block and no shell blocks in the manual.
 - **Preflight stops** before changes for anything the host must already have
-  (OS packages from the OS media, by name; `subj_cache_size`; journald), and
+  (required OS packages by name, `subj_cache_size`, journald), and
   says who acts.
 - **`release.py` flow:** phased out before the first customer installation;
   one supported flow, one manual.
