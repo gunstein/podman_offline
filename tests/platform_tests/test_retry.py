@@ -254,10 +254,8 @@ class RetryTests(RetryFixture):
     def test_uninstall_owner_failure_resumes_without_yaml_and_preserves_data(self):
         self.attempt("uninstall", expected=1, failure=service("platform", "is-active"))
         self.assertFalse(catalog.component_paths("app1")[2].exists())
-        self.assertTrue(self.pending()["stopped"])
         self.assertEqual(self.pending()["owners"], ["platform"])
         events = self.attempt("uninstall")
-        self.assertNotIn(service("app1", "stop"), events)
         self.assert_finished(events, ["platform"])
         self.assert_imports(False)
         self.assertFalse((common.STATE / "installed/app1").exists())
@@ -327,7 +325,6 @@ class RetryTests(RetryFixture):
             delete_data=True,
             failure=["podman", "volume", "rm", "app1-session"],
         )
-        self.assertEqual(self.pending()["volumes"], volumes[:3])
         self.assertFalse(catalog.component_paths("app1")[2].exists())
         self.assertEqual(
             json.loads((self.root / "host-volumes.json").read_text()), volumes[2:]
@@ -361,7 +358,6 @@ class RetryTests(RetryFixture):
         # The marker is gone; the record written before it names the delivery.
         self.assertEqual(events[-1], ["removed"] + record.splitlines())
         self.assertEqual(record.splitlines()[1], "1")
-        self.assertNotIn(service("app1", "stop"), events)
         self.assertFalse(
             any(event[:3] == ["podman", "volume", "rm"] for event in events)
         )
@@ -542,26 +538,72 @@ class RetryTests(RetryFixture):
         self.assertIn("has an unfinished first install", events[0][2])
 
     def test_the_files_go_only_when_the_unit_and_its_pods_are_gone(self):
-        def done(status=0, pods=""):
-            return subprocess.CompletedProcess(["podman"], status, pods, "")
-
-        for stop, podman, message in (
-            (0, done(pods="app10-web\nhelp-web\n"), None),
-            (5, done(), None),  # not loaded
-            (1, done(), "CalledProcessError"),
-            (0, done(pods="app1-web\n"), "app1-web"),
-            (5, done(pods="app1-web\n"), "app1-web"),
-            (0, done(status=125), "Cannot check whether pods of app1"),
+        for stop, state, pods, message in (
+            (0, "inactive", "app10-web\nhelp-web\n", None),
+            (0, "failed", "", None),
+            (5, "inactive", "", None),  # not loaded
+            (1, "inactive", "", "CalledProcessError"),
+            (0, "active", "", "app1 is still running"),
+            (5, "deactivating", "", "app1 is still running"),
+            (0, None, "", "Cannot check whether app1 is stopped"),
+            (0, "", "", "app1 is still running"),
+            (0, "inactive", "app1-web\n", "app1-web"),
+            (5, "inactive", "app1-web\n", "app1-web"),
+            (0, "inactive", None, "Cannot check whether pods of app1"),
         ):
+
+            def query(args, state=state, pods=pods, **options):
+                unit = args[0] == "systemctl"
+                answer = state if unit else pods
+                text = f"ActiveState={state}\n" if unit and state else answer
+                return subprocess.CompletedProcess(
+                    args, 125 if answer is None else 0, text or "", ""
+                )
+
             error = subprocess.CalledProcessError(stop, ["CalledProcessError"])
-            with self.subTest(stop=stop, message=message), mock.patch.object(
+            with self.subTest(stop=stop, state=state, pods=pods), mock.patch.object(
                 deploy, "run", side_effect=error if stop else None
-            ), mock.patch.object(subprocess, "run", return_value=podman):
+            ), mock.patch.object(subprocess, "run", query):
                 if message is None:
                     deploy.stop_service("app1")
                 else:
                     with self.assertRaisesRegex(Exception, message):
                         deploy.stop_service("app1")
+
+    def test_data_that_could_be_another_components_is_not_deleted(self):
+        """Also the release's own command checks, before anything is stopped."""
+        kept = ["app1-data", "app1-extra-db"]
+        self.write("host-volumes.json", json.dumps(kept))
+        begun = self.root / "home/pending-operation.json"
+        record = self.write("home/uninstalled/app1-extra", "1.0.0\n1\n")
+
+        def refused(message):
+            before = begun.read_bytes() if begun.exists() else None
+            events = self.attempt("uninstall", expected=1, delete_data=True)
+            self.assertEqual([event[0] for event in events], ["error"])
+            self.assertIn(message, events[0][2])
+            self.assertEqual(begun.read_bytes() if begun.exists() else None, before)
+            self.assertEqual(
+                json.loads((self.root / "host-volumes.json").read_text()), kept
+            )
+
+        refused("component app1-extra starts with app1-")
+        record.rename(record.with_name("Not-an-ID"))
+        refused("Not-an-ID")
+        record.with_name("Not-an-ID").unlink()
+        # Again on a retry: the record can have come since.
+        self.attempt(
+            "uninstall",
+            expected=1,
+            delete_data=True,
+            failure=service("app1", "stop"),
+        )
+        record.write_text("1.0.0\n1\n")
+        refused("component app1-extra starts with app1-")
+        record.unlink()
+        # Without the other component both volumes are app1's own.
+        self.attempt("uninstall", delete_data=True)
+        self.assertEqual(json.loads((self.root / "host-volumes.json").read_text()), [])
 
     def test_flag_conflicts_installs_and_dependencies_refuse_during_uninstall(self):
         self.attempt("uninstall", expected=1, failure=service("app1", "stop"))
@@ -580,7 +622,7 @@ class RetryTests(RetryFixture):
         self.select("identity")
         # Model an uninstalling dependency: start its pending record in a fresh fixture state.
         state = self.pending()
-        state.update(component="identity", owners=[], volumes=[])
+        state.update(component="identity", owners=[])
         (common.STATE / "pending-operation.json").write_text(json.dumps(state))
         self.select("app1")
         events = self.attempt(expected=1)
@@ -605,10 +647,9 @@ class RetryTests(RetryFixture):
                 {
                     "operation": "uninstall",
                     "component": "app1",
+                    "product": "myproduct",
                     "owners": [],
-                    "delete_data": True,
-                    "stopped": True,
-                    "volumes": ["identity-data"],
+                    "delete_data": "yes",
                 }
             ),
         ]
@@ -631,7 +672,10 @@ class RetryTests(RetryFixture):
     def test_volume_inspection_error_remains_pending_and_is_not_absence(self):
         self.write("host-volumes.json", '["app1-data", "app1-session"]')
         self.attempt(
-            "uninstall", expected=1, delete_data=True, volume_check_error="app1-data"
+            "uninstall",
+            expected=1,
+            delete_data=True,
+            failure=["podman", "volume", "ls", "--format", "{{.Name}}"],
         )
         self.assertTrue((common.STATE / "pending-operation.json").exists())
         self.assertEqual(
@@ -671,8 +715,7 @@ class RuntimeUninstallTests(RetryFixture):
             self.addCleanup(patch.stop)
         self.volumes = self.root / "host-volumes.json"
         self.volumes.write_text('["app1-data", "app1-old", "app2-data"]')
-        self.busy = False
-        self.active = False
+        self.active = self.root / "host-service-active"
 
     def status(self, path, *command, capture):
         """The real deploy.sh status --json, in its own process."""
@@ -699,24 +742,8 @@ class RuntimeUninstallTests(RetryFixture):
             raise host.ToolError("deploy.sh uninstall stopped")
 
     def service_run(self, product, *command):
-        names = json.loads(self.volumes.read_text())
-        text = ""
-        if command[:3] == ("podman", "volume", "rm"):
-            if self.busy:
-                raise host.ToolError("volume is being used")
-            names.remove(command[3])
-            self.volumes.write_text(json.dumps(names))
-        elif command[:3] == ("podman", "volume", "ls"):
-            text = "\n".join(names)
-        elif command[:3] == ("systemctl", "--user", "stop"):
-            self.active = False
-        elif command[0] == "systemctl":
-            loaded = catalog.component_paths("app1")[3].exists()
-            text = (
-                f"LoadState={'loaded' if loaded else 'not-found'}\n"
-                f"ActiveState={'active' if self.active else 'inactive'}\n"
-            )
-        return subprocess.CompletedProcess(command, 0, text, "")
+        self.assertEqual(command[:3], ("podman", "volume", "ls"))
+        return subprocess.CompletedProcess(command, 0, "\n".join(self.left()), "")
 
     def uninstall(self, delete_data=True):
         runtime.uninstall("myproduct", "app1", delete_data)
@@ -725,21 +752,33 @@ class RuntimeUninstallTests(RetryFixture):
         return json.loads(self.volumes.read_text())
 
     def test_each_interruption_is_finished_by_the_same_command(self):
-        for name, options in (
-            ("stop", {"interrupt": service("app1", "stop"), "expected": 99}),
-            ("marker", {"clear_failure": True, "expected": 1}),
-            ("volumes", None),
+        reload = ["systemctl", "--user", "daemon-reload"]
+        remove = ["podman", "volume", "rm"]
+        everything = ["app1-data", "app1-old", "app2-data"]
+        for name, options, left in (
+            ("before the stop", {"interrupt": service("app1", "stop")}, everything),
+            ("after the files", {"interrupt": reload}, everything),
+            ("first volume", {"interrupt": [*remove, "app1-data"]}, everything),
+            ("next volume", {"interrupt": [*remove, "app1-old"]}, everything[1:]),
+            ("volume in use", {"failure": [*remove, "app1-old"]}, everything[1:]),
+            ("last step", {"clear_failure": True}, ["app2-data"]),
         ):
             with self.subTest(name=name):
-                self.options, self.busy = options or {}, options is None
+                self.options = dict(
+                    options, expected=99 if "interrupt" in options else 1
+                )
                 with self.assertRaises(host.ToolError):
                     self.uninstall()
-                self.assertTrue((common.STATE / runtime.DELETION).exists())
-                self.options, self.busy = {}, False
+                self.assertEqual(self.left(), left)
+                self.assertIs(self.pending()["delete_data"], True)
+                self.options = {}
+                self.active.write_text("")  # A reboot can start it again.
                 self.uninstall()
+                self.assertFalse(self.active.exists())
                 self.assertEqual(self.left(), ["app2-data"])
-                self.assertFalse((common.STATE / runtime.DELETION).exists())
+                self.assertFalse((common.STATE / "pending-operation.json").exists())
                 self.assertFalse((common.STATE / "app1").exists())
+                self.uninstall()  # Repeating a completed deletion is harmless.
             self.install_again()
 
     def install_again(self):
@@ -751,42 +790,52 @@ class RuntimeUninstallTests(RetryFixture):
         self.attempt()
         self.volumes.write_text('["app1-data", "app1-old", "app2-data"]')
 
-    def test_data_kept_by_deploy_sh_survives_a_deletion_that_never_began(self):
-        with mock.patch.object(runtime, "deployed", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.uninstall()
-        self.attempt("uninstall")  # The release's own command, which keeps the data.
+    def test_a_volume_in_use_is_named_with_the_others_that_remain(self):
+        failure = ["podman", "volume", "rm", "app1-data"]
+        events = self.attempt(
+            "uninstall", expected=1, delete_data=True, failure=failure
+        )
+        self.assertIn(
+            "these volumes remain: app1-data, app1-old. Run the same command again",
+            events[-1][2],
+        )
+
+    def test_data_that_was_kept_is_never_deleted_by_a_later_command(self):
         self.uninstall(delete_data=False)
-        self.assertFalse((common.STATE / runtime.DELETION).exists())
         with self.assertRaisesRegex(host.ToolError, "its data kept"):
             self.uninstall()
+        self.attempt("uninstall", expected=1, delete_data=True)  # deploy.sh itself
         self.assertEqual(self.left(), ["app1-data", "app1-old", "app2-data"])
         self.assertEqual(self.protected(), self.before)
 
     def test_a_service_started_by_a_reboot_is_stopped_before_its_files_go(self):
-        # deploy.sh has recorded the stop; its Quadlet file is still there.
+        # Stopped here, the service is down and its Quadlet file still there.
         self.options = {
-            "interrupt": ["systemctl", "--user", "daemon-reload"],
+            "interrupt": ["podman", "pod", "ps", "--format", "{{.Name}}"],
             "expected": 99,
         }
         quadlet = catalog.component_paths("app1")[3]
-        text = quadlet.read_text()
         with self.assertRaises(host.ToolError):
             self.uninstall(delete_data=False)
-        self.assertTrue(self.pending()["stopped"])
-        quadlet.write_text(text)
-        self.options, self.active = {}, True
+        self.assertTrue(quadlet.exists())
+        self.options = {}
+        self.active.write_text("")
         self.uninstall(delete_data=False)
-        self.assertFalse(self.active)
+        self.assertFalse(self.active.exists())
         self.assertFalse(quadlet.exists())
         self.assertEqual(self.protected(), self.before)
 
-    def test_another_data_choice_is_refused_with_the_real_record(self):
-        self.options = {"interrupt": service("app1", "stop"), "expected": 99}
-        with self.assertRaises(host.ToolError):
-            self.uninstall(delete_data=False)
-        self.options = {}
-        with self.assertRaisesRegex(host.ToolError, "started without --delete-data"):
-            self.uninstall()
-        self.uninstall(delete_data=False)
-        self.assertEqual(self.protected(), self.before)
+    def test_another_data_choice_is_refused_before_any_change(self):
+        for begun, choice in ((False, "without"), (True, "with")):
+            with self.subTest(begun=begun):
+                stop = {"interrupt": service("app1", "stop"), "expected": 99}
+                self.attempt("uninstall", delete_data=begun, **stop)
+                self.active.write_text("")
+                events = self.attempt("uninstall", expected=1, delete_data=not begun)
+                self.assertEqual([event[0] for event in events], ["error"])
+                self.assertIn(f"was started {choice} --delete-data", events[0][2])
+                self.assertTrue(self.active.exists())
+                self.assertEqual(self.left(), ["app1-data", "app1-old", "app2-data"])
+                self.assertEqual(self.protected(), self.before)
+                self.uninstall(delete_data=begun)
+            self.install_again()

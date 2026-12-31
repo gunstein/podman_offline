@@ -463,9 +463,7 @@ class TargetEffectTests(RuntimeFixture):
                     "product": "myproduct",
                     "component": "accounts",
                     "owners": [],
-                    "stopped": False,
                     "delete_data": False,
-                    "volumes": [],
                 }
             )
             with self.assertRaisesRegex(

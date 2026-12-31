@@ -161,25 +161,27 @@ must remain usable without the original source catalog or sibling release.
   delete existing credentials as cleanup.
 - Preserve config, credentials and database volumes on ordinary uninstall.
   With --delete-data, remove only the selected component's relevant state/data.
-- Preserve a validated uninstall plan after rendered YAML is removed; already
-  deleted volumes may be absent on retry, but inspection errors still fail.
-- `<product> --uninstall <component>` delegates to the newest installed
-  release's `deploy.sh uninstall`, which may be older than the tools. The
-  runtime command therefore stops the unit and checks unit and pods itself
-  before resuming a pending uninstall, and after `--delete-data` deletes the
-  `<id>-*` volumes that uninstall left. Its `systemctl` and `podman` calls get
-  the product's XDG paths (`service_run`), or an empty default storage reads as
-  absence; a failed query stops, and `host.local_podman` drops the login's
-  Podman settings for every child. `state/pending-deletion.txt` is the only
-  record that a deletion has begun: it blocks other work and `--remove` until
-  the last volume is gone, and without it a repeat never deletes kept data. It
-  is written only for an installed component and dropped, never obeyed, when
-  the state does not agree (`runtime.resolve_deletion`). When `deploy.sh`
-  refuses before the first change, the command that wrote it removes it again.
-  The stored data choice is compared before a resumed uninstall stops anything.
+- An uninstall that stopped is finished by the same command, also after a reboot
+  and after the rendered YAML is gone. Every attempt stops the unit and checks unit
+  and pods (`deploy.stop_service`). A failed systemd or Podman query stops it and
+  keeps the pending record; it is never read as absence.
+- `deploy.sh uninstall --delete-data` deletes every `<id>-*` volume Podman lists,
+  also those only an earlier release declared, before it clears
+  `state/pending-operation.json`. That record is the only one of an unfinished
+  deletion. It blocks other work and `--remove`, and holds the data choice, which a
+  retry must repeat. Without it, a later command never deletes data that was kept.
+- `<product> --uninstall <component>` only delegates to the newest installed release's
+  `deploy.sh uninstall`. Every installed release must therefore do the above and read
+  this record, since any of them may answer `status`: do not mix them with releases
+  from before it. A change to the record after the first customer installation
+  needs a migration.
+- Volumes are deleted by name, so Podman must answer for the product's own storage.
+  `layout.select` and `host.local_podman` drop the login's Podman settings, and
+  the runtime command's `podman` calls get the product's XDG paths (`service_run`).
 - Component IDs that are another ID plus `-` are refused on a host, also
   against uninstalled components (`host.check_names`); volume ownership is
-  decided by that prefix alone. The administrator command refuses before the
+  decided by that prefix alone. `deploy.sh uninstall --delete-data` checks it again
+  before the first change (`deploy.check_volume_names`). The administrator command refuses before the
   package is installed (`admin.check_new_names`), since a package that was never
   activated cannot be removed and could block the removal of what it requires.
 - `<product>-admin --remove <component>` is the only way the newest release is

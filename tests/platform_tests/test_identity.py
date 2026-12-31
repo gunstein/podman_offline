@@ -4,7 +4,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import yaml
 from deployment import catalog, common, deploy
 
 from helpers.component_fixture import ComponentFixture
@@ -193,34 +192,22 @@ class IdentityTests(ComponentFixture):
         self.assertTrue((common.STATE / "installed/help").exists())
         self.assertTrue((common.STATE / "installed/platform").exists())
 
-    def test_identity_delete_data_removes_only_its_declared_volumes_and_state(self):
+    def test_identity_delete_data_removes_only_its_own_volumes_and_state(self):
         self.select("identity")
-        output = catalog.component_paths("identity")[2]
-        volumes = ("identity-data", "identity-protection", "identity-signing")
-        output.write_text(
-            yaml.safe_dump_all(
-                [
-                    {
-                        "kind": "Secret"
-                        if name.endswith("signing")
-                        else "PersistentVolumeClaim",
-                        "metadata": {"name": name},
-                    }
-                    for name in volumes
-                ]
-            )
-        )
+        volumes = ["identity-data", "identity-protection", "identity-signing"]
         self.write("home/PKI/private/ca.key", "retained CA")
         before = self.snapshot()
         self.process.reset_mock()
-        self.process.return_value = subprocess.CompletedProcess([], 0)
+        self.process.return_value = subprocess.CompletedProcess(
+            [], 0, "\n".join(["app1-data", *volumes, "platform-data"]), ""
+        )
         deploy.uninstall(delete_data=True)
         removed = [
             call[0][0][-1]
             for call in self.process.call_args_list
             if call[0][0][:3] == ["podman", "volume", "rm"]
         ]
-        self.assertEqual(removed, list(volumes))
+        self.assertEqual(removed, volumes)
         self.assertFalse((common.STATE / "identity").exists())
         after = self.snapshot()
         for name, value in before.items():

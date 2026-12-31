@@ -207,8 +207,6 @@ class StatusTests(ProductFixture):
                 "product": "cedar",
                 "owners": [],
                 "delete_data": False,
-                "volumes": [],
-                "stopped": True,
             }
         )
         code, report = self.invoke()

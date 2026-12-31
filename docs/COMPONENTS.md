@@ -1392,7 +1392,6 @@ would pass some checks and skip others.
 ├── routes/<id>.conf        registered routes
 ├── clients/<id>/           registered public client files
 ├── apis/<id>/              registered API: index, and value for the owner (private)
-├── pending-deletion.txt    component whose --delete-data is unfinished
 └── pending-operation.json  install attempt/owners or scoped uninstall work
 ```
 

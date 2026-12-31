@@ -278,7 +278,7 @@ class CheckTests(Checks):
         for path in ("config/containers/systemd/myproduct-app1.kube", "state/installed/app1",
                      "state/metadata/app1.json", "state/environment/app1.json", "state/routes/app1.conf",
                      "state/clients/app1/client.json", "state/apis/app1/api.json",
-                     "state/pending-operation.json", "state/pending-deletion.txt"):  # fmt: skip
+                     "state/pending-operation.json"):  # fmt: skip
             with self.subTest(path=path):
                 self.fails("app1 still has " + path, check,
                            state(lambda s, path=path: s["files"].update({path: ["x", 1]})))  # fmt: skip

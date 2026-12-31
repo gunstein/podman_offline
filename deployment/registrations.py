@@ -618,7 +618,7 @@ def load_pending():
         operation = state.get("operation")
         keys = {"operation", "component", "product", "owners"}
         if operation == "uninstall":
-            keys.update(("delete_data", "volumes", "stopped"))
+            keys.add("delete_data")
         elif operation != "install":
             raise ValueError("operation")
         else:
@@ -648,21 +648,8 @@ def load_pending():
             or component in owners
         ):
             raise ValueError("owners")
-        if operation == "uninstall":
-            volumes = state["volumes"]
-            if (
-                type(state["delete_data"]) is not bool
-                or type(state["stopped"]) is not bool
-                or not isinstance(volumes, list)
-                or any(
-                    not isinstance(name, str)
-                    or not common.ID.fullmatch(name)
-                    or not name.startswith(component + "-")
-                    for name in volumes
-                )
-                or len(set(volumes)) != len(volumes)
-            ):
-                raise ValueError("uninstall fields")
+        if operation == "uninstall" and type(state["delete_data"]) is not bool:
+            raise ValueError("delete_data")
     except (OSError, ValueError, TypeError, UnicodeError, common.DeployError):
         raise common.DeployError(
             "Invalid pending-operation state; no changes made"
@@ -704,8 +691,10 @@ def check_pending(operation, component, product, delete_data=False):
             + flag
         )
     if operation == "uninstall" and state["delete_data"] != delete_data:
+        choice = "with" if state["delete_data"] else "without"
         raise common.DeployError(
-            "Pending uninstall requires the same --delete-data choice"
+            f"The uninstall of {component} was started {choice} --delete-data. Nothing "
+            f"was changed; finish it {choice} --delete-data"
         )
     return state
 

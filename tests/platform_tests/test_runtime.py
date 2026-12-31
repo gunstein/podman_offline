@@ -64,18 +64,15 @@ class FakeReleases:
         self.changed = set()  # completed components whose environment changed
         self.calls = []
         self.volumes = []  # Podman volumes in the product's own storage
-        self.declared = {}  # component -> volumes its installed manifests declare
-        self.running = set()  # components whose unit and pod run
-        self.stuck = set()  # components whose pod survives the unit's stop
         self.busy = set()  # volumes podman cannot delete
-        self.query_fails = None  # "systemctl" or "podman": every query fails
+        self.query_fails = False  # every podman query fails
         self.host_calls = []
         self.used = []  # the release directory of each deploy.sh call
 
     def service_command(self, args, env, done):
-        """systemctl --user and podman, which need the product's own paths."""
+        """podman, which needs the product's own paths."""
         self.host_calls.append(args)
-        if args[0] == self.query_fails:
+        if self.query_fails:
             return done(status=125, stderr="cannot connect\n")
         root = self.lib / "cedar"
         if (
@@ -85,32 +82,20 @@ class FakeReleases:
             or "CONTAINER_HOST" in env
             or "CONTAINERS_STORAGE_CONF" in env
         ):
-            return done()  # Another storage and no manager: nothing is there.
-        if args[:3] == ["systemctl", "--user", "show"]:
-            name = args[-1][len("cedar-") : -len(".service")]
-            state = "active" if name in self.running else "inactive"
-            loaded = "loaded" if name in self.installed else "not-found"
-            return done(f"LoadState={loaded}\nActiveState={state}\n")
-        if args[:3] == ["systemctl", "--user", "stop"]:
-            self.running.discard(args[-1][len("cedar-") : -len(".service")])
-            return done()
-        if args[:3] == ["podman", "pod", "ps"]:
-            return done("".join(f"{c}-pod\n" for c in self.running | self.stuck))
+            return done()  # Another storage: nothing is there.
         if args[:3] == ["podman", "volume", "ls"]:
             return done("".join(name + "\n" for name in self.volumes))
-        if args[:3] == ["podman", "volume", "rm"]:
-            if args[3] in self.busy:
-                return done(status=2, stderr="volume is being used\n")
-            self.volumes.remove(args[3])
-            return done(args[3] + "\n")
         raise AssertionError("Unexpected host command: " + str(args))
 
     def uninstall(self, component, version, delete_data):
-        """What every release's deploy.sh uninstall leaves behind."""
+        """What deploy.sh uninstall leaves behind; False when a volume is in use."""
         state = self.lib / "cedar/state"
         if delete_data:
-            for name in self.declared.get(component, []):
-                self.volumes.remove(name)
+            own = {name for name in self.volumes if name.startswith(component + "-")}
+            self.volumes = [n for n in self.volumes if n not in own or n in self.busy]
+            if own & self.busy:
+                self.pending = {"operation": "uninstall", "component": component}
+                return False
             shutil.rmtree(str(state / component))
         record = state / "uninstalled" / component
         record.parent.mkdir(exist_ok=True)
@@ -124,6 +109,7 @@ class FakeReleases:
         ):
             with contextlib.suppress(FileNotFoundError):
                 (state / relative).unlink()
+        return True
 
     def add(self, component, version, descriptor=None, build=1):
         name = f"cedar-{component}-{version}-{build}"
@@ -150,7 +136,7 @@ class FakeReleases:
             return done("".join(self.rpm_lines))
         if args[:2] == ["ip", "-4"]:
             return done("192.0.2.1 via 10.0.0.1 dev eth0 src 10.0.0.5 uid 1000\n")
-        if args[0] in ("systemctl", "podman"):
+        if args[0] == "podman":
             return self.service_command(args, kwargs["env"], done)
         if args[0] != "bash" or not args[1].endswith("/deploy.sh"):
             raise AssertionError("Unexpected host command: " + str(args))
@@ -201,7 +187,8 @@ class FakeReleases:
         if command[:1] == ["uninstall"]:
             if component in self.fail:
                 return done(status=1)
-            self.uninstall(component, delivery, "--delete-data" in command)
+            if not self.uninstall(component, delivery, "--delete-data" in command):
+                return done(status=1)
         if command[:1] == ["install"]:
             if component in self.fail:
                 self.pending = {"operation": "install", "component": component}
@@ -674,18 +661,6 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.run_command("worker"), 1)
         self.assertIn("The uninstall of worker is unfinished", self.stderr.getvalue())
 
-    def interrupted_uninstall(self, delete_data=False):
-        self.first_run()
-        (self.lib / "cedar/state/pending-operation.json").write_text(
-            json.dumps({"delete_data": delete_data})
-        )
-        self.releases.pending = {
-            "operation": "uninstall",
-            "component": "worker",
-            "owners": [],
-        }
-        self.releases.host_calls.clear()
-
     def test_uninstall_uses_only_the_components_own_newest_release(self):
         self.first_run()
         self.releases.add("worker", "1.1.0")
@@ -722,64 +697,28 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.releases.installed, {})
         self.assertEqual(self.run_command("--uninstall", "web"), 0)
 
-    def test_delete_data_also_deletes_volumes_of_earlier_releases(self):
-        self.first_run()
-        kept = ["api-data", "workers"]
-        self.releases.volumes = ["worker-data", "worker-old"] + kept
-        self.releases.declared["worker"] = ["worker-data"]
-        code = self.run_command("--uninstall", "worker", "--delete-data")
-        self.assertEqual(code, 0, self.stderr.getvalue())
-        self.assertEqual(self.releases.commands()[1:], ["uninstall --delete-data"])
-        self.assertEqual(self.releases.volumes, kept)
-        self.assertIn("[OK] deleted volume worker-old", self.stdout.getvalue())
-        self.assertNotIn("deleted volume worker-data", self.stdout.getvalue())
-
-    def test_a_failed_volume_deletion_is_finished_by_the_same_command(self):
-        self.first_run()
-        self.releases.volumes = ["worker-a", "worker-b"]
-        self.releases.busy.add("worker-b")
-        command = ("--uninstall", "worker", "--delete-data")
-        self.assertEqual(self.run_command(*command), 1)
-        self.assertIn(
-            "volume is being used. worker is uninstalled, but these volumes remain: "
-            "worker-b. Run the same command again",
-            self.stderr.getvalue(),
-        )
-        self.assertNotIn("PASS", self.stdout.getvalue())
-        # A failed query is no absence.
-        self.releases.query_fails = "podman"
-        self.assertEqual(self.run_command(*command), 1)
-        self.releases.query_fails = None
-        self.releases.busy.clear()
-        self.assertEqual(self.run_command(*command), 0, self.stderr.getvalue())
-        self.assertEqual(self.releases.commands(), ["status --json"])
-        self.assertEqual(self.releases.volumes, [])
-
     def test_a_begun_deletion_blocks_everything_until_it_is_finished(self):
         self.first_run()
         self.releases.volumes = ["worker-a"]
         self.releases.busy.add("worker-a")
         command = ("--uninstall", "worker", "--delete-data")
         self.assertEqual(self.run_command(*command), 1)
-        for other in (
-            (),
-            ("worker",),
-            ("--uninstall", "worker"),
-            ("--uninstall", "api"),
-        ):
+        self.assertNotIn("PASS", self.stdout.getvalue())
+        for other in ((), ("worker",), ("--uninstall", "api")):
             with self.subTest(other=other):
                 self.assertEqual(self.run_command(*other), 1)
                 self.assertIn(
-                    "Deleting the data of worker is unfinished. Nothing was changed. Run "
-                    "cedar --uninstall worker --delete-data to finish it",
+                    "The uninstall of worker is unfinished; run cedar --uninstall "
+                    "worker again (with --delete-data if you gave it)",
                     self.stderr.getvalue(),
                 )
                 self.assertEqual(self.releases.commands(), ["status --json"])
         self.releases.busy.clear()
         self.assertEqual(self.run_command(*command), 0, self.stderr.getvalue())
-        self.assertFalse((self.lib / "cedar/state" / runtime.DELETION).exists())
+        self.assertEqual(self.releases.commands()[1:], ["uninstall --delete-data"])
         # Finished: a repeat is harmless and the component can come back.
         self.assertEqual(self.run_command(*command), 0, self.stderr.getvalue())
+        self.assertEqual(self.releases.commands(), ["status --json"])
         self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
 
     def test_a_component_that_was_never_installed_leaves_no_deletion_behind(self):
@@ -791,25 +730,26 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(self.releases.commands(), ["status --json"])
         self.assertEqual(self.run_command(), 0, self.stderr.getvalue())
 
-    def test_the_deletion_record_is_never_written_through_a_link(self):
+    def test_a_record_is_never_written_through_a_link(self):
         self.first_run()
         config = self.lib / "cedar/state/api/config.yaml"
         before = config.read_text()
-        for name in (runtime.DELETION, "." + runtime.DELETION):
-            (self.lib / "cedar/state" / name).symlink_to(config)
-        runtime.write_record(self.lib / "cedar/state" / runtime.DELETION, "worker\n")
+        record = self.lib / "cedar/state/uninstalled/worker"
+        record.parent.mkdir()
+        record.symlink_to(config)
+        runtime.write_record(record, "1.5.0\n1\n")
         self.assertEqual(config.read_text(), before)
-        self.assertFalse((self.lib / "cedar/state" / runtime.DELETION).is_symlink())
+        self.assertFalse(record.is_symlink())
 
     def test_a_failed_record_leaves_no_temporary_file(self):
-        """Both callers: before the new record is in place, and just after it."""
+        """Neither before the new record is in place, nor just after it."""
         self.first_run()
         state = self.lib / "cedar/state"
         code = (
             "import errno, os, stat, sys; from pathlib import Path\n"
             "sys.path[:0] = sys.argv[1:3]\n"
             "import host, runtime\n"
-            "host.LIB, fail, caller = Path(sys.argv[3]), sys.argv[4], sys.argv[5]\n"
+            "host.LIB, fail = Path(sys.argv[3]), sys.argv[4]\n"
             "original = os.fsync\n"
             "def fsync(descriptor):\n"
             "    directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)\n"
@@ -818,41 +758,31 @@ class RuntimeTests(unittest.TestCase):
             "    original(descriptor)\n"
             "os.fsync = fsync\n"
             "try:\n"
-            "    if caller == 'uninstall':\n"
-            "        path = host.LIB / 'cedar/state' / runtime.DELETION\n"
-            "        runtime.write_record(path, 'worker\\n')\n"
-            "    else:\n"
-            "        package = host.Package('n', '1.5.0', 1, 'worker', None)\n"
-            "        runtime.accept_older('cedar', package)\n"
+            "    package = host.Package('n', '1.5.0', 1, 'worker', None)\n"
+            "    runtime.accept_older('cedar', package)\n"
             "except OSError:\n"
             "    sys.exit(9)\n"
         )
-        (state / "uninstalled").mkdir(exist_ok=True)
-        for caller, record, new in (
-            ("uninstall", state / runtime.DELETION, "worker\n"),
-            ("accept_older", state / "uninstalled/worker", "1.5.0\n1\n"),
-        ):
-            for fail in ("file", "directory", "none"):
-                with self.subTest(caller=caller, fail=fail):
-                    record.write_text("earlier\n")
-                    unrelated = record.parent / ".record-of-another-writer"
-                    unrelated.write_text("kept")
-                    before = sorted(record.parent.iterdir())
-                    status = subprocess.Popen(
-                        [sys.executable, "-B", "-c", code]
-                        + [str(ROOT), str(ROOT / "tools"), str(self.lib)]
-                        + [fail, caller],
-                        stdout=subprocess.DEVNULL,
-                    ).wait()
-                    self.assertEqual(status, 0 if fail == "none" else 9)
-                    # A directory that cannot be synced already has the new name;
-                    # it is never rolled back.
-                    self.assertEqual(
-                        record.read_text(), "earlier\n" if fail == "file" else new
-                    )
-                    self.assertEqual(sorted(record.parent.iterdir()), before)
-                    unrelated.unlink()
-            record.unlink()
+        record = state / "uninstalled/worker"
+        record.parent.mkdir()
+        for fail in ("file", "directory", "none"):
+            with self.subTest(fail=fail):
+                record.write_text("earlier\n")
+                unrelated = record.parent / ".record-of-another-writer"
+                unrelated.write_text("kept")
+                before = sorted(record.parent.iterdir())
+                status = subprocess.Popen(
+                    [sys.executable, "-B", "-c", code]
+                    + [str(ROOT), str(ROOT / "tools"), str(self.lib), fail],
+                    stdout=subprocess.DEVNULL,
+                ).wait()
+                self.assertEqual(status, 0 if fail == "none" else 9)
+                # A directory that cannot be synced already has the new name;
+                # it is never rolled back.
+                self.assertEqual(
+                    record.read_text(), "earlier\n" if fail == "file" else "1.5.0\n1\n"
+                )
+                self.assertEqual(sorted(record.parent.iterdir()), before)
 
     def test_a_refused_deletion_does_not_make_a_later_uninstall_delete(self):
         self.first_run()
@@ -866,52 +796,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("its data kept", self.stderr.getvalue())
         self.assertEqual(self.releases.volumes, ["worker-data"])
 
-    def test_nothing_to_uninstall_does_not_deny_the_dropped_choice(self):
-        marker = self.lib / "cedar/state" / runtime.DELETION
-        marker.write_text("web\n")
-        self.assertEqual(self.run_command("--uninstall", "worker"), 1)
-        self.assertFalse(marker.exists())
-        self.assertIn("nothing to uninstall", self.stderr.getvalue())
-        self.assertNotIn("nothing was changed", self.stderr.getvalue().lower())
-
-    def test_another_data_choice_is_refused_before_the_service_is_stopped(self):
-        for begun in (False, True):
-            with self.subTest(begun=begun):
-                self.interrupted_uninstall(delete_data=begun)
-                self.releases.running.add("worker")
-                option = [] if begun else ["--delete-data"]
-                self.assertEqual(self.run_command("--uninstall", "worker", *option), 1)
-                self.assertIn("finish it with the same command", self.stderr.getvalue())
-                self.assertEqual(self.releases.host_calls, [])
-                self.assertIn("worker", self.releases.running)
-                self.releases.pending = None
-
     def test_components_with_overlapping_names_never_share_a_host(self):
         """A kept volume of one could be deleted with the other's data."""
         self.first_run()
         records = self.lib / "cedar/state/uninstalled"
         records.mkdir()
-        self.releases.volumes = ["worker-extra-db"]
-        for other in ("worker-extra", "work"):
-            if other == "work":
-                self.releases.add("work-er", "1.0.0", DESCRIPTORS["worker"])
-            record = records / other
-            record.write_text("1.0.0\n1\n")
-            commands = (
-                [("--uninstall", "worker", "--delete-data")]
-                if other == "worker-extra"
-                else [("work-er",)]
-            )
-            for command in commands:
-                with self.subTest(other=other, command=command):
-                    self.assertEqual(self.run_command(*command), 1)
-                    self.assertIn("cannot be told apart", self.stderr.getvalue())
-            self.assertEqual(self.releases.volumes, ["worker-extra-db"])
-            self.assertFalse(
-                {"install", "uninstall --delete-data"} & set(self.releases.commands())
-            )
-            if other == "worker-extra":
-                record.unlink()
+        self.releases.add("work-er", "1.0.0", DESCRIPTORS["worker"])
+        (records / "work").write_text("1.0.0\n1\n")
+        self.assertEqual(self.run_command("work-er"), 1)
+        self.assertIn("cannot be told apart", self.stderr.getvalue())
+        self.assertNotIn("install", self.releases.commands())
         # Stopped before anything is done; one already begun can be finished.
         self.assertEqual(self.run_command(), 1)
         self.assertEqual(self.releases.commands(), ["status --json"])
@@ -932,10 +826,14 @@ class RuntimeTests(unittest.TestCase):
                 "STORAGE_ACCOUNT": "shop",
             },
         ):
-            code = self.run_command("--uninstall", "worker", "--delete-data")
+            self.assertEqual(self.run_command("--uninstall", "worker"), 0)
             self.assertEqual(os.environ["STORAGE_ACCOUNT"], "shop")
-        self.assertEqual(code, 0, self.stderr.getvalue())
-        self.assertEqual(self.releases.volumes, [])
+        shutil.rmtree(str(self.lib / "cedar/state/worker"))
+        with mock.patch.dict(os.environ, {"CONTAINER_HOST": "ssh://other"}):
+            # Another storage would answer that nothing was kept.
+            code = self.run_command("--uninstall", "worker", "--delete-data")
+        self.assertEqual(code, 1)
+        self.assertIn("its data kept (worker-data)", self.stderr.getvalue())
 
     def test_kept_data_without_its_directory_is_still_kept(self):
         self.first_run()
@@ -1043,7 +941,6 @@ class RuntimeTests(unittest.TestCase):
         releases = self.releases
         kept = [line for line in releases.rpm_lines if "-worker-" not in line]
         releases.add("worker", version, build=build)
-        releases.declared["worker"] = ["worker-data"]
         releases.volumes = ["worker-data"]
         self.assertEqual(self.run_command("worker"), 0, self.stderr.getvalue())
         option = ["--delete-data"] if delete_data else []
@@ -1093,13 +990,10 @@ class RuntimeTests(unittest.TestCase):
         (state / "worker").mkdir()
         refused("its data is still here")
         (state / "worker").rmdir()
-        self.releases.query_fails = "podman"
+        self.releases.query_fails = True
         refused("podman volume failed")
-        self.releases.query_fails = None
+        self.releases.query_fails = False
         # Unfinished work is named, not the version.
-        (state / runtime.DELETION).write_text("worker\n")
-        refused("Deleting the data of worker is unfinished")
-        (state / runtime.DELETION).unlink()
         self.releases.pending = {"operation": "uninstall", "component": "worker"}
         refused("The uninstall of worker is unfinished")
         self.releases.pending = None
@@ -1153,35 +1047,6 @@ class RuntimeTests(unittest.TestCase):
                 shutil.rmtree(str(self.lib / "cedar/state/worker"))
                 self.releases.volumes = []
                 self.releases.rpm_lines = kept
-
-    def test_a_resumed_uninstall_stops_a_service_the_reboot_started(self):
-        self.interrupted_uninstall()
-        self.releases.running.add("worker")
-        self.assertEqual(self.run_command("--uninstall", "worker"), 0)
-        self.assertNotIn("worker", self.releases.running)
-        self.assertEqual(self.releases.commands()[1:], ["uninstall"])
-
-    def test_a_resumed_uninstall_continues_after_its_unit_is_gone(self):
-        self.interrupted_uninstall()
-        with mock.patch.object(
-            runtime, "unit_properties", return_value=("not-found", "inactive")
-        ):
-            self.assertEqual(self.run_command("--uninstall", "worker"), 0)
-        self.assertFalse(any("stop" in call for call in self.releases.host_calls))
-
-    def test_a_resumed_uninstall_removes_nothing_while_in_doubt(self):
-        for case in ("systemctl", "podman", "pod"):
-            with self.subTest(case=case):
-                self.interrupted_uninstall()
-                self.releases.query_fails = case if case != "pod" else None
-                if case == "pod":
-                    self.releases.stuck.add("worker")
-                self.assertEqual(self.run_command("--uninstall", "worker"), 1)
-                self.assertEqual(self.releases.commands(), ["status --json"])
-                self.assertIsNotNone(self.releases.pending)
-                self.releases.query_fails = None
-                self.releases.stuck.clear()
-                self.releases.pending = None
 
     def test_uninstall_refusals_stop_no_service(self):
         self.first_run()
@@ -2167,36 +2032,6 @@ class EnvironmentTests(RuntimeTests):
         # With the environment it proceeds.
         self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
         self.assertEqual(self.releases.installed["worker"], ("1.1.0", 1))
-
-    def test_a_refusal_after_dropping_an_old_deletion_claims_only_what_is_true(self):
-        """The deletion that never began is forgotten; nothing is installed."""
-        self.place("prod1", "components: [web, api, worker]\n")
-        self.releases.overrides["worker"] = {"main": {"MODE": "fast"}}
-        self.assertEqual(self.environment_run(), 0, self.stderr.getvalue())
-        self.releases.volumes = ["worker-data"]
-        # A --delete-data command was killed before its deploy.sh changed anything.
-        marker = self.lib / "cedar/state" / runtime.DELETION
-        marker.write_text("worker\n")
-        config = self.lib / "cedar/state/worker/config.yaml"
-        kept = config.read_bytes()
-        self.assertEqual(self.run_command("worker"), 1)
-        error = self.stderr.getvalue()
-        self.assertFalse(marker.exists())
-        self.assertIn("its remaining data is kept", error)
-        self.assertIn(
-            "overrides or an API secret line; no component was installed. "
-            "Run cedar --environment prod1 worker",
-            error,
-        )
-        self.assertNotIn("nothing was changed", error)
-        self.assertEqual(self.releases.commands(), ["status --json"])
-        self.assertEqual(config.read_bytes(), kept)
-        self.assertEqual(self.releases.volumes, ["worker-data"])
-        # The command it names continues; the dropped choice deletes nothing.
-        self.releases.changed.add("worker")
-        self.assertEqual(self.environment_run("worker"), 0, self.stderr.getvalue())
-        self.assertIn("worker 1.0.0 build 1 installed", self.stdout.getvalue())
-        self.assertEqual(self.releases.volumes, ["worker-data"])
 
     def test_a_lost_environment_record_stops_an_install_without_environment(self):
         """A record always exists beside the marker; without it nothing is assumed."""

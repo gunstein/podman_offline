@@ -103,79 +103,49 @@ class PlatformSafetyTests(ComponentFixture):
             deploy.install()
         self.process.assert_not_called()
 
-    def test_platform_data_deletion_targets_only_its_pvc_and_mounted_config_map(self):
+    def test_platform_data_deletion_targets_only_its_own_volumes(self):
         write_version(self.root / "components/platform", "1.1.0")
         self.select("platform")
-        path = self.root / "components/platform/manifests/10-pod.yaml"
-        pod = yaml.safe_load(path.read_text())
-        pod["spec"]["volumes"] = [
-            {
-                "name": "data",
-                "persistentVolumeClaim": {"claimName": "platform-routes"},
-            },
-            {"name": "template", "configMap": {"name": "platform-proxy-config"}},
-        ]
-        pod["spec"]["containers"][0]["volumeMounts"] = [
-            {"name": "data", "mountPath": "/routes"},
-            {"name": "template", "mountPath": "/template"},
-        ]
-        path.write_text(
-            yaml.safe_dump_all(
-                [
-                    # platform-routes is the declared registration import volume.
-                    {
-                        "kind": "ConfigMap",
-                        "metadata": {"name": "platform-proxy-config"},
-                        "data": {"template": "public template"},
-                    },
-                    {
-                        "kind": "ConfigMap",
-                        "metadata": {"name": "platform-settings"},
-                        "data": {"PORT": "8443"},
-                    },
-                    pod,
-                ]
-            )
-        )
         deploy.install()
         (common.STATE / "installed/identity").unlink()
         sibling = (common.STATE / "app1/config.yaml").read_bytes()
         self.process.reset_mock()
-        self.process.return_value = subprocess.CompletedProcess([], 0)
-        deploy.uninstall("platform", delete_data=True)
-        removals = [
-            call[0][0]
-            for call in self.process.call_args_list
-            if call[0][0][:3] == ["podman", "volume", "rm"]
-        ]
-        self.assertEqual(
-            removals,
-            [
-                ["podman", "volume", "rm", "platform-proxy-config"],
-                ["podman", "volume", "rm", "platform-routes"],
-            ],
+        own = ["platform-proxy-config", "platform-routes"]
+        self.process.return_value = subprocess.CompletedProcess(
+            [], 0, "\n".join(["app1-data", "identity-data", *own]), ""
         )
+        deploy.uninstall("platform", delete_data=True)
+        self.assertEqual(self.deleted_volumes(), own)
         self.assertEqual((common.STATE / "app1/config.yaml").read_bytes(), sibling)
         self.assertFalse((common.STATE / "platform").exists())
         self.assertTrue((common.QUADLET_DIR / "myproduct.network").exists())
 
-    def test_invalid_mounted_config_map_refuses_before_uninstall_side_effects(self):
-        deploy.install()
-        output = catalog.component_paths("app1")[2]
-        documents = list(yaml.safe_load_all(output.read_text()))
-        pod = next(doc for doc in documents if doc.get("kind") == "Pod")
-        for source in (None, {"name": []}, {"name": "app2-private"}):
-            with self.subTest(source=source):
-                pod["spec"]["volumes"] = [{"name": "invalid", "configMap": source}]
-                output.write_text(yaml.safe_dump_all(documents))
-                before = self.snapshot()
+    def deleted_volumes(self):
+        return [
+            call[0][0][-1]
+            for call in self.process.call_args_list
+            if call[0][0][:3] == ["podman", "volume", "rm"]
+        ]
+
+    def test_the_installed_yaml_never_decides_which_volumes_are_deleted(self):
+        """A damaged one neither stops the uninstall nor names another's volume."""
+        damaged = (
+            "kind: Secret\nmetadata: {name: app2-private}\n",
+            "kind: Pod\nspec: {volumes: [{name: x, configMap: {name: app2-private}}]}\n",
+            "[not: yaml",
+        )
+        self.process.return_value = subprocess.CompletedProcess(
+            [], 0, "app1-data\napp2-private\n", ""
+        )
+        for text in damaged:
+            with self.subTest(text=text):
+                self.write("home/app1/config.yaml", "{}\n", 0o600)
+                self.select("app1")
+                deploy.install()
+                catalog.component_paths("app1")[2].write_text(text)
                 self.process.reset_mock()
-                with self.assertRaisesRegex(
-                    common.DeployError, "Invalid mounted ConfigMap"
-                ):
-                    deploy.uninstall("app1", delete_data=True)
-                self.process.assert_not_called()
-                self.assertEqual(self.snapshot(), before)
+                deploy.uninstall("app1", delete_data=True)
+                self.assertEqual(self.deleted_volumes(), ["app1-data"])
 
     def test_invalid_component_arguments_refuse_before_any_operation(self):
         """Malformed IDs are usage errors; another bundle's component is refused."""

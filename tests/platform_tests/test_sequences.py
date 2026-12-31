@@ -16,7 +16,7 @@ import random
 import shutil
 from unittest import mock
 
-from deployment import registrations
+from deployment import deploy, registrations
 
 from helpers.sequence_fixture import (
     VERSIONS,
@@ -325,9 +325,8 @@ class SequenceTests(SequenceFixture):
             {"orders.conf"} & {f"{name}.conf" for name in expected.active},
             self.explain("wrong routes"),
         )
-        for name in ("pending-operation.json", "pending-deletion.txt"):
-            if (self.product / "state" / name).exists():
-                self.fail(self.explain(f"{name} is left"))
+        if (self.product / "state/pending-operation.json").exists():
+            self.fail(self.explain("pending-operation.json is left"))
         trees = self.product / "releases"
         self.assertEqual(
             {path.name for path in trees.iterdir()} if trees.is_dir() else set(),
@@ -355,20 +354,13 @@ class SequenceTests(SequenceFixture):
         """
         if action[0] != "uninstall" or not action[2]:
             return ()
-        state, name = self.product / "state", action[1]
-        deletion = state / "pending-deletion.txt"
-        pending = state / "pending-operation.json"
+        name = action[1]
+        pending = self.product / "state/pending-operation.json"
         record = json.loads(pending.read_text()) if pending.exists() else {}
         began = (
             record.get("operation") == "uninstall"
             and record["component"] == name
             and record["delete_data"] is True
-        ) or (  # deploy.sh is done; volumes of an earlier release can be left
-            deletion.exists()
-            and deletion.read_text() == name + "\n"
-            and (state / "uninstalled" / name).exists()
-            and not (state / "installed" / name).exists()
-            and not (state / name).exists()
         )
         return {name} if status == 0 or began else ()
 
@@ -547,11 +539,17 @@ class SequenceTests(SequenceFixture):
         """Without this the sequences could pass by checking nothing."""
         old, new = ([(name, b, False) for name in COMPONENTS] for b in (1, 3))
         real_kept, real_uninstall = runtime.kept_data, runtime.uninstall
+        real_delete = deploy.delete_volumes
 
         def lose_volume(product, component):
             kept = real_kept(product, component)
             self.volumes.pop("orders-data", None)
             return kept
+
+        def leave_legacy(component):
+            legacy = self.volumes.pop("orders-legacy")
+            real_delete(component)
+            self.volumes["orders-legacy"] = legacy
 
         def lose_route(*arguments):
             real_uninstall(*arguments)
@@ -591,7 +589,7 @@ class SequenceTests(SequenceFixture):
                 [("deliver", old, True), ("activate", None), ("deliver", new, False)],
             ),
             (  # A volume only the earlier release declared outlives its deletion.
-                mock.patch.object(runtime, "delete_volumes"),
+                mock.patch.object(deploy, "delete_volumes", leave_legacy),
                 [
                     ("deliver", old, True),
                     ("activate", None),
@@ -757,7 +755,6 @@ class SequenceTests(SequenceFixture):
         self.assertIn("orders", self.running)
         self.check_protected()
         self.assertFalse((self.product / "state/pending-operation.json").exists())
-        self.assertFalse((self.product / "state/pending-deletion.txt").exists())
 
     def environment_run(self, *component):
         return self.cedar("--environment", "lab1", *component)

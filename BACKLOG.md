@@ -10,8 +10,8 @@ and verification. Item numbers are stable references, not execution priority.
 ## Next priorities (2026-12-31)
 
 1. [75. Simplify the installation code](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)
-   before 109.1. The registration work is reviewed and approved. Next is the
-   [decision on support for earlier releases](#current-assessment-and-next-changes) (B1).
+   before 109.1. The registration work is reviewed and approved. The
+   [removal](#current-assessment-and-next-changes) (B1) is implemented and awaits review and a lab run.
 2. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    Start with 109.1. Try Skopeo against a private registry and verify the
    images on an offline OL9 host before choosing the archive format.
@@ -9580,9 +9580,9 @@ The current sequence below supersedes the older implementation order.
 ### Current assessment and next changes
 
 Slice 1 is implemented and was approved in an independent review (2026-12-31).
-Of slice 3, C1 and C2 are implemented (tools `0.3.54`) and await review. Slice 2
-is an analysis of `ebd9b31`, corrected after the review. These are maintenance
-findings, not defects. No relaxation of an existing guarantee has been approved.
+C1 and C2 of slice 3 (tools `0.3.54`) and B1 of slice 2 (tools `0.3.55`) are
+implemented and await review. These are maintenance findings, not defects. The one
+approved relaxation is the end of support for releases older than B1, below.
 
 #### Slice 1: registration staging (implemented 2026-12-31)
 
@@ -9615,74 +9615,70 @@ role directory is named before a fault inside another one. No real Podman/system
 run covers this change yet. Run `normal`, `--whoami` (API registrations),
 `--renamed-product` and `--rpm-manual` (uninstall) before release.
 
-#### Slice 2: interrupted removal (analysis)
+#### Slice 2: interrupted removal (B1 implemented 2026-12-31)
 
-**Main finding.** Two programs share one deletion. `deploy.sh` deletes the volumes
-the installed YAML names and clears `pending-operation.json`. Only then does
-[runtime.uninstall](tools/runtime.py#L1319-L1403) delete volumes that earlier
-releases declared. `pending-deletion.txt` exists for that interval. It must be
-written before `deploy.sh` starts, so a second set of rules decides whether it
-still applies ([resolve_deletion](tools/runtime.py#L367-L388)).
+**Main finding at `ebd9b31`.** Two programs shared one deletion. `deploy.sh` deleted the volumes
+the installed YAML names and cleared `pending-operation.json`. Only then did
+[runtime.uninstall](tools/runtime.py#L1176-L1228) delete volumes that earlier
+releases declared. `pending-deletion.txt` existed for that interval. It had to be
+written before `deploy.sh` started, so a second set of rules decided whether it
+still applied (`resolve_deletion`).
 
-**Proposal B1.** Let the release delete every `<component>-*` volume, listed from
-Podman, before it clears `pending-operation.json`, and always stop the service,
-also on a retry. The interval disappears: until the last volume is gone the pending
-operation names the component and the data choice, and the same command
-continues. Then these can go:
+**Now.** The release's `deploy.sh uninstall` does the whole removal:
 
-- In the tools: `pending-deletion.txt` with its five functions, `stop_resumed`
-  and `delete_volumes`.
-- In the record: `volumes` and `stopped`, and the reading of volumes from the
-  installed YAML in [uninstall_plan](deployment/deploy.py#L1641-L1720).
+- Every attempt stops the service and checks unit and pods (`stop_service`).
+- `--delete-data` deletes every `<component>-*` volume Podman lists
+  (`delete_volumes`), before `pending-operation.json` is cleared. An interruption
+  leaves that record, and the same command continues with what is left.
+- Before the first change, also when it is run directly, it refuses names that
+  overlap with an installed or uninstalled component (`check_volume_names`), and
+  another data choice on a retry.
+- It drops login settings that point Podman at another storage
+  (`layout.PODMAN_VARIABLES`). Before, only `myproduct` did. Deleting by prefix makes
+  this matter for a direct `deploy.sh` too. The tools have the same list, because they
+  are installed separately; a test compares them.
 
-A discarded prototype removed 216 lines of the four product files and added 22.
-With it, 16 of 17 tests in `test_sequences.py` passed, among them those that stop
-a command before every change. The other one patches a removed function. In
-`test_retry.py`, 11 checks failed. Many use removed fields or functions, or a
-Podman stand-in without `volume ls`, but it is not shown that all do. Account for
-each one when B1 is implemented. Adapt the tests rather than delete them, also the
-one in `test_sequences.py` that proves a volume left behind is noticed. Nothing
-was run on a real host.
+`pending-deletion.txt` and its functions, `stop_resumed`, the tools' own volume
+deletion, the fields `volumes` and `stopped`, and the reading of volumes from the
+installed YAML are gone. The tools only delegate.
 
-**Needs a product owner decision: end support for releases older than B1.** It
-concerns every component on the server, not only the one that is removed:
+**Product owner decision (2026-12-31).** Support for releases older than B1 ends
+before the first customer installation, without migration code or two record formats.
+Config, credentials, databases, registrations and install records keep their format,
+so an installation from before B1 should upgrade in the ordinary way. That is not
+tested. Its conditions:
 
-- With an older release of that component, volumes of earlier releases would stay,
-  and a service restarted by a reboot could lose its files while it runs.
-- Any older release refuses the new pending record, because `load_pending`
-  requires `volumes` and `stopped`. `myproduct` reads the status through the first
-  release in order, normally `platform`. An interrupted removal of a new `app1` beside
-  an old `platform` would therefore stop at the status.
+1. Finish any interrupted operation with the old version first. The new releases
+   refuse an old uninstall record.
+2. Install the new tools and the new release of *every* component.
+3. Uninstall nothing until all are upgraded. An old release leaves volumes of still
+   earlier releases, and cannot read the new record of an interrupted uninstall.
 
-The [review guide](docs/REVIEW_GUIDE.md#4-review-removal-and-failure-paths)
-requires support for older releases today. It also lets dev and lab installations
-be discarded before the first customer installation. Recommended: break with earlier
-releases once, before that installation, without migration code or two record formats.
+After the first customer installation a change like this needs a migration.
 
-**Requirements for B1**, from the review:
+| Stop or failure | Behavior | Test |
+| --- | --- | --- |
+| After the service stopped, then a reboot | Stops and checks again | `test_a_service_started_by_a_reboot_is_stopped_before_its_files_go` |
+| After the YAML is gone; between two volumes; a volume in use; after the last volume | The same command finishes | `test_each_interruption_is_finished_by_the_same_command` |
+| Podman cannot list volumes | Stops, keeps the pending operation | `test_volume_inspection_error_remains_pending_and_is_not_absence` |
+| Another `--delete-data` choice | Refused before any change | `test_another_data_choice_is_refused_before_any_change` |
+| Overlapping names, or an unreadable uninstall record | Refused before any change | `test_data_that_could_be_another_components_is_not_deleted` |
+| A completed removal that kept the data | Never deleted by a later command | `test_data_that_was_kept_is_never_deleted_by_a_later_command` |
+| Any other moment | The same command finishes | `test_sequences.py` stops at every change, half of them followed by a reboot |
 
-- *Whose volume it is.* The name prefix alone decides, so `worker-*` also matches
-  a kept `worker-extra-db`. Today the tools refuse such names against installed
-  and uninstalled components (`host.check_names`). The release compares only
-  installed ones, so B1 must make the same check in `deploy.sh`, before the first
-  change. When a record cannot be read, refuse. The check depends on the
-  uninstall records, as today: a lost record leaves nothing to compare with.
-  Do not add a volume register.
-- *The stop.* `stop_resumed` checks both the unit's state and the pods.
-  `stop_service` checks only the pods. Make one function that does both, and
-  use it every time.
+**The eleven prototype failures**, all in tests of the replaced mechanism:
 
-| Stop or failure | Required behavior |
-| --- | --- |
-| After the service stopped, then a reboot | Stop and check again |
-| After the YAML is gone | Find the volumes through Podman |
-| Between two volumes, or a volume in use | Keep the pending operation; the same command deletes the rest |
-| After the last volume, before the operation is finished | Accept an empty list |
-| Podman cannot list volumes | Stop and keep the pending operation |
-| Another `--delete-data` choice on the retry | Refuse before any change |
-| A completed removal that kept the data | A later command never deletes it |
+- Five used `stopped`, `volumes` or `runtime.DELETION`.
+- Three had a Podman stand-in without `volume ls`.
+- One expected no stop on a retry.
+- One expected the tools, not the release, to refuse another data choice.
+- One only followed from an earlier failure in the same test.
 
-State during removal. "Release" is the component's `deploy.sh`, "tools" is
+Each was rewritten for the new behavior. Tests of the tools' own stop and deletion
+now test `deploy.sh`.
+
+State during removal, assessed at `ebd9b31`; B1 has since
+removed `pending-deletion.txt`. "Release" is the component's `deploy.sh`, "tools" is
 `myproduct`, "admin" is `myproduct-admin`:
 
 | State | Written and removed by | Read by | Without it | Another source? |
@@ -9697,20 +9693,20 @@ State during removal. "Release" is the component's `deploy.sh`, "tools" is
 | YAML and Quadlet files | Release; removed after the stop | systemd, release | The service does not start. An uninstall reads its volumes there. | Volumes: Podman, with B1 |
 | Podman volumes | Podman, when a service starts; removed by release and tools | Database guard, tools | This is the data | No |
 
-Recommendation per mechanism. Frequencies are unknown unless stated:
+Recommendation per mechanism at `ebd9b31`; those that depend on B1 are carried out. Frequencies are unknown unless stated:
 
 | Mechanism | Scenario | Consequence without it | Recovery today | Possible simplification | Recommendation |
 | --- | --- | --- | --- | --- | --- |
-| `pending-deletion.txt` | A stop between the release's last step and the last old volume. A volume in use caused it in the lab; power loss there is only simulated. | Old data stays although deletion was asked for | Same command | B1 | **Replace with a simpler mechanism**; product owner decision |
-| `stopped`, `stop_resumed` | Reboot after the stop, before the files go. Exercised in the lab. | Files of a running service are removed | Same command | B1: stop every time, with one check of unit and pods | **Replace with a simpler mechanism**, together with B1 |
-| `volumes` in the pending record | Retry after the YAML is gone | Volumes are forgotten | Same command | B1: ask Podman | **Replace with a simpler mechanism**, together with B1 |
+| `pending-deletion.txt` | A stop between the release's last step and the last old volume. A volume in use caused it in the lab; power loss there is only simulated. | Old data stays although deletion was asked for | Same command | B1 | **Replaced** by B1 |
+| `stopped`, `stop_resumed` | Reboot after the stop, before the files go. Exercised in the lab. | Files of a running service are removed | Same command | B1: stop every time, with one check of unit and pods | **Replaced** by B1 |
+| `volumes` in the pending record | Retry after the YAML is gone | Volumes are forgotten | Same command | B1: ask Podman | **Replaced** by B1 |
 | Refusing a changed data choice | The operator repeats with or without `--delete-data` | Kept data is deleted, or deletion is only half done | Use the first choice | With B1 only the release checks it | **Keep** the refusal, once |
 | Giving up an unfinished install | A release never starts and blocks the others ([118](#118-a-release-that-cannot-start-blocks-a-newer-platform)). Exercised in the lab. | No other component can be installed | `--uninstall` | None that keeps the way out. B1 removes its special case for missing YAML. | **Keep** |
 | `owners` in the pending record | A failure while the proxy or Identity restarts | A removed address or sign-in stays active | Same command | Restart all owners on a retry: small gain, more downtime | **Keep** |
 | Uninstall record without a delivery (one empty line) | Today's code writes it only if both marker and record are lost during an uninstall | None in ordinary use | "Ask for help" | Refuse there, and remove the form from both readers and `check_not_older` | **Needs a product owner decision**; small |
 | Refusing an older release on kept data | The operator installs an older delivery | An old program runs on a newer database | Deliver the right version, or delete the data | None | **Keep** |
 | `removal_check.py` | Packages are erased while something still runs | The release that could uninstall it is gone | Repeat the runtime command | After B1, review each check on its own. Refusing to erase the last release while the component runs or is half removed must remain. | **Keep** for now |
-| Direct use of `deploy.sh` between tools commands | Someone ignores the manual | A stale deletion choice | `resolve_deletion` drops it | Nothing left to drop with B1 | **Simplify** through B1 |
+| Direct use of `deploy.sh` between tools commands | Someone ignores the manual | A stale deletion choice | `resolve_deletion` drops it | Nothing left to drop with B1 | **Simplified** by B1 |
 
 Manual recovery or [restore from backup](#3-database-backup-and-credential-recovery-procedures)
 is not proposed for any of these. Restore is untested, and B1 keeps automatic
@@ -9733,7 +9729,7 @@ and unfinished installs.
   the final table. That is right. What was repeated is turning the same report
   into a lookup by name, for each component and in several functions (C1).
 - **Planning and execution.** They meet at `init-layout`. Before it, only
-  `resolve_deletion` and `accept_older` write. After B1 only `accept_older` does.
+  `accept_older` writes.
 - **In the release.** `install_components` checks and `apply_component_install`
   changes. That division is clear. Keep it.
 
@@ -9751,15 +9747,13 @@ still exist in two versions on a server.
 
 #### Next
 
-1. Review C1 and C2.
-2. The product owner decides whether support for releases older than B1 ends. Decide
-   it before the first customer installation.
-3. If so, implement B1 with the requirements above. Run `--recovery` in addition to the
-   lab scenarios named under slice 1.
-4. Review `removal_check.py` and the remaining complexity before closing this item.
+1. Review C1, C2 and B1.
+2. Run the lab scenarios named under slice 1, and `--recovery`. Add `--upgrade-from`
+   to check the upgrade path above.
+3. Review `removal_check.py` and the remaining complexity before closing this item.
 
 Not investigated further: `deploy.uninstall`
-(161 lines) both decides and changes; `check_environment` (85 lines) repeats parts
+(150 lines) both decides and changes; `check_environment` (85 lines) repeats parts
 of install's checks to stop before the first change. Row A's list of globals
 predates today's [layout.select](deployment/layout.py#L291-L317); recheck callers
 before proposing a migration.

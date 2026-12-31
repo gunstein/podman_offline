@@ -71,6 +71,8 @@ def command(args, **kwargs):
         stream.write(json.dumps([args, os.environ.get("XDG_DATA_HOME"), os.environ.get("XDG_CONFIG_HOME")]) + "\\n")
     if args == ["systemctl", "--user", "show-environment"]:
         return subprocess.CompletedProcess(args, 0, stdout=os.environ["FIXTURE_MANAGER_ENV"], stderr="")
+    if args[:3] == ["systemctl", "--user", "show"]:
+        return subprocess.CompletedProcess(args, 0, stdout="ActiveState=inactive\\n", stderr="")
     if args[:3] == ["systemctl", "--user", "is-active"]:
         return subprocess.CompletedProcess(args, 0, stdout="active\\n", stderr="")
     if args[:2] == ["podman", "save"]:

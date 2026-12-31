@@ -485,10 +485,19 @@ class ComponentTests(ComponentFixture):
         )
         deploy.install()
         self.process.reset_mock()
-        self.process.return_value = subprocess.CompletedProcess([], 0)
+        others = ["app10-data", "app2-data", "platform-data"]
+        self.process.return_value = subprocess.CompletedProcess(
+            [], 0, "\n".join(["app1-data", "app1-earlier", *others]), ""
+        )
         deploy.uninstall(delete_data=True)
         calls = [call[0][0] for call in self.process.call_args_list]
-        self.assertIn(["podman", "volume", "rm", "app1-data"], calls)
+        self.assertEqual(
+            [args for args in calls if args[:3] == ["podman", "volume", "rm"]],
+            [
+                ["podman", "volume", "rm", name]
+                for name in ("app1-data", "app1-earlier")
+            ],
+        )
         self.assertFalse(any("--all" in args or "--force" in args for args in calls))
         self.assertFalse((common.STATE / "app1").exists())
         self.assertTrue((common.STATE / "platform/config.yaml").exists())

@@ -1718,7 +1718,7 @@ class HostCheckTests(unittest.TestCase):
             (deleted + fault, cause) for fault, cause in (
                 ('mkdir "$root/v/help-data"', "a volume of help is left"),
                 ('mkdir "$state/help"', "is left"),
-                ('touch "$state/pending-deletion.txt"', "is left"),
+                ('touch "$state/pending-operation.json"', "is left"),
                 ('rm -r "$root/v/helpdesk-data"', "could not be read"),
                 ('rm "$root/v/platform-data/content"', "other data than help's changed"),
                 ('echo b > "$state/platform/config.yaml"', "other data than help's changed"),

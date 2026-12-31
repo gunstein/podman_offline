@@ -306,6 +306,10 @@ class ProductFixture(DeployFixture):
             )
         elif args[:3] == ["podman", "volume", "exists"]:
             status = 0 if args[-1] in self.volumes else 1
+        elif args[:3] == ["podman", "volume", "ls"]:
+            return subprocess.CompletedProcess(args, 0, "\n".join(self.volumes), "")
+        elif args[:3] == ["systemctl", "--user", "show"]:
+            return subprocess.CompletedProcess(args, 0, "ActiveState=inactive\n", "")
         elif args == ["podman", "pod", "ps", "--format", "{{.Name}}"]:
             return subprocess.CompletedProcess(args, 0, "\n".join(self.pods), "")
         elif args[:3] == ["podman", "pod", "ps"]:

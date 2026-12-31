@@ -289,11 +289,27 @@ def environment(root):
     return {name: str(root / directory) for name, directory in DIRECTORIES.items()}
 
 
+# What a login can export to point Podman at another service or storage. Volumes are
+# deleted by name, so Podman must answer for the product's own storage only.
+# tools/host.py has the same names, for the commands installed outside a release.
+PODMAN_VARIABLES = (
+    "CONTAINER_CONNECTION",
+    "CONTAINER_HOST",
+    "CONTAINERS_CONF",
+    "CONTAINERS_CONF_OVERRIDE",
+    "CONTAINERS_STORAGE_CONF",
+    "PODMAN_CONNECTIONS_CONF",
+    "STORAGE_DRIVER",
+    "STORAGE_OPTS",
+)
+
+
 def select(product):
     """Read the bootstrap file, validate the root and assign the production paths.
 
     The deploy process exports XDG_CONFIG_HOME/XDG_DATA_HOME only to its own
-    children (Podman); the user's shell and other processes are unchanged.
+    children (Podman), and drops PODMAN_VARIABLES for them; the user's shell and
+    other processes are unchanged.
     """
     path = bootstrap_path(product)
     root = install_root(product, read_bootstrap(path), path)
@@ -301,6 +317,8 @@ def select(product):
     common.STATE = root / "state"
     common.QUADLET_DIR = root / DIRECTORIES["XDG_CONFIG_HOME"] / "containers/systemd"
     os.environ.update(environment(root))
+    for name in PODMAN_VARIABLES:
+        os.environ.pop(name, None)
     return root
 
 

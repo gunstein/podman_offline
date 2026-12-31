@@ -84,6 +84,7 @@ def main():
     events = []
     record = Path(parameters["record"])
     volumes = root / "host-volumes.json"
+    service = root / "host-service-active"  # there while app1's unit runs
 
     def record_event(event):
         events.append(event)
@@ -94,22 +95,32 @@ def main():
         record_event(args)
         if args == parameters.get("interrupt"):
             os._exit(99)
-        status = 0
+        status, output = 0, ""
         if args == parameters.get("failure"):
             status = 125
         elif args[:3] == ["podman", "volume", "exists"]:
-            if parameters.get("volume_check_error") == args[-1]:
-                status = 125
-            else:
-                names = json.loads(volumes.read_text()) if volumes.exists() else []
-                status = 0 if args[-1] in names else 1
+            names = json.loads(volumes.read_text()) if volumes.exists() else []
+            status = 0 if args[-1] in names else 1
+        elif args[:3] == ["podman", "volume", "ls"]:
+            names = json.loads(volumes.read_text()) if volumes.exists() else []
+            output = "".join(name + "\n" for name in names)
+        elif args[:3] == ["systemctl", "--user", "show"]:
+            state = "active" if service.exists() else parameters.get("down", "inactive")
+            output = f"ActiveState={state}\n"
+        elif args[:3] == ["systemctl", "--user", "stop"]:
+            # The unit of a component whose files are gone is not loaded.
+            if service.exists():
+                service.unlink()
+            elif not list((home / ".config/containers/systemd").glob("*app1.kube")):
+                status = 5
+        elif args[:3] == ["systemctl", "--user", "is-active"]:
+            output = "active\n"
         elif args[:3] == ["podman", "volume", "rm"]:
             names = json.loads(volumes.read_text())
             names.remove(args[-1])
             volumes.write_text(json.dumps(names))
         if check and status:
             raise subprocess.CalledProcessError(status, args)
-        output = "active\n" if args[:3] == ["systemctl", "--user", "is-active"] else ""
         return subprocess.CompletedProcess(args, status, output, "")
 
     subprocess.run = command

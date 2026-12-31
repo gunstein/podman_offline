@@ -2027,10 +2027,8 @@ class AdminRemovalTests(AdminFixture):
         marker = self.write_state("installed/worker", "1.3.0\n1\n")
         self.assert_kept("The runtime user first runs cedar --uninstall worker")
         marker.unlink()
-        for name in ("pending-operation.json", runtime.DELETION):
-            left = self.write_state(name, "worker\n")
-            self.assert_kept("an operation of the runtime user is unfinished")
-            left.unlink()
+        self.write_state("pending-operation.json", "{}\n")
+        self.assert_kept("an operation of the runtime user is unfinished")
 
     def test_what_cannot_be_examined_is_not_taken_as_absent(self):
         self.write_state("metadata/worker.json", "{}\n")

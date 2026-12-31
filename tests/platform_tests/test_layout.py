@@ -11,6 +11,9 @@ from unittest import mock
 
 from deployment import common, deploy, layout, validation
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import host  # pyright: ignore[reportMissingImports] - tools/ is added above
+
 # A product name that differs from the account and from the shipped demo.
 PRODUCT = "orders"
 
@@ -87,6 +90,15 @@ class BootstrapTests(LayoutFixture):
         self.assertNotIn("APP_MODE", os.environ)
         # The identity home is unchanged.
         self.assertEqual(common.HOME, self.home)
+
+    def test_select_drops_what_points_podman_at_another_storage(self):
+        self.valid()
+        self.assertEqual(layout.PODMAN_VARIABLES, host.PODMAN_VARIABLES)
+        login = dict.fromkeys(layout.PODMAN_VARIABLES, "/other")
+        with mock.patch.dict(os.environ, login, STORAGE_ACCOUNT="shop"):
+            layout.select(PRODUCT)
+            self.assertFalse(set(login) & set(os.environ))
+            self.assertEqual(os.environ["STORAGE_ACCOUNT"], "shop")
 
     def test_select_state_needs_no_bootstrap_and_selects_the_same_state(self):
         """check-environment runs before init-layout."""

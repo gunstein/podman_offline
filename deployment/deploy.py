@@ -1641,53 +1641,13 @@ def check_environment(environment_name, json_output=False):
 def uninstall_plan(component, delete_data, installed, product, unfinished=None):
     """Validate installed state and return the uninstall record; changes nothing.
 
-    The volumes come from the installed YAML (Secrets, PVCs and mounted
-    ConfigMaps, all prefixed with the component ID); the owners are those
-    whose registration of this component must be rebuilt after removal.
-    unfinished is the pending record of the install that is given up, if any:
-    owners it had not restarted are taken over. One that stopped before it
-    wrote the YAML started nothing, so it made no volumes.
+    The owners are those whose registration of this component must be rebuilt
+    after removal. unfinished is the pending record of the install that is given
+    up, if any: owners it had not restarted are taken over.
     """
-    _, _, output, _ = catalog.component_paths(component)
     route = common.STATE / "routes" / (component + ".conf")
     client = common.STATE / "clients" / component
     api = common.STATE / "apis" / component
-    documents = []
-    if output.exists() or not unfinished:
-        documents = rendering.load_yaml_all(output)
-    rendering.check_component_names(documents, component, output)
-    volumes = sorted(
-        {
-            doc["metadata"]["name"]
-            for doc in documents
-            if isinstance(doc, dict)
-            and doc.get("kind") in ("Secret", "PersistentVolumeClaim")
-        }
-    )
-    config_maps = {
-        doc["metadata"]["name"]
-        for doc in documents
-        if isinstance(doc, dict) and doc.get("kind") == "ConfigMap"
-    }
-    for _, spec in rendering.pod_specs(documents, output):
-        for volume in spec.get("volumes", []):
-            if "configMap" not in volume:
-                continue
-            source = volume["configMap"]
-            if (
-                not isinstance(source, dict)
-                or not isinstance(source.get("name"), str)
-                or source["name"] not in config_maps
-            ):
-                raise common.DeployError("Invalid mounted ConfigMap for uninstall")
-            if source["name"] not in volumes:
-                volumes.append(source["name"])
-    volumes.sort()
-    if any(
-        not common.ID.fullmatch(name) or not name.startswith(component + "-")
-        for name in volumes
-    ):
-        raise common.DeployError("Invalid component volume name for uninstall")
     # Validate every public input before saving the plan or stopping/deleting anything.
     with tempfile.TemporaryDirectory(
         prefix=catalog.product_name(common.ROOT) + "-remove-",
@@ -1709,8 +1669,6 @@ def uninstall_plan(component, delete_data, installed, product, unfinished=None):
         "component": component,
         "product": product,
         "delete_data": delete_data,
-        "volumes": volumes,
-        "stopped": False,
         "owners": sorted(
             owner
             for owner in owners
@@ -1720,17 +1678,10 @@ def uninstall_plan(component, delete_data, installed, product, unfinished=None):
     }
 
 
-def stop_service(component):
-    """Stop the component's unit; its pods must be gone before its files are removed."""
-    try:
-        run("systemctl", "--user", "stop", catalog.unit_name(component) + ".service")
-    except subprocess.CalledProcessError as error:
-        # An install can stop after it wrote the unit's file and before systemd
-        # read it. 5: the unit is not loaded, so it does not run.
-        if error.returncode != 5:
-            raise
+def host_answer(question, *command):
+    """The words a systemctl or podman query prints; a failed query is no answer."""
     result = subprocess.run(  # noqa: UP022 - Python 3.6
-        ["podman", "pod", "ps", "--format", "{{.Name}}"],
+        list(command),
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -1738,17 +1689,81 @@ def stop_service(component):
     )
     if result.returncode:
         raise common.DeployError(
-            f"Cannot check whether pods of {component} are left; nothing more was "
-            "removed. Run the same command again"
+            f"Cannot check {question}; nothing more was removed. Run the same command "
+            "again"
         )
+    return result.stdout.split()
+
+
+def stop_service(component):
+    """Stop the component; its unit and pods must be down before its files are removed.
+
+    Every attempt does this: a reboot after an interrupted one can have started
+    the service again.
+    """
+    unit = catalog.unit_name(component) + ".service"
+    try:
+        run("systemctl", "--user", "stop", unit)
+    except subprocess.CalledProcessError as error:
+        # 5: the unit is not loaded, so it does not run. An install can stop before
+        # systemd read the unit's file, an uninstall after it removed the file.
+        if error.returncode != 5:
+            raise
+    state = host_answer(
+        f"whether {component} is stopped",
+        *("systemctl", "--user", "show", "--property=ActiveState", unit),
+    )
+    if state not in (["ActiveState=inactive"], ["ActiveState=failed"]):
+        raise common.DeployError(
+            f"{component} is still running ({unit}); nothing more was removed. Run the "
+            "same command again; if it stays, ask for help"
+        )
+    pods = host_answer(
+        f"whether pods of {component} are left",
+        *("podman", "pod", "ps", "--format", "{{.Name}}"),
+    )
     # Every pod name starts with its component's ID, which is no other ID's prefix.
-    pods = [name for name in result.stdout.split() if name.startswith(component + "-")]
+    pods = [name for name in pods if name.startswith(component + "-")]
     if pods:
         raise common.DeployError(
             f"{component} is stopped, but pods of it are left ({', '.join(pods)}); "
             "nothing more was removed. Run the same command again; if they stay, ask "
             "for help"
         )
+
+
+def check_volume_names(component, installed):
+    """Before data is deleted: every volume named <component>-* is the component's own.
+
+    The name is all that says whose a volume is, and an uninstalled component's
+    volumes can still be here. An unreadable uninstall record is refused.
+    """
+    for other in sorted({*installed, *catalog.uninstalled_components(common.STATE)}):
+        catalog.check_id_prefixes(
+            {component, other}, "Cannot tell whose data to delete; nothing was changed"
+        )
+
+
+def delete_volumes(component):
+    """Delete the component's volumes, also those only an earlier release declared.
+
+    Podman says which are left, so a repeated uninstall continues with the rest.
+    """
+    names = host_answer(
+        f"which volumes {component} has",
+        *("podman", "volume", "ls", "--format", "{{.Name}}"),
+    )
+    volumes = [name for name in names if name.startswith(component + "-")]
+    for index, name in enumerate(volumes):
+        try:
+            run("podman", "volume", "rm", name)
+        except subprocess.CalledProcessError:
+            raise common.DeployError(
+                f"{component} is stopped, but these volumes remain: "
+                f"{', '.join(volumes[index:])}. Run the same command again; if they "
+                "stay, ask for help"
+            ) from None
+        log.info(f"[OK] deleted volume {name}")
 
 
 def removed_delivery(component, unfinished):
@@ -1824,6 +1839,8 @@ def uninstall(component=None, delete_data=False):
         raise common.DeployError(
             component.title() + " is still required by: " + ", ".join(dependents)
         )
+    if delete_data:
+        check_volume_names(component, installed)
     _, _, output, quadlet = catalog.component_paths(component)
     route = common.STATE / "routes" / (component + ".conf")
     client = common.STATE / "clients" / component
@@ -1873,10 +1890,7 @@ def uninstall(component=None, delete_data=False):
             log.info(
                 f"[OK] The unfinished installation of {component} {given_up} is given up"
             )
-    if not state["stopped"]:
-        stop_service(component)
-        state["stopped"] = True
-        registrations.save_pending(state)
+    stop_service(component)
     for path in (output, quadlet, route):
         if path.exists():
             path.unlink()
@@ -1909,17 +1923,7 @@ def uninstall(component=None, delete_data=False):
                 restart_service(owner)
                 registrations.acknowledge_owner(state, owner)
     if delete_data:
-        for name in state["volumes"]:
-            result = subprocess.run(  # noqa: UP022 - Python 3.6
-                ["podman", "volume", "exists", name],
-                check=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            if result.returncode == 0:
-                run("podman", "volume", "rm", name)
-            elif result.returncode != 1:
-                raise common.DeployError(f"Cannot check volume {name} before deletion")
+        delete_volumes(component)
         if (common.STATE / component).exists():
             shutil.rmtree(common.STATE / component)
     # Before the marker goes: the runtime command must not install the

@@ -35,6 +35,29 @@ def present(root, relative):
     return runtime.exists(path)
 
 
+# The ActiveState values of a unit that does not run.
+DOWN = ("inactive", "failed")
+
+
+def unit_properties(product, unit):
+    """(LoadState, ActiveState) of a user unit; a missing unit is not-found."""
+    result = runtime.service_run(
+        product, "systemctl", "--user", "show", "--property=LoadState,ActiveState", unit
+    )
+    values = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    if not values.get("LoadState") or not values.get("ActiveState"):
+        raise ToolError(f"The state of {unit} could not be read")
+    return values["LoadState"], values["ActiveState"]
+
+
+def component_pods(product, component):
+    """The component's pods, running or not; every pod name starts with its ID."""
+    pods = runtime.service_run(product, "podman", "pod", "ps", "--format", "{{.Name}}")
+    return [name for name in pods.stdout.split() if name.startswith(component + "-")]
+
+
 def check(product, component):
     """One word for what is left of component:
 
@@ -50,14 +73,12 @@ def check(product, component):
     root = host.LIB / product
     state = root / "state"
     unit = f"{product}-{component}"
-    loaded, active = runtime.unit_properties(product, unit + ".service")
-    pods = runtime.component_pods(product, component)
+    loaded, active = unit_properties(product, unit + ".service")
+    pods = component_pods(product, component)
     recorded = component in runtime.uninstalled(state)
     if recorded:
         runtime.uninstalled_delivery(state, component)  # refuses an invalid record
-    if present(root, "state/pending-operation.json") or present(
-        root, "state/" + runtime.DELETION
-    ):
+    if present(root, "state/pending-operation.json"):
         return "unfinished"
     if present(root, "state/installed/" + component) or present(
         root, f"state/metadata/{component}.json"
@@ -74,7 +95,7 @@ def check(product, component):
             f"config/containers/systemd/{unit}.kube",
         )
     )
-    if left or loaded != "not-found" or active not in runtime.DOWN or pods:
+    if left or loaded != "not-found" or active not in DOWN or pods:
         return "leftover"
     return "uninstalled" if recorded else "never"
 

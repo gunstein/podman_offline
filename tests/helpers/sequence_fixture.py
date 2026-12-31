@@ -304,7 +304,7 @@ class SequenceFixture(ProductFixture):
         if args[: len(admin.DNF)] == admin.DNF:
             return self.dnf(*args[len(admin.DNF) :])
         if args[:2] == ["systemctl", "--user"]:
-            return self.systemctl(args[2], args[-1])
+            return self.systemctl(args[2], args[-1], args[3:-1])
         if args[0] == "podman":
             return self.podman(args[1:])
         raise AssertionError("Unexpected host command: " + " ".join(args))
@@ -419,12 +419,16 @@ class SequenceFixture(ProductFixture):
 
     # systemd and Podman -------------------------------------------------
 
-    def systemctl(self, operation, unit):
+    def systemctl(self, operation, unit, options=()):
         name = unit[len("cedar-") : -len(".service")]
         if operation == "show":
-            loaded = "loaded" if name in self.loaded else "not-found"
-            active = "active" if name in self.running else "inactive"
-            return 0, f"LoadState={loaded}\nActiveState={active}\n", ""
+            values = {
+                "LoadState": "loaded" if name in self.loaded else "not-found",
+                "ActiveState": "active" if name in self.running else "inactive",
+            }
+            (properties,) = options
+            asked = properties[len("--property=") :].split(",")
+            return 0, "".join(f"{key}={values[key]}\n" for key in asked), ""
         if operation == "is-active":
             active = name in self.running
             return (0, "active\n", "") if active else (3, "inactive\n", "")

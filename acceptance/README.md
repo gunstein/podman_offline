@@ -260,9 +260,9 @@ After each of the three reboots a `*-journal` step keeps what systemd and
 fapolicyd said about the account's start. A FANOTIFY denial still fails the run.
 Not covered: a real denial on demand (the fault is a failing `ExecStartPre=`)
 and fapolicyd 2.0; Ctrl+C typed in a terminal during `--remove` (the probe raises the
-same exception), a deleted volume that the installed release itself declares
+same exception), and a deleted volume that the installed release itself declares
 (platform's generated `platform-routes` is one, but platform is uninstalled with
-its data kept), and uninstall with a release older than backlog 107.
+its data kept).
 Prompts are answered in a pseudo-terminal as an operator types them; an
 unexpected prompt fails the step.
 
