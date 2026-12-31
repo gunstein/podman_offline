@@ -53,7 +53,10 @@ ordinary use or maintenance requires unnecessary concepts or steps.
 - Validate at the boundary where information becomes trusted. Reuse shared
   checks; additional checks must protect a distinct failure boundary.
 - Preserve required security, data retention and interruption/retry behavior.
-  Simplify how these requirements are met rather than silently weakening them.
+  A finding alone does not require automated recovery. For unusual failures,
+  weigh the evidence, consequences and recovery options against the ongoing
+  cost of extra state and branches. Follow section 6 of the review guide.
+  Only the product owner can accept a new risk or relax a requirement.
 - Treat proposed mechanisms in plans as proposals unless explicitly decided.
   Distinguish required outcomes from implementation choices.
 
@@ -65,8 +68,9 @@ need the product owner has decided, and name where that decision is recorded.
 
 Before declaring completion, in addition to the guide's understandability
 review, review one ordinary operator task and one likely developer change.
-Identify unnecessary steps, files, concepts and indirection. Remove unnecessary
-additions within scope.
+Compare the whole affected flow before and after the change. Name the
+decisions, files and state a developer must follow. Remove unnecessary steps
+and indirection within scope, including earlier ones the change makes redundant.
 
 Do not optimize for minimum line count or minimum diff at the expense of
 clarity. Do not introduce a framework or a new review document to satisfy

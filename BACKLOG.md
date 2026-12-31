@@ -9,19 +9,22 @@ and verification. Item numbers are stable references, not execution priority.
 
 ## Next priorities (2026-12-31)
 
-1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
+1. [75. Simplify the installation code](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)
+   before 109.1. Start with the registration work shared with [113](#113-optional-simplifications-from-the-quality-review).
+   Verify the simplification and review the remaining risks before adding features.
+2. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    Start with 109.1. Try Skopeo against a private registry and verify the
    images on an offline OL9 host before choosing the archive format.
-2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
+3. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Follow the printed manual from a blank machine through the first HTTPS
    check. Include the outstanding first-installation trial from 114 and
    record VM and physical server results separately.
-3. [3. Back up and restore an installation](#3-database-backup-and-credential-recovery-procedures).
+4. [3. Back up and restore an installation](#3-database-backup-and-credential-recovery-procedures).
    Test recovery from a pre-upgrade backup before relying on it at a customer site.
-4. [108.3. Keep a lab host with history](#1083-keep-a-lab-host-with-history).
+5. [108.3. Keep a lab host with history](#1083-keep-a-lab-host-with-history).
    Carry the same data across successive deliveries and upgrades.
-5. [45c. Certificate renewal and expiry](#45c-renewal-and-expiry-medium-after-item-39).
+6. [45c. Certificate renewal and expiry](#45c-renewal-and-expiry-medium-after-item-39).
    Warn before expiry and verify a replacement before restarting the service.
 
 ## Status
@@ -744,12 +747,13 @@ that gap is accepted.
 
 ## 113. Optional simplifications from the quality review
 
-**Proposed, not scheduled.** These are maintenance proposals from
+**Registration staging is scheduled under [75](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change) (2026-12-31).**
+The other suggestions remain optional. These are maintenance proposals from
 [110.5](https://github.com/gunstein/podman_offline/blob/a0df0ad974e57ac2ba449e98f219050c522d026a/reviews/110/110.5/README.md#developer-walkthrough--changing-the-environment-record),
 not defects. That report names the functions, risks and tests of each. It
 describes `1393db2`, before the fixes of 110.7, so check each proposal against the
-current code first. Take one at a time, when related code is changed anyway, and
-drop a proposal that no longer makes the code easier to understand.
+current code first. Consider the optional proposals when changing related code. Drop any that
+no longer make the code easier to understand.
 
 Product:
 
@@ -758,7 +762,8 @@ Product:
   readers and their paired tests.
 - One index of component status per report in `tools/runtime.py`, instead of
   rebuilding it for each component.
-- A private helper for the existing-entry loop of `registration_stage`.
+- Review the existing-entry loop of `registration_stage` once under [75](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change).
+  Check the result there before deciding whether any further change is useful.
 
 Tests and acceptance harness:
 
@@ -9568,24 +9573,70 @@ with the convention and README where it shows output.
 
 ## 75. Make Python lifecycle code easier to follow, diagnose and change
 
-Status: **two first improvements delivered (2026-11-14); the rest stays
-open**, requested 2026-10-29. Delivered with product tests only (simulated
-host commands, no Podman/systemd run): the interrupted API-owner rewrite in
-`test_api_registrations.py` is now retried in a new Python process
-(`tests/helpers/retry_driver.py`, running the same unpacked bundle's own code
-against the same home), so the retry is shown to finish from what is on disk;
-and row C's executor is renamed `deploy.apply_component_install` (signature
-and step order unchanged). `normal-5c64fd1` and `whoami-5c64fd1` were CLEAN
-PASS on the renamed code ([RESULTS](acceptance/RESULTS.md)), including
-`--whoami`'s owner-YAML rewrite and resumed-install steps, and so was the
-full matrix on `443b571`; the new-process owner-YAML retry itself has
-product tests only. Rows A, B, D and E, `registration_stage` and the
-global paths are not started.
-Static analysis is recorded below; implementation remains future work.
-This entry does not implement a refactor or establish a functional defect.
-It follows the completed item 1 (git history), rather
-than reopening that package extraction. No new priority over agreed operator
-work is implied; select a small first slice with the product owner.
+**First priority before 109.1 (product owner, 2026-12-31).** Reduce the work
+needed to understand and change the existing product before adding features.
+Start with the overlap with [113](#113-optional-simplifications-from-the-quality-review).
+The current sequence below supersedes the older implementation order.
+
+### Current assessment and next changes
+
+Source review of `6724b3c`. These are maintenance findings. No new behavior
+or relaxation of existing guarantees has been approved.
+
+1. **Simplify registration staging first** (row D). In
+   [registration_stage](deployment/registrations.py#L29-L188), a developer
+   changing which client files survive a retry must distinguish existing
+   registrations from new declarations and the final shared indexes.
+   Isolate the rules for retaining existing entries if that lets the reader
+   follow them in one place. Leave the main sequence visible. Avoid helpers
+   that only pass arguments along.
+
+   Trace an ordinary upgrade and a retry after a partial client write.
+   Preserve dev's use of declarations alone, sorted traversal, rejection of
+   links even for entries being removed, and the distinction between an
+   incomplete API being rebuilt or removed and a damaged unrelated API.
+   Keep API values out of temporary copies. Check
+   [retry](tests/platform_tests/test_retry.py),
+   [registration removal](tests/platform_tests/test_registration_removal.py)
+   and [API registration](tests/platform_tests/test_api_registrations.py)
+   coverage, then run the isolated platform suite. Record what still needs
+   real host verification.
+2. **Review interrupted removal separately.** Follow
+   [runtime.uninstall](tools/runtime.py#L1310-L1394) into
+   [deploy.uninstall](deployment/deploy.py#L1780-L1940) and back. A release
+   clears its pending operation before the tools finish deleting older
+   volumes. Show who owns each remaining decision after a restart, including
+   the choice to keep data. Compare a safe stop with automatic recovery for
+   exceptional cases. Keep both records until an alternative accounts for
+   that gap. Refer any proposed loss of protection to the product owner.
+3. **Remove repeated decisions in installation where useful.** In
+   `tools/runtime.py`, `selected` and `complete` still rebuild the same
+   component lookup. If shared, refresh it when status is read again after
+   resuming an install. Keep the environment decision at each component's
+   turn. The two environment record readers still serve separately packaged
+   code. Reconsider sharing when the format changes. Row A's list of globals
+   predates today's [layout.select](deployment/layout.py#L291-L317).
+   Recheck callers before proposing a migration.
+
+Before returning to 109.1, show the first verified simplification and have
+a reviewer trace the same developer task and retry in the resulting code.
+Record what became simpler, which protections remain and which proposals
+were dropped or deferred. If the first proposal only moves complexity,
+discard it and try the next useful change. The other proposals need not
+all be implemented. Keep each change separately reviewable.
+
+### Earlier work
+
+Requested 2026-10-29. Two changes landed on 2026-11-14. The executor in
+row C became `deploy.apply_component_install` with the same arguments and
+order. A new test now retries an interrupted API owner rewrite in a fresh
+Python process using the same unpacked bundle and home directory
+(`test_api_registrations.py` and `tests/helpers/retry_driver.py`).
+The rename passed `normal-5c64fd1`, `whoami-5c64fd1` and the full matrix on
+`443b571`. The fresh-process retry has product tests only.
+[Item 93](#93-simplify-configuration-loading-manifest-processing-and-single-component-install)
+subsequently simplified configuration, manifests and single-component install.
+The October analysis below is historical context.
 
 ### Audience, outcome and preserved strengths
 
@@ -9712,24 +9763,10 @@ without forcing them through one function with accumulating mode flags.
 
 ### Staged delivery and dependencies
 
-1. Recheck main and relevant in-flight 69/73/74 changes; choose **registration
-   staging plus the install executor name/data boundary** as the proposed
-   first slice, or justify a smaller alternative. Trace a successful operation
-   and an interrupted retry before editing. Inventory existing tests and
-   agree which behavior/effect boundaries the slice touches.
-2. Fix the misleading executor name and clarify selected boundary results and
-   data names. Keep behavior, serialization and side-effect timing unchanged.
-   Do not turn this into a wholesale renaming/type-annotation exercise.
-3. Extract only the cohesive interleaved responsibilities justified above,
-   keeping orchestration order apparent. Review staging first; uninstall is a
-   separate later slice, not an automatic addition to the first patch.
-4. Add bounded diagnostic context through the integrated 74 logger. Reassess
-   its current diagnostics first: missing lifecycle decision context is this
-   item's scope; parser/audit follow-ups remain with 73–74. Do not introduce a
-   second logger or reconfigure handlers in lifecycle helpers.
-5. Reassess remaining global dependencies with concrete caller/test evidence.
-   A later small explicit-path migration may be warranted; do not make moving
-   every global/module a condition for landing earlier useful improvements.
+Follow [the current assessment](#current-assessment-and-next-changes).
+The executor rename is complete. Keep diagnostics and changes to global paths
+separate from staging. Pursue them only if a concrete maintenance task still
+justifies the change.
 
 Each slice must explain what dependencies/branches a maintainer no longer has
 to reconstruct, what complexity deliberately remains, and why the changed

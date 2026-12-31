@@ -79,7 +79,7 @@ Open gaps only; a resolved gap is removed (its history is in git).
 | Recovery from each refusal, a real full disk included, is lab-verified (`--recovery`, on `c978b2c`) for platform, identity, app1 and help on P1. Not verified: a full system disk, a disk that fills between two writes of one installation, a full disk during an uninstall, an environment file (so also the refusal for several uninstalled components in one, backlog 115), app2, app3 and P2 | [Backlog 108](../BACKLOG.md#1084-follow-each-refusal-through-recovery) |
 | Giving up an install that never starts is lab-verified for an upgrade whose init container fails, and for an interrupted first installation after a reboot, whose unit systemd does not know (`--recovery` `17-*` and `19-*` on `36374ef`). Only product tests cover giving up an app whose container crashes after its start, and an app's own pods that outlive its unit | [Backlog 118](../BACKLOG.md#118-a-release-that-cannot-start-blocks-a-newer-platform) |
 | Replacing a certificate in use (HTTPS, the signing PFX, an app's own) follows the manual's "Replace a certificate": the refusal in step 7 names the files, the operator moves them away, and the same command takes the new ones. Lab-verified on P1 (`--recovery` `20-*` on `36374ef`); going back to the old files, an expired certificate, another CA and an environment file are not. Nothing warns before a certificate expires, and nothing checks that a new HTTPS certificate fits its key or name before the restart. Other credentials in use cannot be replaced | [Backlog 45](../BACKLOG.md#45-production-pki-from-the-certificate-provisioning-tool) (45c), [108.6](../BACKLOG.md#1086-review-lifecycle-and-operator-experience-independently) |
-| A power loss in the middle of an upgrade's writes, followed by a restart before the command is repeated, can start the old application with the new release's import archive: each file is whole, but they are replaced one at a time and the archive keeps its name. The simulated host does not look at an archive's contents | [Backlog 119](../BACKLOG.md#119-a-restart-can-combine-an-old-application-with-a-new-import-archive) |
+| A reboot during an upgrade can start the old application with new import files. The product owner accepted this risk. Retrying cannot undo database changes. Recovery from a consistent pre-upgrade backup still needs verification. | [Decision 119](../BACKLOG.md#119-a-restart-can-combine-an-old-application-with-a-new-import-archive), [backup and restore](../BACKLOG.md#3-database-backup-and-credential-recovery-procedures) |
 | Sequences of operations (`test_sequences.py`) run on a simulated host. Not covered: an environment file, Identity and its registrations, a new major platform version and a write that stops halfway. Three chosen sequences, two with a reboot in an unfinished installation, are lab-verified on P1 (`--recovery` `17-*` to `19-*` on `36374ef`); repeating an interrupted installation directly after a reboot is not | [Backlog 108](../BACKLOG.md#1085-exercise-repeatable-sequences-of-operations) |
 | PostgreSQL data mount and explicit Secret items mapping restrict supported layouts | Backlog 7 |
 | The dev state check (backlog 100): `03-dev-state` passed on Podman 5.8.2 (`normal-3af785a`) with running pods and a pod without infra; a pod on several networks and a stopped pod in the real `podman pod ps --format json` listing have product tests only (shape taken from the Podman 5.8.2 source). By design it does not cover standalone containers, Secret-only collisions or two checkouts with identical pod names and network | [Backlog 100](../BACKLOG.md#100-detect-an-inconsistent-podman-development-state-before-startup) |
@@ -330,15 +330,32 @@ Keep the current module structure as a starting point. A small helper can be
 justified by readability; a plugin system, class hierarchy or generic transaction
 engine is not required by the current findings.
 
-If many mode flags, parallel models or indirect special cases accumulate, reassess
-and simplify before continuing. Report simplifications and justify remaining
-complexity. Passing tests alone does not complete this review.
+Pick a likely maintenance task as required by [AGENTS.md](../AGENTS.md).
+Before and after the change, show where a developer would edit a rule,
+what else must agree and how to verify a retry. If the combined changes
+create competing rules or hidden ordering, simplify the affected path.
+Explain what became easier and what still needs care. Passing tests alone
+cannot establish this.
 
-Also check the simplicity requirements in [AGENTS.md](../AGENTS.md). Point out
-additions that today's requirements do not need, and propose concrete removal
-or simplification. Keep demonstrated defects separate from optional
-improvements. Do not require a new mechanism without showing the concrete
-scenario it solves.
+### When a failure needs more code
+
+Keep confirmed defects separate from optional improvements. Require a
+concrete scenario for any new mechanism. Assess severity separately from
+the proposed response. Give the trigger, what was
+observed or inferred, the likely impact and the existing way out. Say when
+frequency is unknown. For an unusual failure, compare the maintenance cost
+of automatic recovery with stopping safely and giving a workable next step.
+
+Recommend a fix now or later, a documented manual procedure, recovery from
+backup, or acceptance without further action. Distinguish a proposal from a
+recorded product owner decision. Revisit accepted risks when evidence or
+requirements change. Keep existing protections while a decision is pending.
+
+A restore is viable only if it has been tested for the affected data,
+credentials and installation state, and the downtime and possible loss of
+changes are acceptable. It cannot undo disclosure of a secret. See
+[the interrupted upgrade decision](../BACKLOG.md#119-a-restart-can-combine-an-old-application-with-a-new-import-archive)
+and [the outstanding restore test](../BACKLOG.md#3-database-backup-and-credential-recovery-procedures).
 
 ## 7. Mandatory operator and procedure-understanding review
 
