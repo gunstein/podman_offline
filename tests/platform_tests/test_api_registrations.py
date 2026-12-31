@@ -701,6 +701,27 @@ class ApiRegistrationTests(ProductFixture):
         with self.assertRaisesRegex(common.DeployError, "Invalid API registration"):
             self.install(releases["ledger"])
 
+    def test_only_the_apis_own_damaged_registration_can_be_uninstalled(self):
+        releases, _ = self.install_all(self.product())
+        (common.STATE / "apis/reports/value").unlink()
+        before = self.snapshot(common.STATE)
+        self.use_root(releases["ledger"])
+        self.process.reset_mock()
+        with self.assertRaisesRegex(
+            common.DeployError, "Invalid API registration: .*/apis/reports "
+        ):
+            self.quiet(deploy.uninstall)
+        # Refused before the pending record, the stop and any deletion.
+        self.assertEqual(self.snapshot(common.STATE), before)
+        self.process.assert_not_called()
+        self.use_root(releases["reports"])
+        self.quiet(deploy.uninstall)
+        self.assertFalse((common.STATE / "apis/reports").exists())
+        self.assertEqual(
+            self.owner_secret(),
+            {"ApiResources__0__ApiSecrets__0__Value": self.value("ledger")},
+        )
+
     def test_validate_never_opens_or_copies_api_values(self):
         releases, _ = self.install_all(self.product())
         opened = []

@@ -26,6 +26,62 @@ from . import catalog, common, templates
 from . import render as rendering
 
 
+def copy_kept_registrations(directory, known, state, replaced):
+    """Copy the installed registrations into the stage, except those of replaced.
+
+    A component in replaced is being installed or uninstalled, so what is
+    installed for it is not used: an interrupted attempt can have written only
+    a part of it. Every other component keeps its registrations, also when the
+    current delivery does not contain it; a damaged API registration of one is
+    refused. Links and entries of unknown components are always refused.
+    """
+    for role in catalog.ROLES:
+        source = state / role
+        if not source.exists():
+            continue
+        for path in sorted(source.iterdir()):
+            if path.is_symlink():
+                raise common.DeployError(
+                    f"Refuse symlinked public registration: {path}"
+                )
+            component = path.stem if role == "routes" else path.name
+            kept = component not in replaced
+            target = directory / role / path.name
+            if role == "routes":
+                if (
+                    path.suffix != ".conf"
+                    or not path.is_file()
+                    or component not in known
+                ):
+                    raise common.DeployError(
+                        f"Unexpected public route registration: {path}"
+                    )
+                if kept:
+                    shutil.copy2(path, target)
+            elif role == "clients":
+                if not path.is_dir() or component not in known:
+                    raise common.DeployError(
+                        f"Unexpected public client registration: {path}"
+                    )
+                files = [path / "client.json", path / "client.crt"]
+                for public in files:
+                    if public.is_symlink():
+                        raise common.DeployError(
+                            f"Refuse symlinked public client file: {public}"
+                        )
+                if kept:
+                    target.mkdir()
+                    for public in files:
+                        shutil.copy2(public, target / public.name)
+            else:
+                if component not in known:
+                    raise common.DeployError(f"Unexpected API registration: {path}")
+                check_api_registration(path, partial=not kept)
+                if kept:
+                    # Only the name: owner_secrets reads the value where it is.
+                    target.mkdir(mode=0o700)
+
+
 def registration_stage(
     components, directory, known, state=None, configs=None, leaving=None
 ):
@@ -36,13 +92,13 @@ def registration_stage(
     (catalog.load_catalog), which have the same role fields. Each existing registration
     must belong to a known component; the role owners come from accepts.
 
-    For the selected components the release files are authoritative: their
-    installed registrations are never copied, and a role the release no longer
-    declares is returned in removals. Absence for any other component never
-    means removal. Returns (imports, updates, removals).
+    For the selected components the release files are authoritative: a role the
+    release no longer declares is returned in removals. Other components keep
+    what is installed (copy_kept_registrations). Returns (imports, updates,
+    removals).
 
     leaving names a component that is being uninstalled: its registrations are
-    left out, since an install that stopped can have written only a part of them.
+    left out.
 
     configs (dev) maps each component to its config before it is written; dev
     registrations then come only from the catalog, so existing ones are ignored.
@@ -54,59 +110,16 @@ def registration_stage(
     reads registered values.
     """
     state = state or common.STATE
-    left_out = {*components, leaving}
     owners = catalog.role_owners(known, "registration owners")
-    for name in catalog.ROLES:
-        source = state / name
-        if source.is_symlink():
+    for role in catalog.ROLES:
+        if (state / role).is_symlink():
             raise common.DeployError(
-                f"Refuse symlinked shared registration directory: {source}"
+                f"Refuse symlinked shared registration directory: {state / role}"
             )
         # API registrations are private; routes and clients are public.
-        (directory / name).mkdir(mode=0o700 if name == "apis" else 0o777)
-        if configs is not None or not source.exists():
-            continue
-        for path in sorted(source.iterdir()):
-            if path.is_symlink():
-                raise common.DeployError(
-                    f"Refuse symlinked public registration: {path}"
-                )
-            if name == "routes":
-                owner = path.name[: -len(".conf")] if path.suffix == ".conf" else ""
-                if not path.is_file() or owner not in known:
-                    raise common.DeployError(
-                        f"Unexpected public route registration: {path}"
-                    )
-                if owner not in left_out:
-                    shutil.copy2(path, directory / name / path.name)
-                continue
-            if name == "apis":
-                if path.name not in known:
-                    raise common.DeployError(f"Unexpected API registration: {path}")
-                # The selected component's own registration is rebuilt from its
-                # release below; an interrupted earlier attempt may have left it
-                # without value.
-                check_api_registration(path, partial=path.name in left_out)
-                if path.name not in left_out:
-                    # Its value stays where it is; owner_secrets reads it there.
-                    (directory / name / path.name).mkdir(mode=0o700)
-                continue
-            if not path.is_dir() or path.name not in known:
-                raise common.DeployError(
-                    f"Unexpected public client registration: {path}"
-                )
-            files = [path / "client.json", path / "client.crt"]
-            for public in files:
-                if public.is_symlink():
-                    raise common.DeployError(
-                        f"Refuse symlinked public client file: {public}"
-                    )
-            if path.name in left_out:
-                continue  # The release decides, even after a partial prior write.
-            target = directory / name / path.name
-            target.mkdir()
-            for public in files:
-                shutil.copy2(public, target / public.name)
+        (directory / role).mkdir(mode=0o700 if role == "apis" else 0o777)
+    if configs is None:
+        copy_kept_registrations(directory, known, state, {*components, leaving})
     updates, removals = {}, set()
     for component in components:
         for role, relative in (
