@@ -160,29 +160,32 @@ again after a reboot, with data, credentials and configuration kept.
 
 ### A reviewer does the upgrade (backlog 108.6)
 
-`walkthrough-0dafa7f-12301712` (2026-12-30, `--upgrade-from 1393db2 --walkthrough`,
-commit `0dafa7f`, tools `0.3.25` to `0.3.52`, P1): **CLEAN PASS**, 47 steps, 0 audit
-events. An AI agent did it on the real host; it wrote that it had no knowledge of the
-product and advanced Linux experience. This is not a human trial.
+`walkthrough2-6103854-12311134` (2026-12-31, `--upgrade-from 1393db2 --walkthrough
+--two-certificates`, commit `6103854`, tools `0.3.25` to `0.3.52`, P1): **CLEAN PASS**,
+47 steps, 0 audit events. An AI agent in a new session did it on the real host
+with only the manual. It reported strong Linux experience. This is not a human trial.
 
-- **Done:** platform, identity and app1 upgraded, help added, and the web certificate
-  replaced. All `09-*` checks passed: settings, credentials, to-do items and sign-in kept,
-  the delivered certificate in use, the old private key in none
-  of the visible files in `state/`.
-- **Time and role changes:** 5 minutes by its own clock, one change of account. The step
-  itself took 33 minutes, the wait for the agent's start included.
-- **First stop:** step 7 refused the delivered certificate, as it should. The message and
-  the manual led to "Replace a certificate".
-- **Finding in the manual:** that section described a delivery of only credentials. The
-  agent, with its experience, decided by itself that the administrator's part was done, and by itself ran
-  `myproduct` again for the other components. The manual now says both. The corrected text
-  has not been followed on a host; its commands are the same.
-- **Smaller:** the agent looked twice for which step upgrades the tools, and left the old
-  packages for the next delivery, as the manual allows.
-- **Weakness of the evidence:** most commands are missing from the agent's own report, and
-  some answers in it are output from the controller, not the server. One explanation, not
-  confirmed, is that the shell ran the quoted commands while the report was written. The
-  report is therefore no command log; the `09-*` checks do not depend on it.
+- **Done:** platform, identity and app1 upgraded, help added, and the certificates for HTTPS
+  and for signing logins replaced. All eleven `09-*` checks passed: other credentials,
+  settings, to-do items and sign-in kept, both new certificates in use, both old private
+  keys in none of the visible files in `state/`.
+- **Effort:** about 7 minutes, 19 command lines on the server, one change of account and no
+  file edited. The 66 minutes of `08-walkthrough` include the wait for the agent's start.
+- **Stops:** step 7 refused each delivered certificate, as it should: the first
+  `myproduct` for `platform`, and the one after the first replacement for `identity`. Both
+  times the message and "Replace a certificate" led on. The agent asked nothing but the
+  three sign-in checks.
+- **Finding:** none. The corrected "Replace a certificate" was enough: the agent did not
+  repeat the administrator's part, deleted each old key only after a sign-in, and ran
+  `myproduct` again until it passed without a warning.
+- **Evidence:** the agent's terminal was logged. The log has the refusals, the commands and
+  the final status that the agent reported. It mixes the lines of two windows, so some
+  commands on the server are shown only by what they answered. The log is not in the
+  repository.
+
+Not covered: a certificate that waits behind a `PASS` because its component keeps its build
+(a product test covers it), going back to the old files, and an environment file. The
+sign-ins were made by the lab's script, not in a browser.
 
 ## The whole catalog in one delivery
 

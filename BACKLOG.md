@@ -1566,19 +1566,19 @@ against the manual, below. A human trial remains, as item 68.
 
 *The walkthrough.* An AI agent with only the manual upgraded an installation of tools
 0.3.25 with a user's data, added Help and replaced the web certificate on `0dafa7f`:
-CLEAN PASS ([result](acceptance/RESULTS.md#a-reviewer-does-the-upgrade-backlog-1086)). It
-had to work out two things that "Replace a certificate" did not say when the certificate
-comes with an upgrade: that the administrator's part is already done, and that `myproduct`
+CLEAN PASS. It had to work out two things that "Replace a certificate" did not say when
+the certificate comes with an upgrade: that the administrator's part is already done, and that `myproduct`
 must be run again for the other components. An external review of `b026603` had found the
 same by reading. **Fixed** in the manual; no command changed. The assessment therefore had
 a finding although the server's checks passed. Two more, from a review of the new text, are
 fixed too: a second certificate can wait behind a `PASS`, and repeating step 3 after going
-back brings the rejected certificate again. **Remaining verification:** a walkthrough with the
-corrected manual, a new agent and a readable command log. It is prepared, not run:
-`--walkthrough --two-certificates` also replaces Identity's signing certificate. Both
-components get a new build there, so each stops at its certificate. A certificate that
-waits behind a `PASS`, for a component whose build is unchanged, is covered by a product
-test with a simulated host (`test_a_second_certificate_can_wait_behind_a_pass`).
+back brings the rejected certificate again. **The corrected manual is
+verified:** on `6103854` a new agent, with its terminal logged, also replaced Identity's
+signing certificate (`--walkthrough --two-certificates`). CLEAN PASS and no new finding
+([result](acceptance/RESULTS.md#a-reviewer-does-the-upgrade-backlog-1086)). Both components
+got a new build there, so each stopped at its certificate. A certificate that waits behind
+a `PASS`, for a component whose build is unchanged, is covered by a product test with a
+simulated host (`test_a_second_certificate_can_wait_behind_a_pass`).
 
 *Refusals without a way forward.* **All five findings are closed.** Every error the two commands and the releases' install,
 status and uninstall code can raise was listed by a script and compared with the manual
