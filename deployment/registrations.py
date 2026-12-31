@@ -310,8 +310,9 @@ def client_registration(component, path, config, config_path):
 def check_api_registration(directory, partial=False):
     """An API registration is a directory holding only the file value.
 
-    partial: the registration is about to be rewritten (the API being
-    installed), so a missing value from an interrupted attempt is accepted.
+    partial: the registration is about to be rewritten or removed (the API
+    being installed or uninstalled), so a missing value from an interrupted
+    attempt is accepted.
     """
     names = (
         []
