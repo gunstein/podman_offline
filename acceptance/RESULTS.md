@@ -215,17 +215,17 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-fad13ba-12301119` | 252 | CLEAN PASS |
+| `--recovery` | `recovery-36374ef-12301855` | 252 | CLEAN PASS |
 
-2026-12-30, from a clean checkout of `fad13ba0967fb877fde984d0a3e83487bf8acf52` (`main`,
-tools `0.3.51`). Oracle Linux 9.8, Podman 5.8.2,
+2026-12-30, from a clean checkout of `36374ef6bd750711b8f2b6f2ca6645207283fe7d` (`main`,
+tools `0.3.52`). Oracle Linux 9.8, Podman 5.8.2,
 systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1); no FANOTIFY or AVC
 event, two reboots included. Collected: the report. The step logs are on the controller.
 
-This is the first run in which installed files are written beside the old one and renamed.
-No file with such a private name was left when an interrupted or refused command had been
-repeated. The run does not cut the power during a write, so the removal of what that
-leaves, secrets included, has product tests only.
+Installed files are written beside the old one and renamed. No file with such a private
+name was left anywhere in the product's state when an interrupted or refused command had
+been repeated. The run does not cut the power during a write and leaves no such file on
+purpose, so the removal of what that leaves, secrets included, has product tests only.
 
 What each step proves, and what the scenario does not cover, is in
 [its description](README.md#recovery-from-each-refusal). In short: each refused
@@ -254,9 +254,9 @@ app1 build 2 was upgraded to build 3, whose init container always exits with 3.
 - Platform `0.4.15` and then app1 build 4 were installed. The to-do items and
   configuration from before were there.
 - What systemd and Podman had of the failed start, in 40 looks in under a minute
-  (`17-failed-start`): the unit was always loaded and went between `activating` (25) and
-  `deactivating` after an exit code (15), never `active` or `failed`. systemd had started
-  it again 16 times, and **does not give up by itself**. `podman pod ps` showed both of
+  (`17-failed-start`): the unit was always loaded and went between `activating` (27) and
+  `deactivating` after an exit code (13), never `active` or `failed`. systemd had started
+  it again 15 times, and **does not give up by itself**. `podman pod ps` showed both of
   app1's pods.
 
 Not covered: giving up an app container that crashes after its start, and pods of app1's
@@ -270,7 +270,7 @@ In `18` app1 was upgraded to build 5, whose app container exits with 4 after 3 s
   was `app1-todo-backend` (`18-manual-runtime-crashes`). Podman had restarted that container
   46 times; every exit code was 4.
 - After the reboot the product's file system was mounted, the platform, identity and help
-  started by themselves, and no file was changed. app1's unit was loaded and `active`,
+  started by themselves, and no file was changed. app1's unit was loaded and `activating`,
   and its container was crashing again.
 - With build 6 delivered, the ordinary `myproduct` finished with it (22 s). The to-do
   items, configuration and credentials from before were there.
@@ -294,7 +294,7 @@ of logins. They were replaced in that order.
 
 - Each command first refused and named exactly the two files of its component. The manual's
   lines moved those away, and the same command then took the new ones: 17 s for the
-  platform, 34 s for app1 and 19 s for identity.
+  platform, 36 s for app1 and 19 s for identity.
 - After each one the HTTPS certificate served and the only signing key Identity published
   were the ones in `state/`, and no other credential had changed.
 - Sign-in to app1 and its to-do list worked after each one, before `old` was deleted.
