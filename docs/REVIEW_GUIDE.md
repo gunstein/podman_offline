@@ -308,8 +308,10 @@ Record real runs only in `acceptance/RESULTS.md`, replacing the earlier row.
 ## 6. Mandatory understandability review
 
 For implementation work, explicitly review the final affected flow separately
-from automated checks. A moderately experienced Python developer should be able
-to answer these questions without reconstructing hidden conventions:
+from automated checks. Assess whether a moderately experienced Python
+developer can understand the flow, diagnose a failure, change a rule and
+test the change without relying on an advanced AI agent. The developer
+should be able to answer these questions without guessing hidden conventions.
 
 1. Where does the authoritative component/config model come from, and what
    metadata is derived for bundles and installed state?

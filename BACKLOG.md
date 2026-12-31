@@ -9640,13 +9640,12 @@ The October analysis below is historical context.
 
 ### Audience, outcome and preserved strengths
 
-The reader is an ordinary developer with some Python experience who already
-understands Podman, Kubernetes-like manifests and this project's configuration
-model. Maintenance difficulty must be addressed in the Python, not attributed
-to missing Podman training. Make it reasonably easy to find a behavior, follow
-its control/data flow, distinguish checks from effects, locate a failure,
-correct it without changing unrelated paths, and place an extension in one
-clear home with a bounded set of related edits.
+A moderately experienced Python developer must be able to understand,
+debug, change and test the solution without relying on an advanced AI agent.
+Assume familiarity with Podman, Kubernetes-like manifests and the project's
+configuration model. For the first change, check whether the developer can
+trace a partial client registration, find the rule that governs a retry,
+change it in one place and identify the test that verifies the result.
 
 Retain ordinary functions, standard-library dependencies, the catalog/render/
 registrations/lifecycle/CLI/status module boundaries, declarative dict lookups,

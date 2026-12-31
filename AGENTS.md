@@ -32,6 +32,8 @@ required unless the documentation change depends on unverified runtime behavior.
 Optimize for an operator with limited Linux experience and a developer
 with basic Python knowledge. A working solution is not complete if its
 ordinary use or maintenance requires unnecessary concepts or steps.
+A moderately experienced Python developer must be able to understand,
+debug, change and test the solution without relying on an advanced AI agent.
 
 - Implement current, explicitly supported requirements. Do not add
   flexibility, extension points or configuration for hypothetical needs.
