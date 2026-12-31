@@ -658,7 +658,7 @@ class RuntimeUninstallTests(RetryFixture):
                 runtime,
                 {
                     "check_account": lambda product: None,
-                    "status_report": self.report,
+                    "deploy": self.status,
                     "deployed": self.deployed,
                     "service_run": self.service_run,
                     # It refuses the linked state directory of this fixture.
@@ -674,7 +674,7 @@ class RuntimeUninstallTests(RetryFixture):
         self.busy = False
         self.active = False
 
-    def report(self, path):
+    def status(self, path, *command, capture):
         """The real deploy.sh status --json, in its own process."""
         parameters = {
             "root": str(self.root),
@@ -682,7 +682,8 @@ class RuntimeUninstallTests(RetryFixture):
             "record": str(self.root / "status.json"),
             "action": "status",
         }
-        result = REAL_RUN(
+        self.assertEqual((command, capture), (("status", "--json"), True))
+        return REAL_RUN(
             [sys.executable, "-B", str(DRIVER)],
             input=json.dumps(parameters),
             stdout=subprocess.PIPE,
@@ -690,7 +691,6 @@ class RuntimeUninstallTests(RetryFixture):
             universal_newlines=True,
             check=False,
         )
-        return json.loads(result.stdout)
 
     def deployed(self, path, *command):
         options = dict(self.options, delete_data="--delete-data" in command)

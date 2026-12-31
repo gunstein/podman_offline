@@ -185,14 +185,17 @@ def deployed(path, *command):
 
 
 def status_report(path):
+    """The release's status --json, with its list of components as {name: item}."""
     result = deploy(path, "status", "--json", capture=True)
     try:
-        return json.loads(result.stdout)
+        report = json.loads(result.stdout)
     except ValueError:
         detail = (result.stderr or "").strip().splitlines()
         raise ToolError(
             "deploy.sh status failed" + (": " + detail[-1] if detail else "")
         ) from None
+    report["components"] = {item["name"]: item for item in report["components"]}
+    return report
 
 
 def uninstalled(state):
@@ -356,7 +359,7 @@ def deletion_begun(state, component, report, removed):
         and pending["component"] == component
     ):
         return pending_deletes_data(state)
-    if component in [item["name"] for item in report["components"]]:
+    if component in report["components"]:
         return False
     return component in removed and not exists(state / component)
 
@@ -462,7 +465,7 @@ def environment_installs(state):
 
 def complete(report, name, package):
     """Whether the status report has name's install completed in package's version and build."""
-    item = {item["name"]: item for item in report["components"]}.get(name)
+    item = report["components"].get(name)
     return bool(
         item
         and item["complete"]
@@ -505,10 +508,9 @@ def selected(
     """
     if component:
         return [component]
-    current = {item["name"]: item for item in report["components"]}
     targets = []
     for name in order:
-        if name in removed and not current.get(name):
+        if name in removed and name not in report["components"]:
             if say:
                 log.info(
                     f"[OK] {name} was uninstalled; run {product} {name} to install "
@@ -530,7 +532,7 @@ def with_identity(targets, report, found, component):
     by name while the file lists an uninstalled component.
     """
     identity = found[component][2].get("identity")
-    installed = [item["name"] for item in report["components"]]
+    installed = report["components"]
     if identity in found and identity in installed and identity not in targets:
         return [identity, *targets]
     return targets
@@ -997,7 +999,7 @@ def resumed_release(product, component, found, report):
     its package until the install is finished.
     """
     newest = found[component]
-    versions = {item["name"]: item["version"] for item in report["components"]}
+    versions = {name: item["version"] for name, item in report["components"].items()}
     if all(
         versions.get(name) and compatible(versions[name], requirement)
         for name, requirement in newest[2]["requires"].items()
@@ -1051,7 +1053,7 @@ def install(product, args):
         raise ToolError(deletion_message(product, deleting))
     # <product>-admin refuses such a package already. A component that is
     # installed or half installed is not stopped: only this can finish it.
-    present = {item["name"] for item in report["components"]}
+    present = set(report["components"])
     if pending:
         present.add(pending["component"])
     asked = {args.component} if args.component else set(order) - set(removed)
@@ -1333,7 +1335,7 @@ def uninstall(product, component, delete_data):
         check_no_pending_uninstall(product, report)
         raise unfinished_install(product, pending)
     resumed = bool(pending and pending["operation"] == "uninstall")
-    installed = [item["name"] for item in report["components"]]
+    installed = report["components"]
     deleting = resolve_deletion(state, report, removed)
     if deleting and (deleting != component or not delete_data):
         raise ToolError(deletion_message(product, deleting))
