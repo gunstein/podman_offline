@@ -112,8 +112,7 @@ Findings and what followed:
    ALREADY_ENABLED` (product). Fixed in `40b37c4`.
 4. The procedure's own defects (CA key on the medium, `grep` without
    `sudo`, unclear cross-references) were found and fixed during the runs;
-   [backlog 68](../BACKLOG.md#68-human-operator-trial-on-a-fresh-vm) has the
-   corrected procedure.
+   today's is `--trial`.
 5. The lab token may not change a VM's CD (`VM.Config.CDROM`, HTTP 403); the
    observer swaps the CD in the Proxmox web UI.
 6. Open finding 3 below stays: the manual says to change the line and save
@@ -436,6 +435,8 @@ must be repeated against the actual implemented/manual revision.
 ## Human trial: outstanding verification
 
 Tracked explicitly by [backlog item 68](../BACKLOG.md#68-human-operator-trial-on-a-fresh-vm).
+
+`--trial` prepares it ([description](README.md#a-person-follows-the-manual-on-a-new-server)).
 
 No qualifying unassisted trial was performed for this change. The
 [2026-10-23 assisted manual run](RESULTS.md)

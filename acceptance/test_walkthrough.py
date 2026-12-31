@@ -207,7 +207,7 @@ class WalkthroughTests(unittest.TestCase):
     def test_the_colleague_tries_app1_until_the_reviewer_is_done(self):
         folder, output = self.folder(), io.StringIO()
         # The real command: only its exit status tells the product from the laboratory.
-        run = mock.Mock(reviewer_key=folder / "runtime-key")
+        run = mock.Mock(handed_out=folder / "runtime-key")
         run.write = run.log_streams = lambda *_: None
         run.guest = lambda *_: runner.Run.command(run, ["sh", "-c", f"exit {status}"])
         for status, expected in (
@@ -221,7 +221,7 @@ class WalkthroughTests(unittest.TestCase):
             ):
                 walkthrough.wait(run, folder)
                 self.assertIn(expected, output.getvalue().splitlines()[-1 if status in (0, 3) else -3])  # fmt: skip
-        self.assertFalse(run.reviewer_key.exists())
+        self.assertFalse(run.handed_out.exists())
 
     def test_a_check_that_could_not_begin_is_not_the_apps_failure(self):
         """markers.py's two failures: its own files are missing, or the app refuses."""
@@ -310,15 +310,15 @@ class WalkthroughTests(unittest.TestCase):
         self.assertIn("| 11-cleanup | PASS |", report)
 
     def test_one_failed_deletion_does_not_stop_the_other(self):
-        for blocked in ("private", "reviewer_key"):
+        for blocked in ("private", "handed_out"):
             with self.subTest(blocked), tempfile.TemporaryDirectory() as name:
                 root = Path(name)
                 with mock.patch.object(runner, "RUNS", root / "runs"):
                     run = runner.Run("walk-1", "unused")
                 run.finished = True
-                run.private, run.reviewer_key = root / "private", root / "key"
+                run.private, run.handed_out = root / "private", root / "key"
                 run.private.mkdir()
-                run.reviewer_key.write_text("synthetic-key")
+                run.handed_out.write_text("synthetic-key")
                 target, function = (
                     (shutil, "rmtree") if blocked == "private" else (Path, "unlink")
                 )
@@ -327,7 +327,7 @@ class WalkthroughTests(unittest.TestCase):
                         contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
                     run.finalize()
                 self.assertEqual((root / "private").exists(), blocked == "private")
-                self.assertEqual((root / "key").exists(), blocked == "reviewer_key")
+                self.assertEqual((root / "key").exists(), blocked == "handed_out")
                 self.assertFalse(run.finished)
 
     def test_a_full_disk_leaves_no_key(self):

@@ -633,7 +633,7 @@ class OptionTests(unittest.TestCase):
         self.assertIs(run.return_value.whole_catalog, True)
         lab = mock.Mock(upgrade_from=None, whole_catalog=True)
         for flag in ("renamed_product", "whoami", "rpm_manual", "install_probe",
-                     "recovery"):  # fmt: skip
+                     "recovery", "trial"):  # fmt: skip
             setattr(lab, flag, False)
         with mock.patch.object(catalog_run, "execute") as execute:
             runner.Run.execute(lab)

@@ -999,6 +999,43 @@ walkthrough, the medium is gone; start again. An AI agent runs as you and could 
 folders: ask what it read, or give it an account of its own.
 Local checks: `acceptance/test_walkthrough.py`.
 
+## A person follows the manual on a new server
+
+```bash
+python3 acceptance/acceptance.py --run trial-1 --trial run
+```
+
+The run prepares the unassisted [human trial](../docs/REVIEW_GUIDE.md#two-separately-documented-assessments)
+of a first installation, an upgrade and the everyday tasks, and waits. Start it in a
+terminal, some time before the person comes. **Both VMs are rolled back.**
+
+1. DEV builds platform, identity, app1 and help as build 1 with credentials, and again as
+   build 2 without. PROD gets the runtime user's account and nothing else: the settings of
+   the operating system stay as found, so preparing the server is part of the first task.
+2. `~/podman-offline-trial/<run>/` on the controller gets `TASKS.md` for the participant,
+   `OBSERVATION.md` for the observer, the manual to print from the same commit, and
+   `terminal.sh`. That opens the participant's window: the "laptop" with the two deliveries,
+   where the manual's own `ssh` and `scp` lines work as printed. Everything the window shows
+   is added to `session.log`.
+3. Print the tasks and the manual. Follow `OBSERVATION.md`.
+4. Type `try` in the run's window when the participant wants something tried in a browser.
+   It is a programmed sign-in to app1. The first one that works also makes a to-do item for
+   each user, which the upgrade must keep.
+5. Type `done`, also when the participant stopped. Then every `09-*` check runs, also after
+   a failed one: all four components run at build 2; the packages are those of the second
+   delivery and no other package changed; settings and credentials are the ones from the
+   first `try`; no copy of a delivery is in the administrator's home; users can sign in and
+   have their items. NOT CLEAN after a stopped trial is a result, not a fault in the run.
+
+The end of the run deletes `laptop/`, which holds the deliveries' private keys and the
+runtime user's login. After a run that ended without its cleanup, delete it yourself. The
+participant uses your login on the controller: stay there. The log shows what was typed,
+so read it before you share it.
+
+Not covered: a delivery on a medium, the console, an environment file, new certificates, the
+installation of the OS packages, passwords for `ssh` and `sudo`, and a browser.
+Local checks: `acceptance/test_trial_run.py`.
+
 ## The whole catalog in one delivery
 
 ```bash

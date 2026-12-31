@@ -24,6 +24,7 @@ import fapolicyd_evidence
 import install_probe
 import manual_run
 import recovery_run
+import trial_run
 import upgrade_run
 from manual_run import COMPONENT_VERSION
 from pve import Proxmox, env_file
@@ -162,6 +163,7 @@ class Run:
         self.upgrade_from = None
         self.walkthrough = False
         self.two_certificates = False
+        self.trial = False
         self.recovery = False
         self.whole_catalog = False
         self.strict_fapolicyd = False
@@ -173,7 +175,8 @@ class Run:
         self.log = None
         self.private = None
         self.dev_private = None
-        self.reviewer_key = None  # a copy of the runtime key outside private
+        # A file or folder outside private with copies of secrets, for someone to use.
+        self.handed_out = None
         self.redactions = []
         self.finished = False
         self.revision = ""
@@ -340,9 +343,12 @@ class Run:
             if self.rpm_manual
             or self.recovery
             or self.whole_catalog
+            or self.trial
             or self.upgrade_from is not None
             else ()
         )
+        if self.trial:
+            programs += ("script",)
         for program in programs:
             if not shutil.which(program):
                 raise RuntimeError("Missing controller tool: " + program)
@@ -358,6 +364,7 @@ class Run:
             whoami=self.whoami,
             rpm_manual=self.rpm_manual,
             recovery=self.recovery,
+            trial=self.trial,
             install_probe=self.install_probe,
             strict_fapolicyd=self.strict_fapolicyd,
             dev=self.cfg["DEV_IP"],
@@ -944,9 +951,11 @@ class Run:
                     self.private = None
                     self.write("Controller runtime secrets removed\n")
             finally:
-                if self.reviewer_key:
-                    self.reviewer_key.unlink(missing_ok=True)
-                    self.reviewer_key = None
+                if self.handed_out:
+                    if self.handed_out.is_dir():
+                        shutil.rmtree(str(self.handed_out))
+                    self.handed_out.unlink(missing_ok=True)
+                    self.handed_out = None
 
     def finalize(self):
         # Read-only audit evidence is required even after a failed prod step.
@@ -1053,6 +1062,9 @@ class Run:
             return
         if self.upgrade_from is not None:
             upgrade_run.execute(self, self.earlier)
+            return
+        if self.trial:
+            trial_run.execute(self, SCP)
             return
         if self.recovery:
             recovery_run.execute(self)
@@ -1659,6 +1671,11 @@ def main():
         help="With --walkthrough: Identity's signing certificate is replaced too",
     )
     parser.add_argument(
+        "--trial",
+        action="store_true",
+        help="Prepare a new server for a person who follows the manual, then check it",
+    )
+    parser.add_argument(
         "--recovery",
         action="store_true",
         help="Follow the manual from each refusal, a full disk included, to a working end",
@@ -1688,8 +1705,11 @@ def main():
         parser.error("--walkthrough needs --upgrade-from")
     if args.two_certificates and not args.walkthrough:
         parser.error("--two-certificates needs --walkthrough")
-    if args.walkthrough and not sys.stdin.isatty():
-        parser.error("--walkthrough waits for an answer: run it in a terminal")
+    waits = args.walkthrough or args.trial
+    if waits and not sys.stdin.isatty():
+        parser.error("this scenario waits for an answer: run it in a terminal")
+    if args.trial and (args.status_retry or args.first_app != "app1"):
+        parser.error("--trial is a separate focused scenario with app1")
     if args.recovery and (args.status_retry or args.first_app != "app1"):
         parser.error("--recovery is a separate focused scenario with app1")
     if args.whole_catalog and (args.status_retry or args.first_app != "app1"):
@@ -1712,6 +1732,7 @@ def main():
                 args.install_probe,
                 args.upgrade_from is not None,
                 args.recovery,
+                args.trial,
                 args.whole_catalog,
             )
         )
@@ -1733,10 +1754,11 @@ def main():
     run.upgrade_from = args.upgrade_from
     run.walkthrough = args.walkthrough
     run.two_certificates = args.two_certificates
+    run.trial = args.trial
     run.recovery = args.recovery
     run.whole_catalog = args.whole_catalog
     run.strict_fapolicyd = args.strict_fapolicyd
-    if args.walkthrough:
+    if waits:
         # Closing the terminal must not end the run with its secrets left. Without the
         # signal, the wait for an answer ends in an error, and the cleanup follows.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -1746,7 +1768,7 @@ def main():
     except (Exception, KeyboardInterrupt) as error:  # noqa: BLE001 - always produce evidence
         say(str(error), sys.stderr)
     finally:
-        if args.walkthrough:
+        if waits:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)  # the cleanup is under way
         run.finalize()
     return 0 if run.report() else 1

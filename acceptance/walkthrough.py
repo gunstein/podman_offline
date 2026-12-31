@@ -78,7 +78,7 @@ def write_folder(run, values, components, device, replaced):
     )
     # A copy: the run's own directory also holds what the reviewer must not see.
     # The run knows it before it exists, so that every end of the run deletes it.
-    key = run.reviewer_key = folder / "runtime-key"
+    key = run.handed_out = folder / "runtime-key"
     key.touch(mode=0o600)
     key.write_bytes((run.private / "runtime-key").read_bytes())
     (folder / "ssh-config").write_text(
@@ -99,11 +99,20 @@ def try_app1(run):
         if str(error) == f"Command exited {APP_FAILED}":
             return "app1: signing in or finding the to-do items did NOT work."
         return (
-            "NO ANSWER: the laboratory could not try app1. Tell the reviewer to wait;\n"
-            "this says nothing about the product. Look in logs/08-walkthrough.log, then\n"
+            "NO ANSWER: the laboratory could not try app1. Ask for some patience;\n"
+            "this says nothing about the product. Look in the last file in logs/, then\n"
             'type "try" again.'
         )
     return "app1: signing in works, and the to-do items are there."
+
+
+def answer_until_done(who, attempt):
+    """Answer each "try" with what attempt found, until who has finished."""
+    answer = ""
+    while answer != "done":
+        answer = input(f'"try", or "done" when the {who} has finished: ').strip()
+        if answer == "try":
+            print(attempt(), flush=True)
 
 
 def wait(run, folder):
@@ -116,13 +125,9 @@ def wait(run, folder):
         flush=True,
     )
     try:
-        answer = ""
-        while answer != "done":
-            answer = input('"try", or "done" when the reviewer has finished: ').strip()
-            if answer == "try":
-                print(try_app1(run), flush=True)
+        answer_until_done("reviewer", lambda: try_app1(run))
     finally:
-        run.reviewer_key.unlink(missing_ok=True)
+        run.handed_out.unlink(missing_ok=True)
 
 
 def delivered_certificates(output, components):
