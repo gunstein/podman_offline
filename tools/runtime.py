@@ -1016,6 +1016,36 @@ def resumed_release(product, component, found, report):
     return newest  # Its deploy.sh names the dependency.
 
 
+def check_environment_kept(product, component, planned):
+    """Refuse, before the first change, an install without --environment that drops one.
+
+    It would remove what the environment gave a planned component. deploy.sh
+    install refuses it too, but only at that component's turn: earlier ones are
+    then installed, and its delivered credentials are moved. component is the
+    one the operator named, if any.
+    """
+    state = host.LIB / product / "state"
+    recorded = environment_installs(state)
+    for name in planned:
+        named = f" {name}" if component else ""
+        # Every completed install has a record, also without an environment.
+        if name not in recorded and os.path.lexists(str(state / "installed" / name)):
+            raise ToolError(
+                f"{name} is installed, but {state}/environment/{name}.json is "
+                "missing, so what an environment gave it is unknown; no component "
+                "was installed. If it was installed with --environment, run "
+                f"{product} --environment <name>{named}. Otherwise restore the "
+                "file from the same backup as the rest of the state, or ask for help"
+            )
+        if recorded.get(name):
+            raise ToolError(
+                f"{name} was installed with --environment {recorded[name]}, which "
+                "gave it overrides or an API secret line; no component was "
+                "installed. "
+                f"Run {product} --environment {recorded[name]}{named}"
+            )
+
+
 def install(product, args):
     check_account(product)
     found = releases(product)
@@ -1069,30 +1099,7 @@ def install(product, args):
         report, order, packages, args.component, product, removed, say=False
     )
     if not args.environment:
-        # An install without the environment would
-        # drop what it gave a component; stop before the first change.
-        state = host.LIB / product / "state"
-        recorded = environment_installs(state)
-        for name in planned:
-            named = f" {name}" if args.component else ""
-            # Every completed install has a record, also without an environment.
-            if name not in recorded and os.path.lexists(
-                str(state / "installed" / name)
-            ):
-                raise ToolError(
-                    f"{name} is installed, but {state}/environment/{name}.json is "
-                    "missing, so what an environment gave it is unknown; no component "
-                    "was installed. If it was installed with --environment, run "
-                    f"{product} --environment <name>{named}. Otherwise restore the "
-                    "file from the same backup as the rest of the state, or ask for help"
-                )
-            if recorded.get(name):
-                raise ToolError(
-                    f"{name} was installed with --environment {recorded[name]}, which "
-                    "gave it overrides or an API secret line; no component was "
-                    "installed. "
-                    f"Run {product} --environment {recorded[name]}{named}"
-                )
+        check_environment_kept(product, args.component, planned)
     # host.conf is read now, before init-layout, also when no new
     # gateway config needs the port: a missing, linked or invalid file
     # stops here.
