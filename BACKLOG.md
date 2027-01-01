@@ -10,10 +10,8 @@ and verification. Item numbers are stable references, not execution priority.
 ## Next priorities (2027-01-01)
 
 1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
-   Start with 109.1. Try Skopeo against a private registry and verify the
-   images on an offline OL9 host before choosing the archive format. The tests
-   passed, and each release gets one OCI layout. Packing and loading come first;
-   the builder container (109.2) waits for their review and lab run.
+   109.1 is implemented: each release holds its images as one OCI layout. The
+   builder container (109.2) waits for its review and lab runs.
 2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Start with a working Oracle Linux 9 server. Follow the printed manual
@@ -1211,54 +1209,16 @@ without access to the builder, registry or application source.
   Crane is not used (product owner, 2027-01-01). Skopeo is not a customer prerequisite.
   The release's image format is an OCI layout (109.1).
 
-### 109.1. Prove the image transfer before changing the release format
+### 109.1. Ship each release's images as one OCI layout
 
-Today [bundle.py](bundle.py) resolves one image list per component, pulls
-registry images afresh and runs `podman save -m`. [rpms.py](rpms.py)
-reads `RepoTags`, `Config` and `Layers` from the Docker archive's
-`manifest.json` for the content record. Each release carries its own
-[deployment/deploy.py](deployment/deploy.py), which loads `images/images.tar`
-and checks each required name before persistent service changes. Exercise
-all three parts of that contract.
-
-1. Choose a small component with two different images sharing a layer,
-   including an init container. Repeat one reference. Use a private registry
-   with a test CA and authentication. Record the expected platform, full
-   names and image identities from the inputs. Build a Podman reference
-   delivery in a separate workspace.
-2. In a clean, unprivileged container, try the approved Skopeo version with
-   an explicit destination tag. For one image the experiment is
-   `skopeo copy "docker://$image" "docker-archive:$archive:$image"`.
-   Use a fresh archive for each distinct image. Prove the actual contents
-   after transfer and offline load. Two tags on one image do not prove that
-   two different images were saved.
-3. Compare the current single archive with one Docker archive per distinct
-   image. Prefer the existing layout if an approved tool can produce it
-   directly. For separate archives measure duplicate layers, compressed RPM
-   size, peak working space, build time and offline load time. Check a
-   representative large customer component before production use.
-4. Load into empty Podman storage on OL9. Verify all expected full references,
-   their image identities, OS and architecture, and successful startup with
-   pulls disabled. Compare the inputs to `rpms.image_identity` across tools
-   and repeated exports. Isolate changes to archive paths from changes to
-   image content. Do not assume byte-identical tar files or RPMs.
-5. Record exact versions, commands, results and the recommended layout.
-   If Skopeo cannot meet the requirements, report the specific blocker.
-   Choose one production path. Avoid a custom registry client, handwritten
-   archive merger or automatic tool fallback.
+**Implemented, not yet reviewed or run in the lab.** Skopeo fetches registry images without a
+container engine, which the restricted builder needs, and one OCI layout stores a layer that
+several images use once. Each component keeps its own RPM, and no operator command changes.
+The item is open until the review and the lab runs of the
+[implementation](#implementation-2027-01-01) pass; the checks before production use are below.
 
 An upgrade from an existing RPM must work. Keep existing RPMs intact. No migration
-of an old release's private files.
-
-#### Size test in the home lab
-
-Use the [two-VM lab](#1096-prove-the-complete-customer-journey) to measure a
-synthetic component with several large .NET images sharing a base. Include
-an init container. Compare both layouts using the same images and record
-the measurements in step 3, including the increase in MiB and percent for
-the component and its effect on the whole delivery. Record the image count
-and shared layer sizes so the test can be repeated. Confirm the estimate
-against a representative customer component at work before production use. Keep customer images and credentials out of the home lab.
+of an old release's private files. Keep customer images and credentials out of the home lab.
 
 #### Results of the experiment (2027-01-01)
 
@@ -1266,7 +1226,7 @@ against a representative customer component at work before production use. Keep 
 format.** Crane and separate Docker archives are out. The implementation starts now, with Podman
 5.8.2 as the reference. The Skopeo available at work and the customers' Podman are verified
 before production use. The builder container (109.2) waits until packing and loading are
-reviewed and verified in the lab. See the [implementation plan](#implementation-plan-2027-01-01).
+reviewed and verified in the lab. See the [implementation](#implementation-2027-01-01).
 
 The review of this recommendation (2027-01-01) supports it, on these conditions:
 
@@ -1331,7 +1291,7 @@ nginx. One run each, on a local registry, so the times are only indicative.
 
 | Layout | Files | RPM | Build | Offline load |
 | --- | --- | --- | --- | --- |
-| One archive, `podman save -m` (today) | 927 MiB | 353 MiB | 12 s with pull | 4.2 s |
+| One archive, `podman save -m` (before) | 927 MiB | 353 MiB | 12 s with pull | 4.2 s |
 | One Docker archive per image | 1144 MiB | 435 MiB (+23 %) | 9 s | 4.8 s |
 | One OCI layout for all | 418 MiB | 393 MiB (+11 %) | 1 s | 10.9 s |
 
@@ -1341,12 +1301,12 @@ shared. The Skopeo jobs fetched from the private registry, as the restricted bui
 
 | Layout | Files | RPM | Highest disk use of the job | Offline load |
 | --- | --- | --- | --- | --- |
-| One archive, `podman save -m` (today) | 307 MiB | 175 MiB | 789 MiB | 1.8 s |
+| One archive, `podman save -m` (before) | 307 MiB | 175 MiB | 789 MiB | 1.8 s |
 | One Docker archive per image | 1151 MiB | 494 MiB (**+182 %**) | 2798 MiB | 2.4 s |
 | One OCI layout | 186 MiB | 186 MiB (+6 %) | 558 MiB | 3.5 s |
 
-The growth of the second follows from the number of images on the base, so a customer
-component with several .NET services is far above the limits below. The OCI layout grows
+The growth of the second follows from the number of images on the base, so it is
+large for a customer component with several .NET services. The OCI layout grows
 little whatever the number, since it has each layer once; the rest is the registry's gzip
 against the RPM's zstd.
 
@@ -1364,7 +1324,7 @@ server, the demo's own images and the harness around the scripts were stand-ins 
 **On the lab's VMs** (`743cded`, 2027-01-01, Oracle Linux 9.8, Podman 5.8.2) every step passed
 for all three layouts, with SELinux enforcing and fapolicyd active on PROD:
 
-| | One archive (today) | One archive per image | One OCI layout |
+| | One archive (before) | One archive per image | One OCI layout |
 | --- | --- | --- | --- |
 | RPM, five .NET images | 175 MiB | 494 MiB (+182 %) | 186 MiB (+6 %) |
 | RPMs, the six demo components | 796 MiB | 796 MiB | 910 MiB (+14 %) |
@@ -1374,25 +1334,24 @@ for all three layouts, with SELinux enforcing and fapolicyd active on PROD:
 | Temporary space in `/var/tmp` during it | 290 MiB | 299 MiB | 110 MiB |
 
 No demo component's images share a layer, so there the OCI layout only costs: 13-15 %, the
-registry's gzip against zstd. That is under the 20 % that the review accepts.
+registry's gzip against zstd.
 
 The cost in size can be estimated from the registry's manifests alone, without a download:
 `skopeo inspect` lists each layer's digest and compressed size. For the four images above that
 gives +22 %, against +23 % measured on the RPMs.
 
 Not verified: a real customer component, the supplier's own Skopeo package, Artifactory and
-a Podman other than 5.8.2. `deploy.sh` with a new layout needs the lab runs of the implementation: the registry scenario, `normal`,
-and `--upgrade-from` with an RPM of the old layout.
+a Podman other than 5.8.2.
 
-#### Implementation plan (2027-01-01)
+#### Implementation (2027-01-01)
 
-Checked against the code and, where marked *tried*, with Skopeo 1.22.2 and Podman 5.8.2 on
+Where marked *tried*, checked with Skopeo 1.22.2 and Podman 5.8.2 on
 Oracle Linux 9.9 in containers.
 
 **The idea.** Skopeo writes the layout and Podman reads it. The product never writes, merges or
 unpacks images. The layout names each image, so Podman can be asked for one by name.
 
-| Place | Today | Planned |
+| Place | Before | Now |
 | --- | --- | --- |
 | `bundle.build_release` | `podman pull`, then one `podman save -m` to `images/images.tar`, and `images.txt` | One copy per image into the OCI layout `images/`; `images.txt` stays beside it |
 | `rpms.bundle_content` | Every file except `images.tar`; `RepoTags`, `Config` and `Layers` from the archive | Every file outside `images/`; each image's name and ID from the layout |
@@ -1407,7 +1366,7 @@ unpacks images. The layout names each image, so Podman can be asked for one by n
   `podman login` and Podman use already, so there is no new setting.
 - A `localhost/` image, for the local demo: `podman push --format v2s2 <image>
   oci:<directory>:<image>`. *Tried:* the image IDs and a health check are kept for images in both
-  formats. `skopeo copy --preserve-digests` refuses Podman's storage as a source.
+  formats.
 - A missing Skopeo stops the build before any output, beside the check of `rpmbuild`, but not
   `--tools`. Errors keep naming the image and the login or CA, never the registry's answer.
 - `dev/pull-images.sh` keeps `podman pull`: it fills the developer's storage, and is not a build.
@@ -1438,12 +1397,13 @@ So exit status 0 means that the name is the release's image, and reading the lay
 the pending record and any change of services.
 
 **Disk estimate.** The blobs are compressed, and no file says how large they become. Measured
-unpacked size: 2.3-2.7 times for the demo's components, 1.7 for the synthetic one. The estimate becomes three
-times the size in Podman's storage: one constant in `tools/host.py` for both commands. The warning never
-stops, so a guess that is a little high is enough; recording the exact size would need another
+unpacked size: 2.3-2.7 times for the demo's components, 1.7 for the synthetic one. The
+estimate is three times the size in Podman's storage: one constant in `tools/host.py` for both
+commands. The warning never stops, so a guess that is a little high is enough; recording the exact size would need another
 file and a decompression in the build. In `/var/tmp` Podman holds the compressed layers of one
-image: 110 MiB of 186 measured, so the largest release's size is enough. `warn_space` adds up the files under `images/` and knows no format, so
-new tools also handle an old release on the same server.
+image: 110 MiB of 186 measured, so the largest release's size is enough. `warn_space` adds up
+the files under `images/` and knows no format, so new tools also handle an old release on the
+same server.
 
 **Upgrade from existing RPMs.** No code is needed, because each release brings the `deploy.sh`
 that reads its own images:
@@ -1453,26 +1413,24 @@ that reads its own images:
 - New tools with an old release: only the disk estimate touches the images, and it is too high.
 - Old tools with a new release: the estimate says `could not be estimated` and the installation
   continues. A delivery always brings its own tools, so this is rare.
-- `tools/VERSION` is raised, since `host.py`, `admin.py` and `runtime.py` change.
+- *Tried* with RPMs of the demo's platform, Identity and app1, built before and after the
+  change, both installed: the new releases' images got the same IDs, without extra storage or
+  dangling images. Systemd, SELinux and the commands around the load remain for the lab.
 
 **What becomes simpler, and what is added.** Gone: the search through the archive
 and `Layers`. Added: Skopeo as a requirement for building, a platform
 check, and the factor three. No new file, setting, state, mode or abstraction.
 
-**Work, in this order:**
+**Verified locally.** Product and harness tests. In Oracle Linux 9.9 containers: real builds with
+both sources, the load above, the whole registry scenario, and loading on a full file system,
+whose messages `--recovery` now expects.
 
-1. Product code, product tests and documentation in one change, since build, release and tools
-   must agree. The fixtures' stand-in for `podman save` writes a small layout instead; about 15
-   test files name the archive. Tests to add: another compression is the same build, another
-   layer or platform is refused, a missing Skopeo, both sources' commands, an image missing in the
-   layout, a retry after the first image, and the estimate.
-2. The acceptance harness: Skopeo on DEV; the registry scenario moves a layout; `--recovery`
-   expects `podman pull` on a full disk; the disk report uses the size of the directory.
-   `--upgrade-from` reads image IDs from both formats, in the harness only, because it must check
-   an old release.
-3. Lab: `normal`, `--rpm-manual`, `--recovery`, `--renamed-product`, and `--upgrade-from` the last
-   commit with `images.tar`.
-4. 109.2-109.6: the builder container. Then remove `--image-layout`.
+**Remaining, in this order:**
+
+1. Independent review.
+2. Lab: `normal`, `--rpm-manual`, `--recovery`, `--renamed-product`, and `--upgrade-from` the last
+   commit with `images.tar` (`c3038712`).
+3. 109.2-109.6: the builder container. Then remove `--image-layout`.
 
 **Needed from the product owner:**
 
