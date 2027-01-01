@@ -15,7 +15,7 @@ import re
 import shlex
 
 import disk_use
-from image_layout_dev import LAYOUTS, SYNTHETIC
+from image_layout_dev import DOCKER_SERVICE, HEALTHCHECK, LAYOUTS, SYNTHETIC
 from manual_run import require
 
 INSTALLED = "/var/lib/image-layout"
@@ -66,6 +66,12 @@ directory={shlex.quote(installed(layout))}
 """
 
 
+def docker_image(expected):
+    """The image in Docker's format, with the health check."""
+    (image,) = [image for image in expected if f"/{DOCKER_SERVICE}:" in image]
+    return image
+
+
 def load_script(layout, expected):
     """Load into empty storage; measure the time and the highest disk use."""
     return (
@@ -79,15 +85,23 @@ started=$(date +%s%N)
 load "$directory" 2>&1 | sed 's/^/| /'
 finished=$(date +%s%N)
 loaded
+health=$(podman image inspect -f '{{{{json .HealthCheck}}}}' {shlex.quote(docker_image(expected))})
+[[ $health == *{shlex.quote(HEALTHCHECK)}* ]] || fail "the health check is $health"
+echo "PASS: every image ID, and the health check"
 sudo -n systemctl stop {disk_use.UNIT}
 echo "LOADED $(((finished - started) / 1000000)) $(sudo -n cat {disk_use.ANSWER})"
 """
     )
 
 
-def defects_script(layout, expected):
-    """An older image under a tag, and a damaged file followed by a good retry."""
+def defects_script(layout, expected, last_file):
+    """An older image under a tag; then a damaged file and a retry after a partial load.
+
+    last_file is needed by the last image alone, so the earlier images load first. Today's
+    single archive has no such file: nothing of it loads.
+    """
     first, last = min(expected), max(expected)
+    partial = 0 if layout == "podman" else len(expected) - 1
     return (
         functions(layout, expected)
         + f"""
@@ -101,16 +115,16 @@ empty
 damaged=$(mktemp -d -p /var/tmp)
 trap 'rm -rf "$damaged"' EXIT
 cp -r "$directory/." "$damaged"
-# The largest file in name order last: for several files, the first ones load.
-file=$(find "$damaged" -type f -size +1M | sort | tail -n 1)
+file="$damaged"/{shlex.quote(last_file)}
 chmod u+w "$file"
 truncate -s -1M "$file"
 if load "$damaged" 2>&1 | sed 's/^/| /'; then fail "a truncated file was loaded"; fi
-if (loaded) >/dev/null; then fail "a truncated file gave every image"; fi
-echo "after the damaged file: $(podman images -q | wc -l) images"
+if podman image exists {shlex.quote(last)}; then fail "the damaged image is loaded"; fi
+count=$(podman images -q | wc -l)
+[[ $count == {partial} ]] || fail "$count images after the damaged file, not {partial}"
 load "$directory" >/dev/null
 loaded
-echo "PASS: a damaged file stops; the same command finishes with the good one"
+echo "PASS: a damaged file stopped after $count images; the same command finished with the good one"
 """
     )
 
@@ -118,7 +132,7 @@ echo "PASS: a damaged file stops; the same command finishes with the good one"
 def pod_script(layout, expected):
     """A Pod whose init container and application are two of the loaded images."""
     (init,) = [image for image in expected if "/migrate:" in image]
-    (app,) = [image for image in expected if "/api:" in image]
+    app = docker_image(expected)
     return (
         functions(layout, expected)
         + f"""
@@ -179,6 +193,7 @@ def execute(run, scp):
     directory = base + "/layout"
     rpms = {layout: f"image-layout-{layout}-{SYNTHETIC}.rpm" for layout in LAYOUTS}
     expected = {}  # {image: ID}, from DEV
+    last_files = {}  # {layout: the file only the last image needs}, from DEV
     found = run.meta.setdefault("image_layout", {})
 
     def dev(action):
@@ -188,7 +203,9 @@ def execute(run, scp):
     def build():
         (line,) = re.findall(r"(?m)^LAYOUTS (.*)$", dev("build"))
         found.update(json.loads(line))
-        expected.update(json.loads(run.ssh("DEV", f"cat {directory}/expected.json")))
+        answer = json.loads(run.ssh("DEV", f"cat {directory}/expected.json"))
+        expected.update(answer["images"])
+        last_files.update(answer["last_files"])
 
     def transfer():
         """DEV to PROD through the controller."""
@@ -235,7 +252,9 @@ rpm -V {" ".join(name[: -len(".rpm")] for name in rpms.values())}
             run.step("06-load-" + layout, lambda n=layout: load(n))
             run.step(
                 "06-defects-" + layout,
-                lambda n=layout: run.ssh("PROD", defects_script(n, expected)),
+                lambda n=layout: run.ssh(
+                    "PROD", defects_script(n, expected, last_files[n])
+                ),
             )
             run.step(
                 "06-pod-" + layout,

@@ -1267,9 +1267,28 @@ layout. Keep customer images and credentials out of the home lab.
 
 **Skopeo meets the requirements. One OCI layout with all images is now the recommended
 layout**, since one Docker archive per image repeats the base too often. No product code has
-changed. The product owner decides after the [lab run](acceptance/README.md) `--image-layout`
-and an estimate for a representative customer component. Crane is not used (product owner,
-2027-01-01).
+changed. The product owner decides after the [lab run](acceptance/README.md) `--image-layout`.
+Crane is not used (product owner, 2027-01-01).
+
+The review of this recommendation (2027-01-01) supports it, on these conditions:
+
+| Check | When |
+| --- | --- |
+| `--image-layout` on the real VMs | Before the format decision |
+| The Skopeo version available at work | Before the format decision |
+| A representative customer component | Before production use |
+| The real Artifactory with login and CA | Before production use |
+| Actual disk use of build and installation | Before production use |
+
+- Always copy from the registry with `--preserve-digests`, and stop when it fails. No
+  conversion, other layout or other tool takes over.
+- Images in Docker's format are accepted; suppliers need not change theirs. The OCI
+  specification does not promise that every tool reads Docker manifests in a layout, so the
+  oldest Podman supported at customers must be tested with both formats.
+- When 109.6 covers the finished solution, remove `--image-layout` and keep these checks in
+  the permanent registry scenario: wrong login, unknown CA, wrong architecture, image ID and
+  `HEALTHCHECK`, another image under the tag, damaged content with a retry, and an init
+  container and application started offline. The measurements stay here.
 
 The product owner's build environment (2027-01-01): the RPMs are built in a dedicated
 container, started by a Jenkins job and also on developer and test machines. All production
@@ -1383,7 +1402,8 @@ no automatic fallback between tools and no new settings.
 
 The scripts of `--image-layout` ran here against a real registry, builder and rootless
 Podman, all in an Oracle Linux 9.9 container: every layout, all failures, and a Pod whose init
-container and application came from the loaded images. Systemd, SELinux, `dnf` on a real
+container and application came from the loaded images. With `--preserve-digests` taken out, the
+build stopped because the layouts held different images. Systemd, SELinux, `dnf` on a real
 server, the demo's own images and the harness around the scripts were stand-ins or absent.
 
 The cost in size can be estimated from the registry's manifests alone, without a download:
@@ -1395,7 +1415,7 @@ anything on a real OL9 server. `--image-layout` covers the server for the load; 
 with a new layout needs the lab runs of the implementation: the registry scenario, `normal`,
 and `--upgrade-from` with an RPM of the old layout.
 
-Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed),
+Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed), their oldest Podman,
 the Skopeo version and base image that the closed network permits, and where the publication
 history is shared between Jenkins and the other machines ([109.3](#1093-preserve-build-history-across-ephemeral-jobs)).
 

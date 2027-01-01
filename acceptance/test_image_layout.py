@@ -21,9 +21,12 @@ API, MIGRATE = dev.TEAM + "api:1", dev.TEAM + "migrate:1"
 ID = {API: "a" * 64, MIGRATE: "b" * 64}
 
 
-def docker_archive(path, images, architecture="amd64"):
+def docker_archive(path, images, system="linux", architecture="amd64"):
     """A Docker archive with these {name: ID} and no layers."""
-    files: dict = {f"{i}.json": {"architecture": architecture} for i in images.values()}
+    files: dict = {
+        f"{i}.json": {"os": system, "architecture": architecture}
+        for i in images.values()
+    }
     files["manifest.json"] = [
         {"Config": f"{identity}.json", "RepoTags": [name] if name else [], "Layers": []}
         for name, identity in images.items()
@@ -36,16 +39,22 @@ def docker_archive(path, images, architecture="amd64"):
             archive.addfile(member, io.BytesIO(data))
 
 
-def oci_layout(directory, images, architecture="amd64"):
+def oci_layout(directory, images):
     blobs = directory / "blobs/sha256"
     blobs.mkdir(parents=True)
     entries = []
     for number, (name, identity) in enumerate(images.items()):
-        (blobs / identity).write_text(json.dumps({"architecture": architecture}))
-        manifest = {"config": {"digest": "sha256:" + identity}}
+        (blobs / identity).write_text(
+            json.dumps({"os": "linux", "architecture": "amd64"})
+        )
+        manifest = {
+            "config": {"digest": "sha256:" + identity},
+            "layers": [{"digest": "sha256:base"}, {"digest": f"sha256:own{number}"}],
+        }
         (blobs / f"m{number}").write_text(json.dumps(manifest))
         entries.append({
             "digest": f"sha256:m{number}",
+            "mediaType": dev.OCI_MANIFEST,
             "annotations": {"org.opencontainers.image.ref.name": name},
         })  # fmt: skip
     (directory / "index.json").write_text(json.dumps({"manifests": entries}))
@@ -69,27 +78,32 @@ class ContentTests(unittest.TestCase):
         for number, (name, identity) in enumerate(ID.items(), 1):
             docker_archive(several / f"{number}.tar", {name: identity})
         oci_layout(oci, ID)
+        files = {"one": "images.tar", "several": "2.tar", "oci": "blobs/sha256/own1"}
         for path in (one, several, oci):
             with self.subTest(layout=path.name):
-                self.assertEqual(dev.check_images(path, list(ID)), ID)
+                found = dev.check_images(path, list(ID))
+                self.assertEqual({n: image["id"] for n, image in found.items()}, ID)
+                # What the last image alone needs: not the base that the first has too.
+                self.assertEqual(found[MIGRATE]["file"], files[path.name])
 
     def test_wrong_content_is_refused(self):
         cases = (
-            ("missing", {API: "a" * 64}, "amd64", "expected"),
-            ("unexpected", dict(ID, other="c" * 64), "amd64", "expected"),
+            ("missing", {API: "a" * 64}, {}, "expected"),
+            ("unexpected", dict(ID, other="c" * 64), {}, "expected"),
+            ("without a name", {API: "a" * 64, "": "b" * 64}, {}, "without a name"),
+            ("architecture", ID, {"architecture": "arm64"}, "is for linux/arm64, not"),
             (
-                "without a name",
-                {API: "a" * 64, "": "b" * 64},
-                "amd64",
-                "without a name",
+                "system",
+                ID,
+                {"system": "windows"},
+                "is for windows/amd64, not linux/amd64",
             ),
-            ("architecture", ID, "arm64", "is for arm64, not amd64"),
         )
-        for title, images, architecture, reason in cases:
+        for title, images, platform, reason in cases:
             with self.subTest(title):
                 path = self.directory / title
                 path.mkdir()
-                docker_archive(path / "images.tar", images, architecture)
+                docker_archive(path / "images.tar", images, **platform)
                 with self.assertRaisesRegex(dev.LayoutError, reason):
                     dev.check_images(path, list(ID))
 
@@ -141,6 +155,24 @@ class DevTests(unittest.TestCase):
         self.assertEqual(found["all demo components"]["oci"]["more_percent"], 10)
         self.assertEqual(found["whole delivery"]["skopeo"]["more_mib"], 250)
 
+    def test_a_lost_health_check_or_a_converted_manifest_fails(self):
+        api, web = (dev.registry_name(f"localhost/{n}:1.2.3") for n in ("api", "web"))
+        health = {api: ["CMD-SHELL", dev.HEALTHCHECK]}
+        kept = {api: dev.DOCKER_MANIFEST, web: dev.OCI_MANIFEST}
+
+        def check(healthchecks, manifests):
+            with contextlib.redirect_stdout(io.StringIO()):
+                dev.check_synthetic([
+                    {"layout": "podman", "healthchecks": health, "manifests": {}},
+                    {"layout": "oci", "healthchecks": healthchecks, "manifests": manifests},
+                ])  # fmt: skip
+
+        check(health, kept)
+        with self.assertRaisesRegex(dev.LayoutError, "oci: health checks"):
+            check({}, kept)
+        with self.assertRaisesRegex(dev.LayoutError, "manifests are"):
+            check(health, dict(kept, **{api: dev.OCI_MANIFEST}))
+
     def failures(self, output, status=1, deliver=False):
         """Run the failure cases against a job that always answers this."""
         with tempfile.TemporaryDirectory() as name:
@@ -166,7 +198,7 @@ class DevTests(unittest.TestCase):
 
     def test_a_failure_must_stop_for_its_reason_and_deliver_nothing(self):
         every = ("authentication required certificate manifest unknown dial tcp "
-                 f"{dev.FOREIGN} is for arm64, not amd64")  # fmt: skip
+                 f"{dev.FOREIGN} is for linux/arm64, not {dev.PLATFORM}")  # fmt: skip
         self.failures(every)
         cases: tuple = (
             ({"output": every, "status": 0}, "exit 0"),
@@ -182,10 +214,11 @@ class DevTests(unittest.TestCase):
 class ProdTests(unittest.TestCase):
     def test_the_scripts_are_valid_bash(self):
         for layout in dev.LAYOUTS:
-            for script in (image_layout.load_script, image_layout.defects_script,
-                           image_layout.pod_script):  # fmt: skip
-                with self.subTest(layout=layout, script=script.__name__):
-                    result = subprocess.run(["bash", "-n"], input=script(layout, ID), text=True,
+            for script in (image_layout.load_script(layout, ID),
+                           image_layout.defects_script(layout, ID, "2.tar"),
+                           image_layout.pod_script(layout, ID)):  # fmt: skip
+                with self.subTest(layout=layout, script=script[-80:]):
+                    result = subprocess.run(["bash", "-n"], input=script, text=True,
                                             capture_output=True, check=False)  # fmt: skip
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
 
@@ -248,7 +281,8 @@ class FakeRun:
         if "image_layout_dev.py build" in script:
             return 'LAYOUTS {"growth": {}}\n'
         if "expected.json" in script:
-            return json.dumps(ID)
+            files = dict.fromkeys(dev.LAYOUTS, "last")
+            return json.dumps({"images": ID, "last_files": files})
         if "LOADED" in script:
             return "LOADED 1 []\n"
         return ""

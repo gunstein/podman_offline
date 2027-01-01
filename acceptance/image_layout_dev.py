@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LAYOUTS = ("podman", "skopeo", "oci")
-ARCHITECTURE = "amd64"
+PLATFORM = "linux/amd64"
 
 REGISTRY = "registry.lab.test"
 TEAM = REGISTRY + "/docker-prod/team/"
@@ -53,6 +53,11 @@ BASE = "mcr.microsoft.com/dotnet/aspnet:8.0"
 SYNTHETIC = "synthetic"
 SERVICES = ("api", "worker", "reports", "web", "migrate")
 APPLICATION_BYTES = 20_000_000
+# One image in Docker's format, with what OCI's format cannot hold; the others are OCI.
+DOCKER_SERVICE = "api"
+HEALTHCHECK = "test -s /opt/id.txt"
+DOCKER_MANIFEST = "application/vnd.docker.distribution.manifest.v2+json"
+OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 FOREIGN = TEAM + "foreign:1"  # another architecture, without an image index
 
 MIB = 1 << 20
@@ -113,38 +118,44 @@ def read_json(archive, name):
 
 
 def found_images(directory):
-    """[(name, image ID, config)] of everything a layout's directory holds."""
+    """Every image in a layout's directory: its name, ID, configuration and manifest type
+    (an OCI layout's only), and a file that it needs and that loads after other images'."""
     found = []
     if (directory / "index.json").is_file():
         blobs = directory / "blobs/sha256"
         for entry in json.loads((directory / "index.json").read_text())["manifests"]:
-            name = entry["annotations"]["org.opencontainers.image.ref.name"]
             manifest = json.loads((blobs / entry["digest"].split(":")[1]).read_text())
             image = manifest["config"]["digest"].split(":")[1]
-            config = json.loads((blobs / image).read_text())
-            found.append((name, image, config))
+            found.append({
+                "name": entry["annotations"]["org.opencontainers.image.ref.name"],
+                "id": image,
+                "config": json.loads((blobs / image).read_text()),
+                "manifest": entry["mediaType"],
+                # The top layer: here it holds the image's own files, not the base's.
+                "file": "blobs/sha256/" + manifest["layers"][-1]["digest"].split(":")[1],
+            })  # fmt: skip
         return found
     for path in sorted(directory.glob("*.tar")):
         with tarfile.open(path) as archive:
             for entry in read_json(archive, "manifest.json"):
-                image = entry["Config"][: -len(".json")]
                 config = read_json(archive, entry["Config"])
                 for name in entry["RepoTags"] or [f"{path.name} without a name"]:
-                    found.append((name, image, config))
+                    found.append({"name": name, "id": entry["Config"][: -len(".json")],
+                                  "config": config, "manifest": None, "file": path.name})  # fmt: skip
     return found
 
 
 def check_images(directory, images):
-    """{image: ID}, when the directory holds exactly these for ARCHITECTURE."""
+    """{name: image}, when the directory holds exactly these images for PLATFORM."""
     found = found_images(directory)
-    names = sorted(name for name, _, _ in found)
+    names = sorted(image["name"] for image in found)
     require(names == sorted(images), f"expected {sorted(images)}, found {names}")
-    for name, _, config in found:
+    for image in found:
+        platform = "{os}/{architecture}".format(**image["config"])
         require(
-            config["architecture"] == ARCHITECTURE,
-            f"{name} is for {config['architecture']}, not {ARCHITECTURE}",
+            platform == PLATFORM, f"{image['name']} is for {platform}, not {PLATFORM}"
         )
-    return {name: image for name, image, _ in found}
+    return {image["name"]: image for image in found}
 
 
 def transfer(layout, images, directory):
@@ -211,7 +222,7 @@ def job(layout, component, images):
     else:
         transfer(layout, images, work / "images")
     seconds = time.monotonic() - started
-    identities = check_images(work / "images", images)
+    found = check_images(work / "images", images)
     files = sum(p.stat().st_size for p in (work / "images").rglob("*") if p.is_file())
     (work / "images/images.txt").write_text("\n".join(images) + "\n")
     command("chmod", "-R", "a+rX", work / "images")
@@ -223,7 +234,14 @@ def job(layout, component, images):
     result = {
         "layout": layout,
         "component": component,
-        "images": identities,
+        "images": {name: image["id"] for name, image in found.items()},
+        "manifests": {name: image["manifest"] for name, image in found.items()},
+        "healthchecks": {
+            name: image["config"]["config"]["Healthcheck"]["Test"]
+            for name, image in found.items()
+            if "Healthcheck" in image["config"].get("config", {})
+        },
+        "last_file": found[max(found)]["file"],
         "fetch_seconds": round(seconds, 1),
         "files_mib": round(files / MIB),
         "rpm_mib": round(rpm.stat().st_size / MIB, 1),
@@ -342,11 +360,12 @@ def prepare(directory):
         # The application differs in every image; id.txt is what PROD reads.
         (context / "app.bin").write_bytes(os.urandom(APPLICATION_BYTES))
         (context / "id.txt").write_text(f"content of {service}\n")
-        (context / "Containerfile").write_text(
-            f"FROM {BASE}\nCOPY id.txt app.bin /opt/\n"
-        )
+        recipe, form = f"FROM {BASE}\nCOPY id.txt app.bin /opt/\n", "oci"
+        if service == DOCKER_SERVICE:
+            recipe, form = f"{recipe}HEALTHCHECK CMD {HEALTHCHECK}\n", "docker"
+        (context / "Containerfile").write_text(recipe)
         image = f"localhost/{service}:1.2.3"
-        command("podman", "build", "-q", "-t", image, context)
+        command("podman", "build", "-q", "--format", form, "-t", image, context)
         wanted[SYNTHETIC].append(image)
     named = {}
     for component, images in wanted.items():
@@ -370,21 +389,35 @@ def publish(directory):
     images = sorted(
         {image for group in components(directory).values() for image in group}
     )
-    for number, image in enumerate(images):
-        command("podman", "save", "-q", "-o", seed / f"{number}.tar", image)
     command(
         "podman", "pull", "-q", "--arch", "arm64", "docker.io/library/busybox:1.37.0"
     )
     command("podman", "tag", "docker.io/library/busybox:1.37.0", FOREIGN)
-    command("podman", "save", "-q", "-o", seed / f"{len(images)}.tar", FOREIGN)
-    for number, image in enumerate([*images, FOREIGN]):
+    for image in [*images, FOREIGN]:
+        # Each in its own format, as its pipeline would have pushed it.
+        kind = command("podman", "image", "inspect", "-f", "{{.ManifestType}}", image)
+        form = "docker-archive" if kind.strip() == DOCKER_MANIFEST else "oci-archive"
+        command(
+            "podman", "save", "-q", "--format", form, "-o", seed / "image.tar", image
+        )
         command(*builder(directory, "skopeo", "copy", "-q", "--retry-times", "5",
                          "--dest-authfile", LOGIN, "--dest-cert-dir", "/run/ca",
-                         f"docker-archive:{OUT}/seed/{number}.tar", "docker://" + image))  # fmt: skip
+                         f"{form}:{OUT}/seed/image.tar", "docker://" + image))  # fmt: skip
+        (seed / "image.tar").unlink()
     shutil.rmtree(seed)
     command(
         *builder(directory, "python3", "-I", "-B", "/program/job.py", "restrictions")
     )
+
+
+MEASURED = (
+    "layout",
+    "component",
+    "fetch_seconds",
+    "files_mib",
+    "rpm_mib",
+    "highest_use_mib",
+)
 
 
 class LowestFree:
@@ -471,6 +504,22 @@ def layers(images):
     }
 
 
+def check_synthetic(results):
+    """The health check is in every layout, and both manifest types in the OCI layout."""
+    docker = registry_name(f"localhost/{DOCKER_SERVICE}:1.2.3")
+    for result in results:
+        require(
+            result["healthchecks"] == {docker: ["CMD-SHELL", HEALTHCHECK]},
+            f"{result['layout']}: health checks {result['healthchecks']}",
+        )
+    (oci,) = [r["manifests"] for r in results if r["layout"] == "oci"]
+    wanted = {n: DOCKER_MANIFEST if n == docker else OCI_MANIFEST for n in oci}
+    require(oci == wanted, f"the OCI layout's manifests are {oci}")
+    print(
+        "PASS: the health check in every layout; Docker and OCI manifests kept as they were"
+    )
+
+
 def build(directory):
     """Every component in every layout, each by a fresh builder container."""
     results, names = [], components(directory)
@@ -504,13 +553,18 @@ def build(directory):
                 f"the registry served no {kind} of {repository}",
             )
     print("PASS: the registry served manifests and blobs of every image")
-    expected = next(r["images"] for r in results if r["component"] == SYNTHETIC)
+    synthetic = [r for r in results if r["component"] == SYNTHETIC]
+    check_synthetic(synthetic)
+    expected = {
+        "images": synthetic[0]["images"],
+        "last_files": {r["layout"]: r["last_file"] for r in synthetic},
+    }
     (directory / "expected.json").write_text(json.dumps(expected))
     no_secrets(directory, "\n".join(map(str, results)))
     print("LAYOUTS " + json.dumps({
         "components": {name: layers(images) for name, images in names.items()},
         "growth": growth(results),
-        "jobs": [{k: v for k, v in r.items() if k != "images"} for r in results],
+        "jobs": [{k: r[k] for k in MEASURED} for r in results],
     }))  # fmt: skip
 
 
@@ -537,7 +591,7 @@ def failures(directory):
             "wrong architecture",
             [good[0], FOREIGN],
             {},
-            f"{FOREIGN} is for arm64, not amd64",
+            f"{FOREIGN} is for linux/arm64, not {PLATFORM}",
         ),
         ("stopped registry", good, {}, "dial tcp"),
     )

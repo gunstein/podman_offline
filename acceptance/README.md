@@ -423,13 +423,13 @@ DEV needs the internet, its package repositories and about 10 GiB free; PROD abo
 
 | Step | What it does | Required |
 | --- | --- | --- |
-| `04-prepare` | Builds the builder (Oracle Linux 9, Skopeo, rpm-build) and a synthetic component of five .NET images on one base, one of them for an init container. Starts a registry with a login and a certificate from a lab CA on an internal network | |
+| `04-prepare` | Builds the builder (Oracle Linux 9, Skopeo, rpm-build) and a synthetic component of five .NET images on one base: one for an init container, one in Docker's format with a `HEALTHCHECK` and the others in OCI's. Starts a registry with a login and a certificate from a lab CA on an internal network | |
 | `04-publish` | Pushes the demo's and the synthetic images to `registry.lab.test/docker-prod/team/` | The builder is not root, has no capabilities, engine or internet, and a read-only root |
-| `04-build` | Packs every component in each layout: `podman` (one archive, as today), `skopeo` (one archive per image) and `oci` (one OCI layout) | The same image IDs in all three; the registry's log shows manifests and blobs of every image |
+| `04-build` | Packs every component in each layout: `podman` (one archive, as today), `skopeo` (one archive per image) and `oci` (one OCI layout) | The same image IDs and the health check in all three; Docker and OCI manifests unchanged in the OCI layout; only `linux/amd64`; the registry's log shows manifests and blobs of every image |
 | `04-failures` | No login, wrong password, unknown CA, missing tag, wrong architecture, stopped registry; for both Skopeo layouts | The job stops for that reason, delivers nothing and shows no password |
 | `05-install` | Installs the synthetic component's three RPMs on offline PROD | SELinux enforcing, an empty image store |
-| `06-load-*` | Loads each layout as the lab user, with time and highest disk use | The image IDs from DEV |
-| `06-defects-*` | Another image already under a tag; a truncated file, then the good one | Both are noticed; the same command finishes |
+| `06-load-*` | Loads each layout as the lab user, with time and highest disk use | The image IDs from DEV, and the health check |
+| `06-defects-*` | Another image already under a tag; a truncated file that only the last image needs, then the good one | Both are noticed. With several files the four other images load before the failure; the same command finishes |
 | `06-pod-*` | A Pod whose init container and application are two of the images | Starts without a pull |
 
 The report's metadata has the numbers under `image_layout`: `components` (images and shared
