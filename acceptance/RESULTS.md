@@ -33,21 +33,36 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-083cb1b` | 60 | CLEAN PASS |
-| `--whoami` | `whoami-d0549f7` | 64 | CLEAN PASS |
-| normal | `normal-083cb1b` | 141 | CLEAN PASS |
+| `--whoami` | `whoami-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
+| normal | `normal-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-d794f6c-01010747` | 57 | CLEAN PASS |
 
-`renamed-d794f6c-01010747` (2027-01-01) is from a clean checkout of
-`d794f6caf2e2ae6f5bc03fbd38f416f2f0a04ce3` (tools `0.3.56`): Oracle Linux 9.8, Podman
-5.8.2, systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1), no FANOTIFY or
-AVC event. It is the first recorded run with the simplified removal: inventory and manual were
-uninstalled, their data was kept, and the other components stayed healthy. It deletes no
-data and interrupts no removal. Collected: `EVIDENCE.md`.
+### Six runs on `d794f6c`
 
-`whoami-d0549f7` is described [below](#the-whole-catalog-in-one-delivery).
+2027-01-01, from a clean checkout of `d794f6caf2e2ae6f5bc03fbd38f416f2f0a04ce3` (`main`,
+tools `0.3.56`), in one batch: `--rpm-manual`, `--recovery`, `--upgrade-from 7609ec8`,
+`normal`, `--whoami` and `--renamed-product`. All six were CLEAN PASS. They are the first
+recorded runs with the simplified removal ([backlog 75](../BACKLOG.md#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)).
+
+- `--rpm-manual` deletes data, and finishes a deletion that a volume in use had stopped.
+  `--recovery` deletes app1's data and gives up unfinished installations.
+- `--upgrade-from` upgrades an installation from before the simplified removal.
+- `renamed` uninstalled inventory and manual with their data kept, and the other components
+  stayed healthy. Oracle Linux 9.8, Podman 5.8.2, systemd 252, SELinux enforcing, fapolicyd
+  `1.4.5-1.1.el9_8` (P1), no FANOTIFY or AVC event.
+- Collected: `EVIDENCE.md` of `renamed`; of the other five only the verdict, not the step
+  counts, versions or logs.
+- Not covered: later code, which changes how `deploy.sh` validates an environment and a
+  configuration.
+
+What the sections below say about earlier runs of these scenarios is not evidence for
+`d794f6c`.
+
+### Earlier runs
+
 The ten runs on `083cb1b` (`083cb1b1ebb9e51102d115380c6db08b57bbc207`, backlog
 110.7, tools `0.3.35`, 2026-12-27) came from clean detached checkouts, in two
 batches that each ran one scenario after the other: identity, whoami, normal and
@@ -150,10 +165,11 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--upgrade-from 1393db2` (tools 0.3.25) | `upgrade-1393db2-31efa77` | 88 | CLEAN PASS |
-| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-33847b3-12291602` | 92 | CLEAN PASS |
+| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
 
 The first run (2026-12-27, backlog 108.2) upgraded to `31efa77`
-(`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), the second to `33847b3`,
+(`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), a second,
+from `7609ec8` (`upgrade-7609ec8-33847b3-12291602`, 92 steps), to `33847b3`,
 in [the batch described below](#five-runs-on-33847b3). What each step proves, and what
 the scenario does not cover, is in
 [its description](README.md#upgrade-from-a-real-earlier-delivery). In short: the
@@ -161,7 +177,7 @@ earlier tools and releases, built from their own commit and installed by their o
 manual, were upgraded as tools alone, app1 alone and the whole product, and started
 again after a reboot, with data, credentials and configuration kept.
 
-- Platform, identity, app1 and help have the same versions in all three commits, so
+- Platform, identity, app1 and help have the same versions in all these commits, so
   the releases were upgraded from build 1 to build 2 of one version.
 
 ### A reviewer does the upgrade (backlog 108.6)
@@ -224,8 +240,9 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-36374ef-12301855` | 252 | CLEAN PASS |
+| `--recovery` | `recovery-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
 
+The run before it, `recovery-36374ef-12301855` (252 steps, CLEAN PASS), is described here:
 2026-12-30, from a clean checkout of `36374ef6bd750711b8f2b6f2ca6645207283fe7d` (`main`,
 tools `0.3.52`). Oracle Linux 9.8, Podman 5.8.2,
 systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1); no FANOTIFY or AVC
@@ -482,12 +499,13 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-3066124-12291854` | 167 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
 | `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f519bbf-12300649` | 169 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
 
-The first row is in the batch on `083cb1b` above. The P1 `--rpm-manual` run (2026-12-29) is
+The first row is in the batch on `083cb1b` above. The P1 `--rpm-manual` run
+before the one in the table, `rpm-manual-3066124-12291854` (2026-12-29, 167 steps), is
 from a clean checkout of `306612469b32cb70eeff44677669b92aa4f96d44` (`main`, tools
 `0.3.50`), without a FANOTIFY or AVC event. The P2 run (2026-12-30) is from one of
 `f519bbf23910d8ce624401f9add90e7d58b5dce6`, the same product code; it follows

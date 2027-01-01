@@ -11,7 +11,7 @@ and verification. Item numbers are stable references, not execution priority.
 
 1. [75. Simplify the installation code](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)
    before 109.1. The registration work is reviewed and approved. The
-   [removal](#current-assessment-and-next-changes) (B1) is reviewed and approved, and awaits lab runs.
+   [removal](#current-assessment-and-next-changes) (B1) is reviewed and approved, and passed six lab runs.
 2. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    Start with 109.1. Try Skopeo against a private registry and verify the
    images on an offline OL9 host before choosing the archive format.
@@ -9613,9 +9613,8 @@ PYTHONPATH=tests python3 -B -m unittest \
 ```
 
 Behavior is unchanged with one exception: with several faults at once, a linked
-role directory is named before a fault inside another one. No real Podman/systemd
-run covers this change yet. Run `normal`, `--whoami` (API registrations),
-`--renamed-product` and `--rpm-manual` (uninstall) before release.
+role directory is named before a fault inside another one. `normal`, `--whoami`
+(API registrations), `--renamed-product` and `--rpm-manual` (uninstall) passed on `d794f6c`.
 
 #### Slice 2: interrupted removal (B1 implemented 2026-12-31)
 
@@ -9647,8 +9646,8 @@ installed YAML are gone. The tools only delegate.
 **Product owner decision (2026-12-31).** Support for releases older than B1 ends
 before the first customer installation, without migration code or two record formats.
 Config, credentials, databases, registrations and install records keep their format,
-so an installation from before B1 should upgrade in the ordinary way. That is not
-tested. Its conditions:
+so an installation from before B1 upgrades in the ordinary way. `--upgrade-from 7609ec8`
+passed on `d794f6c`. Its conditions:
 
 1. Finish any interrupted operation with the old version first. The new releases
    refuse an old uninstall record.
@@ -9851,9 +9850,10 @@ exactly those. Nothing of this slice has run on real Podman or systemd.
 
 #### Next
 
-1. Run the lab scenarios, in this order: `--rpm-manual`, `--recovery`, `--upgrade-from`,
-   `normal`, `--whoami`, `--renamed-product`. The first three must pass before the
-   removal is changed further, all six before a release.
+1. `--rpm-manual`, `--recovery`, `--upgrade-from`, `normal`, `--whoami` and
+   `--renamed-product` [passed on `d794f6c`](acceptance/RESULTS.md#six-runs-on-d794f6c), before
+   slice 4. Run `--whoami`, `normal` and `--rpm-manual` on the code with slice 4, and all six
+   before a release.
 2. Change the removal again only for a concrete finding.
 3. Record the lab results, then close this item. The review of
    [slice 4](#slice-4-validating-an-environment-and-a-configuration) recommends it as the last
