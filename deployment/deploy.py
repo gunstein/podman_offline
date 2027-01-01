@@ -1563,7 +1563,9 @@ def check_environment(environment_name, json_output=False):
         raise common.DeployError("check-environment needs an environment name")
     directory = common.ROOT / "components" / name
     defaults = catalog.release_defaults(name)
-    # The client settings first: the lines are checked against them.
+    # The lines are checked against the client settings, which only client.yaml
+    # may give: a default with the same name would hide that it is missing.
+    rendering.check_no_client_settings(defaults, environment.defaults_path(name))
     config = rendering.with_client_settings(defaults, name)
     templates.declarations(environment.with_recipes(config, name, env_overrides))
     documents = [

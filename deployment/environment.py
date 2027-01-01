@@ -545,6 +545,8 @@ def public_text(value, config, where):
 def check_containers(component, containers, env_overrides):
     """Check every merged container's lines against the manifests' containers.
 
+    Returns the checked lines, {container: {key: text}}.
+
     containers maps each container name to its (pod spec, container) pairs.
     Every container an override names must exist, also one without variables.
     apply runs this on the rendered manifests; deploy.check_environment on the
@@ -553,8 +555,10 @@ def check_containers(component, containers, env_overrides):
     overrides = env_overrides.components if env_overrides else {}
     for container in overrides.get(component, {}):
         check_exists(component, container, containers, env_overrides)
-    for container, values in read(component, env_overrides).items():
+    environments = read(component, env_overrides)
+    for container, values in environments.items():
         check_container(component, container, values, containers, env_overrides)
+    return environments
 
 
 def check_container(component, container_name, values, containers, env_overrides):
@@ -620,13 +624,12 @@ def apply(documents, sources, config, component, containers, env_overrides=None)
     name to its (pod spec, container) pairs. Returns the new documents and
     sources lists.
     """
-    check_containers(component, containers, env_overrides)
-    environments = read(component, env_overrides)
+    environments = check_containers(component, containers, env_overrides)
     if not environments:
         return documents, sources
     documents, sources = list(documents), list(sources)
     for container_name, values in environments.items():
-        container = containers[container_name][0][1]
+        _, container = containers[container_name][0]
         public, receives = {}, False
         for key, value in values.items():
             here = where(component, container_name, env_overrides, key)

@@ -771,11 +771,7 @@ def validate_component_config(config, component, path):
             for doc in documents
             if isinstance(doc, dict) and doc.get("kind") == "ConfigMap"
         )
-    for name in environment.CLIENT_SETTINGS:
-        if name in config:
-            raise common.DeployError(
-                f"{name} in {path} is derived from client.yaml; remove it"
-            )
+    check_no_client_settings(config, path)
     # PUBLIC_HOSTNAME is always derived from PUBLIC_ORIGIN, so it cannot disagree.
     if "PUBLIC_HOSTNAME" in config:
         raise common.DeployError(
@@ -823,6 +819,15 @@ def with_derived(config, path):
             config["PUBLIC_ORIGIN"], path
         ).hostname
     return effective
+
+
+def check_no_client_settings(config, path):
+    """CLIENT_ID and CLIENT_BASE_PATH cannot be set; with_client_settings adds them."""
+    for name in environment.CLIENT_SETTINGS:
+        if name in config:
+            raise common.DeployError(
+                f"{name} in {path} is derived from client.yaml; remove it"
+            )
 
 
 def with_client_settings(config, component):

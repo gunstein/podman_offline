@@ -575,6 +575,28 @@ class DeclarationTests(OverrideFixture):
 
 
 class ClientSettingTests(OverrideFixture):
+    def test_a_default_cannot_replace_a_missing_client_yaml(self):
+        for build, name in enumerate(("CLIENT_ID", "CLIENT_BASE_PATH"), 1):
+            with self.subTest(name):
+                product = shop()
+                product["shop"]["defaults"][name] = "some-client"
+                product["shop"]["env"]["main"]["Login"] = f"@@{name}@@"
+                self.write_product(product)
+                release = self.build_and_unpack(build)["shop"]
+                self.place_environment("prod1", environment_file(["shop"]))
+                with self.environment():
+                    self.use_root(release)
+                    for command in (
+                        lambda: deploy.check_environment("prod1"),
+                        lambda: deploy.init_config("shop", environment_name="prod1"),
+                    ):
+                        with self.assertRaisesRegex(
+                            common.DeployError,
+                            f"{name} in .* is derived from client.yaml; remove it",
+                        ):
+                            command()
+                self.assertFalse((common.STATE / "shop").exists())
+
     def test_check_environment_knows_the_settings_of_client_yaml(self):
         # orders uses them in its own ENVIRONMENT, and the file in one more line.
         self.write_product(RENAMED)
