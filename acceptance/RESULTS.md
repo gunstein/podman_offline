@@ -43,7 +43,7 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 `renamed-d794f6c-01010747` (2027-01-01) is from a clean checkout of
 `d794f6caf2e2ae6f5bc03fbd38f416f2f0a04ce3` (tools `0.3.56`): Oracle Linux 9.8, Podman
 5.8.2, systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1), no FANOTIFY or
-AVC event. It is the first run with the simplified removal: inventory and manual were
+AVC event. It is the first recorded run with the simplified removal: inventory and manual were
 uninstalled, their data was kept, and the other components stayed healthy. It deletes no
 data and interrupts no removal. Collected: `EVIDENCE.md`.
 
