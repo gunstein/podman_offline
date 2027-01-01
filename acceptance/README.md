@@ -1396,7 +1396,8 @@ image and all fixture aliases from the local image cache, then bundles its
 fully qualified registry name in a separate fixture checkout. It requires
 successful manifest and blob GETs in the projected registry access log and
 an exact operation list: one Skopeo copy, no use of Podman's storage and zero
-builds. The release must hold the image under its name and with its source's image ID. The log parser validates JSON
+builds. The release must hold the image under its name and with its source's image ID,
+and PROD compares the ID again after loading. The log parser validates JSON
 objects and complete Combined Log Format access records separately on each
 stream. Registry 3.0.0 emits Combined records even when its application logger
 uses JSON ([Distribution handler](https://github.com/distribution/distribution/blob/v3.0.0/registry/registry.go#L145),

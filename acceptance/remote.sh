@@ -2959,7 +2959,7 @@ registry-offline)
     # consumes only images, so nothing of the release is executed here.
     cd "$base/registry"
     sha256sum -c SHA256SUMS
-    test "$(awk '{print $2}' SHA256SUMS | tr '\n' ' ')" = 'images.tar '
+    test "$(awk '{print $2}' SHA256SUMS | tr '\n' ' ')" = 'image-id images.tar '
     image=$(tar -xOf images.tar images/images.txt)
     [[ $image =~ ^127\.0\.0\.1:[0-9]+/acceptance/busybox:1\.37\.0$ ]]
     # Unpacked by the runtime account, from the stdin this shell opened: the account
@@ -2968,11 +2968,13 @@ registry-offline)
     as_product tar -xf - -C "$layout" < images.tar
     as_product podman pull --quiet "oci:$layout/images:$image"
     as_product rm -rf "$layout"
-    as_product podman image exists "$image"
+    # The ID DEV read from the source image: another image can also answer the command below.
+    loaded=$(as_product podman image inspect --format '{{.Id}}' "$image")
+    [[ $loaded == "$(cat image-id)" ]] || { echo "FAIL: $image is loaded with the ID $loaded"; exit 1; }
     as_product podman images --format '{{.Repository}}:{{.Tag}}'
     result=$(as_product podman run --rm --pull=never --network=none "$image" sh -c 'printf registry-offline-ok')
     test "$result" = registry-offline-ok
-    echo 'PASS: registry name preserved by the release; image runs offline with pull=never'
+    echo 'PASS: registry name and image ID preserved by the release; image runs offline with pull=never'
     healthy
     audit_with_evidence check
     ;;

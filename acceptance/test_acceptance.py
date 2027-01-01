@@ -11,6 +11,7 @@ import re
 import shlex
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import types
@@ -72,6 +73,15 @@ def shell_code(source, function=None, heredoc=None, action=None):
         ):
             return "".join(result) if function else "".join(result[1:-1])
     raise ValueError("Uavsluttet shellkode: " + str(function or action))
+
+
+class ControllerTests(unittest.TestCase):
+    def test_the_controller_needs_only_the_standard_library(self):
+        result = subprocess.run(
+            [sys.executable, "-B", "-S", str(Path(__file__).with_name("acceptance.py")), "--help"],
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class HarnessTests(unittest.TestCase):
@@ -1030,15 +1040,15 @@ loginctl() { echo "$*" >> "$calls"; [[ $1 != show-user ]] || echo "$linger"; }
 
         self.harness.command = mock.Mock(side_effect=copy)
         self.harness.registry_transfer()
-        # images.tar and SHA256SUMS: from DEV, then to PROD.
-        self.assertEqual(self.harness.command.call_count, 4)
+        # Each from DEV, then to PROD.
+        self.assertEqual(self.harness.command.call_count, 6)
         self.assertEqual(
             sorted(
                 str(call.args[0][-1]).rsplit("/", 1)[-1]
                 for call in self.harness.command.call_args_list
                 if not isinstance(call.args[0][-1], Path)
             ),
-            ["SHA256SUMS", "images.tar"],
+            ["SHA256SUMS", "image-id", "images.tar"],
         )
         self.assertIn("registry_images_sha256", self.harness.meta)
         self.assertNotIn("version", self.harness.meta)
@@ -1150,15 +1160,14 @@ done
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
         self.assertIn('as_product podman pull --quiet "oci:$layout/images:$image"', block)
-        self.assertIn('as_product podman image exists "$image"', block)
         self.assertIn('podman run --rm --pull=never --network=none "$image"', block)
         self.assertIn("audit_with_evidence check", block)
         self.assertEqual(block.count("podman pull"), 1)
 
-    def test_registry_images_are_loaded_only_after_their_checksums(self):
+    def test_registry_images_are_loaded_after_their_checksums_and_have_the_sources_id(self):
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        for failure in (None, "modified-image", "extra-file"):
+        for failure in (None, "modified-image", "extra-file", "another-image"):
             with (
                 self.subTest(failure=failure),
                 tempfile.TemporaryDirectory() as directory,
@@ -1172,7 +1181,7 @@ done
                     member = tarfile.TarInfo("images/images.txt")
                     member.size = len(image) + 1
                     tar.addfile(member, io.BytesIO(image.encode() + b"\n"))
-                files = {"images.tar": stream.getvalue()}
+                files = {"image-id": b"a" * 64 + b"\n", "images.tar": stream.getvalue()}
                 if failure == "extra-file":
                     files["tool.py"] = b"never part of the fixture images"
                 sums = "".join(
@@ -1185,7 +1194,7 @@ done
                     (registry / name).write_bytes(value)
                 (registry / "SHA256SUMS").write_text(sums)
                 prefix = """set -euo pipefail
-base=$1
+base=$1 loaded_id=$2
 run_started=0
 healthy() { :; }
 audit_with_evidence() { :; }
@@ -1195,18 +1204,24 @@ as_product() {
         "mktemp -d") mkdir "$base/layout"; echo "$base/layout";;
         "tar -xf") "$@"; cp "$base/layout/images/images.txt" "$base/unpacked";;
         "rm -rf") "$@";;
+        "podman image") echo "$loaded_id";;
         "podman run") printf registry-offline-ok;;
     esac
 }
 """
                 result = subprocess.run(
-                    ["bash", "-s", "--", str(base)],
+                    ["bash", "-s", "--", str(base)]
+                    + [("b" if failure == "another-image" else "a") * 64],
                     input=prefix + block,
                     capture_output=True,
                     text=True,
                     check=False,
                 )
-                if failure:
+                if failure == "another-image":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("is loaded with the ID bbb", result.stdout)
+                    self.assertNotIn("PASS:", result.stdout)
+                elif failure:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse((base / "podman-calls").exists())
                 else:

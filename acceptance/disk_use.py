@@ -11,14 +11,12 @@ stop, so a use above the estimate is recorded for people to judge and fails noth
 
 import json
 import shlex
-import sys
-from pathlib import Path
 
 from manual_run import require
 
-sys.path.append(str(Path(__file__).resolve().parents[1]))
-from tools.host import UNPACKED
-
+# The product's own factor, tools/host.py. Not imported: that needs PyYAML, and the
+# controller has only Python's standard library.
+UNPACKED = 3
 UNIT = "podman-offline-lab-disk"
 ANSWER = f"/run/{UNIT}.json"
 # Where dnf and Podman write large files besides the product's own directory; /tmp

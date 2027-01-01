@@ -566,7 +566,7 @@ class Run:
         folder = self.folder / "registry"
         folder.mkdir(mode=0o700)
         self.ssh("PROD", "mkdir -p " + shlex.quote(base + "/registry"))
-        for name in ("images.tar", "SHA256SUMS"):
+        for name in ("image-id", "images.tar", "SHA256SUMS"):
             local = folder / name
             self.command(
                 SCP

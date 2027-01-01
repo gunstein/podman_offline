@@ -58,6 +58,10 @@ class WatcherTests(unittest.TestCase):
                 watcher.wait()
         self.assertEqual([disk["places"] for disk in found], [places])
 
+    def test_the_factor_is_the_products_own(self):
+        text = (Path(__file__).resolve().parents[1] / "tools/host.py").read_text()
+        self.assertIn(f"\nUNPACKED = {disk_use.UNPACKED}\n", text)
+
     def test_systemd_expands_nothing_in_the_watcher(self):
         self.assertNotIn("$", disk_use.WATCHER)
         self.assertNotIn("%", disk_use.WATCHER)

@@ -183,8 +183,8 @@ def negative_bundle(fixture, image, env, log, label):
     print(f"PASS: expected {label} failure; no fallback")
 
 
-def release_images(fixture):
-    """Pack the images/ directory of the built RPM for PROD; write SHA256SUMS beside it."""
+def release_images(fixture, image_id):
+    """Pack the images/ directory of the built RPM for PROD, with the ID to expect there."""
     images = fixture / IMAGES
     images.mkdir()
     release = "./var/lib/myproduct/releases/" + RELEASE
@@ -195,7 +195,8 @@ def release_images(fixture):
     )
     command(["tar", "-cf", "images.tar", "-C", release, "images"], cwd=images)
     shutil.rmtree(str(images / "var"))
-    sums, _ = command(["sha256sum", "images.tar"], cwd=images)
+    (images / "image-id").write_text(image_id.split(":")[-1] + "\n")
+    sums, _ = command(["sha256sum", "image-id", "images.tar"], cwd=images)
     (images / "SHA256SUMS").write_text(sums)
     return images / "images.tar"
 
@@ -377,7 +378,7 @@ def main(base, run):
         command(BUNDLE, cwd=fixture, env=env)
         check_operations(log, ["copy"])
         registry_requests(container, since.strip())
-        check_layout(release_images(fixture), image, image_id)
+        check_layout(release_images(fixture, image_id), image, image_id)
         if image_exists(image):
             raise RuntimeError("The build changed Podman's storage")
         log.write_text("")
