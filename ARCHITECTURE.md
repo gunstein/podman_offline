@@ -281,7 +281,7 @@ sequenceDiagram
     P->>S: render the unit's .kube template (before generation)
     P->>R: materialize: recheck files and Secret keys, generate missing secrets,<br/>read files, return documents
     P->>P: materialize_component_manifests: serialize the YAML
-    P->>H: podman pull oci:images:name + podman image exists (each image)
+    P->>H: podman pull oci:images:name (each image)
     P->>G: begin_install: persist pending attempt, even without owners
     P->>S: write metadata/ID.json
     P->>G: apply_registration_updates: save_pending,<br/>then write/delete routes/ and clients/

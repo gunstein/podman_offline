@@ -88,38 +88,21 @@ class InstallFailureTests(ComponentFixture):
         )
         self.process.side_effect = command
 
-    def test_image_failures_leave_every_persistent_file_unchanged(self):
-        """The load and the image check must finish before live registration/archive writes."""
-        failures = [
-            ["podman", "pull", "--quiet", f"oci:{common.ROOT}/images:localhost/app1:1"],
-            ["podman", "image", "exists", "localhost/app1:1"],
-        ]
-        for failure in failures:
-            for exit_code in (125,) if failure[1] == "pull" else (1, 125):
-                with self.subTest(command=failure, exit=exit_code):
-                    self.process.reset_mock()
-                    self.fail_at(failure, exit_code)
-                    with self.assertRaises(
-                        (common.DeployError, subprocess.CalledProcessError)
-                    ):
-                        deploy.install()
-                    self.assertEqual(self.snapshot(), self.before)
-                    calls = [call[0][0] for call in self.process.call_args_list]
-                    self.assertEqual(calls[-1], failure)
-                    self.assertTrue(all(args[0] == "podman" for args in calls))
-
-    def test_platform_image_failure_preserves_existing_state(self):
-        """The standalone platform upgrade has its own pre-write image boundary."""
-        self.select("platform")
-        failure = ["podman", "image", "exists", "localhost/platform:1"]
-        for exit_code in (1, 125):
-            with self.subTest(exit=exit_code):
+    def test_a_failed_load_leaves_every_persistent_file_unchanged(self):
+        """Images are loaded before registrations, archives and services change."""
+        for component in ("app1", "platform"):
+            self.select(component)
+            image = f"oci:{common.ROOT}/images:localhost/{component}:1"
+            failure = ["podman", "pull", "--quiet", image]
+            with self.subTest(component=component):
                 self.process.reset_mock()
-                self.fail_at(failure, exit_code)
-                with self.assertRaises(common.DeployError):
+                self.fail_at(failure)
+                with self.assertRaises(subprocess.CalledProcessError):
                     deploy.install()
                 self.assertEqual(self.snapshot(), self.before)
-                self.assertEqual(self.process.call_args_list[-1][0][0], failure)
+                calls = [call[0][0] for call in self.process.call_args_list]
+                self.assertEqual(calls[-1], failure)
+                self.assertTrue(all(args[0] == "podman" for args in calls))
 
     def test_service_failures_stop_with_new_files_but_old_version_markers(self):
         """No rollback exists: rendered files/imports commit before the first restart."""

@@ -1355,7 +1355,7 @@ unpacks images. The layout names each image, so Podman can be asked for one by n
 | --- | --- | --- |
 | `bundle.build_release` | `podman pull`, then one `podman save -m` to `images/images.tar`, and `images.txt` | One copy per image into the OCI layout `images/`; `images.txt` stays beside it |
 | `rpms.bundle_content` | Every file except `images.tar`; `RepoTags`, `Config` and `Layers` from the archive | Every file outside `images/`; each image's name and ID from the layout |
-| `deploy.load_and_verify_images` | `podman load`, then `podman image exists` per image | `podman pull --quiet oci:<release>/images:<image>`, then `podman image exists`, per image |
+| `deploy.load_and_verify_images`, now `load_images` | `podman load`, then `podman image exists` per image | `podman pull --quiet oci:<release>/images:<image>` per image |
 | `deploy.image_archive` | `images/images.tar` exists | `images/index.json` exists |
 | `runtime.warn_space`, `admin.py`'s warning | The archive's size is the unpacked size | File sizes times three in storage, once in `/var/tmp` |
 
@@ -1393,7 +1393,8 @@ records stay: the release's code is part of the content, so a new build number i
 | Image loaded already from an old `images.tar` | Same ID, no extra storage and no dangling image |
 
 So exit status 0 means that the name is the release's image, and reading the layout's IDs in
-`deploy.py` would only repeat it. The load stays where it is: after generated secrets, before
+`deploy.py` would only repeat it. So would `podman image exists`, which accepts any image under
+the name; the product owner decided to remove it (2027-01-01). The load stays where it is: after generated secrets, before
 the pending record and any change of services.
 
 **Disk estimate.** The blobs are compressed, and no file says how large they become. Measured
@@ -1438,8 +1439,6 @@ whose messages `--recovery` now expects.
   and the customers' oldest Podman. State the minimum in the manual's requirements, as both the
   RPM's version and the command's, which differ (5.8.5 and 5.8.2 in Oracle Linux 9.9). No check is
   needed: a Podman that cannot read a layout stops before services change.
-- May `podman image exists` after the load go? It protects against nothing that the pull does
-  not already refuse. Recommended: yes. It stays until this is decided.
 - Does anything at work read `images.txt` from a release? Nothing in the product does, and
   `index.json` has the names. Recommended: remove it if not. It stays until this is decided.
 - The customers' architecture (`linux/amd64` assumed), and where the publication history is

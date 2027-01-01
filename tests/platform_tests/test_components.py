@@ -105,10 +105,10 @@ class ComponentTests(ComponentFixture):
         self.assertFalse(any("myproduct-app2.service" in args for args in calls))
 
     def test_image_failure_preserves_existing_component_yaml(self):
-        """Do not replace a running component's YAML after an image validation failure."""
+        """Do not replace a running component's YAML after a failed load."""
         old = self.write("systemd/myproduct-app1.yaml", "old yaml")
-        self.process.side_effect = [None, subprocess.CalledProcessError(125, "exists")]
-        with self.assertRaisesRegex(common.DeployError, "unavailable"):
+        self.process.side_effect = subprocess.CalledProcessError(125, "pull")
+        with self.assertRaises(subprocess.CalledProcessError):
             deploy.install()
         self.assertEqual(old.read_text(), "old yaml")
         self.assertFalse((common.STATE / "installed/app1").exists())
@@ -365,14 +365,15 @@ class ComponentTests(ComponentFixture):
         self.assertFalse((common.STATE / "routes").exists())
         self.assertFalse((common.STATE / "clients").exists())
 
-    def test_equal_platform_images_are_still_verified(self):
-        """A platform bundle verifies its images while retaining equal-version output."""
+    def test_equal_platform_images_are_loaded_again(self):
+        """A platform bundle loads its images while retaining equal-version output."""
         self.select("platform")
         deploy.install()
         self.process.reset_mock()
         deploy.install()
         self.assertIn(
-            ["podman", "image", "exists", "localhost/platform:1"],
+            ["podman", "pull", "--quiet"]
+            + [f"oci:{common.ROOT}/images:localhost/platform:1"],
             [call[0][0] for call in self.process.call_args_list],
         )
 

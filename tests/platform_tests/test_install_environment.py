@@ -161,7 +161,7 @@ class InstallEnvironmentTests(ProductFixture):
         def command(arguments, **kwargs):
             args = list(map(str, arguments))
             events.append(args)
-            if args[:2] in (["podman", "pull"], ["podman", "image"]):
+            if args[:2] == ["podman", "pull"]:
                 self.assertFalse(archive.exists())
                 self.assertFalse(self.output.exists())
             if args[:3] == ["systemctl", "--user", "restart"]:
@@ -176,8 +176,6 @@ class InstallEnvironmentTests(ProductFixture):
             # Asked for by name, so a layout without it fails.
             source = f"oci:{self.release}/images:{image}"
             loaded.append(events.index(["podman", "pull", "--quiet", source]))
-            loaded.append(events.index(["podman", "image", "exists", image]))
-        self.assertEqual(loaded, sorted(loaded))
         restart = events.index(
             ["systemctl", "--user", "restart", "myproduct-app.service"]
         )
@@ -216,22 +214,16 @@ class InstallEnvironmentTests(ProductFixture):
         self.archives.mkdir(parents=True, exist_ok=True)
         archive = self.archives / "app-uploads.tar"
         archive.write_bytes(b"previous archive")
+        # Also when one image of two is loaded.
         for image in ("localhost/app:1", "localhost/init:1"):
             with self.subTest(image=image):
-                self.fail_on(["podman", "image", "exists", image], 125)
+                source = f"oci:{self.release}/images:{image}"
+                self.fail_on(["podman", "pull", "--quiet", source], 125)
                 self.stderr.truncate(0)
                 self.stderr.seek(0)
                 self.assertIn(image, self.install_fails())
                 self.assertEqual(self.output.read_text(), "old yaml")
                 self.assertEqual(self.kube.read_text(), "old kube")
-                self.assertEqual(archive.read_bytes(), b"previous archive")
-        # Also when one image of two is loaded; the repeat asks for both again.
-        for image in ("localhost/app:1", "localhost/init:1"):
-            source = f"oci:{self.release}/images:{image}"
-            with self.subTest(load=image):
-                self.fail_on(["podman", "pull", "--quiet", source])
-                self.install_fails()
-                self.assertEqual(self.output.read_text(), "old yaml")
                 self.assertEqual(archive.read_bytes(), b"previous archive")
 
 

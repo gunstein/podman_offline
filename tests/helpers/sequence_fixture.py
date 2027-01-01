@@ -516,7 +516,7 @@ class SequenceFixture(ProductFixture):
                 return 2, "", "volume is being used\n"
             del self.volumes[args[2]]
             return 0, "", ""
-        assert args[0] in ("pull", "ps") or args[:2] == ["image", "exists"], args
+        assert args[0] in ("pull", "ps"), args
         return 0, "", ""
 
     # Snapshots ----------------------------------------------------------

@@ -1003,8 +1003,8 @@ def materialize_component_manifests(name, config, documents, imports, known, dig
     return yaml.safe_dump_all(rendered, sort_keys=False), volumes
 
 
-def load_and_verify_images(layout, documents):
-    """Load and verify every required image before persistent service changes.
+def load_images(layout, documents):
+    """Load every required image before persistent service changes.
 
     Each image is asked for by name. Podman fails when the layout lacks the name, also
     when another image has that name already, and otherwise moves the name to this
@@ -1015,12 +1015,6 @@ def load_and_verify_images(layout, documents):
         # Podman prints only the image ID; the operator sees the name below.
         run("podman", "pull", "--quiet", f"oci:{layout}:{image}",
             stdout=subprocess.DEVNULL)  # fmt: skip
-        try:
-            run("podman", "image", "exists", image)
-        except subprocess.CalledProcessError as error:
-            raise common.DeployError(
-                f"Image {image} is unavailable after load (exit {error.returncode})"
-            ) from None
         log.info(f"[OK] Loaded image {image}")
 
 
@@ -1247,7 +1241,7 @@ def apply_component_install(
         )
     )
     remove_unfinished_writes(known)
-    load_and_verify_images(layout, documents)
+    load_images(layout, documents)
     registrations.begin_install(name, descriptor)
     write_installed_metadata(descriptor)
     changed, pending = registrations.apply_registration_updates(
