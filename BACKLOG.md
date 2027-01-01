@@ -7,24 +7,21 @@ review, evidence levels and the required understandability check. Follow
 Planned work, not implemented behavior. Each item requires separate implementation
 and verification. Item numbers are stable references, not execution priority.
 
-## Next priorities (2026-12-31)
+## Next priorities (2027-01-01)
 
-1. [75. Simplify the installation code](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)
-   before 109.1. The registration work is reviewed and approved. The
-   [removal](#current-assessment-and-next-changes) (B1) is reviewed and approved, and passed six lab runs.
-2. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
+1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    Start with 109.1. Try Skopeo against a private registry and verify the
    images on an offline OL9 host before choosing the archive format.
-3. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
+2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Start with a working Oracle Linux 9 server. Follow the printed manual
    through product preparation, first installation (114) and the HTTPS
    check. Record VM and physical server results separately.
-4. [3. Back up and restore an installation](#3-database-backup-and-credential-recovery-procedures).
+3. [3. Back up and restore an installation](#3-database-backup-and-credential-recovery-procedures).
    Test recovery from a pre-upgrade backup before relying on it at a customer site.
-5. [108.3. Keep a lab host with history](#1083-keep-a-lab-host-with-history).
+4. [108.3. Keep a lab host with history](#1083-keep-a-lab-host-with-history).
    Carry the same data across successive deliveries and upgrades.
-6. [45c. Certificate renewal and expiry](#45c-renewal-and-expiry-medium-after-item-39).
+5. [45c. Certificate renewal and expiry](#45c-renewal-and-expiry-medium-after-item-39).
    Warn before expiry and verify a replacement before restarting the service.
 
 ## Status
@@ -749,7 +746,7 @@ that gap is accepted.
 
 ## 113. Optional simplifications from the quality review
 
-**Registration staging is implemented under [75](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change) (2026-12-31), which also assesses the other two product proposals.**
+**Registration staging is implemented under [75](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change) (2026-12-31), which also assesses the first two product proposals below.**
 The other suggestions remain optional. These are maintenance proposals from
 [110.5](https://github.com/gunstein/podman_offline/blob/a0df0ad974e57ac2ba449e98f219050c522d026a/reviews/110/110.5/README.md#developer-walkthrough--changing-the-environment-record),
 not defects. That report names the functions, risks and tests of each. It
@@ -764,6 +761,13 @@ Product:
   readers and their paired tests. Not recommended now (75, slice 3).
 - One index of component status per report in `tools/runtime.py`, instead of
   rebuilding it for each component. Implemented (75, C1).
+- Check exported variables in `MOUNTS` files in `check-environment` too. Today a missing one
+  is refused at the component's turn, when earlier components may be installed. This changes
+  behavior: every listed component is checked, so a variable missing for one that is
+  installed and would be left alone would block an upgrade of another. Postponed (75, D5).
+- Remove the uninstall record without a delivery (one empty line), from both readers and
+  `check_not_older`. It is written only if both the marker and the record are lost during an
+  uninstall. Needs a product owner decision (75, slice 2).
 
 Tests and acceptance harness:
 
@@ -9575,11 +9579,14 @@ with the convention and README where it shows output.
 
 ## 75. Make Python lifecycle code easier to follow, diagnose and change
 
-**First priority before 109.1 (product owner, 2026-12-31).** Reduce the work
-needed to understand and change the existing product before adding features.
-The current sequence below supersedes the older implementation order.
+**Done 2027-01-01 (tools `0.3.56`); closed by the product owner.** Lab-verified: six runs on
+`d794f6c`, and three on `1923fb8` with slice 4
+([results](acceptance/RESULTS.md#three-runs-on-1923fb8)). The goal was to reduce the work
+needed to understand and change the existing product before adding features. Two small
+proposals that were not carried out moved to
+[113](#113-optional-simplifications-from-the-quality-review).
 
-### Current assessment and next changes
+### Assessment and changes
 
 Slice 1 is implemented and was approved in an independent review (2026-12-31).
 C1 and C2 of slice 3 (tools `0.3.54`) and B1 of slice 2 (tools `0.3.55`) were
@@ -9704,7 +9711,7 @@ Recommendation per mechanism at `ebd9b31`; those that depend on B1 are carried o
 | Refusing a changed data choice | The operator repeats with or without `--delete-data` | Kept data is deleted, or deletion is only half done | Use the first choice | With B1 only the release checks it | **Keep** the refusal, once |
 | Giving up an unfinished install | A release never starts and blocks the others ([118](#118-a-release-that-cannot-start-blocks-a-newer-platform)). Exercised in the lab. | No other component can be installed | `--uninstall` | None that keeps the way out. B1 removes its special case for missing YAML. | **Keep** |
 | `owners` in the pending record | A failure while the proxy or Identity restarts | A removed address or sign-in stays active | Same command | Restart all owners on a retry: small gain, more downtime | **Keep** |
-| Uninstall record without a delivery (one empty line) | Today's code writes it only if both marker and record are lost during an uninstall | None in ordinary use | "Ask for help" | Refuse there, and remove the form from both readers and `check_not_older` | **Needs a product owner decision**; small |
+| Uninstall record without a delivery (one empty line) | Today's code writes it only if both marker and record are lost during an uninstall | None in ordinary use | "Ask for help" | Refuse there, and remove the form from both readers and `check_not_older` | Not done; moved to [113](#113-optional-simplifications-from-the-quality-review) |
 | Refusing an older release on kept data | The operator installs an older delivery | An old program runs on a newer database | Deliver the right version, or delete the data | None | **Keep** |
 | `removal_check.py` | Packages are erased while something still runs | The release that could uninstall it is gone | Repeat the runtime command | Reviewed after B1, below | **Keep** |
 | Direct use of `deploy.sh` between tools commands | Someone ignores the manual | A stale deletion choice | `resolve_deletion` drops it | Nothing left to drop with B1 | **Simplified** by B1 |
@@ -9832,7 +9839,7 @@ knows less than the installation, which still refuses them before it changes its
 | D2. Rules for a line alone go in `with_recipes`, `check_client_settings` included. Rules against containers go in one function that `apply` and `check_environment` both call. | A new rule has one place, also when it needs its own function. `check_environment` becomes a list of steps. | Which of two mistakes is named first can change. In a component whose container names come from settings, an override without variables is left to `install`, which knows the names. That corrects difference 4 and refuses an unknown container later. No component here has such names. | **Approved** |
 | D3. `validate_component` takes the configuration, its path, the descriptor and the environment, makes the effective configuration itself and returns both results. | Five callers make one call instead of two. The environment can no longer differ between the two calls, which a docstring now asks for. | Changes signatures that tests and two acceptance helpers use | **Approved**, separately |
 | D4. Keep only `api_secret_mapping` as the rule for another component's secret | One rule, one message | `install` without an environment no longer checks the release's own lines again after the build. The two rules differ: one knows the components' roles, the other checks the form of the line. | **Keep both** |
-| D5. Check variables in `MOUNTS` files early too | Not simpler: closes difference 1 | A few lines. Running all of `mounts.with_recipes` early would refuse valid releases, since settings such as `PUBLIC_ORIGIN` are not known there. Every listed component is checked, also one that is installed and would be left alone. A variable missing only there would block an upgrade of another component. | **Postponed**; changes behavior and needs its own assessment |
+| D5. Check variables in `MOUNTS` files early too | Not simpler: closes difference 1 | A few lines. Running all of `mounts.with_recipes` early would refuse valid releases, since settings such as `PUBLIC_ORIGIN` are not known there. Every listed component is checked, also one that is installed and would be left alone. A variable missing only there would block an upgrade of another component. | **Postponed**; moved to [113](#113-optional-simplifications-from-the-quality-review) |
 | D6. One validator for every step, with flags for what is known | Nothing | Hides which information is missing, and why a check waits | **Reject** |
 
 D1 to D3 are implemented, in one commit each. The tables above describe the code before
@@ -9848,17 +9855,12 @@ before D2. `render.check_no_client_settings` now refuses such a setting there as
 does for the configuration. `check_containers` returns the lines it checked, so `apply` uses
 exactly those. This slice [passed three lab runs](acceptance/RESULTS.md#three-runs-on-1923fb8).
 
-#### Next
+#### After this item
 
-1. `--rpm-manual`, `--recovery`, `--upgrade-from`, `normal`, `--whoami` and
-   `--renamed-product` [passed on `d794f6c`](acceptance/RESULTS.md#six-runs-on-d794f6c), before
-   slice 4. `--whoami`, `normal` and `--rpm-manual`
-   [passed on `1923fb8`](acceptance/RESULTS.md#three-runs-on-1923fb8), with slice 4. Run all six
-   before a release.
-2. Change the removal again only for a concrete finding.
-3. Close this item, when the product owner agrees. The review of
-   [slice 4](#slice-4-validating-an-environment-and-a-configuration) recommends it as the last
-   implementation round: further general cleanup would gain little. Continue with 109.1.
+- Run all six scenarios of the `d794f6c` batch before a release: `--recovery`,
+  `--upgrade-from` and `--renamed-product` have not run with slice 4.
+- Change the removal again only for a concrete finding.
+- The last review recommended no further general cleanup: the expected gain is small.
 
 `removal_check.py` was reviewed after B1, and every check stays. Those for a left
 environment record, route, client or API cannot normally fail after a completed
@@ -9882,7 +9884,7 @@ The rename passed `normal-5c64fd1`, `whoami-5c64fd1` and the full matrix on
 [Item 93](#93-simplify-configuration-loading-manifest-processing-and-single-component-install)
 subsequently simplified configuration, manifests and single-component install.
 The October analysis below is historical context, not a list of requirements. Where it
-differs, [the assessment above](#current-assessment-and-next-changes) applies. In particular,
+differs, [the assessment above](#assessment-and-changes) applies. In particular,
 no volume list and no second deletion record are stored since B1: an uninstall asks Podman.
 
 ### Audience, outcome and preserved strengths
@@ -10009,7 +10011,7 @@ without forcing them through one function with accumulating mode flags.
 
 ### Staged delivery and dependencies
 
-Follow [the current assessment](#current-assessment-and-next-changes).
+Follow [the current assessment](#assessment-and-changes).
 The executor rename is complete. Keep diagnostics and changes to global paths
 separate from staging. Pursue them only if a concrete maintenance task still
 justifies the change.
