@@ -1253,6 +1253,17 @@ target already has a matching tag. Stop before changing services and test
 a retry after only the first archive loaded. Keep existing RPMs intact and
 test an upgrade from one. No migration of an old release's private files.
 
+#### Size test in the home lab
+
+Use the [two-VM lab](#1096-prove-the-complete-customer-journey) to measure a
+synthetic component with several large .NET images sharing a base. Include
+an init container. Compare both layouts using the same images and record
+the measurements in step 3, including the increase in MiB and percent for
+the component and its effect on the whole delivery. Record the image count
+and shared layer sizes so the test can be repeated. Confirm the estimate
+against a representative customer component at work before choosing the
+layout. Keep customer images and credentials out of the home lab.
+
 #### Results of the experiment (2027-01-01)
 
 **Skopeo meets the requirements, with one Docker archive per distinct image.** No product
@@ -1444,10 +1455,33 @@ tools. Keep the generic build independent of that image and CI vendor.
 
 ### 109.6. Prove the complete customer journey
 
-Extend the [existing lab](acceptance/README.md) and its registry scenario.
-Retain independent evidence of real manifest and blob reads. Update checks
-that assume a particular Podman command sequence for the new path without
-weakening the existing local build tests.
+**Home lab decision (2027-01-01).** Keep the existing DEV and PROD VMs.
+Extend the [registry scenario](acceptance/README.md#registry-source-acceptance)
+so one acceptance command can run the full path below. No third VM, local
+Artifactory installation or Jenkins server is needed.
+
+1. On DEV, start the existing temporary registry and the builder as separate
+   containers on a private network. Give the registry a DNS name and a TLS
+   certificate for that name signed by a lab CA. Require authentication.
+   Use synthetic repository paths like `registry.lab.test/docker-prod/team/app:1.2.3`.
+2. Prepare the builder image and publish all demo images, including init
+   images, before starting the restricted job. Allow the builder to reach
+   only the lab registry. Mount the test credentials and CA read-only.
+   Use the same builder and entry point for a manual run and a fresh
+   automated job, without a host engine socket or image store.
+3. Verify manifest and blob reads in the registry logs. Exercise the failures
+   in [109.4](#1094-handle-registry-access-and-the-target-platform), including
+   missing credentials, a stopped registry and a wrong architecture. No failed
+   job may deliver RPMs. Keep the direct local demo tests.
+4. Transfer the successful job's RPMs to offline PROD through the existing
+   controller. Follow the production manual. PROD gets no registry access,
+   lab CA or login. Verify the loaded image IDs, including the init image.
+   Clean up the temporary registry, network, credentials and certificates
+   automatically on success and failure.
+
+At work, verify the actual Artifactory paths, authentication and CA, permitted
+builder image and Skopeo package, Jenkins restrictions and shared build
+history. Record those results separately from the home lab runs.
 
 | Test | Evidence required |
 | --- | --- |
@@ -1458,8 +1492,7 @@ weakening the existing local build tests.
 | Existing OL9 installation | Use a real earlier Podman-built release as in [108](#108-test-upgrades-and-recovery-on-existing-installations). Upgrade one component, verify data and credentials, repeat and confirm unaffected services stay up |
 
 Run [108.7](#1087-deliver-and-run-the-whole-catalog-together) with the
-container-built delivery. Make all demo images available through the lab
-registry for this run. Reuse the same transfer and offline checks, without
+container-built delivery. Reuse the same transfer and offline checks, without
 rebuilding the RPMs on the host. Record the builder digest with the result.
 
 Record reproducible commands, source revision, builder identity and actual
