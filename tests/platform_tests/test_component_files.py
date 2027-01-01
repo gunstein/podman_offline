@@ -146,7 +146,7 @@ class ComponentFileTests(ProductFixture):
             original = deploy.run
             failed = [False]
 
-            def fail_restart(*arguments):
+            def fail_restart(*arguments, **options):
                 if (
                     arguments[:3] == ("systemctl", "--user", "restart")
                     and not failed[0]
