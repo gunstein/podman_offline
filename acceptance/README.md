@@ -976,6 +976,7 @@ Commits to start from:
 | --- | --- | --- |
 | `1393db2` | 0.3.25 | The oldest tools version that can be used. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
 | `7609ec8` | 0.3.32 | Three tools versions back. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
+| `c3038712` | 0.3.56 | The last with one Docker archive per release, and the tools as `myproduct-tools.rpm`. Not yet passed |
 | `346aae0`, `58bc443` | 0.3.26, 0.3.34 | Accepted by the scenario; not planned, as they lie close to the two above and the checkout |
 | `fadec15`, `a60ff3e`, `1bfb02d` | 0.3.24, 0.3.15, 0.3.11 | Refused by the scenario: Identity 0.4.15. Identity 0.4.16 needs another signing credential and a hand-edited `config.yaml` (backlog 45b), so this is not an ordinary upgrade |
 | The delivery on a real server | unknown | Gap: its commit is not recorded |

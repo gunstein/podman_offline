@@ -343,10 +343,13 @@ def execute(run, earlier):
     tools = (ROOT / "tools/VERSION").read_text().strip()
     old_builds = dict.fromkeys(COMPONENTS, BUILD)
     new_builds = dict.fromkeys(COMPONENTS, CANDIDATE_BUILD)
-    # The earlier sources deliver the tools under their versioned name.
-    old_tools_rpm = f"{product}-tools-{old_tools}-1.noarch.rpm"
-    old_rpms = rpm_names(product, old_tools_rpm, old, BUILD)
     tools_rpm = product + "-tools.rpm"
+    # The earlier manual installs the tools by this name, or by a pattern for a name
+    # with the version in it.
+    old_tools_rpm = tools_rpm
+    if "/mnt/myproduct-tools.rpm" not in earlier["manual"]["tools"]:
+        old_tools_rpm = f"{product}-tools-{old_tools}-1.noarch.rpm"
+    old_rpms = rpm_names(product, old_tools_rpm, old, BUILD)
     new_rpms = rpm_names(product, tools_rpm, new, CANDIDATE_BUILD)
     run.meta["upgrade_from"] = {
         "revision": earlier["revision"],

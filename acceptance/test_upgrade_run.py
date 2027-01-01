@@ -619,7 +619,7 @@ class RemoteStateTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
-    def scenario(self, reviewed=False, two=False):
+    def scenario(self, reviewed=False, two=False, tools="earlier tools"):
         run = mock.Mock(walkthrough=reviewed, two_certificates=two)
         run.id, run.product, run.meta = "upgrade-1", "myproduct", {}
         run.cfg = {"PROD_HOST": "prod.lab.test", "PROD_IP": "192.0.2.77", "HTTPS_PORT": "9443"}  # fmt: skip
@@ -634,7 +634,7 @@ class ScenarioTests(unittest.TestCase):
             "revision": "a" * 40,
             "tools": "0.0.1",
             "versions": dict.fromkeys(COMPONENTS, "0.0.1"),
-            "manual": upgrade_run.manual_steps(OLD_MANUAL),
+            "manual": {**upgrade_run.manual_steps(OLD_MANUAL), "tools": tools},
         }
         upgrade_run.execute(run, earlier)
         return names, actions, run
@@ -771,6 +771,20 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue(
             all("-manual-" in step for step, block in blocks.items() if not block)
         )
+
+    def test_the_earlier_tools_have_the_name_their_manual_installs(self):
+        for file, name in (
+            ("myproduct-tools-*.rpm", "myproduct-tools-0.0.1-1.noarch.rpm"),
+            ("myproduct-tools.rpm", "myproduct-tools.rpm"),
+        ):
+            _, actions, run = self.scenario(tools="sudo dnf install /mnt/" + file)
+            rpms = upgrade_run.rpm_names(
+                "myproduct", name, dict.fromkeys(COMPONENTS, "0.0.1"), "1"
+            )
+            run.ssh.return_value = "".join(f"RPM {'a' * 64}  {rpm}\n" for rpm in rpms)
+            with self.subTest(file):
+                actions["04-earlier-delivery"]()
+                self.assertEqual(set(run.meta["rpms_sha256"]["earlier"]), rpms)
 
     def test_the_disk_use_of_the_whole_upgrade_is_measured(self):
         names, calls, _ = self.run_all()
