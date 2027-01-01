@@ -1564,9 +1564,9 @@ def check_environment(environment_name, json_output=False):
     Identity's API secret lines against the listed components, no other
     component naming a foreign secret, every dependency listed, also
     Identity for an API the installed Identity registers), and for any other
-    component the declaration of a secret Identity's overrides name. A
-    container name written as a @@NAME@@ setting is known only with
-    settings; its checks are left to install. Install repeats all of this
+    component the declaration of a secret Identity's overrides name. When a
+    container name is written as a @@NAME@@ setting, which only the config
+    decides, the container checks are left to install. Install repeats all of this
     with the operator's config (install_checks, effective_documents).
 
     Needs no bootstrap file and no config. It refuses invalid environment
@@ -1588,27 +1588,18 @@ def check_environment(environment_name, json_output=False):
         raise common.DeployError("check-environment needs an environment name")
     directory = common.ROOT / "components" / name
     defaults = catalog.release_defaults(name)
-    templates.declarations(environment.with_recipes(defaults, name, env_overrides))
-    client = rendering.with_client_settings({}, name)
+    # The client settings first: the lines are checked against them.
+    config = rendering.with_client_settings(defaults, name)
+    templates.declarations(environment.with_recipes(config, name, env_overrides))
     documents = [
         document
         for path in sorted((directory / "manifests").glob("*.yaml"))
         for document in rendering.load_manifest(path)
     ]
     containers = rendering.named_containers(documents)
-    literal = not any("@@" in str(container) for container in containers)
-    merged = environment.read(name, env_overrides)
-    for container in environment.overridden_containers(name, env_overrides):
-        if literal or (container not in merged and container not in containers):
-            environment.check_exists(name, container, containers, env_overrides)
-    for container, values in merged.items():
-        environment.check_client_settings(
-            name, container, values, client, env_overrides
-        )
-        if literal:
-            environment.check_container(
-                name, container, values, containers, env_overrides
-            )
+    # A container named by a setting is known only to install, with its config.
+    if not any("@@" in str(container) for container in containers):
+        environment.check_containers(name, containers, env_overrides)
     identity = descriptor["identity"]
     installed = catalog.load_installed_metadata(common.STATE)
     # The API roles, the dependencies in the environment and the rule that

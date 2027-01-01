@@ -437,6 +437,9 @@ class TargetEnvironmentTests(OverrideFixture):
              "overrides.other: other is not in components:"),
             ("unknown container", "prod3", environment_file(["shop"], web={"A": MARKER}),
              "overrides.shop.ENVIRONMENT.web: the component must have exactly one"),
+            ("unknown container without variables", "prod3",
+             environment_file(["shop"], web={}),
+             "overrides.shop.ENVIRONMENT.web: the component must have exactly one"),
             ("null value", "prod3",
              ("components: [shop]\noverrides:\n  shop:\n    ENVIRONMENT:\n"
               "      main:\n        A:\n"),
@@ -493,6 +496,82 @@ class TargetEnvironmentTests(OverrideFixture):
             "[OK] shop/main: ENVIRONMENT -> 7 settings (ConfigMap shop-main-env)",
             "\n".join(shown.output),
         )
+
+
+class DeclarationTests(OverrideFixture):
+    """check-environment and install on declarations that shop() does not have."""
+
+    def release(self, product):
+        self.write_product(product)
+        releases = self.build_and_unpack()
+        shutil.rmtree(self.source)
+        return releases["shop"]
+
+    def install_refuses(self, release, pattern):
+        """install itself refuses prod1: the config was made without overrides."""
+        self.place_environment("prod0", environment_file(["shop"]))
+        self.use_root(release)
+        deploy.init_config("shop", environment_name="prod0")
+        before = self.state_bytes()
+        with self.assertRaisesRegex(common.DeployError, pattern):
+            deploy.install("prod1")
+        self.assertEqual(self.state_bytes(), before)
+        self.assertFalse((common.QUADLET_DIR / "myproduct-shop.yaml").exists())
+
+    def named_by_setting(self):
+        product = shop()
+        product["shop"]["defaults"]["SIDE_NAME"] = "worker"
+        product["shop"]["manifests"][1]["spec"]["containers"][0]["name"] = (
+            "@@SIDE_NAME@@"
+        )
+        return self.release(product)
+
+    def test_an_override_of_a_container_named_by_a_setting(self):
+        release = self.named_by_setting()
+        for variables in ({}, {"Role": "batch"}):
+            with self.subTest(variables=variables):
+                self.place_environment(
+                    "prod1", environment_file(["shop"], worker=variables)
+                )
+                with self.environment():
+                    self.use_root(release)
+                    deploy.check_environment("prod1")
+                    self.install(release, environment_name="prod1")
+
+    def test_an_unknown_container_is_refused_by_install_when_settings_name_one(self):
+        release = self.named_by_setting()
+        for variables in ({}, {"Role": "batch"}):
+            with self.subTest(variables=variables):
+                self.place_environment(
+                    "prod1", environment_file(["shop"], sidecar=variables)
+                )
+                with self.environment():
+                    self.install_refuses(
+                        release,
+                        "ENVIRONMENT.sidecar: the component must have exactly one",
+                    )
+
+    def test_a_generated_secret_name_that_is_taken_is_refused(self):
+        product = shop()
+        product["shop"]["defaults"]["SECRET_FILES"]["shop-worker-env-secret"] = [
+            {"path": "credentials/worker", "generate": ["key"]}
+        ]
+        product["shop"]["mounts"]["worker"] = {
+            "/etc/shop/key": "@@secret:shop-worker-env-secret/key@@"
+        }
+        release = self.release(product)
+        self.place_environment(
+            "prod1",
+            environment_file(
+                ["shop"], worker={"Token": "@@secret:shop-tokens/other@@"}
+            ),
+        )
+        with self.environment():
+            self.use_root(release)
+            taken = "Secret shop-worker-env-secret .* has the same name"
+            with self.assertRaisesRegex(common.DeployError, taken):
+                deploy.check_environment("prod1")
+            self.install_refuses(release, taken)
 
 
 def api_product():

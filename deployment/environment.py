@@ -490,6 +490,11 @@ def with_recipes(config, component, env_overrides=None):
     no recipe: the platform renders <identity>-apis for it. Recipes are built
     from the merged declarations every time, so an override that turns a
     secret line into a public one (or back) leaves no stale recipe.
+
+    A rule that needs only a line and the component's own declarations is
+    checked here, for check-environment and every lifecycle path; a rule that
+    needs the manifests' containers is in check_containers. config must have
+    the client settings (render.with_client_settings).
     """
     environments = read(component, env_overrides)
     if not environments:
@@ -503,6 +508,7 @@ def with_recipes(config, component, env_overrides=None):
             # the rendering resolves them again.
             here = where(component, container, env_overrides, key)
             templates.environment_text(value, f"{here}: {key}")
+            check_client_settings(key, value, config, component, here)
             if not is_secret_line(value) or foreign_secrets(component, value):
                 continue
             for name in secret_ids(value):
@@ -536,14 +542,27 @@ def public_text(value, config, where):
     return templates.substitute(value, resolve, where)
 
 
+def check_containers(component, containers, env_overrides):
+    """Check every merged container's lines against the manifests' containers.
+
+    containers maps each container name to its (pod spec, container) pairs.
+    Every container an override names must exist, also one without variables.
+    apply runs this on the rendered manifests; deploy.check_environment on the
+    manifests as written, before the runtime command changes anything.
+    """
+    overrides = env_overrides.components if env_overrides else {}
+    for container in overrides.get(component, {}):
+        check_exists(component, container, containers, env_overrides)
+    for container, values in read(component, env_overrides).items():
+        check_container(component, container, values, containers, env_overrides)
+
+
 def check_container(component, container_name, values, containers, env_overrides):
-    """The checks of one container's variables that need no config; returns it.
+    """One container's checks that need no config.
 
     The container must exist exactly once (regular or init container), have
     no hand-written envFrom, and not set the same variable in its manifest
     env. Only Identity's API secret line may name another component's secret.
-    apply runs this on the rendered manifests; deploy.check_environment on
-    the manifests as written, before the runtime command changes anything.
     """
     place = where(component, container_name, env_overrides)
     container = check_exists(component, container_name, containers, env_overrides)
@@ -568,7 +587,6 @@ def check_container(component, container_name, values, containers, env_overrides
                 f"{here}: {key} names another component's secret; only "
                 "identity's ApiResources__<n>__ApiSecrets__0__Value may"
             )
-    return container
 
 
 def check_exists(component, container_name, containers, env_overrides):
@@ -583,25 +601,15 @@ def check_exists(component, container_name, containers, env_overrides):
     return matches[0][1]
 
 
-def overridden_containers(component, env_overrides):
-    """Every container an override names, also with an empty mapping."""
-    return list((env_overrides.components if env_overrides else {}).get(component, {}))
-
-
-def check_client_settings(component, container_name, values, config, env_overrides):
-    """@@CLIENT_ID@@ and @@CLIENT_BASE_PATH@@ come only from client.yaml.
-
-    config needs only the settings with_client_settings derives from it.
-    """
-    for key, value in values.items():
-        used = {match[1] for match in templates.placeholders(value)}
-        for name in CLIENT_SETTINGS:
-            if name in used and name not in config:
-                raise common.DeployError(
-                    f"{where(component, container_name, env_overrides, key)}: "
-                    f"{key}: @@{name}@@ comes from client.yaml, which "
-                    f"components/{component} does not have"
-                )
+def check_client_settings(key, value, config, component, here):
+    """@@CLIENT_ID@@ and @@CLIENT_BASE_PATH@@ come only from client.yaml."""
+    used = {match[1] for match in templates.placeholders(value)}
+    for name in CLIENT_SETTINGS:
+        if name in used and name not in config:
+            raise common.DeployError(
+                f"{here}: {key}: @@{name}@@ comes from client.yaml, which "
+                f"components/{component} does not have"
+            )
 
 
 def apply(documents, sources, config, component, containers, env_overrides=None):
@@ -612,17 +620,13 @@ def apply(documents, sources, config, component, containers, env_overrides=None)
     name to its (pod spec, container) pairs. Returns the new documents and
     sources lists.
     """
-    for container_name in overridden_containers(component, env_overrides):
-        check_exists(component, container_name, containers, env_overrides)
+    check_containers(component, containers, env_overrides)
     environments = read(component, env_overrides)
     if not environments:
         return documents, sources
     documents, sources = list(documents), list(sources)
     for container_name, values in environments.items():
-        container = check_container(
-            component, container_name, values, containers, env_overrides
-        )
-        check_client_settings(component, container_name, values, config, env_overrides)
+        container = containers[container_name][0][1]
         public, receives = {}, False
         for key, value in values.items():
             here = where(component, container_name, env_overrides, key)
