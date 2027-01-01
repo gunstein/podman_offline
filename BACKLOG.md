@@ -1314,16 +1314,37 @@ Recommendation: **one Docker archive per distinct image**, as the only layout.
   another way to identify images. Use it only if the size above is unacceptable.
 - Crane was not needed and not tried.
 
+The review (2027-01-01) supports this layout, if the two remaining checks are satisfactory.
+Its proposed limits for the growth of the RPMs, a guide and not a standard:
+
+| Growth | Action |
+| --- | --- |
+| Under 20 % | Accept |
+| 20-30 % | Accept if the absolute size of the whole delivery is reasonable |
+| 30-50 % | Try Crane before deciding |
+| Over 50 % | Prefer a layout that shares layers |
+
 What the implementation must do:
 
 1. Name the archives by the line of `images/images.txt`, already sorted and without
-   repetitions: `images/1.tar`, `images/2.tar`. No new mapping file.
+   repetitions: `images/1.tar`, `images/2.tar`. No new mapping file. An error names both the
+   archive and the image.
 2. At build, check that each archive holds exactly one image with exactly the expected name,
    and the customer's OS and architecture. Skopeo's exit status shows neither.
-3. In the release, refuse missing and unexpected archives before the first load. After the
-   load, compare each name's image ID with its archive. `podman image exists` is not enough.
-4. Update `rpms.bundle_content`, the disk estimate in `tools/runtime.py`, the registry
-   scenario and the other acceptance checks that read `images.tar`.
+3. In the release, refuse missing, unexpected and wrongly named archives before the first
+   load. After the load, compare each name's image ID with its archive's. This replaces
+   `podman image exists`, which accepts an old image. Test with another image already under
+   the same tag, and a retry after only the first archive loaded.
+4. In `rpms.bundle_content`, keep every archive out of the ordinary file checksums, as
+   `images.tar` is today, and identify them by `Config`, `RepoTags` and `Layers`. Test that
+   archives written differently with the same images are the same build, and that another
+   layer under the same tag is refused.
+5. In `tools/runtime.py`, estimate storage from all archives and temporary space from the
+   largest one, as images load one at a time. Measure the actual peak.
+6. Update the registry scenario and the other acceptance checks that read `images.tar`.
+
+One RPM per component and the operator's procedure stay as they are. No merging of archives,
+no automatic fallback between tools and no new settings.
 
 A Pod whose init container and application came from two such archives also started, with
 pulls disabled and Podman's cgroups turned off, which this host cannot give it.
