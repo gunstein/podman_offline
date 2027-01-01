@@ -79,7 +79,7 @@ ROWS = {
     "other content": (["is installed with other content"], "supplier", ['"Remove the packages as well" in step 9']),
     "required": (["is still required by: ..."], "runtime user", ["Remove the named components first"]),
     "package required": (["is required by ..., whose packages are still installed"], "runtime user, then administrator", ["Uninstall and remove the named components first"]),
-    "never starts": (["`deploy.sh ... stopped; fix what it names`"], "runtime user", ["Repeat the same command", 'see "If a component never starts" in step 9']),
+    "never starts": (["`deploy.sh ... stopped; do what the ERROR above says`"], "runtime user", ["Repeat the same command", 'see "If a component never starts" in step 9']),
     "pods left": (["pods of it are left (...)"], "runtime user", ["Run the same command again"]),
     "not back": (["`Install the separate ... bundle before installing ...`"], "runtime user", ["run `myproduct <component>` with that name"]),
 }  # fmt: skip

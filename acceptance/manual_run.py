@@ -511,7 +511,7 @@ def check_runtime_missing_credential(output, values):
         "the stop does not name the missing web credentials",
     )
     require(
-        "deploy.sh install stopped; fix what it names, then run the same command again"
+        "deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again"
         in output,
         "the runtime command did not stop at the install",
     )

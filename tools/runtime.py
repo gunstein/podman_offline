@@ -177,8 +177,8 @@ def deployed(path, *command):
     """deploy.sh that must succeed; its own ERROR line explains a failure."""
     if deploy(path, *command).returncode != 0:
         raise ToolError(
-            f"deploy.sh {command[0]} stopped; fix what it names, then run the same "
-            "command again"
+            f"deploy.sh {command[0]} stopped; do what the ERROR above says. If it "
+            "names no other command, run the same command again"
         )
 
 

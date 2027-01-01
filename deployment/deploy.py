@@ -1753,7 +1753,7 @@ def delete_volumes(component):
         f"which volumes {component} has",
         *("podman", "volume", "ls", "--format", "{{.Name}}"),
     )
-    volumes = [name for name in names if name.startswith(component + "-")]
+    volumes = sorted(name for name in names if name.startswith(component + "-"))
     for index, name in enumerate(volumes):
         try:
             run("podman", "volume", "rm", name)

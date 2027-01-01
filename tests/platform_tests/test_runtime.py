@@ -575,7 +575,8 @@ class RuntimeTests(unittest.TestCase):
             1,
         )
         self.assertIn(
-            "deploy.sh install stopped; fix what it names", self.stderr.getvalue()
+            "deploy.sh install stopped; do what the ERROR above says",
+            self.stderr.getvalue(),
         )
         self.assertEqual(self.releases.commands("worker"), [])
         self.releases.fail.clear()

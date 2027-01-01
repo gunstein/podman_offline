@@ -53,7 +53,7 @@ def podman_full(place="/var/lib/myproduct/storage/overlay-images/.tmp-1", line="
         f"{line}\n"
         " * dir: open images.tar/manifest.json: not a directory\n"
         "ERROR: Command '['podman', 'load', '-i', 'images.tar']' returned non-zero exit status 125.\n"
-        "ERROR: deploy.sh install stopped; fix what it names, then run the same command again\n"
+        "ERROR: deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again\n"
     )
 
 
@@ -297,7 +297,7 @@ class CheckTests(Checks):
                 self.fails(cause, check, state(change))
 
     def test_app1_must_have_stopped_on_its_own_unit(self):
-        stopped = "ERROR: deploy.sh install stopped; fix what it names, then run the same command again"
+        stopped = "ERROR: deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again"
         unit = "ERROR: Command '['systemctl', '--user', 'restart', 'myproduct-{}.service']' returned non-zero exit status 1."
         for lines, expected in (
             ([unit.format("app1"), stopped], True),
@@ -354,7 +354,7 @@ class CheckTests(Checks):
                 self.fails(cause, check, change, earlier)
 
     def test_the_crash_must_be_that_of_the_app_container_alone(self):
-        stopped = "\nERROR: deploy.sh install stopped; fix what it names, then run the same command again"
+        stopped = "\nERROR: deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again"
         active = "ERROR: myproduct-app1.service is active, but after 150s these containers are not running and healthy: {}. Troubleshoot: journalctl --user -u myproduct-app1.service and podman logs <container>"
         unhealthy = "ERROR: Container {0} is unhealthy. Troubleshoot: journalctl --user -u myproduct-app1.service and podman logs {0}"
         for line, expected in (
@@ -402,7 +402,7 @@ class CheckTests(Checks):
                                text.replace(row, row.replace(part, "Guess")))  # fmt: skip
 
     def test_a_full_disk_must_have_stopped_the_operation_the_step_is_about(self):
-        settings = "ERROR: [Errno 28] No space left on device{}\nERROR: deploy.sh init-config stopped; fix"
+        settings = "ERROR: [Errno 28] No space left on device{}\nERROR: deploy.sh init-config stopped; do"
         packages = "ERROR: dnf --disablerepo=* failed (exit 1): At least 210MB more space needed on the {} filesystem."
         cases = {
             recovery_run.packages_full: [packages.format("/var/lib/myproduct")],
@@ -420,7 +420,7 @@ class CheckTests(Checks):
         }  # fmt: skip
         others = (
             settings.format(": '/var/lib/myproduct/state/app10/config.yaml.partial'"),
-            "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.install-1'\nERROR: deploy.sh install stopped; fix",
+            "ERROR: [Errno 28] No space left on device: '/var/lib/myproduct/state/.install-1'\nERROR: deploy.sh install stopped; do",
             packages.format("/"),
             # Another file system under the same directory.
             packages.format("/var/lib/another"),

@@ -791,6 +791,8 @@ class RuntimeUninstallTests(RetryFixture):
         self.volumes.write_text('["app1-data", "app1-old", "app2-data"]')
 
     def test_a_volume_in_use_is_named_with_the_others_that_remain(self):
+        # Podman promises no order; the product's own is always the same.
+        self.volumes.write_text('["app1-old", "app2-data", "app1-data"]')
         failure = ["podman", "volume", "rm", "app1-data"]
         events = self.attempt(
             "uninstall", expected=1, delete_data=True, failure=failure

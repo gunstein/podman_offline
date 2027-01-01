@@ -425,7 +425,7 @@ class OutputCheckTests(unittest.TestCase):
     def test_missing_credential_stop(self):
         stop = (
             "ERROR: Missing /var/lib/myproduct/state/platform/credentials/web (SECRET_FILES)\n"
-            "ERROR: deploy.sh install stopped; fix what it names, then run the same command again\n"
+            "ERROR: deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again\n"
         )
         manual_run.check_runtime_missing_credential(stop, VALUES)
         other = stop.replace("credentials/web", "images/images.tar")

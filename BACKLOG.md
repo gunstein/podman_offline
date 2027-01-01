@@ -11,7 +11,7 @@ and verification. Item numbers are stable references, not execution priority.
 
 1. [75. Simplify the installation code](#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)
    before 109.1. The registration work is reviewed and approved. The
-   [removal](#current-assessment-and-next-changes) (B1) is implemented and awaits review and a lab run.
+   [removal](#current-assessment-and-next-changes) (B1) is reviewed and approved, and awaits lab runs.
 2. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    Start with 109.1. Try Skopeo against a private registry and verify the
    images on an offline OL9 host before choosing the archive format.
@@ -9580,8 +9580,8 @@ The current sequence below supersedes the older implementation order.
 ### Current assessment and next changes
 
 Slice 1 is implemented and was approved in an independent review (2026-12-31).
-C1 and C2 of slice 3 (tools `0.3.54`) and B1 of slice 2 (tools `0.3.55`) are
-implemented and await review. These are maintenance findings, not defects. The one
+C1 and C2 of slice 3 (tools `0.3.54`) and B1 of slice 2 (tools `0.3.55`) were
+approved in a second review (2027-01-01); its corrections are in tools `0.3.56`. These are maintenance findings, not defects. The one
 approved relaxation is the end of support for releases older than B1, below.
 
 #### Slice 1: registration staging (implemented 2026-12-31)
@@ -9705,7 +9705,7 @@ Recommendation per mechanism at `ebd9b31`; those that depend on B1 are carried o
 | `owners` in the pending record | A failure while the proxy or Identity restarts | A removed address or sign-in stays active | Same command | Restart all owners on a retry: small gain, more downtime | **Keep** |
 | Uninstall record without a delivery (one empty line) | Today's code writes it only if both marker and record are lost during an uninstall | None in ordinary use | "Ask for help" | Refuse there, and remove the form from both readers and `check_not_older` | **Needs a product owner decision**; small |
 | Refusing an older release on kept data | The operator installs an older delivery | An old program runs on a newer database | Deliver the right version, or delete the data | None | **Keep** |
-| `removal_check.py` | Packages are erased while something still runs | The release that could uninstall it is gone | Repeat the runtime command | After B1, review each check on its own. Refusing to erase the last release while the component runs or is half removed must remain. | **Keep** for now |
+| `removal_check.py` | Packages are erased while something still runs | The release that could uninstall it is gone | Repeat the runtime command | Reviewed after B1, below | **Keep** |
 | Direct use of `deploy.sh` between tools commands | Someone ignores the manual | A stale deletion choice | `resolve_deletion` drops it | Nothing left to drop with B1 | **Simplified** by B1 |
 
 Manual recovery or [restore from backup](#3-database-backup-and-credential-recovery-procedures)
@@ -9747,10 +9747,16 @@ still exist in two versions on a server.
 
 #### Next
 
-1. Review C1, C2 and B1.
-2. Run the lab scenarios named under slice 1, and `--recovery`. Add `--upgrade-from`
-   to check the upgrade path above.
-3. Review `removal_check.py` and the remaining complexity before closing this item.
+1. Run the lab scenarios, in this order: `--rpm-manual`, `--recovery`, `--upgrade-from`,
+   `normal`, `--whoami`, `--renamed-product`. The first three must pass before the
+   removal is changed further, all six before a release.
+2. Change the removal again only for a concrete finding.
+3. Find the next area where unnecessary complexity can go, before closing this item.
+
+`removal_check.py` was reviewed after B1, and every check stays. Those for a left
+environment record, route, client or API cannot normally fail after a completed
+removal, but they are four lines in a clear list and notice an incomplete one.
+`unit_properties` and `component_pods` moved there, as it is their only user.
 
 Not investigated further: `deploy.uninstall`
 (150 lines) both decides and changes; `check_environment` (85 lines) repeats parts
