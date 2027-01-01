@@ -1744,8 +1744,9 @@ component whose data deletion was unfinished; volumes could belong to an
 earlier component with an overlapping ID; the login's Podman settings chose
 the storage; an unreadable path counted as absent; root followed a link in a
 damaged release tree; a wrong `--delete-data` choice stopped the service before
-it was refused. The new record `state/pending-deletion.txt` is needed because
-`deploy.sh` clears its own record before the last volumes are deleted. No lock was added: older releases would ignore it.
+it was refused. The new record `state/pending-deletion.txt` was needed because
+`deploy.sh` cleared its own record before the last volumes were deleted;
+[75](#slice-2-interrupted-removal-b1-implemented-2026-12-31) has since removed it. No lock was added: older releases would ignore it.
 The direct `deploy.sh` commands of a release check neither overlapping IDs of
 uninstalled components nor the unfinished deletion.
 
@@ -1949,7 +1950,8 @@ Stop a restarted service and verify it is down. Distinguish an already
 removed unit from a failed query. Keep the pending plan on uncertainty.
 Cover the old release too, where upgrading tools cannot change `uninstall`.
 The runtime command stops the unit and verifies unit and pod before it resumes
-a pending uninstall, whatever the plan says (`tools/runtime.py:stop_resumed`).
+a pending uninstall, whatever the plan says (`tools/runtime.py:stop_resumed`;
+since [75](#slice-2-interrupted-removal-b1-implemented-2026-12-31), `deploy.sh` does this on every attempt).
 That one place covers every release. A first attempt is left to `deploy.sh`,
 which refuses dependents before it stops anything.
 Keep retries after the YAML and unit are gone working.
@@ -9839,8 +9841,13 @@ them. They need no new file, setting, state or class, and change `deployment/` o
 the tools package. New tests cover an override without variables (an unknown container, a
 valid one with a name from a setting, and an unknown one that `install` refuses) and a
 generated Secret with the name of a `SECRET_FILES` ID, and that `check-environment` knows
-the settings of a present `client.yaml`. An existing test covers a missing one. Nothing of
-this has run on real Podman or systemd.
+the settings of a present `client.yaml`. An existing test covers a missing one.
+
+The review of the implementation found that a release with its own `CLIENT_ID` or
+`CLIENT_BASE_PATH` setting and no `client.yaml` passed `check-environment`, which it did not
+before D2. `render.check_no_client_settings` now refuses such a setting there as well, as it
+does for the configuration. `check_containers` returns the lines it checked, so `apply` uses
+exactly those. Nothing of this slice has run on real Podman or systemd.
 
 #### Next
 
@@ -9848,8 +9855,9 @@ this has run on real Podman or systemd.
    `normal`, `--whoami`, `--renamed-product`. The first three must pass before the
    removal is changed further, all six before a release.
 2. Change the removal again only for a concrete finding.
-3. Have [slice 4](#slice-4-validating-an-environment-and-a-configuration) reviewed.
-   Then decide, with the lab results, whether this item can be closed.
+3. Record the lab results, then close this item. The review of
+   [slice 4](#slice-4-validating-an-environment-and-a-configuration) recommends it as the last
+   implementation round: further general cleanup would gain little. Continue with 109.1.
 
 `removal_check.py` was reviewed after B1, and every check stays. Those for a left
 environment record, route, client or API cannot normally fail after a completed
@@ -9872,7 +9880,9 @@ The rename passed `normal-5c64fd1`, `whoami-5c64fd1` and the full matrix on
 `443b571`. The fresh-process retry has product tests only.
 [Item 93](#93-simplify-configuration-loading-manifest-processing-and-single-component-install)
 subsequently simplified configuration, manifests and single-component install.
-The October analysis below is historical context.
+The October analysis below is historical context, not a list of requirements. Where it
+differs, [the assessment above](#current-assessment-and-next-changes) applies. In particular,
+no volume list and no second deletion record are stored since B1: an uninstall asks Podman.
 
 ### Audience, outcome and preserved strengths
 
@@ -10034,7 +10044,7 @@ before pending/live registration publication.
 Keep a fresh process able to resume every partial attempt, including after
 registration deletion or loss of installed YAML. Ordinary uninstall retains
 config/credentials/data; `--delete-data` removes only the selected component's
-recorded volumes and state. Preserve unaffected component data/config/services,
+volumes, as Podman lists them by its name, and state. Preserve unaffected component data/config/services,
 owner restart eligibility/order and pending conflict/version guards. Path
 clarification must not weaken user-manager/XDG agreement, symlink/ownership
 checks, SELinux/fapolicyd boundaries, isolated bundles or source-dev separation.
@@ -10060,8 +10070,8 @@ restart/check it and acknowledge only after success, then mark completion.
 `install_checks` also guards a non-rendering retry against a different pending
 version. This is a static trace of the intended existing code and test
 assertions (at `491b08e`, before the API retry below ran in a fresh process).
-In uninstall, the stored plan retains volumes/owners after YAML removal; it
-must remain the source for retry instead of rediscovering deleted information.
+In uninstall, the pending record keeps the owners and the data choice after YAML removal;
+it must remain their source for a retry. Volumes are not recorded: Podman lists them.
 
 ### Existing coverage, specific gaps and verification plan
 
