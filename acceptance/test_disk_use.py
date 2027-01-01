@@ -85,12 +85,12 @@ class ScriptTests(unittest.TestCase):
     case "$*" in
         *is-active*) {active};;
         *" cat "*) echo '[]';;
-        *" stat "*) {stat};;
+        *" find "*) {find};;
     esac
 }}
 rpm() {{ {rpm}; }}
 """
-        working = {"active": "true", "stat": "echo 7", "rpm": "echo 9"}
+        working = {"active": "true", "find": "echo 3; echo 4", "rpm": "echo 9"}
         script = disk_use.stop_script("myproduct", ["one", "two"])
         result = self.run_script(script, stubs.format(**working))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -115,8 +115,8 @@ class ReportTests(unittest.TestCase):
         apart = [([ROOT], 5000, 4600, 4600), (["/var/tmp", "/tmp"], 900, 600, 900)]
         for command, disks, use, estimate in (
             ("packages", shared, [(800, 400)], [400]),
-            ("images", shared, [(800, 400)], [370 + 280]),
-            ("images", apart, [(400, 400), (300, 0)], [370, 280]),
+            ("images", shared, [(800, 400)], [3 * 370 + 280]),
+            ("images", apart, [(400, 400), (300, 0)], [3 * 370, 280]),
             ("images again", apart, [(400, 400), (300, 0)], [0, 0]),
         ):
             with self.subTest(command=command, disks=len(disks)):

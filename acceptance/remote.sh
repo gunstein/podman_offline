@@ -1435,11 +1435,12 @@ clone)
     component_version components/app1
     # DEV is the build machine: ./build-bundle.sh wraps each release in an
     # RPM, and release_file reads it with rpm2cpio and cpio.
-    if ! command -v rpmbuild >/dev/null || ! command -v cpio >/dev/null; then
-        sudo -n dnf -y -q install rpm-build cpio
+    # Skopeo copies registry images into the releases.
+    if ! command -v rpmbuild >/dev/null || ! command -v cpio >/dev/null || ! command -v skopeo >/dev/null; then
+        sudo -n dnf -y -q install rpm-build cpio skopeo
     fi
     # One at a time: command -v with several names succeeds if any is found.
-    for command_name in rpmbuild rpm2cpio cpio; do
+    for command_name in rpmbuild rpm2cpio cpio skopeo; do
         command -v "$command_name" >/dev/null \
             || { echo "FAIL: $command_name is missing on DEV"; exit 1; }
     done
@@ -2958,17 +2959,20 @@ registry-offline)
     # consumes only images, so nothing of the release is executed here.
     cd "$base/registry"
     sha256sum -c SHA256SUMS
-    test "$(awk '{print $2}' SHA256SUMS | sort | tr '\n' ' ')" = 'images.tar images.txt '
-    # From the stdin this shell opened: podman copies it, so the runtime
-    # account needs no access to the file (-i /dev/stdin opens it again).
-    as_product podman load < images.tar
-    image=$(cat images.txt)
+    test "$(awk '{print $2}' SHA256SUMS | tr '\n' ' ')" = 'images.tar '
+    image=$(tar -xOf images.tar images/images.txt)
     [[ $image =~ ^127\.0\.0\.1:[0-9]+/acceptance/busybox:1\.37\.0$ ]]
+    # Unpacked by the runtime account, from the stdin this shell opened: the account
+    # cannot read the file itself.
+    layout=$(as_product mktemp -d /var/tmp/registry-offline.XXXXXX)
+    as_product tar -xf - -C "$layout" < images.tar
+    as_product podman pull --quiet "oci:$layout/images:$image"
+    as_product rm -rf "$layout"
     as_product podman image exists "$image"
     as_product podman images --format '{{.Repository}}:{{.Tag}}'
     result=$(as_product podman run --rm --pull=never --network=none "$image" sh -c 'printf registry-offline-ok')
     test "$result" = registry-offline-ok
-    echo 'PASS: registry name preserved by save/load; image runs offline with pull=never'
+    echo 'PASS: registry name preserved by the release; image runs offline with pull=never'
     healthy
     audit_with_evidence check
     ;;
@@ -4069,14 +4073,27 @@ def command(arguments, statuses=(0,)):
     return result.stdout
 
 
+def image_ids(images):
+    """{image name: image ID} of a release. The first delivery of an upgrade run can be
+    from a revision that shipped one Docker archive instead of an OCI layout."""
+    if (images / "images.tar").exists():
+        with tarfile.open(str(images / "images.tar")) as archive:
+            manifest = json.load(archive.extractfile("manifest.json"))
+        return {tag: image["Config"].split("/")[-1].replace(".json", "")
+                for image in manifest for tag in image.get("RepoTags") or []}
+    found = {}
+    for entry in json.loads((images / "index.json").read_text())["manifests"]:
+        manifest = json.loads((images / "blobs" / entry["digest"].replace(":", "/")).read_text())
+        name = entry["annotations"]["org.opencontainers.image.ref.name"]
+        found[name] = manifest["config"]["digest"].split(":")[1]
+    return found
+
+
 def delivered(component, version, build):
     """What the component's installed release says must exist: its pods, and
-    {container name: image ID}, read from its own manifests and images.tar."""
+    {container name: image ID}, read from its own manifests and images."""
     release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, component, version, str(build))))
-    with tarfile.open(str(release / "images/images.tar")) as archive:
-        manifest = json.load(archive.extractfile("manifest.json"))
-    ids = {tag: image["Config"].split("/")[-1].replace(".json", "")
-           for image in manifest for tag in image.get("RepoTags") or []}
+    ids = image_ids(release / "images")
     pods, containers = [], {}
     for path in sorted((release / "components" / component / "manifests").glob("*.yaml")):
         for document in yaml.safe_load_all(path.read_text()):

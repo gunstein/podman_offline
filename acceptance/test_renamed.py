@@ -386,7 +386,7 @@ class GeneratorTests(unittest.TestCase):
         helpers = (
             "import sys\nfrom pathlib import Path\n"
             f"sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / 'tests')!r}]\n"
-            "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
+            "from helpers.product_fixture import stand_in_rpmbuild, write_image\n"
         )
         root = self.target.parent
         stubs = root / "bin"
@@ -401,16 +401,17 @@ class GeneratorTests(unittest.TestCase):
                 (
                     'case "$1 $2" in\n'
                     f"  'pod ps') printf '{pods}';;\n"
-                    '  save*) shift 3; "$(dirname "$0")/save" "$@";;\n'
+                    '  push*) "$(dirname "$0")/skopeo" "$@";;\n'
                     "esac\n"
                 ),
             ),
             (
-                "save",
-                "exec python3 - \"$@\" <<'SAVE'\n"
+                "skopeo",
+                "exec python3 - \"$@\" <<'COPY'\n"
                 + helpers
-                + "write_image_archive(Path(sys.argv[1]), {i: i for i in sys.argv[2:]})\n"
-                "SAVE\n",
+                + "image = sys.argv[-1].split(':', 2)[2]\n"
+                "write_image(Path('images'), image, image)\n"
+                "COPY\n",
             ),
             (
                 "rpmbuild",

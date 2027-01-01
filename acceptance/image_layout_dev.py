@@ -10,7 +10,7 @@ library there, and the container has neither the checkout nor an engine.
 
 The layouts, each in images/ beside images.txt:
 
-- podman: one Docker archive, `podman save -m` on DEV. What the product ships.
+- podman: one Docker archive, `podman save -m` on DEV. What the product shipped before.
 - skopeo: one Docker archive per image, 1.tar for the first line of images.txt.
 - oci: one OCI layout with all images, written by Skopeo.
 
@@ -462,7 +462,7 @@ def served(log):
 
 
 def growth(results):
-    """What each layout costs beside today's, per component and for all of them."""
+    """What each layout costs beside the one archive, per component and for all of them."""
     sizes = {}
     for result in results:
         sizes.setdefault(result["component"], {})[result["layout"]] = result["rpm_mib"]

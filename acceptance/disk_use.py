@@ -11,8 +11,13 @@ stop, so a use above the estimate is recorded for people to judge and fails noth
 
 import json
 import shlex
+import sys
+from pathlib import Path
 
 from manual_run import require
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from tools.host import UNPACKED
 
 UNIT = "podman-offline-lab-disk"
 ANSWER = f"/run/{UNIT}.json"
@@ -79,7 +84,8 @@ disks=$(sudo -n cat {ANSWER})
 echo "DISKS $disks"
 for name in {names}; do
     package=$(rpm -q --queryformat '%{{LONGSIZE}}' "$name")
-    images=$(sudo -n stat -c %s "/var/lib/{product}/releases/$name/images/images.tar")
+    images=$(sudo -n find "/var/lib/{product}/releases/$name/images" -type f -printf '%s\\n' | awk '{{n += $1}} END {{print n}}')
+    [[ $images ]] || {{ echo "FAIL: $name has no images"; exit 1; }}
     echo "RELEASE $name $package $images"
 done
 """
@@ -88,13 +94,17 @@ done
 def estimates(command, product, sizes):
     """{place: bytes} the product expects one command to need.
 
-    sizes: (package, images.tar) of each release. The administrator command's warning
-    adds up "packages" and "images", since the runtime user's command follows it.
+    sizes: (package, images) of each release, both compressed. The administrator
+    command's warning adds up "packages" and "images", since the runtime user's command
+    follows it.
     """
     packages, images = zip(*sizes)
     return {
         "packages": {f"/var/lib/{product}": sum(packages)},
-        "images": {f"/var/lib/{product}": sum(images), "/var/tmp": max(images)},
+        "images": {
+            f"/var/lib/{product}": sum(images) * UNPACKED,
+            "/var/tmp": max(images),
+        },
         # A complete component's images are loaded already.
         "images again": {},
     }[command]

@@ -1293,7 +1293,7 @@ def execute(run, strict=False):
     )
     # The terminal closes once podman has loaded the new help image, before
     # the new version is completed; a fresh login then completes it.
-    runtime("09-manual-runtime-interrupted", stop="Loaded image:", expect=129)
+    runtime("09-manual-runtime-interrupted", stop="[OK] Loaded image", expect=129)
     run.step("09-left-unfinished",
              lambda: run.guest("PROD", "rpm-interrupted-check", new, old_version=old))  # fmt: skip
     runtime("09-manual-runtime-resumed",

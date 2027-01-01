@@ -43,18 +43,25 @@ def host_state():
     }
 
 
-# What the commands print on a full disk: Podman's lines as Podman 4.9 gave them.
-def podman_full(place="/var/lib/myproduct/storage/overlay-images/.tmp-1", line=""):
-    line = line or f" * docker-archive: writing blob: open {place}: no space left on device"  # fmt: skip
+# What the commands print on a full disk: Podman's lines as Podman 5.8.2 gave them, first
+# for an image that is there already, then while a layer is unpacked.
+def podman_full(place="/var/lib/myproduct/storage/overlay-images/4b44/.tmp-1", line=""):
+    line = line or f"committing the finished image: saving big data: write {place}: no space left on device"
+    source = "/var/lib/myproduct/releases/myproduct-app1-1.2.3-1/images:docker.io/library/postgres:17"
     return (
         "[OK] Generated secret file /var/lib/myproduct/state/app1/credentials/a\n"
-        "Error: payload does not match any of the supported image formats:\n"
-        " * oci-archive: loading index: open /var/tmp/container_images_oci1/index.json: no such file or directory\n"
-        f"{line}\n"
-        " * dir: open images.tar/manifest.json: not a directory\n"
-        "ERROR: Command '['podman', 'load', '-i', 'images.tar']' returned non-zero exit status 125.\n"
+        'time="2027-01-01T17:01:51Z" level=error msg="Rolling back transaction: cannot rollback - no transaction is active"\n'
+        f"Error: unable to perform copy: unable to copy from source oci:{source}: {line}\n"
+        f"ERROR: Command '['podman', 'pull', '--quiet', 'oci:{source}']' returned non-zero exit status 125.\n"
         "ERROR: deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again\n"
     )
+
+
+UNPACKING_FULL = podman_full(
+    line='writing blob: adding layer with blob "sha256:bc1b"/""/"sha256:5b11": unpacking failed (error: exit status 1; '
+    "output: write /usr/lib/gconv/libJIS.so: no space left on device)\nexhausting input failed (error: write "
+    "/var/lib/myproduct/storage/overlay-layers/tmp/temp-dir-1/0-addition: no space left on device)"
+)
 
 
 class Checks(unittest.TestCase):
@@ -412,11 +419,12 @@ class CheckTests(Checks):
                 settings.format(": '/var/lib/myproduct/state/app1/config.yaml.partial'")],
             recovery_run.images_full: [
                 podman_full(),
+                UNPACKING_FULL,
                 podman_full(line="processing tar file(write /tmp/in-the-image: no space left on device): exit status 1"),
                 podman_full(line='unpacking failed (error: exit status 1; output: write /usr/lib/libapt-pkg.so.6: no space left on device)'),
                 podman_full(line="unpacking failed (error: exit status 1; output: open /var/lib/myproduct/storage/overlay/a/diff: no space left on device)"),
                 podman_full(line="exhausting input failed (error: write /var/lib/myproduct/storage/tmp/0-addition: no space left on device)"),
-                podman_full(line="Error: writing blob: no space left on device")],
+                podman_full(line="writing blob: no space left on device")],
         }  # fmt: skip
         others = (
             settings.format(": '/var/lib/myproduct/state/app10/config.yaml.partial'"),
@@ -435,9 +443,9 @@ class CheckTests(Checks):
             # While unpacking, but in another container storage than the product's.
             podman_full(line="unpacking failed (error: exit status 1; output: open /var/lib/another/storage/overlay/a/diff: no space left on device)"),
             podman_full(line="processing tar file(write /var/lib/containers/storage/tmp/x: no space left on device): exit status 1"),
-            "WARN[0000] cache: no space left on device\n" + podman_full(line=" * docker-archive: open /x: permission denied"),
-            podman_full().replace("Error: payload", "payload"),
-            podman_full().replace("'load'", "'image', 'exists'"),
+            "WARN[0000] cache: no space left on device\n" + podman_full(line="writing blob: open /x: permission denied"),
+            podman_full().replace("Error: unable", "unable"),
+            podman_full().replace("'pull'", "'image', 'exists'"),
         )  # fmt: skip
         for reason in cases:
             for other, outputs in cases.items():
@@ -447,7 +455,7 @@ class CheckTests(Checks):
             for output in others:
                 with self.subTest(reason=reason.__name__, output=output):
                     self.assertFalse(reason(output, VALUES))
-        self.fails("the refusal does not say: podman load stopped on", recovery_run.check_refused,
+        self.fails("the refusal does not say: loading an image stopped on", recovery_run.check_refused,
                    others[0], VALUES, recovery_run.images_full)  # fmt: skip
 
 

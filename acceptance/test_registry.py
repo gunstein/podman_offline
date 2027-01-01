@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import subprocess
+import sys
 import tarfile
 import tempfile
 import types
@@ -13,6 +14,10 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]  # product_fixture imports helpers.*
+from tests.helpers.product_fixture import write_image
 
 spec = importlib.util.spec_from_file_location(
     "registry_test", Path(__file__).with_name("registry_test.py")
@@ -23,7 +28,7 @@ spec.loader.exec_module(registry)
 
 
 class RegistryTests(unittest.TestCase):
-    """Verify safe access evidence and exact pull/save/error criteria."""
+    """Verify safe access evidence and exact copy/error criteria."""
 
     def setUp(self):
         """Capture output and use an isolated fixture directory."""
@@ -237,31 +242,31 @@ class RegistryTests(unittest.TestCase):
                         registry.image_exists("registry.example.test/app:1"), expected
                     )
 
-    def test_operation_guard_rejects_builds_and_save_after_pull_failure(self):
-        """Refuse a hidden build or save fallback in the registry-only phase."""
+    def test_operation_guard_rejects_builds_and_a_push_after_a_failed_copy(self):
+        """Refuse a hidden build or a copy from Podman's storage in the registry-only phase."""
         log = self.root / "operations.txt"
-        for operations in (["pull"], ["build"], ["pull", "save"]):
+        for operations in (["copy"], ["build"], ["copy", "push"]):
             log.write_text("\n".join(operations) + "\n")
-            if operations == ["pull"]:
-                registry.check_operations(log, ["pull"])
+            if operations == ["copy"]:
+                registry.check_operations(log, ["copy"])
             else:
                 with self.assertRaises(RuntimeError):
-                    registry.check_operations(log, ["pull"])
+                    registry.check_operations(log, ["copy"])
 
     def test_negative_bundle_checks_name_login_hint_and_no_fallback(self):
-        """Reject a generic exit-1 error or any successful-save/build fallback."""
+        """Reject a generic exit-1 error or any fallback."""
         (self.root / registry.MANIFEST.parent).mkdir(parents=True)
         image = "registry.example.test/app:1"
         log = self.root / "operations.txt"
 
         def failure(arguments, **kwargs):
-            """Return the expected public diagnostic and record one failed pull."""
-            log.write_text("pull\n")
+            """Return the expected public diagnostic and record one failed copy."""
+            log.write_text("copy\n")
             return "", "ERROR: Cannot pull " + image + "; check podman login\n"
 
         with mock.patch.object(registry, "command", side_effect=failure):
             registry.negative_bundle(self.root, image, {}, log, "cached image")
-        self.assertIn("no save/build fallback", self.out.getvalue())
+        self.assertIn("no fallback", self.out.getvalue())
         with (
             mock.patch.object(
                 registry, "command", return_value=("", "ERROR: bad YAML\n")
@@ -269,6 +274,33 @@ class RegistryTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "Wrong diagnostic"),
         ):
             registry.negative_bundle(self.root, image, {}, log, "cached image")
+
+    def write_layout(self, release, image, image_id="a" * 64):
+        """images/ of a release as the build writes it, without the layers."""
+        images = release / "images"
+        write_image(images, image, "content")
+        index = json.loads((images / "index.json").read_text())
+        blob = images / "blobs" / index["manifests"][0]["digest"].replace(":", "/")
+        blob.write_text(json.dumps({"config": {"digest": "sha256:" + image_id}}))
+        (images / "images.txt").write_text(image + "\n")
+
+    def test_a_release_with_another_name_or_image_is_refused(self):
+        image = "registry.example.test/app:1"
+        for name, image_id, cause in (
+            (image, "a" * 64, None),
+            (image, "b" * 64, "another ID than its source"),
+            ("registry.example.test/app:2", "a" * 64, "name not preserved"),
+        ):
+            with self.subTest(cause=cause), tempfile.TemporaryDirectory() as directory:
+                self.write_layout(Path(directory), name, image_id)
+                archive = Path(directory, "images.tar")
+                with tarfile.open(archive, "w") as tar:
+                    tar.add(Path(directory, "images"), "images")
+                if cause is None:
+                    registry.check_layout(archive, image, "sha256:" + "a" * 64)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, cause):
+                        registry.check_layout(archive, image, "sha256:" + "a" * 64)
 
     def run_fixture(self, fail_push=False, existing_certificate=False):
         """Simulate the full registry lifecycle and cache without executing host commands."""
@@ -324,33 +356,30 @@ class RegistryTests(unittest.TestCase):
                 self.assertFalse(rpm.exists())  # Each build number once.
                 if "/acceptance/missing:" in image or not server.running:
                     self.assertTrue(expected_failure)
-                    log.write_text("pull\n")
+                    log.write_text("copy\n")
                     return "", "ERROR: Cannot pull " + image + "; check podman login\n"
-                cache.add(image)
-                log.write_text("pull\nsave\n")
+                log.write_text("copy\n")
                 rpm.parent.mkdir(parents=True, exist_ok=True)
+                tree = self.root / "stand-in" / release
+                tree.mkdir(parents=True)
+                self.write_layout(tree, image)
                 with tarfile.open(str(rpm), "w") as tar:
-                    for name, value in (
-                        ("images.txt", (image + "\n").encode()),
-                        ("images.tar", b"saved images"),
-                    ):
-                        info = tarfile.TarInfo(release + "/images/" + name)
-                        info.size = len(value)
-                        tar.addfile(info, io.BytesIO(value))
+                    tar.add(str(tree), release)
             elif args[:2] == ["sh", "-c"] and "rpm2cpio" in args[2]:
-                # rpm2cpio | cpio of the stand-in RPM, into the named file.
+                # rpm2cpio | cpio of the stand-in RPM, into the current directory.
+                assert cwd is not None
                 self.assertTrue(args[4].endswith("/registry-fixture/" + registry.RPM))
-                member = args[5].split("/releases/", 1)[1]
                 with tarfile.open(args[4]) as tar:
-                    stream = tar.extractfile(member)
-                    assert stream is not None
-                    Path(args[6]).write_bytes(stream.read())
+                    tar.extractall((cwd / args[5]).parent, filter="data")
+            elif args[:1] == ["tar"]:
+                subprocess.Popen(args, cwd=cwd).wait()
             elif args[:1] == ["sha256sum"]:
                 assert cwd is not None
                 return "".join("0" * 64 + "  " + name + "\n" for name in args[1:]), ""
             elif args == ["bash", "dev/pull-images.sh"]:
                 assert env is not None
                 Path(env["REGISTRY_COMMAND_LOG"]).write_text("pull\n")
+                cache.add("127.0.0.1:17000/acceptance/busybox:1.37.0")
             return "", ""
 
         def exists(image):
@@ -362,7 +391,7 @@ class RegistryTests(unittest.TestCase):
             mock.patch.object(registry, "image_exists", side_effect=exists),
             mock.patch.object(Path, "home", return_value=home),
             mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(runtime)}),
-            mock.patch("shutil.which", return_value="/usr/bin/podman"),
+            mock.patch("shutil.which", return_value="/usr/bin/true"),
             mock.patch.object(
                 subprocess,
                 "run",

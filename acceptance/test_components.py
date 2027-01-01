@@ -612,7 +612,7 @@ class ComponentObservationTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "changed persistent"):
                     code["main"]()
                 code["observe"] = lambda: current
-                result.stdout = "+ podman load images.tar"
+                result.stdout = "+ podman pull oci:images:web"
                 with self.assertRaisesRegex(SystemExit, "before image operations"):
                     code["main"]()
 

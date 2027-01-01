@@ -120,9 +120,9 @@ def app1_settings_full(output, values):
 
 
 def images_full(output, values):
-    """podman load stopped on the product's full file system"""
+    """loading an image stopped on the product's full file system"""
     found = errors(output)
-    if len(found) != 2 or "'podman', 'load'" not in found[0]:
+    if len(found) != 2 or "'podman', 'pull'" not in found[0]:
         return False
     if not found[1].startswith("ERROR: deploy.sh install stopped"):
         return False
@@ -855,7 +855,7 @@ def execute(run):
             runtime(), disk="disk-full", allowed=["state/app1/"])  # fmt: skip
     refused("09-manual-runtime-interrupted", "interrupted",
             "INTERRUPTED: terminal closed", after="09-manual-runtime-disk-full",
-            stop="Loaded image:", component="app1",
+            stop="[OK] Loaded image", component="app1",
             allowed=["state/pending-operation.json", "state/metadata/app1.json"])  # fmt: skip
     recovered("09-manual-runtime-all", "09-manual-runtime-interrupted",
               completed(["app1", "help"], COMPONENTS), component="app1")  # fmt: skip

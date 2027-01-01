@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import tarfile
 import tempfile
 import types
@@ -194,7 +195,7 @@ class InitSecretHarnessTests(unittest.TestCase):
             prelude = (
                 "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
                 f"sys.path[:0] = [{str(tests.parent)!r}, {str(tests)!r}]\n"
-                "from helpers.product_fixture import stand_in_rpmbuild, write_image_archive\n"
+                "from helpers.product_fixture import copied_image, stand_in_rpmbuild, write_image\n"
             )
             # dev prepare lists live pods; kube play below
             # records the directly played pod and its networks here.
@@ -203,11 +204,12 @@ class InitSecretHarnessTests(unittest.TestCase):
             stub.write_text(
                 prelude + "if sys.argv[1:3] == ['pod', 'ps']:\n"
                 f"    print(Path({str(pods)!r}).read_text())\n"
-                "if sys.argv[1] == 'save':\n"
-                "    write_image_archive(Path(sys.argv[sys.argv.index('-o') + 1]),\n"
-                "                        {image: image for image in sys.argv[5:]})\n"
+                "image = copied_image([Path(sys.argv[0]).name] + sys.argv[1:])\n"
+                "if image:\n"
+                "    write_image(Path('images'), image, image)\n"
             )
             stub.chmod(0o755)
+            shutil.copy2(stub, stub.with_name("skopeo"))
             # rpmbuild stands in first on PATH: the RPM is a tar of its tree.
             rpmbuild = stub.parent / "rpmbuild"
             rpmbuild.write_text(prelude + "stand_in_rpmbuild(sys.argv)\n")

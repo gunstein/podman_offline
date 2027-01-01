@@ -34,7 +34,7 @@ import rpms
 from deployment import catalog
 
 sys.path.insert(0, str(ROOT / "tests"))  # product_fixture imports helpers.*
-from tests.helpers.product_fixture import stand_in_rpmbuild, write_image_archive
+from tests.helpers.product_fixture import copied_image, stand_in_rpmbuild, write_image
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 HELP_BUILD = base.shell_code(REMOTE, heredoc="HELP_BUILD")
@@ -93,15 +93,13 @@ class ReleaseBuilderTests(unittest.TestCase):
                     if (context / name).is_file()
                 )
                 builds.append((args, code))
-            elif args[:2] == ["podman", "pull"]:
-                pass
-            elif args[:2] == ["podman", "save"]:
+            elif copied_image(args):
                 # An image built here has the code it was built from.
                 built = {arguments[arguments.index("-t") + 1]: code
                          for arguments, code in builds}  # fmt: skip
-                write_image_archive(
-                    Path(args[args.index("-o") + 1]),
-                    {image: image + built.get(image, "") for image in args[5:]},
+                image = copied_image(args)
+                write_image(
+                    Path(kwargs["cwd"], "images"), image, image + built.get(image, "")
                 )
             elif args[:1] == ["rpmbuild"]:
                 stand_in_rpmbuild(args)
@@ -123,7 +121,7 @@ class ReleaseBuilderTests(unittest.TestCase):
             mock.patch.multiple(
                 bundle, ROOT=source, STAGE=source / "unused", DIST=source / "dist"
             ),
-            mock.patch.object(rpms.shutil, "which", return_value="/usr/bin/rpmbuild"),
+            mock.patch.object(rpms.shutil, "which", return_value="/usr/bin/true"),
             mock.patch.dict(
                 os.environ,
                 HELP_RELEASE_VERSION=version,

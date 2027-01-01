@@ -11,6 +11,7 @@ import re
 import shlex
 import stat
 import subprocess
+import tarfile
 import tempfile
 import types
 import unittest
@@ -1029,15 +1030,15 @@ loginctl() { echo "$*" >> "$calls"; [[ $1 != show-user ]] || echo "$linger"; }
 
         self.harness.command = mock.Mock(side_effect=copy)
         self.harness.registry_transfer()
-        # images.tar, images.txt and SHA256SUMS: from DEV, then to PROD.
-        self.assertEqual(self.harness.command.call_count, 6)
+        # images.tar and SHA256SUMS: from DEV, then to PROD.
+        self.assertEqual(self.harness.command.call_count, 4)
         self.assertEqual(
             sorted(
                 str(call.args[0][-1]).rsplit("/", 1)[-1]
                 for call in self.harness.command.call_args_list
                 if not isinstance(call.args[0][-1], Path)
             ),
-            ["SHA256SUMS", "images.tar", "images.txt"],
+            ["SHA256SUMS", "images.tar"],
         )
         self.assertIn("registry_images_sha256", self.harness.meta)
         self.assertNotIn("version", self.harness.meta)
@@ -1148,17 +1149,16 @@ done
         """Require offline load/name validation and a temporary run with pull=never."""
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        self.assertIn("as_product podman load < images.tar", block)
-        self.assertNotIn("podman load -i", block)
+        self.assertIn('as_product podman pull --quiet "oci:$layout/images:$image"', block)
         self.assertIn('as_product podman image exists "$image"', block)
         self.assertIn('podman run --rm --pull=never --network=none "$image"', block)
         self.assertIn("audit_with_evidence check", block)
-        self.assertNotIn("podman pull", block)
+        self.assertEqual(block.count("podman pull"), 1)
 
     def test_registry_images_are_loaded_only_after_their_checksums(self):
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        for failure in (None, "modified-image", "missing-list", "extra-file"):
+        for failure in (None, "modified-image", "extra-file"):
             with (
                 self.subTest(failure=failure),
                 tempfile.TemporaryDirectory() as directory,
@@ -1166,10 +1166,13 @@ done
                 base = Path(directory)
                 registry = base / "registry"
                 registry.mkdir()
-                files = {
-                    "images.tar": b"image archive",
-                    "images.txt": b"127.0.0.1:5000/acceptance/busybox:1.37.0\n",
-                }
+                image = "127.0.0.1:5000/acceptance/busybox:1.37.0"
+                stream = io.BytesIO()
+                with tarfile.open(fileobj=stream, mode="w") as tar:
+                    member = tarfile.TarInfo("images/images.txt")
+                    member.size = len(image) + 1
+                    tar.addfile(member, io.BytesIO(image.encode() + b"\n"))
+                files = {"images.tar": stream.getvalue()}
                 if failure == "extra-file":
                     files["tool.py"] = b"never part of the fixture images"
                 sums = "".join(
@@ -1178,8 +1181,6 @@ done
                 )
                 if failure == "modified-image":
                     files["images.tar"] = b"changed after checksums"
-                elif failure == "missing-list":
-                    del files["images.txt"]
                 for name, value in files.items():
                     (registry / name).write_bytes(value)
                 (registry / "SHA256SUMS").write_text(sums)
@@ -1190,8 +1191,12 @@ healthy() { :; }
 audit_with_evidence() { :; }
 as_product() {
     printf '%s\\n' "$*" >> "$base/podman-calls"
-    if [[ $2 == load ]]; then cat > "$base/loaded"; fi
-    if [[ $2 == run ]]; then printf registry-offline-ok; fi
+    case "$1 $2" in
+        "mktemp -d") mkdir "$base/layout"; echo "$base/layout";;
+        "tar -xf") "$@"; cp "$base/layout/images/images.txt" "$base/unpacked";;
+        "rm -rf") "$@";;
+        "podman run") printf registry-offline-ok;;
+    esac
 }
 """
                 result = subprocess.run(
@@ -1206,11 +1211,12 @@ as_product() {
                     self.assertFalse((base / "podman-calls").exists())
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("podman load", (base / "podman-calls").read_text())
-                    # The archive reaches podman on stdin, not by its path.
-                    self.assertEqual(
-                        (base / "loaded").read_bytes(), files["images.tar"]
+                    self.assertIn(
+                        f"podman pull --quiet oci:{base}/layout/images:{image}\n",
+                        (base / "podman-calls").read_text(),
                     )
+                    self.assertEqual((base / "unpacked").read_text(), image + "\n")
+                    self.assertFalse((base / "layout").exists())
 
     def test_a_reboot_records_fapolicyd_again_in_the_new_boot(self):
         self.harness.guest = mock.Mock(side_effect=["1" * 8, "", ""])

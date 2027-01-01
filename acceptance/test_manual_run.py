@@ -181,7 +181,7 @@ from pathlib import Path
 from deployment import common, deploy, registrations
 common.STATE = Path(sys.argv[1])
 descriptor = {"name": "app1", "product": "myproduct", "version": "1.0.0", "build": 6}
-print("Loaded image: one", flush=True)
+print("[OK] Loaded image one", flush=True)
 time.sleep(0.05)
 registrations.begin_install("app1", descriptor)
 deploy.write_installed_metadata(descriptor)

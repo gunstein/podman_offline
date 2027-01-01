@@ -6,8 +6,10 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,7 +23,7 @@ from test_acceptance import runner
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]  # product_fixture imports helpers.*
-from tests.helpers.product_fixture import write_image_archive
+from tests.helpers.product_fixture import write_image
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 COMPONENTS = upgrade_run.COMPONENTS
@@ -506,9 +508,7 @@ class RemoteStateTests(unittest.TestCase):
                 "spec:\n  containers: [{name: web, image: 'localhost/web:1'}]\n"
                 "  initContainers: [{name: prepare, image: 'localhost/web:1'}]\n"
             )
-            write_image_archive(
-                release / "images/images.tar", {"localhost/web:1": "new"}
-            )
+            write_image(release / "images", "localhost/web:1", "new")
             status = {"components": [{"name": "platform", "version": "1.0.0", "build": 2,
                                       "complete": True, "unit": "oak-platform.service"}]}  # fmt: skip
             (release / "deploy.sh").write_text(
@@ -564,6 +564,22 @@ class RemoteStateTests(unittest.TestCase):
              "config/containers/systemd/oak-platform.yaml"},
         )  # fmt: skip
 
+    def test_a_first_delivery_with_a_docker_archive_is_read_too(self):
+        def older(root):
+            images = root / "releases/oak-platform-1.0.0-2/images"
+            shutil.rmtree(images)
+            images.mkdir()
+            manifest = json.dumps([{"RepoTags": ["localhost/web:1"], "Config": "d" * 64 + ".json"}])
+            with tarfile.open(images / "images.tar", "w") as archive:
+                member = tarfile.TarInfo("manifest.json")
+                member.size = len(manifest)
+                archive.addfile(member, io.BytesIO(manifest.encode()))
+
+        result = self.answer(older)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        containers = json.loads(result.stdout)["expected"]["platform"]["containers"]
+        self.assertEqual(set(containers.values()), {"d" * 64})
+
     def test_the_health_check_never_quotes_a_damaged_unit(self):
         body = REMOTE[REMOTE.index("<<'HEALTHY'\n") + len("<<'HEALTHY'\n") :]
         with tempfile.TemporaryDirectory() as directory:
@@ -582,10 +598,9 @@ class RemoteStateTests(unittest.TestCase):
 
     def test_a_state_that_cannot_be_read_is_a_failure_without_content(self):
         for change, cause in (
-            (lambda root: (root / "releases/oak-platform-1.0.0-2/images/images.tar").unlink(),
+            (lambda root: (root / "releases/oak-platform-1.0.0-2/images/index.json").unlink(),
              "FileNotFoundError"),
-            (lambda root: write_image_archive(
-                root / "releases/oak-platform-1.0.0-2/images/images.tar", {"localhost/web:0": "old"}),
+            (lambda root: (root / "releases/oak-platform-1.0.0-2/images/index.json").write_text('{"manifests": []}'),
              "platform's release lacks the image of web"),
             (lambda root: (root / "releases/oak-platform-1.0.0-2/components/platform"
                            "/manifests/80-proxy.yaml").write_text("a: [private\nb: }"),

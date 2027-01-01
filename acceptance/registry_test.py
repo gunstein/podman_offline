@@ -6,9 +6,11 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -103,7 +105,7 @@ def write_manifest(fixture, image):
 
 
 def check_operations(path, expected):
-    """Require the exact Podman operation sequence without logging credential arguments."""
+    """Require the exact Podman and Skopeo operations without logging credential arguments."""
     operations = path.read_text().splitlines() if path.exists() else []
     print("REGISTRY_OPERATIONS " + json.dumps(operations))
     if operations != expected:
@@ -171,36 +173,53 @@ def registry_requests(container, since):
 
 
 def negative_bundle(fixture, image, env, log, label):
-    """Require a pull failure with the image/login hint and no save or build fallback."""
+    """Require a failed copy with the image/login hint and no fallback to Podman's storage."""
     write_manifest(fixture, image)
     log.write_text("")
     _out, err = command(FAILING_BUNDLE, cwd=fixture, env=env, expected_failure=True)
     if image not in err or "podman login" not in err or len(err.splitlines()) != 1:
         raise RuntimeError("Wrong diagnostic for the expected registry pull failure")
-    check_operations(log, ["pull"])
-    print(f"PASS: expected {label} failure; no save/build fallback")
+    check_operations(log, ["copy"])
+    print(f"PASS: expected {label} failure; no fallback")
 
 
 def release_images(fixture):
-    """Read images.tar and images.txt from the built RPM; write SHA256SUMS beside them."""
+    """Pack the images/ directory of the built RPM for PROD; write SHA256SUMS beside it."""
     images = fixture / IMAGES
     images.mkdir()
-    for name in ("images.tar", "images.txt"):
-        member = "./var/lib/myproduct/releases/" + RELEASE + "/images/" + name
-        command(
-            [
-                "sh",
-                "-c",
-                'rpm2cpio "$1" | cpio --quiet -i --to-stdout "$2" > "$3"',
-                "sh",
-                fixture / RPM,
-                member,
-                images / name,
-            ]
-        )
-    sums, _ = command(["sha256sum", "images.tar", "images.txt"], cwd=images)
+    release = "./var/lib/myproduct/releases/" + RELEASE
+    command(
+        ["sh", "-c", 'rpm2cpio "$1" | cpio --quiet -idm "$2/images/*"', "sh"]
+        + [fixture / RPM, release],
+        cwd=images,
+    )
+    command(["tar", "-cf", "images.tar", "-C", release, "images"], cwd=images)
+    shutil.rmtree(str(images / "var"))
+    sums, _ = command(["sha256sum", "images.tar"], cwd=images)
     (images / "SHA256SUMS").write_text(sums)
-    return images
+    return images / "images.tar"
+
+
+def check_layout(archive, image, image_id):
+    """The release holds this one image, under its name and with the source's image ID."""
+    with tarfile.open(str(archive)) as tar:
+
+        def read(name):
+            stream = tar.extractfile("images/" + name)
+            if stream is None:
+                raise RuntimeError("Not a file in the release: images/" + name)
+            return stream.read().decode()
+
+        names = read("images.txt")
+        (entry,) = json.loads(read("index.json"))["manifests"]
+        manifest = json.loads(read("blobs/" + entry["digest"].replace(":", "/")))
+    if (
+        names != image + "\n"
+        or entry["annotations"]["org.opencontainers.image.ref.name"] != image
+    ):
+        raise RuntimeError("Registry name not preserved in the release")
+    if manifest["config"]["digest"].split(":")[-1] != image_id.split(":")[-1]:
+        raise RuntimeError("The release's image has another ID than its source")
 
 
 def create_fixture(base):
@@ -337,32 +356,30 @@ def main(base, run):
         write_manifest(fixture, image)
         wrapper = private / "bin"
         wrapper.mkdir()
-        executable = wrapper / "podman"
-        executable.write_text(
-            "#!/bin/sh\n# Record operations and forbid builds in the registry-only phase.\n"
-            'printf "%s\\n" "$1" >> "$REGISTRY_COMMAND_LOG"\n'
-            'if [ "$1" = build ]; then echo "Registry-only build forbidden" >&2; exit 91; fi\n'
-            'exec "$REGISTRY_PODMAN" "$@"\n'
-        )
-        executable.chmod(0o755)
+        for name in ("podman", "skopeo"):
+            executable = wrapper / name
+            executable.write_text(
+                "#!/bin/sh\n# Record operations and forbid builds in the registry-only phase.\n"
+                'printf "%s\\n" "$1" >> "$REGISTRY_COMMAND_LOG"\n'
+                'if [ "$1" = build ]; then echo "Registry-only build forbidden" >&2; exit 91; fi\n'
+                f'exec {shlex.quote(shutil.which(name) or name)} "$@"\n'
+            )
+            executable.chmod(0o755)
         log = fixture / "operations.txt"
         env = dict(
             os.environ,
             PATH=str(wrapper) + os.pathsep + os.environ["PATH"],
-            REGISTRY_PODMAN=shutil.which("podman"),
             REGISTRY_COMMAND_LOG=str(log),
         )
         command(["bash", "dev/build-images.sh"], cwd=fixture, env=env)
         check_operations(log, [])
         since, _ = command(["date", "-u", "+%Y-%m-%dT%H:%M:%S.%NZ"])
         command(BUNDLE, cwd=fixture, env=env)
-        check_operations(log, ["pull", "save"])
+        check_operations(log, ["copy"])
         registry_requests(container, since.strip())
-        images = release_images(fixture)
-        if (images / "images.txt").read_text() != image + "\n" or not image_exists(
-            image
-        ):
-            raise RuntimeError("Registry name not preserved after download/save")
+        check_layout(release_images(fixture), image, image_id)
+        if image_exists(image):
+            raise RuntimeError("The build changed Podman's storage")
         log.write_text("")
         command(["bash", "dev/pull-images.sh"], cwd=fixture, env=env)
         check_operations(log, ["pull"])
@@ -378,7 +395,7 @@ def main(base, run):
         )
         (fixture / "image.txt").write_text(image + "\n")
         print(
-            "PASS: registry download/save and helper pull; zero builds; cached failures have no fallback"
+            "PASS: registry copy and helper pull; zero builds; cached failures have no fallback"
         )
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         print("Registry test failed: " + str(error), file=sys.stderr)

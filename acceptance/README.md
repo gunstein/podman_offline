@@ -425,7 +425,7 @@ DEV needs the internet, its package repositories and about 10 GiB free; PROD abo
 | --- | --- | --- |
 | `04-prepare` | Builds the builder (Oracle Linux 9, Skopeo, rpm-build) and a synthetic component of five .NET images on one base: one for an init container, one in Docker's format with a `HEALTHCHECK` and the others in OCI's. Starts a registry with a login and a certificate from a lab CA on an internal network | |
 | `04-publish` | Pushes the demo's and the synthetic images to `registry.lab.test/docker-prod/team/` | The builder is not root, has no capabilities, engine or internet, and a read-only root |
-| `04-build` | Packs every component in each layout: `podman` (one archive, as today), `skopeo` (one archive per image) and `oci` (one OCI layout) | The same image IDs and the health check in all three; Docker and OCI manifests unchanged in the OCI layout; only `linux/amd64`; the registry's log shows manifests and blobs of every image |
+| `04-build` | Packs every component in each layout: `podman` (one archive, as releases were before), `skopeo` (one archive per image) and `oci` (one OCI layout) | The same image IDs and the health check in all three; Docker and OCI manifests unchanged in the OCI layout; only `linux/amd64`; the registry's log shows manifests and blobs of every image |
 | `04-failures` | No login, wrong password, unknown CA, missing tag, wrong architecture, stopped registry; for both Skopeo layouts | The job stops for that reason, delivers nothing and shows no password |
 | `05-install` | Installs the synthetic component's three RPMs on offline PROD | SELinux enforcing, an empty image store |
 | `06-load-*` | Loads each layout as the lab user, with time and highest disk use | The image IDs from DEV, and the health check |
@@ -433,7 +433,7 @@ DEV needs the internet, its package repositories and about 10 GiB free; PROD abo
 | `06-pod-*` | A Pod whose init container and application are two of the images | Starts without a pull |
 
 The report's metadata has the numbers under `image_layout_results`: `components` (images and shared
-layers), `growth` (each layout beside today's, per component and for the whole delivery),
+layers), `growth` (each layout beside the one archive, per component and for the whole delivery),
 `jobs` (time and disk use of each build) and `loads`. The registry, its network, the login
 and the certificates are removed also after a failure. Local checks:
 `acceptance/test_image_layout.py`.
@@ -964,7 +964,7 @@ the database work. `*-packages` compares every package on the host, not only the
 product's. The report records both revisions, the versions and each RPM's SHA-256, which
 PROD also computes from the mounted medium. The `*-installed` and `*-changed` steps
 compare `deploy.sh status --json`, the pods and the containers with each installed
-release's own manifests, and the image IDs with its `images.tar`: the two deliveries
+release's own manifests, and the image IDs with its images (either format): the two deliveries
 can use the same image tags. A service container belongs to the component whose
 installed YAML gives it its name. The digests of files in `state/` and the units stay
 in the controller's memory, and a failure names files only. Files whose names start
@@ -1163,7 +1163,7 @@ taking the space of the host's audit log. Its 10 GiB image is reserved in full, 
 PROD needs 12 GiB free in `/var/lib` after the media are transferred, of which about
 2 GiB stay free for the host; with less the step stops before anything is installed. Each full disk is measured, and the output
 must show the operation it stopped: copying credentials, dnf, writing the settings,
-or `podman load`; the runtime command must have warned about the disk before it
+or loading an image; the runtime command must have warned about the disk before it
 stopped. Podman writes also when the images are there already, so a disk that
 is full from the start never stops a command at the product's own records. The file
 system is in `/etc/fstab`, and `05-own-filesystem` mounts it through systemd as a boot does.
@@ -1219,8 +1219,8 @@ older version over kept data is refused by design; the manual's step 9 has the w
 Commit test code and any allowed smoke changes first: readiness requires a
 clean checkout. No push is needed: a Git bundle of exactly HEAD is sent to VM-1
 and cloned there. Both local commits and offline Git access are therefore supported.
-The product's offline bundle uses prepared localhost/ demo images and pulls any
-registry names before saving. Dev build and pull are separate steps; the demo
+The product's offline bundle uses prepared localhost/ demo images and copies any
+others from their registry with Skopeo, which VM-1 gets with rpm-build. Dev build and pull are separate steps; the demo
 still builds its app images from source in every clean run.
 
 For a private container registry deployment, VM-1's build user must already have a
@@ -1395,7 +1395,8 @@ The test pulls public BusyBox, pushes it to that registry, removes its source
 image and all fixture aliases from the local image cache, then bundles its
 fully qualified registry name in a separate fixture checkout. It requires
 successful manifest and blob GETs in the projected registry access log and
-an exact pull/save sequence with zero builds. The log parser validates JSON
+an exact operation list: one Skopeo copy, no use of Podman's storage and zero
+builds. The release must hold the image under its name and with its source's image ID. The log parser validates JSON
 objects and complete Combined Log Format access records separately on each
 stream. Registry 3.0.0 emits Combined records even when its application logger
 uses JSON ([Distribution handler](https://github.com/distribution/distribution/blob/v3.0.0/registry/registry.go#L145),

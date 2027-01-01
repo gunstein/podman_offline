@@ -356,7 +356,7 @@ says nothing about `deploy.sh` or the product's.
 - Oracle Linux 9.8, Podman 5.8.2, systemd 252, SELinux enforcing, fapolicyd
   `1.4.5-1.1.el9_8` (P1), no FANOTIFY or AVC event.
 - Collected: `REPORT.md`, not the step logs. The numbers are in
-  [BACKLOG.md](../BACKLOG.md#1091-prove-the-image-transfer-before-changing-the-release-format).
+  [BACKLOG.md](../BACKLOG.md#1091-ship-each-releases-images-as-one-oci-layout).
 
 The run before it, on `7efcc94`, stopped after `04-build` because the harness could not store
 the numbers; nothing in the layouts failed.
