@@ -542,8 +542,8 @@ def check_container(component, container_name, values, containers, env_overrides
     The container must exist exactly once (regular or init container), have
     no hand-written envFrom, and not set the same variable in its manifest
     env. Only Identity's API secret line may name another component's secret.
-    apply runs this on the rendered manifests; bundle.check_declarations on
-    the manifests as written, before a build writes anything.
+    apply runs this on the rendered manifests; deploy.check_environment on
+    the manifests as written, before the runtime command changes anything.
     """
     place = where(component, container_name, env_overrides)
     container = check_exists(component, container_name, containers, env_overrides)

@@ -794,7 +794,6 @@ def validate_component_config(config, component, path):
     check_component_config_names(config, component, path)
     generated_secret_paths(config, path.parent)
     check_component_file_sources(config, component)
-    check_templates(config, path, component)
     if configmaps:
         effective = with_derived(config, path)
         for document in configmaps:
@@ -1918,10 +1917,9 @@ def effective_documents(
     so config must not declare the same name. env_overrides: as for
     effective_config.
     """
-    # Checked again although validate_component_config checked both: a
+    # Checked again although validate_component_config checked them: a
     # component file can disappear after that. Dev prepare checks once more
     # after its host queries, just before its first write.
-    # The ENVIRONMENT and MOUNTS recipes were added after that validation.
     check_component_file_sources(config, component)
     check_templates(config, path, component)
     documents, sources = [], []

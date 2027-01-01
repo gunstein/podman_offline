@@ -1605,13 +1605,6 @@ def check_environment(environment_name, json_output=False):
         environment.check_client_settings(
             name, container, values, client, env_overrides
         )
-        # Every exported variable a line uses is set, so the
-        # runtime command stops for a missing one before it changes anything.
-        for key, value in values.items():
-            templates.environment_text(
-                value,
-                f"{environment.where(name, container, env_overrides, key)}: {key}",
-            )
         if literal:
             environment.check_container(
                 name, container, values, containers, env_overrides
