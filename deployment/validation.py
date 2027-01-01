@@ -71,18 +71,9 @@ def validate_catalog():
         path = state / component / "config.yaml"
         imported = catalog.imported_volumes(known[component])
         try:
-            config = rendering.effective_config(
-                component_settings, path, component, env_overrides
-            )
             deploy.check_quadlet_templates(component)
-            documents = deploy.validate_component(
-                config,
-                path,
-                common.ROOT / "components" / component / "manifests",
-                component,
-                imported,
-                catalog.imported_secrets(known[component]),
-                env_overrides,
+            config, documents = deploy.validate_component(
+                component_settings, path, component, known[component], env_overrides
             )
             deploy.check_digest_sources(config, settings, known)
             check_images(documents)
@@ -142,15 +133,8 @@ def validate_bundle(environment_name=None):
         findings.append(("registrations", str(error)))
     imported = catalog.imported_volumes(descriptor)
     try:
-        effective = rendering.effective_config(config, config_path, name, env_overrides)
-        documents = deploy.validate_component(
-            effective,
-            config_path,
-            common.ROOT / "components" / name / "manifests",
-            name,
-            imported,
-            catalog.imported_secrets(descriptor),
-            env_overrides,
+        effective, documents = deploy.validate_component(
+            config, config_path, name, descriptor, env_overrides
         )
         deploy.install_preconditions(documents)
         check_sources(effective, config_path, documents, imported, name)

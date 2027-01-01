@@ -86,8 +86,7 @@ from deployment import deploy, render
 path, output, component = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 config = render.load_config(path)
 render.validate_component_config(config, component, path)
-config = render.effective_config(config, path, component)
-docs = deploy.validate_component(config, path, Path('components') / component / 'manifests', component)
+config, docs = deploy.validate_component(config, path, component, {'accepts': {}})
 deploy.check_selected_keys(config, path, docs, component)
 docs, volumes = render.materialize(config, path, docs, output.parent / 'files', component=component)
 render.write_private(output, yaml.safe_dump_all(docs, sort_keys=False))

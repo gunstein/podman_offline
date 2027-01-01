@@ -57,8 +57,9 @@ class DatabaseTests(DeployFixture):
     def preflight(self):
         # Validated after the test's last change, as component_defaults does.
         rendering.validate_component_config(self.settings, "app1", self.path)
-        config = rendering.effective_config(self.settings, self.path, "app1")
-        documents = deploy.validate_component(config, self.path, self.manifests, "app1")
+        config, documents = deploy.validate_component(
+            self.settings, self.path, "app1", {"accepts": {}}
+        )
         deploy.database_preflight(config, self.path, documents)
 
     def test_new_database_generates_once_with_private_modes(self):
@@ -79,14 +80,8 @@ class DatabaseTests(DeployFixture):
         for component in ("app1", "app2"):
             config = rendering.component_defaults(component, overrides=DEMO_PUBLIC)
             base = common.STATE / component
-            effective = rendering.effective_config(
-                config, base / "config.yaml", component
-            )
-            documents = deploy.validate_component(
-                effective,
-                base / "config.yaml",
-                common.ROOT / "components" / component / "manifests",
-                component,
+            effective, documents = deploy.validate_component(
+                config, base / "config.yaml", component, {"accepts": {}}
             )
             deploy.database_preflight(effective, base / "config.yaml", documents)
             rendering.generate_secrets(config, base)

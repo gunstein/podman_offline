@@ -64,13 +64,13 @@ class SecretTemplateTests(DeployFixture):
                 ]
             },
         )
-        self.write("manifests/pod.yaml", yaml.safe_dump(self.pod))
+        self.write("components/app/manifests/pod.yaml", yaml.safe_dump(self.pod))
         self.path = self.root / "config.yaml"
 
     def checked(self):
         return deploy.validate_component(
-            self.config, self.path, (common.ROOT / "manifests"), "app"
-        )
+            self.config, self.path, "app", {"accepts": {}}
+        )[1]
 
     def materialize(self):
         """The YAML of the lifecycle's steps: validation, Secret keys, rendering."""
@@ -90,7 +90,7 @@ class SecretTemplateTests(DeployFixture):
         self.pod["metadata"]["annotations"] = {
             "io.podman.annotations.init.container.type": "always"
         }
-        self.write("manifests/pod.yaml", yaml.safe_dump(self.pod))
+        self.write("components/app/manifests/pod.yaml", yaml.safe_dump(self.pod))
         return init
 
     def test_generated_secret_and_init_reference_survive_rendering(self):
@@ -112,7 +112,7 @@ class SecretTemplateTests(DeployFixture):
         for name, key in (("app-settings", "missing"), ("app-missing", "connection")):
             init = self.init_pod()
             init["env"][0]["valueFrom"]["secretKeyRef"] = {"name": name, "key": key}
-            self.write("manifests/pod.yaml", yaml.safe_dump(self.pod))
+            self.write("components/app/manifests/pod.yaml", yaml.safe_dump(self.pod))
             if self.password.exists():
                 self.password.unlink()
             self.write_config()
@@ -254,7 +254,7 @@ class SecretTemplateTests(DeployFixture):
         self.pod["spec"]["containers"][0]["env"][0]["valueFrom"]["secretKeyRef"][
             "key"
         ] = "missing"
-        self.write("manifests/pod.yaml", yaml.safe_dump(self.pod))
+        self.write("components/app/manifests/pod.yaml", yaml.safe_dump(self.pod))
         with self.assertRaisesRegex(common.DeployError, "key 'missing'"):
             self.materialize()
         file_docs = rendering.secret_documents(
@@ -268,18 +268,18 @@ class SecretTemplateTests(DeployFixture):
 
     def test_inline_collision_and_partial_manifest_placeholders_remain_refused(self):
         self.write(
-            "manifests/secret.yaml",
+            "components/app/manifests/secret.yaml",
             yaml.safe_dump(
                 document("Secret", "app-settings", stringData={"connection": "public"})
             ),
         )
         with self.assertRaisesRegex(common.DeployError, "more than once"):
             self.checked()
-        ((common.ROOT / "manifests") / "secret.yaml").unlink()
+        ((common.ROOT / "components/app/manifests") / "secret.yaml").unlink()
         self.pod["spec"]["containers"][0]["env"].append(
             {"name": "HOST", "value": "prefix-@@HOST@@"}
         )
-        self.write("manifests/pod.yaml", yaml.safe_dump(self.pod))
+        self.write("components/app/manifests/pod.yaml", yaml.safe_dump(self.pod))
         with self.assertRaisesRegex(common.DeployError, "Only whole values"):
             self.checked()
 
@@ -508,12 +508,12 @@ class ConfigMapTemplateTests(DeployFixture):
 
     def write_map(self, data, **extra):
         doc = document("ConfigMap", "app-settings", data=data, **extra)
-        self.write("manifests/settings.yaml", yaml.safe_dump(doc))
+        self.write("components/app/manifests/settings.yaml", yaml.safe_dump(doc))
 
     def checked(self):
         return deploy.validate_component(
-            self.config, self.path, (common.ROOT / "manifests"), "app"
-        )
+            self.config, self.path, "app", {"accepts": {}}
+        )[1]
 
     def test_inline_multiline_and_nginx_dollars_are_preserved(self):
         self.write_map(
@@ -627,7 +627,7 @@ class ConfigMapTemplateTests(DeployFixture):
                         "persistentVolumeClaim": {"claimName": "data-@@HOST@@"},
                     }
                 ]
-            self.write("manifests/pod.yaml", yaml.safe_dump(current))
+            self.write("components/app/manifests/pod.yaml", yaml.safe_dump(current))
             # A setting is never an image value: only
             # config/images.yaml variables may stand in an image.
             pattern = (
@@ -637,7 +637,7 @@ class ConfigMapTemplateTests(DeployFixture):
             )
             with self.assertRaisesRegex(common.DeployError, pattern):
                 self.checked()
-        ((common.ROOT / "manifests") / "pod.yaml").unlink()
+        ((common.ROOT / "components/app/manifests") / "pod.yaml").unlink()
         self.write_map({"text": "public"}, metadata={"name": "settings-@@HOST@@"})
         with self.assertRaisesRegex(common.DeployError, "Only whole values"):
             self.checked()

@@ -108,17 +108,8 @@ def init_config(component, settings=None, environment_name=None):
     descriptor = catalog.environment_descriptor(
         descriptor, env_overrides, catalog.load_installed_metadata(common.STATE)
     )
-    effective = rendering.effective_config(config, target, component, env_overrides)
     check_quadlet_templates(component)
-    validate_component(
-        effective,
-        target,
-        common.ROOT / "components" / component / "manifests",
-        component,
-        catalog.imported_volumes(descriptor),
-        catalog.imported_secrets(descriptor),
-        env_overrides,
-    )
+    validate_component(config, target, component, descriptor, env_overrides)
     config = {key: value for key, value in written.items() if key not in public}
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     target.parent.chmod(0o700)
@@ -585,41 +576,41 @@ def dev_settings():
     return known, settings, env_overrides
 
 
-def validate_component(
-    config,
-    config_path,
-    manifests,
-    component=None,
-    imported=(),
-    imported_secrets=(),
-    env_overrides=None,
-):
+def validate_component(config, config_path, component, descriptor, env_overrides=None):
     """Validate one component's manifests from declarations; no writes or host commands.
 
     Kinds, names, placeholders, pull policy, mounts and links (effective
-    documents) and the supported PostgreSQL layout. Returns the effective
-    documents. Every lifecycle path and ./deploy.sh validate start with this; a
+    documents) and the supported PostgreSQL layout. Returns (effective config,
+    effective documents); everything after this uses both. config is complete and
+    already validated (render.validate_component_config); descriptor is the
+    component's catalog entry or release descriptor, for the registrations
+    it accepts. env_overrides (environment.Overrides) is dev's overrides
+    block, or the target environment file of --environment; None without either.
+
+    Every lifecycle path and ./deploy.sh validate start with this; a
     new declaration check belongs here or in install_checks, so that the
     command and the lifecycle cannot disagree. Prepare and install call
     database_preflight next, so declarations are validated before any Podman
     command. The Quadlet templates are checked by each caller
     (check_quadlet_templates): install does it in install_checks, before the
-    user-manager query that precedes this function. env_overrides
-    (environment.Overrides) is dev's overrides block, or the target
-    environment file of --environment; None without either.
+    user-manager query that precedes this function.
     """
+    directory = common.ROOT / "components" / component
+    effective = rendering.effective_config(
+        config, config_path, component, env_overrides
+    )
     documents = rendering.effective_documents(
-        config,
+        effective,
         config_path,
-        manifests,
+        directory / "manifests",
         component,
-        imported,
-        imported_secrets,
+        catalog.imported_volumes(descriptor),
+        catalog.imported_secrets(descriptor),
         env_overrides,
     )
-    database_bindings(config, config_path, documents)
-    registrations.check_client_route(manifests.parent)
-    return documents
+    database_bindings(effective, config_path, documents)
+    registrations.check_client_route(directory)
+    return effective, documents
 
 
 def check_selected_keys(config, config_path, documents, component=None):
@@ -653,18 +644,9 @@ def check_dev_declarations(known, settings, env_overrides):
     checked = {}
     for component, component_settings in settings.items():
         path = common.BUILD / "dev" / component / "config.yaml"
-        config = rendering.effective_config(
-            component_settings, path, component, env_overrides
-        )
         check_quadlet_templates(component)
-        documents = validate_component(
-            config,
-            path,
-            common.ROOT / "components" / component / "manifests",
-            component,
-            catalog.imported_volumes(known[component]),
-            catalog.imported_secrets(known[component]),
-            env_overrides,
+        config, documents = validate_component(
+            component_settings, path, component, known[component], env_overrides
         )
         check_digest_sources(config, settings, known)
         checked[component] = config, documents
@@ -1367,17 +1349,10 @@ def install_components(environment_name=None):
         imports, updates, removals = registrations.registration_stage(
             [name], Path(directory), known
         )
-        effective = rendering.effective_config(config, config_path, name, env_overrides)
         # Bundles are environment-neutral: the target environment file's
         # overrides apply here, as dev applies its overrides block.
-        documents = validate_component(
-            effective,
-            config_path,
-            common.ROOT / "components" / name / "manifests",
-            name,
-            catalog.imported_volumes(descriptor),
-            catalog.imported_secrets(descriptor),
-            env_overrides,
+        effective, documents = validate_component(
+            config, config_path, name, descriptor, env_overrides
         )
         database_preflight(effective, config_path, documents)
         check_selected_keys(effective, config_path, documents, name)

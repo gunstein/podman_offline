@@ -1794,8 +1794,8 @@ def effective_config(config, path, component, env_overrides=None):
     init-config, install_checks for install and the bundle's validate. The result is transient:
     validation and materialization use it, nobody writes it to config.yaml.
     env_overrides (environment.Overrides: dev's overrides block, or the
-    target environment file of --environment; None without either) must be
-    the same value effective_documents receives, which checks the recipes.
+    target environment file of --environment; None without either) is also
+    what effective_documents receives; deploy.validate_component calls both.
     """
     derived = with_client_settings(with_derived(config, path), component)
     with_environment = environment.with_recipes(derived, component, env_overrides)
