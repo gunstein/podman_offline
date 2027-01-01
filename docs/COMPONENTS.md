@@ -515,7 +515,8 @@ delivered is no substitute for one). `<product> --environment prod1`:
 - runs `deploy.sh check-environment prod1` in every listed release: the
   file's structure, an override of a component outside `components:`, and
   each release's merged `ENVIRONMENT` against its own manifests and
-  declarations (containers, secrets, placeholders, Identity's API lines),
+  declarations (containers, secrets, placeholders, Identity's API lines;
+  containers are left to install when a container name comes from a setting),
   and the dependencies the environment gives a release: an API the
   installed Identity registers needs Identity listed too. Only Identity may
   name another component's secret, also in an override. These checks come

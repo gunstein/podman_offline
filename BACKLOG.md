@@ -9834,11 +9834,12 @@ knows less than the installation, which still refuses them before it changes its
 | D5. Check variables in `MOUNTS` files early too | Not simpler: closes difference 1 | A few lines. Running all of `mounts.with_recipes` early would refuse valid releases, since settings such as `PUBLIC_ORIGIN` are not known there. Every listed component is checked, also one that is installed and would be left alone. A variable missing only there would block an upgrade of another component. | **Postponed**; changes behavior and needs its own assessment |
 | D6. One validator for every step, with flags for what is known | Nothing | Hides which information is missing, and why a check waits | **Reject** |
 
-D1 to D3 need no new file, setting, state or class, and change `deployment/` only, not the
-tools package. Before D2, tests are added for an override without variables (an unknown
-container, a valid one with a name from a setting, and an unknown one that `install`
-refuses), for a generated Secret with the name of a `SECRET_FILES` ID and for
-`@@CLIENT_ID@@` without `client.yaml`.
+D1 to D3 are implemented, in one commit each. The tables above describe the code before
+them. They need no new file, setting, state or class, and change `deployment/` only, not
+the tools package. New tests cover an override without variables (an unknown container, a
+valid one with a name from a setting, and an unknown one that `install` refuses) and a
+generated Secret with the name of a `SECRET_FILES` ID. Existing tests covered
+`@@CLIENT_ID@@` without `client.yaml`. Nothing of this has run on real Podman or systemd.
 
 #### Next
 
