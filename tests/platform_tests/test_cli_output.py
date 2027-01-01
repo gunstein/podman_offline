@@ -332,7 +332,11 @@ class AuditTests(ProductFixture):
             self.assertRegex(line, r"^<14>myproduct\[[0-9]+\]: ")
         token = (common.STATE / "worker/credentials/token/value").read_text()
         self.assertTrue(token)
-        self.assertIn("+ podman load", self.stdout.getvalue())
+        self.assertIn("+ podman pull", self.stdout.getvalue())
+        self.assertIn(
+            "[OK] Loaded image registry.example.test/team/worker:1\n",
+            self.stdout.getvalue(),
+        )
         for text in (self.stdout.getvalue(), self.stderr.getvalue(), "".join(lines)):
             self.assertNotIn(token, text)
 

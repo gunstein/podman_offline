@@ -616,8 +616,8 @@ component's current content, recorded beside it as `<rpm>.bundle.sha256`
 (every file of the release, including its own `deploy.sh`, `deployment/`,
 `scripts/` and `quadlet/`, with only the first line of
 `<component>_version.txt`, so not the build time; its descriptor with the
-dependency version ranges; and its images' IDs and layer digests from
-`images.tar`; for the tools RPM, its files). A change to the shared code, or
+dependency version ranges; and its images' names and IDs, which cover
+their layers; for the tools RPM, its files). A change to the shared code, or
 a dependency's new version that changes a range, therefore needs a new build
 of every component delivered with it. Other content under the same build is
 refused with "give ... a new build number" (a build without `--build` is

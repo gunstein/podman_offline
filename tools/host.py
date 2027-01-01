@@ -27,7 +27,10 @@ TOOLS = Path(__file__).resolve().parent
 # Host paths; tests point them at temporary directories.
 LIB = Path("/var/lib")
 ETC = Path("/etc")
-VAR_TMP = Path("/var/tmp")  # where Podman unpacks an image before storing it
+VAR_TMP = Path("/var/tmp")  # where Podman copies an image before storing it
+# A release holds its images compressed. Podman stores them unpacked, which takes up to
+# about this many times the space; the disk warnings are estimates.
+UNPACKED = 3
 ROOT_UID = 0  # the owner of /etc/<product> and /run/<product>
 # Where a release RPM installs its tree (rpms.py); release RPMs are recognised by it.
 RELEASE_PATH = "/var/lib/{product}/releases/{name}"

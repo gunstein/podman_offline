@@ -41,10 +41,29 @@ class BundleError(Exception):
 RELEASE_DOCS = ("docs/PRODUCTION-INSTALL.md", "docs/PFX-CREDENTIALS.md")
 
 
-def run(*args):
+def run(*args, **options):
     """Show and run a command; stop on a failing status."""
     log.debug("+ " + " ".join(map(str, args)))
-    subprocess.run(list(map(str, args)), check=True)
+    subprocess.run(list(map(str, args)), check=True, **options)
+
+
+def fetch(image, *args, **options):
+    """Run a command that reads image from its registry; an error names the image.
+
+    The command's own output stays hidden: it may contain authentication details.
+    """
+    try:
+        run(*args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+    except subprocess.CalledProcessError:
+        registry = image.split("/", 1)[0]
+        raise BundleError(
+            f"Cannot pull image {image!r}; check podman login {registry} and the registry CA certificate"
+        ) from None
+
+
+def is_local(image):
+    """localhost/ images are built on this machine; localhost:<port>/ is a registry."""
+    return image.startswith("localhost/")
 
 
 def resolved_manifests(paths, versions=None, overrides=None):
@@ -106,22 +125,31 @@ def manifest_images(manifests=None, versions=None):
 
 
 def pull_images(images):
-    """Pull registry images afresh; localhost/ names must already exist locally."""
+    """Pull registry images into Podman's storage for local development."""
     for image in sorted(set(images)):
-        registry = image.split("/", 1)[0]
-        if registry == "localhost":
-            continue
-        args = ["podman", "pull", "--policy=always", image]
-        log.debug("+ " + " ".join(args))
-        try:
-            # Registry errors may contain authentication details; report only the image and hint.
-            subprocess.run(  # noqa: UP022 - Python 3.6 lacks capture_output
-                args, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-            )
-        except subprocess.CalledProcessError:
-            raise BundleError(
-                f"Cannot pull image {image!r}; check podman login {registry} and the registry CA certificate"
-            ) from None
+        if not is_local(image):
+            fetch(image, "podman", "pull", "--policy=always", image)
+
+
+def copy_images(images, release):
+    """Write the release's images/: one OCI layout, with each layer once.
+
+    Every image keeps its image ID and is stored under its name, which the release
+    loads it by. Registry images come from the registry itself, never from Podman's
+    storage. --preserve-digests stops Skopeo from converting Docker's image format
+    to OCI's, which gives another ID and loses a health check.
+    """
+    system, architecture = rpms.PLATFORM.split("/")
+    for image in images:
+        # A relative path: Skopeo and Podman end the layout's path at the first colon.
+        target = "oci:images:" + image
+        if is_local(image):
+            run("podman", "push", "--quiet", "--format", "v2s2", image, target,
+                cwd=str(release))  # fmt: skip
+        else:
+            fetch(image, "skopeo", "copy", "--quiet", "--preserve-digests",
+                  "--override-os", system, "--override-arch", architecture,
+                  "docker://" + image, target, cwd=str(release))  # fmt: skip
 
 
 def generated_secret_guard(config_dirs=None):
@@ -299,8 +327,7 @@ def build_release(descriptor, git_hash, built_at, stage):
 
     image_dir = target / "images"
     image_dir.mkdir()
-    pull_images(images)
-    run("podman", "save", "-m", "-o", image_dir / "images.tar", *images)
+    copy_images(images, target)
     (image_dir / "images.txt").write_text("\n".join(images) + "\n", encoding="utf-8")
 
     return target
@@ -353,7 +380,8 @@ def build(selected=(), build=None, versions=None, git_hash=None):
         build = catalog.build_number(1 if build is None else build, "--build")
     except common.DeployError as error:
         raise BundleError(str(error)) from None
-    rpms.require_rpmbuild()
+    rpms.require_command("rpmbuild", "rpm-build")
+    rpms.require_command("skopeo", "skopeo")
     # Validate the whole catalog, and the built components' versions and
     # images, before any output.
     descriptors = catalog.source_descriptors(ROOT, versions, selected)
@@ -387,7 +415,7 @@ def build(selected=(), build=None, versions=None, git_hash=None):
 def build_tools():
     """./build-bundle.sh --tools: only the tools RPM, and dist/delivery/ with it."""
     rpms.clear_delivery(DIST)
-    rpms.require_rpmbuild()
+    rpms.require_command("rpmbuild", "rpm-build")
     product = catalog.product_name(ROOT)
     tools = rpms.tools_rpm(product, ROOT, DIST)
     rpms.write_delivery([(tools, product + "-tools.rpm")], DIST)

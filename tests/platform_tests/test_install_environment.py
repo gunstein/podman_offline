@@ -161,7 +161,7 @@ class InstallEnvironmentTests(ProductFixture):
         def command(arguments, **kwargs):
             args = list(map(str, arguments))
             events.append(args)
-            if args[:2] in (["podman", "load"], ["podman", "image"]):
+            if args[:2] in (["podman", "pull"], ["podman", "image"]):
                 self.assertFalse(archive.exists())
                 self.assertFalse(self.output.exists())
             if args[:3] == ["systemctl", "--user", "restart"]:
@@ -171,18 +171,17 @@ class InstallEnvironmentTests(ProductFixture):
 
         self.process.side_effect = command
         deploy.install()
-        load = events.index(
-            ["podman", "load", "-i", str(self.release / "images/images.tar")]
-        )
-        checks = [
-            events.index(["podman", "image", "exists", image])
-            for image in ("localhost/app:1", "localhost/init:1")
-        ]
+        loaded = []
+        for image in ("localhost/app:1", "localhost/init:1"):
+            # Asked for by name, so a layout without it fails.
+            source = f"oci:{self.release}/images:{image}"
+            loaded.append(events.index(["podman", "pull", "--quiet", source]))
+            loaded.append(events.index(["podman", "image", "exists", image]))
+        self.assertEqual(loaded, sorted(loaded))
         restart = events.index(
             ["systemctl", "--user", "restart", "myproduct-app.service"]
         )
-        self.assertLess(load, min(checks))
-        self.assertLess(max(checks), restart)
+        self.assertLess(max(loaded), restart)
         for path, expected in (
             (self.output, 0o600),
             (self.kube, 0o644),
@@ -202,11 +201,11 @@ class InstallEnvironmentTests(ProductFixture):
         self.assertIn("journalctl --user -u myproduct-app.service", errors)
         self.assertIn("podman-user-generator --dryrun", errors)
 
-    def test_missing_archive_stops_before_any_command(self):
-        (self.release / "images/images.tar").unlink()
+    def test_missing_layout_stops_before_any_command(self):
+        (self.release / "images/index.json").unlink()
         errors = self.install_fails()
-        self.assertIn("Missing image archive", errors)
-        self.assertIn("images.tar", errors)
+        self.assertIn("Missing image layout", errors)
+        self.assertIn("images/index.json", errors)
         self.process.assert_not_called()
         self.assertFalse(self.output.exists())
 
@@ -226,9 +225,14 @@ class InstallEnvironmentTests(ProductFixture):
                 self.assertEqual(self.output.read_text(), "old yaml")
                 self.assertEqual(self.kube.read_text(), "old kube")
                 self.assertEqual(archive.read_bytes(), b"previous archive")
-        self.fail_on(["podman", "load"])
-        self.install_fails()
-        self.assertEqual(archive.read_bytes(), b"previous archive")
+        # Also when one image of two is loaded; the repeat asks for both again.
+        for image in ("localhost/app:1", "localhost/init:1"):
+            source = f"oci:{self.release}/images:{image}"
+            with self.subTest(load=image):
+                self.fail_on(["podman", "pull", "--quiet", source])
+                self.install_fails()
+                self.assertEqual(self.output.read_text(), "old yaml")
+                self.assertEqual(archive.read_bytes(), b"previous archive")
 
 
 class PrepareTests(ProductFixture):

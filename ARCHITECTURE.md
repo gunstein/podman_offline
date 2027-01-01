@@ -98,7 +98,7 @@ time, backlog 93.1), then step 4, the staging, its first write and step 5.
    so a failure leaves the earlier archives and `install.yaml` unchanged and
    the next successful `prepare` restores the rest. Install serializes in
    `deploy.materialize_component_manifests()`, after credentials may have
-   been generated and before `podman load`, the pending record, installed
+   been generated and before the images are loaded, the pending record, installed
    metadata, registrations and the component's YAML and Quadlet.
 
 Install and dev `prepare` call `deploy.validate_component()` (step 2 plus the
@@ -281,7 +281,7 @@ sequenceDiagram
     P->>S: render the unit's .kube template (before generation)
     P->>R: materialize: recheck files and Secret keys, generate missing secrets,<br/>read files, return documents
     P->>P: materialize_component_manifests: serialize the YAML
-    P->>H: podman load + podman image exists
+    P->>H: podman pull oci:images:name + podman image exists (each image)
     P->>G: begin_install: persist pending attempt, even without owners
     P->>S: write metadata/ID.json
     P->>G: apply_registration_updates: save_pending,<br/>then write/delete routes/ and clients/
@@ -307,8 +307,8 @@ of the source files. Component names as arguments
 validation. Every release is delivered as an RPM (backlog 95.3):
 `dist/rpm/` keeps every RPM and its content record, `dist/delivery/` exactly
 this run's RPMs, removed at the start of a run. Without `bundles.yaml`,
-`bundle.build()` refuses to build; without `rpmbuild` it stops before any
-pull. `./build-bundle.sh --tools` builds only the tools RPM.
+`bundle.build()` refuses to build; without `rpmbuild` or `skopeo` it stops before
+any pull. `./build-bundle.sh --tools` builds only the tools RPM.
 
 ```mermaid
 sequenceDiagram
@@ -325,7 +325,7 @@ sequenceDiagram
 
     Dev->>B: ./build-bundle.sh [--build <n>]
     B->>FS: remove dist/delivery/
-    B->>P: require_rpmbuild
+    B->>P: require_command (rpmbuild, skopeo)
     B->>C: source_descriptors (bundles.yaml, role files; versions of the built components and their direct dependencies)
     C-->>B: the built components' descriptors in dependency order
     B->>R: manifest_images (the built components only)
@@ -335,8 +335,8 @@ sequenceDiagram
         B->>BR: build_release(descriptor, git hash, build time)
         BR->>FS: copy deploy.sh, deployment/, own component, scripts, quadlet
         BR->>FS: write bundle.yaml (compiled descriptor), VERSION and <component>_version.txt
-        BR->>H: podman pull --policy=always (registry images)
-        BR->>H: podman save -m images.tar
+        BR->>FS: skopeo copy (each registry image) into images/
+        BR->>H: podman push (each localhost/ image) into images/
         B->>P: release_rpm(release, descriptor)
         P->>P: check bundle.yaml and file types; content identity<br/>(files without the build time, descriptor with ranges, image IDs)
         P->>FS: reuse dist/rpm/<rpm> of the same content, else claim the build<br/>(<rpm>.bundle.sha256), rpmbuild, hard-link the RPM (never replacing one)

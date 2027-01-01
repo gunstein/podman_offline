@@ -104,7 +104,7 @@ class ProductValidationOrderTests(ProductFixture):
         ):
             with self.assertRaises(yaml.YAMLError):
                 deploy.install()
-        self.assertNotIn("load", [args[1] for args in self.commands()])
+        self.assertNotIn("pull", [args[1] for args in self.commands()])
         # Only the attempt's generated credentials remain: no metadata, record
         # or YAML.
         added = set(self.files_under(common.STATE)) - set(before)
@@ -222,7 +222,7 @@ class SelectedKeyRecheckTests(ProductFixture):
                 common.DeployError, "uses key 'client.key' of Secret 'orders-client'"
             ):
                 deploy.install()
-        self.assertNotIn("load", [args[1] for args in self.commands()])
+        self.assertNotIn("pull", [args[1] for args in self.commands()])
         self.assertFalse(
             (common.STATE / "orders/credentials/database/password").exists()
         )

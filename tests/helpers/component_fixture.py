@@ -31,7 +31,7 @@ class ComponentFixture(DeployFixture):
         self.write(
             "quadlet/template.network", "[Network]\nNetworkName=@@PRODUCT_NAME@@\n"
         )
-        self.write("images/images.tar")
+        self.write("images/index.json")
         # Only the gateway's config holds the public settings; the others read
         # them from it.
         self.write(

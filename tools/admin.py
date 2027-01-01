@@ -523,9 +523,9 @@ def space_warnings(product, packages):
 
     An estimate, so it never stops, also when it cannot be made: images can share
     layers with each other and with installed ones. dnf itself refuses packages
-    that do not fit. A release is almost only its images, so they take about its
-    size once more in Podman's storage, and the largest one again while Podman
-    unpacks it.
+    that do not fit. A release is almost only its compressed images, so they take
+    host.UNPACKED times its size in Podman's storage, and at most the largest
+    release's size again where Podman copies an image first.
     """
     warnings = []
     try:
@@ -541,7 +541,7 @@ def space_warnings(product, packages):
         root = host.LIB / product
         places = (
             (root / "releases", sum(sizes)),
-            (root / "storage", sum(sizes)),
+            (root / "storage", sum(sizes) * host.UNPACKED),
             (host.VAR_TMP, max(sizes)),
         )
         for disk in host.small_disks(places):

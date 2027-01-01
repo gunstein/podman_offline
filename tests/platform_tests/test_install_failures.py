@@ -89,13 +89,13 @@ class InstallFailureTests(ComponentFixture):
         self.process.side_effect = command
 
     def test_image_failures_leave_every_persistent_file_unchanged(self):
-        """Load and both image checks must finish before live registration/archive writes."""
+        """The load and the image check must finish before live registration/archive writes."""
         failures = [
-            ["podman", "load", "-i", str(common.ROOT / "images/images.tar")],
+            ["podman", "pull", "--quiet", f"oci:{common.ROOT}/images:localhost/app1:1"],
             ["podman", "image", "exists", "localhost/app1:1"],
         ]
         for failure in failures:
-            for exit_code in (125,) if failure[1] == "load" else (1, 125):
+            for exit_code in (125,) if failure[1] == "pull" else (1, 125):
                 with self.subTest(command=failure, exit=exit_code):
                     self.process.reset_mock()
                     self.fail_at(failure, exit_code)

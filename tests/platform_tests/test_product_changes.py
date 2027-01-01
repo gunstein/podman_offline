@@ -33,13 +33,8 @@ class MinimalWorkerTests(ProductFixture):
         )
         releases = self.build_and_unpack()
         self.assertIn(
-            [
-                "podman",
-                "pull",
-                "--policy=always",
-                "registry.example.test/team/worker:1",
-            ],
-            self.commands(),
+            "docker://registry.example.test/team/worker:1",
+            [c[-2] for c in self.commands() if c[0] == "skopeo"],
         )
         shutil.rmtree(self.source)
         self.assertEqual(self.install(releases["worker"]), ["worker"])

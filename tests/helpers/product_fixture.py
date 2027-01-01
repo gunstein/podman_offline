@@ -7,7 +7,6 @@ Podman/systemd are recorded instead of run; everything else is real.
 """
 
 import hashlib
-import io
 import json
 import os
 import re
@@ -216,22 +215,37 @@ WORKER = {
 DEMO_NAMES = ("platform", "identity", "app1", "app2", "help")
 
 
-def write_image_archive(path, images):
-    """A docker-archive with only its manifest.json, as podman save -m writes it."""
-    manifest = json.dumps(
-        [
-            {
-                "Config": hashlib.sha256(identity.encode()).hexdigest() + ".json",
-                "RepoTags": [image],
-                "Layers": [],
-            }
-            for image, identity in images.items()
-        ]
-    ).encode()
-    with tarfile.open(str(path), "w") as archive:
-        info = tarfile.TarInfo("manifest.json")
-        info.size = len(manifest)
-        archive.addfile(info, io.BytesIO(manifest))
+def write_image(layout, name, identity, platform="linux/amd64"):
+    """Add one image to an OCI layout, as Skopeo and podman push write it.
+
+    Images of one identity are the same image; the layers' own files are left out.
+    """
+
+    def blob(value):
+        data = json.dumps(value).encode()
+        digest = hashlib.sha256(data).hexdigest()
+        path = layout / "blobs/sha256" / digest
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return "sha256:" + digest
+
+    system, architecture = platform.split("/")
+    config = {"os": system, "architecture": architecture, "rootfs": identity}
+    manifest = blob({"config": {"digest": blob(config)}})
+    index = layout / "index.json"
+    entries = json.loads(index.read_text())["manifests"] if index.exists() else []
+    names = {"org.opencontainers.image.ref.name": name}
+    entries.append({"digest": manifest, "annotations": names})
+    index.write_text(json.dumps({"manifests": entries}))
+
+
+def copied_image(arguments):
+    """The image a build command copies into a release's layout, or None."""
+    if arguments[:2] not in (["podman", "push"], ["skopeo", "copy"]):
+        return None
+    transport, layout, image = arguments[-1].split(":", 2)
+    assert (transport, layout) == ("oci", "images"), arguments
+    return image
 
 
 def stand_in_rpmbuild(arguments):
@@ -270,7 +284,7 @@ class ProductFixture(DeployFixture):
         self.volumes = set()
         # Pod name -> its networks, as `podman pod ps --format json` lists them.
         self.pods = {}
-        # image -> the ID podman save records for it; a test may change one.
+        # image -> its content, which gives its ID; a test may change one.
         self.image_ids = {}
         self.process.side_effect = self.host_command
         temporary_directory = tempfile.TemporaryDirectory
@@ -283,27 +297,26 @@ class ProductFixture(DeployFixture):
         self.stack.enter_context(
             mock.patch.object(tempfile, "TemporaryDirectory", side_effect=staging)
         )
-        # The build's rpmbuild check finds this one last on PATH: the real one
-        # comes first where it is installed (test_rpms.py runs it).
+        # The build's check of its commands finds these last on PATH: the real ones
+        # come first where they are installed (test_rpms.py runs rpmbuild).
         bin_directory = self.root / "stand-in-bin"
         bin_directory.mkdir()
-        (bin_directory / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
-        (bin_directory / "rpmbuild").chmod(0o755)
+        for name in ("rpmbuild", "skopeo"):
+            (bin_directory / name).write_text("#!/bin/sh\nexit 1\n")
+            (bin_directory / name).chmod(0o755)
         path = os.environ.get("PATH", "") + os.pathsep + str(bin_directory)
         self.stack.enter_context(mock.patch.dict(os.environ, PATH=path))
 
     def host_command(self, arguments, **kwargs):
-        """Record Podman/systemd; save writes an archive, volumes and pods come from self."""
+        """Record Podman/systemd; images go into the layout, volumes and pods come from self."""
         args = list(map(str, arguments))
         if args[0] == "openssl":  # Reads and writes only the fixture's files.
             return REAL_RUN(arguments, **kwargs)
         status = 0
-        if args[:2] == ["podman", "save"]:
-            images = args[args.index("-o") + 2 :]
-            write_image_archive(
-                Path(args[args.index("-o") + 1]),
-                {image: self.image_ids.get(image, image) for image in images},
-            )
+        image = copied_image(args)
+        if image:
+            layout = Path(kwargs["cwd"], "images")
+            write_image(layout, image, self.image_ids.get(image, image))
         elif args[:3] == ["podman", "volume", "exists"]:
             status = 0 if args[-1] in self.volumes else 1
         elif args[:3] == ["podman", "volume", "ls"]:

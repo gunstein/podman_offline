@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import shutil
 import subprocess
 import tarfile
@@ -18,6 +19,7 @@ from deployment import common
 
 from helpers.bundle_fixture import BundleFixture
 from helpers.catalog_fixture import REPO
+from helpers.product_fixture import copied_image, write_image
 from helpers.version_fixture import write_version
 
 
@@ -49,27 +51,28 @@ class BundleTests(BundleFixture):
             sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
             [path.name, "myproduct-tools.rpm"],
         )
+        # Local images come from Podman's storage, with their own image IDs.
         podman = [c for c in self.process.call_args_list if c[0][0][0] == "podman"]
-        self.assertEqual(len(podman), 1)
-        ((command,), options) = podman[0]
-        self.assertEqual(options, {"check": True})
         self.assertEqual(
-            command[:4] + command[5:],
-            ["podman", "save", "-m", "-o", "localhost/app:1", "localhost/init:1"],
+            [command for ((command,), _) in podman],
+            [
+                ["podman", "push", "--quiet", "--format", "v2s2", image]
+                + ["oci:images:" + image]
+                for image in ("localhost/app:1", "localhost/init:1")
+            ],
         )
         # This invocation's private stage, removed when the build is done.
-        saved = Path(command[4])
-        self.assertEqual(saved.parent.parent.parent.parent, bundle.STAGE)
-        self.assertEqual(
-            saved.relative_to(saved.parent.parent.parent).as_posix(),
-            "myproduct-app-1.2.3-1/images/images.tar",
-        )
+        release = Path(podman[0][1]["cwd"])
+        self.assertEqual(release.parent.parent, bundle.STAGE)
+        self.assertEqual(release.name, "myproduct-app-1.2.3-1")
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
         with tarfile.open(str(path)) as archive:
             prefix = "myproduct-app-1.2.3-1/"
             regular = {
                 m.name[len(prefix) :] for m in archive.getmembers() if m.isfile()
             }
+            blobs = {name for name in regular if name.startswith("images/blobs/")}
+            self.assertEqual(len(blobs), 4)  # a manifest and a configuration each
             self.assertFalse(
                 any(
                     member.name.startswith(prefix + "dev/")
@@ -77,7 +80,7 @@ class BundleTests(BundleFixture):
                 )
             )
             self.assertEqual(
-                regular,
+                regular - blobs,
                 {
                     "VERSION",
                     "bundle.yaml",
@@ -91,7 +94,7 @@ class BundleTests(BundleFixture):
                     "scripts/prepare-host.sh",
                     "quadlet/template.kube",
                     "quadlet/template.network",
-                    "images/images.tar",
+                    "images/index.json",
                     "images/images.txt",
                     "components/app/manifests/app.yaml",
                     "app_version.txt",
@@ -375,8 +378,8 @@ data: {image: ignored}
         self.process.assert_not_called()
         self.assertFalse(bundle.STAGE.exists())
 
-    def test_failed_save_returns_one_without_final_bundle(self):
-        self.process.side_effect = subprocess.CalledProcessError(1, "podman save")
+    def test_failed_copy_returns_one_without_final_bundle(self):
+        self.process.side_effect = subprocess.CalledProcessError(1, "podman push")
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
         self.assertIn("ERROR:", self.errors.getvalue())
         self.assertFalse(bundle.DIST.exists())
@@ -608,6 +611,7 @@ data: {image: ignored}
 
     def test_registry_pulls_are_sorted_and_localhost_names_are_preserved(self):
         """Pull each remote name once, including localhost:port, and never build."""
+        self.process.side_effect = None
         bundle.pull_images(
             [
                 "registry.example.test/team/app:1",
@@ -632,54 +636,95 @@ data: {image: ignored}
             ],
         )
 
-    def test_registry_pull_precedes_save(self):
-        """Bundle a registry image with its exact full name after a successful pull."""
+    def test_registry_images_are_copied_from_the_registry_unchanged(self):
+        """Skopeo fetches them for the customers' platform; Podman's storage is unused."""
         self.write(
             "components/app/manifests/remote.yaml",
-            "kind: Pod\nspec: {containers: [{image: 'registry.example.test/app:2'}]}\n",
+            "kind: Pod\nspec: {containers: [{image: 'registry.example.test/app:2'},"
+            " {image: 'localhost:5000/test:2'}]}\n",
         )
         bundle.build(build=1, git_hash="abc1234")
+        skopeo = [c for c in self.process.call_args_list if c[0][0][0] == "skopeo"]
         self.assertEqual(
-            self.process.call_args_list[0][0][0],
+            [command for ((command,), _) in skopeo],
             [
-                "podman",
-                "pull",
-                "--policy=always",
-                "registry.example.test/app:2",
+                ["skopeo", "copy", "--quiet", "--preserve-digests"]
+                + ["--override-os", "linux", "--override-arch", "amd64"]
+                + ["docker://" + image, "oci:images:" + image]
+                for image in ("localhost:5000/test:2", "registry.example.test/app:2")
             ],
         )
-        self.assertEqual(
-            self.process.call_args_list[1][0][0][-3:],
-            [
-                "localhost/app:1",
-                "localhost/init:1",
-                "registry.example.test/app:2",
-            ],
-        )
+        images = ["localhost/app:1", "localhost/init:1", "localhost:5000/test:2",
+                  "registry.example.test/app:2"]  # fmt: skip
+        self.assertEqual(self.copied(), images)
         with tarfile.open(str(self.release_rpm("myproduct-app-1.2.3-1"))) as archive:
-            self.assertIn(
-                b"registry.example.test/app:2\n",
-                self.archive_bytes(archive, "images/images.txt"),
-            )
-            self.assertIn(
-                b"registry.example.test/app:2",
-                self.archive_bytes(archive, "images/images.tar"),
-            )
+            listed = self.archive_bytes(archive, "images/images.txt").decode()
+            index = json.loads(self.archive_bytes(archive, "images/index.json"))
+        self.assertEqual(listed.splitlines(), images)
+        self.assertEqual(
+            [
+                entry["annotations"]["org.opencontainers.image.ref.name"]
+                for entry in index["manifests"]
+            ],
+            images,
+        )
 
-    def test_failed_pull_reports_only_image_and_login_hint_without_save_or_build(self):
-        """Suppress registry diagnostic credentials and refuse cached/build fallback."""
+    def test_an_image_for_another_platform_is_refused(self):
+        for platform in ("linux/arm64", "windows/amd64"):
+
+            def other(args, check, platform=platform, **kwargs):
+                layout = Path(kwargs["cwd"], "images")
+                write_image(layout, copied_image(args), "app", platform)
+
+            self.process.side_effect = other
+            with self.subTest(platform), self.assertRaisesRegex(
+                rpms.RpmError,
+                f"Image localhost/app:1 is for {platform}, not linux/amd64",
+            ):
+                bundle.build(build=1, git_hash="abc1234")
+            # The build number is not claimed.
+            self.assertFalse((bundle.DIST / "rpm").exists())
+
+    def test_an_image_is_identified_by_its_name_and_id(self):
+        """Not by how its layers are compressed: that changes only the manifest."""
+        layout = self.root / "layout"
+        write_image(layout, "localhost/app:1", "content")
+        before = rpms.image_identity(layout)
+        self.assertEqual([name for name, _ in before], ["localhost/app:1"])
+        index = json.loads((layout / "index.json").read_text())
+        blobs = layout / "blobs/sha256"
+        manifest = json.loads(
+            (blobs / index["manifests"][0]["digest"].split(":")[1]).read_text()
+        )
+        manifest["layers"] = [{"digest": "sha256:compressed-otherwise"}]
+        (blobs / "other").write_text(json.dumps(manifest))
+        index["manifests"][0]["digest"] = "sha256:other"
+        (layout / "index.json").write_text(json.dumps(index))
+        self.assertEqual(rpms.image_identity(layout), before)
+        shutil.rmtree(str(layout))
+        write_image(layout, "localhost/app:1", "other content")
+        self.assertNotEqual(rpms.image_identity(layout), before)
+
+    def test_failed_copy_reports_only_image_and_login_hint(self):
+        """The registry's own message may contain credentials; nothing is published."""
         self.write(
             "components/app/manifests/remote.yaml",
             "kind: Pod\nspec: {containers: [{image: 'registry.example.test/app:2'}]}\n",
         )
-        self.process.side_effect = subprocess.CalledProcessError(
-            125,
-            "podman pull",
+        failed = subprocess.CalledProcessError(
+            1,
+            "skopeo copy",
             output=b"private-auth-token",
             stderr=b"private-auth-token",
         )
+
+        def refused(args, **kwargs):
+            if args[0] == "skopeo":
+                raise failed
+            self.command(args, **kwargs)
+
+        self.process.side_effect = refused
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
-        self.process.assert_called_once()
         self.assertIn("registry.example.test/app:2", self.errors.getvalue())
         self.assertIn("podman login registry.example.test", self.errors.getvalue())
         self.assertEqual(len(self.errors.getvalue().splitlines()), 1)
@@ -818,13 +863,7 @@ data: {image: ignored}
         write_version(self.root / "components/app1", "1.2.4")
         self.process.reset_mock()
         bundle.build(["app1"], build=1, git_hash="abc1234")
-        saved = [
-            call[0][0]
-            for call in self.process.call_args_list
-            if call[0][0][:2] == ["podman", "save"]
-        ]
-        self.assertEqual(len(saved), 1)
-        self.assertEqual(saved[0][-1], "localhost/app1:1")
+        self.assertEqual(self.copied(), ["localhost/app1:1"])
         # The delivery: only this run's RPMs; dist/rpm/ keeps the full build's.
         self.assertEqual(
             sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
@@ -868,8 +907,7 @@ data: {image: ignored}
         self.assertEqual(
             archive.name, "myproduct-app1-1.3.0-rc.2-7-1.3.0~rc.2-7.noarch.rpm"
         )
-        saved = [c[0][0] for c in self.process.call_args_list if "save" in c[0][0]]
-        self.assertEqual(saved[0][-1], "localhost/app1:1.3.0-rc.2")
+        self.assertEqual(self.copied(), ["localhost/app1:1.3.0-rc.2"])
         root = "myproduct-app1-1.3.0-rc.2-7/"
         with tarfile.open(str(archive)) as tar:
             descriptor = yaml.safe_load(member(tar, root + "bundle.yaml"))
@@ -902,13 +940,13 @@ data: {image: ignored}
         found = subprocess.CompletedProcess([], 0, "f00dcafe\n", "")
         asked = []
 
-        def git_or_save(args, **kwargs):
+        def git_or_command(args, **kwargs):
             if args[0] != "git":
-                return self.save(args, **kwargs)
+                return self.command(args, **kwargs)
             asked.append([str(arg) for arg in args])
             return found
 
-        self.process.side_effect = git_or_save
+        self.process.side_effect = git_or_command
         (archive,) = bundle.build(["help"], build=1)
         # At least 8 characters, as the offline copy's scripts write it.
         self.assertEqual(

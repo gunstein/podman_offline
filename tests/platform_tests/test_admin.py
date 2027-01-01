@@ -121,7 +121,7 @@ class FakeHost:
 
         if args[0] in self.missing:
             raise AssertionError("Started a missing program: " + args[0])
-        if args[0] == "podman":
+        if args[0] in ("podman", "skopeo"):
             return self.build_command(arguments, **kwargs)
         if args[0] == "rpmbuild" or args[:2] == ["rpm", "-qp"]:
             return RUN(arguments, **kwargs)
@@ -1265,7 +1265,7 @@ class AdminInstallTests(AdminFixture):
         return int(real(query).stdout)
 
     def test_a_small_disk_gives_one_warning_that_counts_shared_space_once(self):
-        usage = mock.Mock(return_value=mock.Mock(free=3 * self.size() - 1))
+        usage = mock.Mock(return_value=mock.Mock(free=5 * self.size() - 1))
         with mock.patch.object(admin.shutil, "disk_usage", usage):
             self.host.selinux = "Permissive"
             self.assertEqual(
@@ -1282,7 +1282,7 @@ class AdminInstallTests(AdminFixture):
             self.assertNotIn("WARNING: the disk with", self.stderr.getvalue())
 
     def test_enough_space_gives_no_warning(self):
-        usage = mock.Mock(return_value=mock.Mock(free=3 * self.size()))
+        usage = mock.Mock(return_value=mock.Mock(free=5 * self.size()))
         with mock.patch.object(admin.shutil, "disk_usage", usage):
             self.first_install()
         self.assertNotIn("WARNING: the disk with", self.stderr.getvalue())
@@ -1300,14 +1300,14 @@ class AdminInstallTests(AdminFixture):
         return mock.patch.object(Path, "stat", own)
 
     def test_a_disk_of_its_own_needs_only_its_part(self):
-        """/var/tmp needs room for the largest release, the product's disk for two."""
+        """/var/tmp needs room for the largest release, the product's disk for its package and its unpacked images."""
         temporary = self.root / "var-tmp"
         temporary.mkdir()
         size = self.size()
         for product_free, temporary_free, named in (
-            (2 * size, size, None),
-            (2 * size - 1, size, self.root),
-            (2 * size, size - 1, temporary),
+            (4 * size, size, None),
+            (4 * size - 1, size, self.root),
+            (4 * size, size - 1, temporary),
         ):
             free = {temporary: temporary_free}
             with self.subTest(named=named), self.own_device(

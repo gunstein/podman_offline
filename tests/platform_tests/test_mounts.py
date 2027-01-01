@@ -468,7 +468,7 @@ class SecretFileMountTests(ProductFixture):
         self.assertFalse((common.STATE / "shop/credentials/database/value").exists())
         self.assertFalse(common.QUADLET_DIR.exists())
         self.assertNotIn(
-            "load", [args[1] for args in self.commands() if args[0] == "podman"]
+            "pull", [args[1] for args in self.commands() if args[0] == "podman"]
         )
 
     def test_a_secret_used_only_by_mounts_counts_as_used(self):

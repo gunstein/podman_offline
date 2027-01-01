@@ -43,7 +43,6 @@ import os
 import shutil
 import stat
 import subprocess
-import tarfile
 import tempfile
 from pathlib import Path
 
@@ -53,6 +52,9 @@ from deployment import catalog, common
 
 log = logging.getLogger("deployment.rpms")
 
+
+# The customers' servers; every image of a release must be for it.
+PLATFORM = "linux/amd64"
 
 # %preun of every release RPM. $1 is the number of instances left after the
 # transaction: 0 for an erase. Plain sh, so it needs nothing from the product.
@@ -267,21 +269,23 @@ def bundle_content(release, descriptor):
     Three parts:
 
     - every file of the release with its SHA256: the component's manifests and
-      declarations, images/images.txt, and the release's own deploy.sh,
-      deployment/, scripts/, quadlet/ and documents, which the release runs or
-      ships; except bundle.yaml and images/images.tar, which follow, and the
-      build time, the second line of <component>_version.txt: a retry of an
-      interrupted build has another time and is the same build;
+      declarations, and the release's own deploy.sh, deployment/, scripts/,
+      quadlet/ and documents, which the release runs or ships; except
+      bundle.yaml and images/, which follow, and the build time, the second
+      line of <component>_version.txt: a retry of an interrupted build has
+      another time and is the same build;
     - its descriptor, with its dependency version ranges: changed ranges are
       other content and need a new build number;
-    - its images: image IDs and layer digests from images.tar's manifest.json,
-      so the same tag with other content is a change.
+    - its images: their names and image IDs (image_identity), so the same tag
+      with other content is a change.
     """
     stamp = release / (descriptor["name"] + "_version.txt")
     files = []
     for path in sorted(release.rglob("*")):
         relative = str(path.relative_to(release))
-        if not path.is_file() or relative in ("bundle.yaml", "images/images.tar"):
+        if relative == "bundle.yaml" or relative.startswith("images/"):
+            continue
+        if not path.is_file():
             continue
         if path == stamp:
             first = path.read_text(encoding="utf-8").splitlines()[:1]
@@ -289,30 +293,33 @@ def bundle_content(release, descriptor):
         else:
             digest = sha256(path)
         files.append(f"{digest}  {relative}")
-    images = image_identity(release / "images/images.tar")
+    images = image_identity(release / "images")
     content = {"files": files, "descriptor": descriptor, "images": images}
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
-def image_identity(path):
-    """[RepoTags, Config, Layers] of every image in the release's docker-archive.
+def image_identity(layout):
+    """[name, image ID] of every image in the release's OCI layout.
 
-    Read as a stream: manifest.json may follow gigabytes of layers.
+    An image ID is the digest of the image's configuration, which lists the digest of
+    every unpacked layer. So other content has another ID, and the same content
+    compressed in another way has the same. An image for another platform is refused:
+    Skopeo accepts one without a message when its registry has no other.
     """
-    with path.open("rb") as stream, tarfile.open(fileobj=stream, mode="r|") as images:
-        for member in images:
-            if member.name.lstrip("./") == "manifest.json":
-                manifest = images.extractfile(member)
-                if manifest is not None:
-                    return sorted(
-                        [
-                            sorted(item.get("RepoTags") or []),
-                            item["Config"],
-                            item["Layers"],
-                        ]
-                        for item in json.load(manifest)
-                    )
-    raise RpmError(f"{path.name} has no manifest.json")
+
+    def read(digest):
+        return json.loads((layout / "blobs" / digest.replace(":", "/")).read_text())
+
+    found = []
+    for entry in json.loads((layout / "index.json").read_text())["manifests"]:
+        name = entry["annotations"]["org.opencontainers.image.ref.name"]
+        image_id = read(entry["digest"])["config"]["digest"]
+        config = read(image_id)
+        platform = f"{config['os']}/{config['architecture']}"
+        if platform != PLATFORM:
+            raise RpmError(f"Image {name} is for {platform}, not {PLATFORM}")
+        found.append([name, image_id])
+    return sorted(found)
 
 
 def tools_content(root):
@@ -379,10 +386,10 @@ def publish(source, target):
         pass
 
 
-def require_rpmbuild():
-    """Refuse before any pull or publication when rpmbuild is missing."""
-    if shutil.which("rpmbuild") is None:
-        raise RpmError("rpmbuild is missing; install the rpm-build package")
+def require_command(name, package):
+    """Refuse before any pull or publication when a build command is missing."""
+    if shutil.which(name) is None:
+        raise RpmError(f"{name} is missing; install the {package} package")
 
 
 def clear_delivery(dist):

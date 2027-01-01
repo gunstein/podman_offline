@@ -545,7 +545,8 @@ images. Each release contains its component's `config.defaults.yaml`, only its
 component,
 `deploy.sh`/`deployment/`, scripts, Quadlet templates, the compiled `bundle.yaml`,
 an informational `VERSION`, `<component>_version.txt` and its own
-`images/images.tar` (standard docker-archive, `podman save -m`) and `images.txt`.
+images: `images/` is one OCI image layout, where a layer that several images use is
+stored once, and `images.txt` lists their names.
 Only regular files and directories are shipped. Apps/dev/tests/acceptance and local
 config, passwords and keys are not shipped. Optional component `files/` is for
 public product payloads. Declarations in common/component defaults and local/materialized dev config prevent generated
@@ -602,8 +603,11 @@ sorts before `1.3.0`; RPM Release is the build), or reuses one that already wrap
 the same content, and writes `dist/delivery/`
 with exactly this run's RPMs and the tools RPM: deliver that directory, with all
 components or only those a customer needs ([deliveries](docs/COMPONENTS.md#deliveries)).
-It needs `rpmbuild` (package `rpm-build`) on the build machine; without it
-the build stops before pulling any image. RPM is the only delivery format
+It needs `rpmbuild` (package `rpm-build`) and `skopeo` on the build machine; without
+them the build stops before fetching any image. Skopeo copies every registry image
+from the registry itself for `linux/amd64`, with its image ID unchanged, and uses the
+same login (`podman login <registry>`) and CA files as Podman. `localhost/` images are
+copied from the Podman storage of the user who builds. RPM is the only delivery format
 (backlog 95.3): there is no separate archive. The RPM
 installs the release unchanged under
 `/var/lib/<product>/releases/<product>-<component>-<version>-<build>/`; version
@@ -749,7 +753,7 @@ Platform uses `docker.io/library/nginx:1.28-alpine` directly, the same nginx
 series/base tag previously used for the custom proxy image. There is no
 `apps/proxy/` build recipe. The other application images still use the existing
 `dev/build-images.sh`; `dev/pull-images.sh` fetches standard nginx, and the bundle
-builder includes it in the platform release's `images/images.tar`. Production
+builder includes it in the platform release's `images/`. Production
 loads it and uses `imagePullPolicy: Never`.
 
 `components/platform/manifests/20-proxy-config.yaml` holds the public nginx
@@ -1658,7 +1662,7 @@ database/credential setup, retry the same dev or bundle install command.
 App2 still creates its own Todo table from backend startup. Both apps use
 `localhost/demo-todo-backend:0.2.2`; rebuild it on the build machine with
 `dev/build-images.sh`. Existing manifest discovery includes it once in each
-app's release (`images/images.tar`), covering both app1 init and backend. No packages or images
+app's release (`images/`), covering both app1 init and backend. No packages or images
 are fetched on the target. Other images, component dependencies, data ownership
 and platform/Identity services are unchanged. See
 [init verification](acceptance/RESULTS.md) for local evidence and pending lab checks.

@@ -628,12 +628,12 @@ def check_selected_keys(config, config_path, documents, component=None):
     rendering.check_secret_keys(config_path, documents, keys)
 
 
-def image_archive():
-    """Return the bundle's image archive; checked before any secret is generated."""
-    archive = common.ROOT / "images/images.tar"
-    if not archive.is_file():
-        raise common.DeployError(f"Missing image archive {archive}")
-    return archive
+def image_layout():
+    """Return the bundle's OCI image layout; checked before any secret is generated."""
+    layout = common.ROOT / "images"
+    if not (layout / "index.json").is_file():
+        raise common.DeployError(f"Missing image layout {layout / 'index.json'}")
+    return layout
 
 
 def check_dev_declarations(known, settings, env_overrides):
@@ -773,10 +773,10 @@ def prepare():
     prepare_components()
 
 
-def run(*args):
+def run(*args, **options):
     """Show and run a command; stop on a failing status."""
     log.debug("+ " + " ".join(map(str, args)))
-    subprocess.run(list(map(str, args)), check=True)
+    subprocess.run(list(map(str, args)), check=True, **options)
 
 
 def service_identity():
@@ -1003,20 +1003,25 @@ def materialize_component_manifests(name, config, documents, imports, known, dig
     return yaml.safe_dump_all(rendered, sort_keys=False), volumes
 
 
-def load_and_verify_images(archive, documents):
-    """Load this bundle and verify every required image before persistent service changes.
+def load_and_verify_images(layout, documents):
+    """Load and verify every required image before persistent service changes.
 
-    The images are those of the validated documents: materialize adds only
-    Secrets and volume claims, so the rendered Pods have the same images.
+    Each image is asked for by name. Podman fails when the layout lacks the name, also
+    when another image has that name already, and otherwise moves the name to this
+    release's image. The images are those of the validated documents: materialize adds
+    only Secrets and volume claims, so the rendered Pods have the same images.
     """
-    run("podman", "load", "-i", archive)
     for image in rendering.find_images(documents):
+        # Podman prints only the image ID; the operator sees the name below.
+        run("podman", "pull", "--quiet", f"oci:{layout}:{image}",
+            stdout=subprocess.DEVNULL)  # fmt: skip
         try:
             run("podman", "image", "exists", image)
         except subprocess.CalledProcessError as error:
             raise common.DeployError(
                 f"Image {image} is unavailable after load (exit {error.returncode})"
             ) from None
+        log.info(f"[OK] Loaded image {image}")
 
 
 def write_component_units_and_imports(
@@ -1195,14 +1200,14 @@ def write_installed_marker(descriptor, effect, environment_name=None):
 def install_preconditions(documents):
     """Install's checks after the manifests and before generation; read-only.
 
-    The shared network matches the bundle, the image archive exists and every
+    The shared network matches the bundle, the image layout exists and every
     image of the component's effective documents is fully qualified.
     ./deploy.sh validate runs this too.
     """
     network, network_text = check_shared_network()
-    archive = image_archive()
+    layout = image_layout()
     rendering.find_images(documents)
-    return network, network_text, archive
+    return network, network_text, layout
 
 
 def apply_component_install(
@@ -1226,7 +1231,7 @@ def apply_component_install(
     """
     name = descriptor["name"]
     owners = catalog.role_owners(known, "registration owners")
-    network, network_text, archive = install_preconditions(documents)
+    network, network_text, layout = install_preconditions(documents)
     # Rendered here, before generation, like the network: a template changed
     # after install_checks stops the install before any write.
     unit_text = quadlet_text(
@@ -1242,7 +1247,7 @@ def apply_component_install(
         )
     )
     remove_unfinished_writes(known)
-    load_and_verify_images(archive, documents)
+    load_and_verify_images(layout, documents)
     registrations.begin_install(name, descriptor)
     write_installed_metadata(descriptor)
     changed, pending = registrations.apply_registration_updates(

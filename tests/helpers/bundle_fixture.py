@@ -14,7 +14,7 @@ import rpms
 import yaml
 
 from helpers.catalog_fixture import DEMO_COMPONENTS
-from helpers.product_fixture import stand_in_rpmbuild, write_image_archive
+from helpers.product_fixture import copied_image, stand_in_rpmbuild, write_image
 from helpers.version_fixture import write_version
 
 
@@ -23,12 +23,13 @@ class BundleFixture(unittest.TestCase):
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
         self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
-        # The build's rpmbuild check finds this stand-in last on PATH; save()
-        # stands in for the command itself.
+        # The build's check of its commands finds these stand-ins last on PATH;
+        # command() stands in for the commands themselves.
         bin_directory = self.root / "stand-in-bin"
         bin_directory.mkdir()
-        (bin_directory / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
-        (bin_directory / "rpmbuild").chmod(0o755)
+        for name in ("rpmbuild", "skopeo"):
+            (bin_directory / name).write_text("#!/bin/sh\nexit 1\n")
+            (bin_directory / name).chmod(0o755)
         path = os.environ.get("PATH", "") + os.pathsep + str(bin_directory)
         self.stack.enter_context(mock.patch.dict(os.environ, PATH=path))
         self.stack.enter_context(
@@ -46,7 +47,7 @@ class BundleFixture(unittest.TestCase):
             contextlib.redirect_stderr(io.StringIO())
         )
         self.process = self.stack.enter_context(
-            mock.patch.object(subprocess, "run", side_effect=self.save)
+            mock.patch.object(subprocess, "run", side_effect=self.command)
         )
         # A one-component product: bundles.yaml lists only app.
         for name, text in {
@@ -78,20 +79,20 @@ class BundleFixture(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def save(self, args, check, **kwargs):
-        """Stub registry pulls and write deterministic bytes for the multi-image save."""
+    def command(self, args, check, **kwargs):
+        """Stand in for rpmbuild and for the commands that copy an image."""
         self.assertTrue(check)
         if args[:1] == ["rpmbuild"]:
             stand_in_rpmbuild(args)
             return
-        if args[:2] == ["podman", "pull"]:
-            self.assertEqual(args[2], "--policy=always")
-            self.assertEqual(
-                kwargs, {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
-            )
-            return
-        self.assertEqual(args[:4], ["podman", "save", "-m", "-o"])
-        write_image_archive(Path(args[4]), {image: image for image in args[5:]})
+        image = copied_image(args)
+        assert image is not None, args
+        write_image(Path(kwargs["cwd"], "images"), image, image)
+
+    def copied(self):
+        """The images the build copied into releases, in order."""
+        commands = [call[0][0] for call in self.process.call_args_list]
+        return [image for image in map(copied_image, commands) if image]
 
     def release_rpm(self, release):
         """dist/rpm/<release>-<version>-<build>.noarch.rpm: a tar (stand_in_rpmbuild)."""

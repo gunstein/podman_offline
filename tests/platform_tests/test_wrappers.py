@@ -63,7 +63,7 @@ def command(args, **kwargs):
         from helpers.product_fixture import stand_in_rpmbuild
         stand_in_rpmbuild(args)
         return subprocess.CompletedProcess(args, 0)
-    if args[0] not in ("podman", "systemctl"):
+    if args[0] not in ("podman", "skopeo", "systemctl"):
         raise AssertionError("Unexpected host command")
     with open(os.environ["FIXTURE_COMMANDS"], "a") as stream:
         stream.write(json.dumps(args) + "\\n")
@@ -75,10 +75,11 @@ def command(args, **kwargs):
         return subprocess.CompletedProcess(args, 0, stdout="ActiveState=inactive\\n", stderr="")
     if args[:3] == ["systemctl", "--user", "is-active"]:
         return subprocess.CompletedProcess(args, 0, stdout="active\\n", stderr="")
-    if args[:2] == ["podman", "save"]:
+    if args[:2] in (["podman", "push"], ["skopeo", "copy"]):
         sys.path.append(os.environ["FIXTURE_TESTS"])
-        from helpers.product_fixture import write_image_archive
-        write_image_archive(Path(args[4]), {image: image for image in args[5:]})
+        from helpers.product_fixture import copied_image, write_image
+        image = copied_image(args)
+        write_image(Path(kwargs["cwd"], "images"), image, image)
     if args[:3] == ["podman", "container", "inspect"]:
         healthy = '[{"State": {"Status": "running", "Health": {"Status": "healthy"}}}]'
         return subprocess.CompletedProcess(args, 0, stdout=healthy, stderr="")
@@ -210,10 +211,11 @@ class WrapperTests(unittest.TestCase):
             )
             (shim / "sitecustomize.py").write_text(HOST_STUB)
             commands = root / "commands.jsonl"
-            # The build's rpmbuild check finds this stand-in last on PATH;
+            # The build's check of its commands finds these last on PATH;
             # HOST_STUB stands in for the command itself.
-            (shim / "rpmbuild").write_text("#!/bin/sh\nexit 1\n")
-            (shim / "rpmbuild").chmod(0o755)
+            for name in ("rpmbuild", "skopeo"):
+                (shim / name).write_text("#!/bin/sh\nexit 1\n")
+                (shim / name).chmod(0o755)
             env = dict(
                 os.environ,
                 PATH=os.environ.get("PATH", "") + os.pathsep + str(shim),
@@ -369,9 +371,13 @@ class WrapperTests(unittest.TestCase):
             self.assertTrue((state / "installed/platform").exists())
             self.assertEqual(config.read_bytes(), config_before)
             calls = [json.loads(line) for line in commands.read_text().splitlines()]
-            self.assertIn(
-                ["podman", "load", "-i", str(release / "images/images.tar")], calls
-            )
+            loads = [
+                args
+                for args in calls
+                if args[:3] == ["podman", "pull", "--quiet"]
+                and args[3].startswith(f"oci:{release}/images:")
+            ]
+            self.assertTrue(loads)
             self.assertEqual(
                 sorted(path.name for path in caller.iterdir()), ["config.yaml"]
             )
@@ -396,7 +402,7 @@ class WrapperTests(unittest.TestCase):
             # production Podman command uses the installation storage.
             self.assertIn(
                 [
-                    ["podman", "load", "-i", str(release / "images/images.tar")],
+                    loads[0],
                     str(install / "storage"),
                     str(install / "config"),
                 ],
@@ -405,11 +411,11 @@ class WrapperTests(unittest.TestCase):
             built_with = tuple(
                 build_paths.get(name) for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME")
             )
-            self.assertIn("save", [args[1] for args, _, _ in storage])
+            self.assertIn("push", [args[1] for args, _, _ in storage])
             for args, data, config_home in storage:
                 if args[0] != "podman":
                     continue
-                if args[1] in ("save", "pull"):
+                if args[1] == "push":
                     self.assertEqual((data, config_home), built_with, args)
                 else:
                     self.assertEqual(

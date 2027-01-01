@@ -208,9 +208,9 @@ compressed inputs plus a documented 1 GiB reserve on the publication filesystem.
 After signature verification and before extraction, use validated tar member
 sizes to require room for the uncompressed release plus that reserve; do not
 duplicate or weaken `extract()`'s archive validation. Account for already
-allocated snapshots and previously published releases. Use `images/images.tar`
-size, when present, for the `/var/tmp` load lower bound plus reserve. A minimal
-fixture with no image archive must not acquire a demo dependency. Require at
+allocated snapshots and previously published releases. Use the size of
+`images/`, when present, for the `/var/tmp` load lower bound plus reserve. A minimal
+fixture with no images must not acquire a demo dependency. Require at
 least 1 GiB free on the journal filesystem; these are setup lower bounds, not
 resource quotas or a guarantee against later ENOSPC. Recheck capacity immediately
 before each allocation stage and report partial progress honestly. For shared

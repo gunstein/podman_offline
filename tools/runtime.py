@@ -465,25 +465,28 @@ def warn_space(product, paths):
     """Warn when the disks may be too small for the images of these releases.
 
     An estimate, so it never stops, also when it cannot be made: images can share
-    layers with each other and with loaded ones. images.tar holds the layers
-    unpacked, so they take about its size in Podman's storage, and the largest one
-    once more while Podman unpacks it.
+    layers with each other and with loaded ones. The releases hold them compressed:
+    they take host.UNPACKED times that in Podman's storage, and at most the largest
+    release's size in the directory where Podman copies an image first.
     """
     stopped = (
         "If this command stops because a disk is full, the system administrator makes "
         "room; then run it again"
     )
     try:
-        # Podman unpacks there. deploy.sh changes directory, so where a relative
+        # Podman copies there. deploy.sh changes directory, so where a relative
         # TMPDIR leads is not known here.
         temporary = Path(os.environ.get("TMPDIR", ""))
         if not temporary.is_absolute():
             temporary = host.VAR_TMP
-        sizes = [(path / "images/images.tar").stat().st_size for path in paths]
+        sizes = [
+            sum(file.stat().st_size for file in (path / "images").rglob("*"))
+            for path in paths
+        ]
         if not sizes:
             return
         places = (
-            (host.LIB / product / "storage", sum(sizes)),
+            (host.LIB / product / "storage", sum(sizes) * host.UNPACKED),
             (temporary, max(sizes)),
         )
         for disk in host.small_disks(places):

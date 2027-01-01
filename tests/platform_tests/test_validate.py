@@ -251,14 +251,14 @@ class BundleValidationTests(ProductFixture):
                 deploy.install()
             self.validate(orders)
 
-    def test_missing_image_archive(self):
+    def test_missing_image_layout(self):
         for name in ("gateway", "login-service"):
             self.install(self.releases_by_name[name])
         orders = self.releases_by_name["orders"]
         self.use_root(orders)
         deploy.init_config("orders")
-        (orders / "images/images.tar").unlink()
-        self.validate(orders, "orders: Missing image archive")
+        (orders / "images/index.json").unlink()
+        self.validate(orders, "orders: Missing image layout")
 
 
 class BundleAgreementTests(ProductFixture):

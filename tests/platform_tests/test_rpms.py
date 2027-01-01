@@ -87,7 +87,7 @@ class ReleaseRpmTests(ProductFixture):
         self.assertEqual(paths[root + "/deploy.sh"], ["-rwxr-xr-x", "root"])
         self.assertEqual(paths[root + "/bundle.yaml"], ["-rw-r--r--", "root"])
         self.assertIn(root + "/components/worker/files/notes.txt", paths)
-        self.assertIn(root + "/images/images.tar", paths)
+        self.assertIn(root + "/images/index.json", paths)
         self.assertIn(root + "/worker_version.txt", paths)
         # rpm -V verifies the installed files.
         self.assertNotIn(root + "/checksums.sha256", paths)
@@ -247,15 +247,24 @@ class ReleaseRpmTests(ProductFixture):
             release, descriptor = self.staged_release(Path(stage))
             self.assertTrue(rpms.release_rpm(release, descriptor, dist).is_file())
 
-    def test_a_missing_rpmbuild_is_refused_before_any_pull(self):
+    def test_a_missing_build_command_is_refused_before_any_pull(self):
         (self.source / "dist/delivery").mkdir(parents=True)
-        with mock.patch.object(rpms.shutil, "which", return_value=None):
-            self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1)
-        self.assertIn(
-            "ERROR: rpmbuild is missing; install the rpm-build package",
-            self.stderr.getvalue(),
+        for missing, package in (("rpmbuild", "rpm-build"), ("skopeo", "skopeo")):
+            with mock.patch.object(
+                rpms.shutil,
+                "which",
+                lambda name, missing=missing: name != missing or None,
+            ):
+                self.assertEqual(
+                    bundle.main(["--build", "1", "--git-hash", "abc1234"]), 1
+                )
+            self.assertIn(
+                f"ERROR: {missing} is missing; install the {package} package",
+                self.stderr.getvalue(),
+            )
+        self.assertEqual(
+            [c for c in self.commands() if c[0] in ("podman", "skopeo")], []
         )
-        self.assertEqual([c for c in self.commands() if c[0] == "podman"], [])
         self.assertFalse((self.source / "dist/delivery").exists())
         self.assertEqual(bundle.main(["--build", "1", "--git-hash", "abc1234"]), 0)
         self.assertIn("PASS: ./build-bundle.sh completed", self.stdout.getvalue())

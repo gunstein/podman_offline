@@ -163,7 +163,7 @@ class QuadletBundleTests(ProductFixture):
             with self.assertRaisesRegex(common.DeployError, "unknown Quadlet token"):
                 deploy.install()
         self.assertEqual(snapshot(common.STATE), before)
-        self.assertNotIn("load", [args[1] for args in self.commands()])
+        self.assertNotIn("pull", [args[1] for args in self.commands()])
         self.assertFalse(
             (common.STATE / "processor/credentials/database/password").exists()
         )
