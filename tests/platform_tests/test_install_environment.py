@@ -221,7 +221,10 @@ class InstallEnvironmentTests(ProductFixture):
                 self.fail_on(["podman", "pull", "--quiet", source], 125)
                 self.stderr.truncate(0)
                 self.stderr.seek(0)
-                self.assertIn(image, self.install_fails())
+                errors = self.install_fails()
+                self.assertIn(f"ERROR: Could not load image {image}. Correct", errors)
+                # No service was changed, so its journal says nothing about this.
+                self.assertNotIn("journalctl", errors)
                 self.assertEqual(self.output.read_text(), "old yaml")
                 self.assertEqual(self.kube.read_text(), "old kube")
                 self.assertEqual(archive.read_bytes(), b"previous archive")

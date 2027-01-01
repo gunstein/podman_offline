@@ -108,7 +108,7 @@ class ComponentTests(ComponentFixture):
         """Do not replace a running component's YAML after a failed load."""
         old = self.write("systemd/myproduct-app1.yaml", "old yaml")
         self.process.side_effect = subprocess.CalledProcessError(125, "pull")
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(common.DeployError, "Could not load image"):
             deploy.install()
         self.assertEqual(old.read_text(), "old yaml")
         self.assertFalse((common.STATE / "installed/app1").exists())

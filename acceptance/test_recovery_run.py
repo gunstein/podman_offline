@@ -52,7 +52,7 @@ def podman_full(place="/var/lib/myproduct/storage/overlay-images/4b44/.tmp-1", l
         "[OK] Generated secret file /var/lib/myproduct/state/app1/credentials/a\n"
         'time="2027-01-01T17:01:51Z" level=error msg="Rolling back transaction: cannot rollback - no transaction is active"\n'
         f"Error: unable to perform copy: unable to copy from source oci:{source}: {line}\n"
-        f"ERROR: Command '['podman', 'pull', '--quiet', 'oci:{source}']' returned non-zero exit status 125.\n"
+        "ERROR: Could not load image docker.io/library/postgres:17. Correct what Podman's error above says, then run the same command again\n"
         "ERROR: deploy.sh install stopped; do what the ERROR above says. If it names no other command, run the same command again\n"
     )
 
@@ -445,7 +445,7 @@ class CheckTests(Checks):
             podman_full(line="processing tar file(write /var/lib/containers/storage/tmp/x: no space left on device): exit status 1"),
             "WARN[0000] cache: no space left on device\n" + podman_full(line="writing blob: open /x: permission denied"),
             podman_full().replace("Error: unable", "unable"),
-            podman_full().replace("'pull'", "'image', 'exists'"),
+            podman_full().replace("ERROR: Could not load", "ERROR: Could not find"),
         )  # fmt: skip
         for reason in cases:
             for other, outputs in cases.items():

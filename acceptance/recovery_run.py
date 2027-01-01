@@ -122,7 +122,7 @@ def app1_settings_full(output, values):
 def images_full(output, values):
     """loading an image stopped on the product's full file system"""
     found = errors(output)
-    if len(found) != 2 or "'podman', 'pull'" not in found[0]:
+    if len(found) != 2 or not found[0].startswith("ERROR: Could not load image "):
         return False
     if not found[1].startswith("ERROR: deploy.sh install stopped"):
         return False

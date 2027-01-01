@@ -1013,8 +1013,14 @@ def load_images(layout, documents):
     """
     for image in rendering.find_images(documents):
         # Podman prints only the image ID; the operator sees the name below.
-        run("podman", "pull", "--quiet", f"oci:{layout}:{image}",
-            stdout=subprocess.DEVNULL)  # fmt: skip
+        try:
+            run("podman", "pull", "--quiet", f"oci:{layout}:{image}",
+                stdout=subprocess.DEVNULL)  # fmt: skip
+        except subprocess.CalledProcessError:
+            raise common.DeployError(
+                f"Could not load image {image}. Correct what Podman's error above "
+                "says, then run the same command again"
+            ) from None
         log.info(f"[OK] Loaded image {image}")
 
 

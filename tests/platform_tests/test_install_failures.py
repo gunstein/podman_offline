@@ -97,7 +97,9 @@ class InstallFailureTests(ComponentFixture):
             with self.subTest(component=component):
                 self.process.reset_mock()
                 self.fail_at(failure)
-                with self.assertRaises(subprocess.CalledProcessError):
+                with self.assertRaisesRegex(
+                    common.DeployError, f"Could not load image localhost/{component}:1"
+                ):
                     deploy.install()
                 self.assertEqual(self.snapshot(), self.before)
                 calls = [call[0][0] for call in self.process.call_args_list]
