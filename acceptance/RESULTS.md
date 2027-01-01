@@ -342,6 +342,25 @@ of logins. They were replaced in that order.
 Not covered: going back to the old files, a certificate that has expired, another CA, an
 environment file and P2.
 
+## Image layouts (backlog 109.1)
+
+`image-layout-743cded`, 2027-01-01, from `743cded35d577c0e3044f1c566c64fc9b9f1fd4c`:
+[`--image-layout`](README.md), 26 steps, CLEAN PASS. An experiment: it builds its own RPMs, so it
+says nothing about `deploy.sh` or the product's.
+
+- DEV: a restricted builder packed the demo's components and five synthetic .NET images from a
+  private registry, in three layouts with the same image IDs. All six failures stopped for
+  both Skopeo layouts.
+- PROD, offline: each layout was installed and loaded, kept the health check, showed another image
+  under a tag, recovered from a damaged file and started a Pod with an init container.
+- Oracle Linux 9.8, Podman 5.8.2, systemd 252, SELinux enforcing, fapolicyd
+  `1.4.5-1.1.el9_8` (P1), no FANOTIFY or AVC event.
+- Collected: `REPORT.md`, not the step logs. The numbers are in
+  [BACKLOG.md](../BACKLOG.md#1091-prove-the-image-transfer-before-changing-the-release-format).
+
+The run before it, on `7efcc94`, stopped after `04-build` because the harness could not store
+the numbers; nothing in the layouts failed.
+
 ## Five runs on `33847b3`
 
 2026-12-29, one after the other, each from a clean checkout of

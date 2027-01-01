@@ -1274,7 +1274,7 @@ The review of this recommendation (2027-01-01) supports it, on these conditions:
 
 | Check | When |
 | --- | --- |
-| `--image-layout` on the real VMs | Before the format decision |
+| `--image-layout` on the real VMs | Done: [CLEAN PASS](acceptance/RESULTS.md#image-layouts-backlog-1091) on `743cded` |
 | The Skopeo version available at work | Before the format decision |
 | Which Podman is the oldest to support | Before the format decision |
 | That Podman, if older than the lab's, with images in both formats | Before product code changes |
@@ -1364,8 +1364,8 @@ Recommendation: **one OCI layout in `images/`, as the only layout.**
 - The release loads each image with `podman pull oci:<directory>:<name>` instead of one
   `podman load`. That is inside `deploy.sh`; the operator's commands stay.
 - The content record gets its image IDs and layers from the layout's manifests.
-- Podman must read Docker manifests in an OCI layout. Podman 5.8.2 does; the lab run
-  tests PROD's.
+- Podman must read Docker manifests in an OCI layout. Podman 5.8.2 does, also on PROD
+  in the lab.
 - A direct build of the local demo needs no Skopeo: `podman push --format v2s2 <image>
   oci:<directory>:<name>` gave the same image IDs for three images. `skopeo copy
   --preserve-digests` refuses Podman's own storage as a source.
@@ -1411,17 +1411,31 @@ container and application came from the loaded images. With `--preserve-digests`
 build stopped because the layouts held different images. Systemd, SELinux, `dnf` on a real
 server, the demo's own images and the harness around the scripts were stand-ins or absent.
 
+**On the lab's VMs** (`743cded`, 2027-01-01, Oracle Linux 9.8, Podman 5.8.2) every step passed
+for all three layouts, with SELinux enforcing and fapolicyd active on PROD:
+
+| | One archive (today) | One archive per image | One OCI layout |
+| --- | --- | --- | --- |
+| RPM, five .NET images | 175 MiB | 494 MiB (+182 %) | 186 MiB (+6 %) |
+| RPMs, the six demo components | 796 MiB | 796 MiB | 910 MiB (+14 %) |
+| RPMs, all together | 971 MiB | 1290 MiB (+33 %) | 1096 MiB (+13 %) |
+| Highest disk use of a build job | 1026 MiB | 1665 MiB | 701 MiB |
+| Offline load of the five images | 4.7 s | 5.1 s | 6.2 s |
+| Temporary space in `/var/tmp` during it | 290 MiB | 299 MiB | 110 MiB |
+
+No demo component's images share a layer, so there the OCI layout only costs: 13-15 %, the
+registry's gzip against zstd. That is under the 20 % that the review accepts.
+
 The cost in size can be estimated from the registry's manifests alone, without a download:
 `skopeo inspect` lists each layer's digest and compressed size. For the four images above that
 gives +22 %, against +23 % measured on the RPMs.
 
-Not verified: a real customer component, the supplier's own Skopeo package, Artifactory, and
-anything on a real OL9 server. `--image-layout` covers the server for the load; `deploy.sh`
-with a new layout needs the lab runs of the implementation: the registry scenario, `normal`,
+Not verified: a real customer component, the supplier's own Skopeo package, Artifactory and
+a Podman other than 5.8.2. `deploy.sh` with a new layout needs the lab runs of the implementation: the registry scenario, `normal`,
 and `--upgrade-from` with an RPM of the old layout.
 
-Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed), their oldest Podman,
-the Skopeo version and base image that the closed network permits, and where the publication
+Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed),
+their oldest Podman, the Skopeo version and base image that the closed network permits, and where the publication
 history is shared between Jenkins and the other machines ([109.3](#1093-preserve-build-history-across-ephemeral-jobs)).
 
 ### 109.2. Package the build tools and reuse the existing entry point
