@@ -1379,7 +1379,8 @@ every unpacked layer. Name and ID are therefore the whole identity, and `Layers`
 same image compressed otherwise is the same build; another layer under the same tag has another
 ID and is refused. Reading it is about ten lines of JSON in place of the search through the
 archive. The same function refuses an image that is not `linux/amd64`, since Skopeo accepts a
-single-platform image of another architecture without a message. Existing `.bundle.sha256`
+single-platform image of another architecture without a message. It also refuses a layout whose
+names are not exactly those of `images.txt`, so a wrong copy never uses a build number. Existing `.bundle.sha256`
 records stay: the release's code is part of the content, so a new build number is needed anyway.
 
 **Loading.** Podman itself closes the gap that needed an ID check for Docker archives. *Tried:*
@@ -1428,7 +1429,8 @@ whose messages `--recovery` now expects.
 
 **Remaining, in this order:**
 
-1. Independent review.
+1. Independent review: approved for the lab (2027-01-01), with five findings to fix before the
+   merge. They are fixed; the fixes await review.
 2. Lab: `normal`, `--rpm-manual`, `--recovery`, `--renamed-product`, and `--upgrade-from` the last
    commit with `images.tar` (`c3038712`).
 3. 109.2-109.6: the builder container. Then remove `--image-layout`.
