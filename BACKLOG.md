@@ -9846,16 +9846,17 @@ The review of the implementation found that a release with its own `CLIENT_ID` o
 `CLIENT_BASE_PATH` setting and no `client.yaml` passed `check-environment`, which it did not
 before D2. `render.check_no_client_settings` now refuses such a setting there as well, as it
 does for the configuration. `check_containers` returns the lines it checked, so `apply` uses
-exactly those. Nothing of this slice has run on real Podman or systemd.
+exactly those. This slice [passed three lab runs](acceptance/RESULTS.md#three-runs-on-1923fb8).
 
 #### Next
 
 1. `--rpm-manual`, `--recovery`, `--upgrade-from`, `normal`, `--whoami` and
    `--renamed-product` [passed on `d794f6c`](acceptance/RESULTS.md#six-runs-on-d794f6c), before
-   slice 4. Run `--whoami`, `normal` and `--rpm-manual` on the code with slice 4, and all six
+   slice 4. `--whoami`, `normal` and `--rpm-manual`
+   [passed on `1923fb8`](acceptance/RESULTS.md#three-runs-on-1923fb8), with slice 4. Run all six
    before a release.
 2. Change the removal again only for a concrete finding.
-3. Record the lab results, then close this item. The review of
+3. Close this item, when the product owner agrees. The review of
    [slice 4](#slice-4-validating-an-environment-and-a-configuration) recommends it as the last
    implementation round: further general cleanup would gain little. Continue with 109.1.
 

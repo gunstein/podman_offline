@@ -33,12 +33,25 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-083cb1b` | 60 | CLEAN PASS |
-| `--whoami` | `whoami-d794f6c-01010747` | 64 | CLEAN PASS |
-| normal | `normal-d794f6c-01010747` | 141 | CLEAN PASS |
+| `--whoami` | `whoami-1923fb8-01011045` | 64 | CLEAN PASS |
+| normal | `normal-1923fb8-01011045` | 141 | CLEAN PASS |
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
 | `--renamed-product` | `renamed-d794f6c-01010747` | 57 | CLEAN PASS |
+
+### Three runs on `1923fb8`
+
+2027-01-01, from `1923fb8e1595b68988acbf8a896396e9871d8288` (`main`, tools `0.3.56`), after
+[the six runs below](#six-runs-on-d794f6c): `--whoami` (64 steps), `normal` (141) and
+`--rpm-manual` (167), all CLEAN PASS. They are the first runs with the simplified validation
+of environments and configuration. `--whoami` covers an environment file with overrides,
+exported variables, `MOUNTS` and Identity's API lines.
+
+- Collected: the verdicts and step counts, not the reports, versions or logs.
+- Not covered on this commit: `--recovery`, `--upgrade-from`, `--renamed-product` and the
+  other scenarios. Since `d794f6c`, product code has changed only in `deployment/`, not in
+  the tools package or the removal.
 
 ### Six runs on `d794f6c`
 
@@ -55,8 +68,7 @@ recorded runs with the simplified removal ([backlog 75](../BACKLOG.md#75-make-py
   `1.4.5-1.1.el9_8` (P1), no FANOTIFY or AVC event.
 - Collected: `EVIDENCE.md` of `renamed`; of the other five only the verdict and
   step count, not the versions or logs.
-- Not covered: later code, which changes how `deploy.sh` validates an environment and a
-  configuration.
+- Not covered: later code. See [the three runs above](#three-runs-on-1923fb8).
 
 What the sections below say about earlier runs of these scenarios is not evidence for
 `d794f6c`.
@@ -499,7 +511,7 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-d794f6c-01010747` | 167 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-1923fb8-01011045` | 167 | CLEAN PASS |
 | `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f519bbf-12300649` | 169 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
