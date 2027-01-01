@@ -9745,13 +9745,97 @@ A shared package file for the two environment record readers (113) is not
 recommended now. The tools and each release are installed separately, so it would
 still exist in two versions on a server.
 
+#### Slice 4: validating an environment and a configuration (analysis only)
+
+Analysed at `d794f6c`, 2027-01-01. Nothing is implemented. Each check suspected of being
+a duplicate was removed in a copy, one at a time, and the product test modules that
+concern it were run. Differences between the commands were tried with the test fixtures.
+
+**Which checks run when**
+
+| Step | Knows | Checks |
+| --- | --- | --- |
+| A. Build and dev | The catalog and every component's source | `catalog.load_catalog`; dev also runs D |
+| B. `check-environment`, in every listed release before the first change | The release, the environment file, what is installed. Not the operator's `config.yaml`, which a first installation does not have yet | `deploy.check_environment` |
+| C. `init-config`, at the component's turn | Also the new configuration and the gateway's public settings | `resolved_defaults`, D |
+| D. Declarations, in C, E, dev and `validate` | The complete configuration | `effective_config` and `validate_component` (`effective_documents`, database layout, client route) |
+| E. `install`, at the component's turn | Also the delivered credentials and registrations | `install_checks`, D, selected keys, generated files, digests |
+
+`environment.py` and `render.py` hold the rules. `deploy.py` mostly decides when they run.
+
+**Where does a new rule go?**
+
+| Kind of rule | Places to change today |
+| --- | --- |
+| Names and text of `ENVIRONMENT` lines, also in an environment file | One: `environment.check_values`, or `read_overrides` and `read_environment_file` for the file's own structure |
+| A merged line on its own, such as an unset variable | One: `environment.with_recipes`. `check_environment` and every D run it |
+| A line against the component's containers | One, if it fits in `environment.check_container`. **Two** if it needs its own function or other input, as `check_client_settings` does: `environment.apply` and `check_environment` each list these checks |
+| Manifests | One: `effective_documents`. Not checked at B: a release's manifests are checked in the source checkout, by dev and `validate` |
+| The component's configuration | One: `validate_component_config`. Impossible at B |
+| What is installed | One: `install_checks`. **Two** if the runtime command must refuse it before the first change |
+| A new input to the declaration checks | **Five**: every caller calls `effective_config`, then `validate_component`, with the same path, environment and descriptor |
+
+**What is duplicated**
+
+| Check | Finding |
+| --- | --- |
+| The loop in `check_environment` that resolves every `@@$NAME@@` | A pure duplicate. `with_recipes` has resolved the same lines, with the same messages, earlier in the same function. Every test run passed without it. |
+| `check_templates` in `validate_component_config` | Nothing to check. Recipes are added later (`effective_config`), and a file that holds them is refused. What it checks on the way, the shape of the file sources, the lines just before it have checked. Every test run passed without it. The same call in `effective_documents` is needed: two tests failed. |
+| The list of container checks in `environment.apply` and `check_environment` | The rules are shared, but the list is written twice and can drift apart. |
+| "Only Identity may name another component's secret" | Two rules: `catalog.api_secret_mapping` and `environment.check_container`. With an environment both apply, and the operator gets one message from `check-environment` and another from `install`. Without one, `check_container` only repeats what the build refused. |
+| `SECRET_FILES has no <id>` in `with_recipes`, and `templates.validate` | Overlap with a purpose: the first names the operator's file and line, the second only the generated Secret. |
+| A dependency missing from `components:` | In `tools/runtime.py` and in `catalog.environment_descriptor`. Needed: separate packages, and only the release knows that the installed Identity makes a component its API. |
+
+**What must be repeated**
+
+- B before C and E: without it, a mistake in the last component's lines is found
+  after the first ones are installed.
+- D in `init-config` and again in `install`: the operator can edit `config.yaml` and the
+  environment file in between, and exported values can differ.
+- The environment in E, once more at the component's turn: Identity's installation
+  can make a component an API.
+- Component files in `validate_component_config`, `effective_documents`, before dev's first
+  write and in `materialize`: they can disappear while the host is queried. No test run failed
+  without either of the first two, so the reason is the review guide's contract, not a test.
+- Selected Secret keys before generation and in `materialize`: generation changes them.
+
+**Where the early check and the installation disagree**
+
+Found by running both on the same input:
+
+1. A variable used in a `MOUNTS` file and not exported passes `check-environment`. It is
+   refused at the component's turn, when earlier components may be installed.
+   [COMPONENTS](docs/COMPONENTS.md#environment-variables-name) promises the early check only for
+   `ENVIRONMENT` lines. Settings with `@@$NAME@@` are not checked early either.
+2. An unknown setting, `@@NO_SUCH@@`, in an override passes `check-environment` too. Some
+   settings are known only from the operator's or the gateway's configuration.
+3. A secret that only the operator's `config.yaml` declares is refused by
+   `check-environment`, but `install` accepts it. The refusal is early and changes nothing.
+
+**Proposals**
+
+| Proposal | What gets simpler | Cost or risk | Recommendation |
+| --- | --- | --- | --- |
+| D1. Remove the repeated variable loop and the empty `check_templates` call. Correct the docstring of `environment.check_container`, which names a function that does not exist, `bundle.check_declarations`. | Two checks a developer must otherwise explain | None found | **Do** |
+| D2. Rules for a line alone go in `with_recipes`, `check_client_settings` included. Rules against containers go in one function that `apply` and `check_environment` both call. | A new rule has one place, also when it needs its own function. `check_environment` becomes a list of steps. | Which of two mistakes is named first can change. An override without variables, for an unknown container, is no longer refused early in a component whose container names come from settings; `install` still refuses it. No component here has such names. | **Do** |
+| D3. `validate_component` takes the configuration, its path, the descriptor and the environment, makes the effective configuration itself and returns both results. | Five callers make one call instead of two. The environment can no longer differ between the two calls, which a docstring now asks for. | Changes signatures that tests and two acceptance helpers use | **Do**, separately |
+| D4. Keep only `api_secret_mapping` as the rule for another component's secret | One rule, one message | `install` without an environment no longer checks the release's own lines again after the build | **Product owner decides**; small |
+| D5. Check variables in `MOUNTS` files early too | Not simpler: closes difference 1 | A few lines. Running all of `mounts.with_recipes` early would refuse valid releases, since settings such as `PUBLIC_ORIGIN` are not known there. | **Product owner decides** |
+| D6. One validator for every step, with flags for what is known | Nothing | Hides which information is missing, and why a check waits | **Reject** |
+
+D1 to D3 need no new file, setting, state or class. They keep every early refusal but the
+one named in D2, and change `deployment/` only, not the tools package. Before D2, add tests
+for what no test run noticed: in `check-environment`, an override without variables for an
+unknown container, and a generated Secret with the name of a `SECRET_FILES` ID.
+
 #### Next
 
 1. Run the lab scenarios, in this order: `--rpm-manual`, `--recovery`, `--upgrade-from`,
    `normal`, `--whoami`, `--renamed-product`. The first three must pass before the
    removal is changed further, all six before a release.
 2. Change the removal again only for a concrete finding.
-3. Find the next area where unnecessary complexity can go, before closing this item.
+3. Assess [slice 4](#slice-4-validating-an-environment-and-a-configuration-analysis-only)
+   and decide which of its proposals to implement, before closing this item.
 
 `removal_check.py` was reviewed after B1, and every check stays. Those for a left
 environment record, route, client or API cannot normally fail after a completed
@@ -9759,8 +9843,7 @@ removal, but they are four lines in a clear list and notice an incomplete one.
 `unit_properties` and `component_pods` moved there, as it is their only user.
 
 Not investigated further: `deploy.uninstall`
-(150 lines) both decides and changes; `check_environment` (85 lines) repeats parts
-of install's checks to stop before the first change. Row A's list of globals
+(150 lines) both decides and changes. Row A's list of globals
 predates today's [layout.select](deployment/layout.py#L291-L317); recheck callers
 before proposing a migration.
 
