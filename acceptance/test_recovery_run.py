@@ -1311,7 +1311,7 @@ class ScenarioTests(unittest.TestCase):
     def test_the_flag_starts_this_scenario(self):
         run = mock.Mock(upgrade_from=None, recovery=True)
         for flag in ("help_only", "identity_only", "platform_help_only", "renamed_product",
-                     "whoami", "rpm_manual", "install_probe"):  # fmt: skip
+                     "whoami", "rpm_manual", "install_probe", "image_layout"):  # fmt: skip
             setattr(run, flag, False)
         with mock.patch.object(recovery_run, "execute") as execute:
             runner.Run.execute(run)

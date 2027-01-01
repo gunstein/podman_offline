@@ -49,20 +49,24 @@ while True:
 """
 
 
-def start_script(product):
-    """Start the watcher; systemd ends it if the run stops before record."""
-    places = " ".join(map(shlex.quote, (f"/var/lib/{product}", *TEMPORARY)))
-    return f"""set -euo pipefail
-sudo -n rm -f {ANSWER}
+def watch_script(places):
+    """Start the watcher on these paths, which are shell words; systemd ends it if the
+    run stops first."""
+    return f"""sudo -n rm -f {ANSWER}
 sudo -n systemd-run --quiet --collect --unit={UNIT} -p RuntimeMaxSec=7200 \\
-    /usr/bin/python3 -I -B -c {shlex.quote(WATCHER)} {ANSWER} {places}
+    /usr/bin/python3 -I -B -c {shlex.quote(WATCHER)} {ANSWER} {" ".join(places)}
 for _ in {{1..50}}; do
-    if sudo -n test -s {ANSWER}; then exit 0; fi
+    if sudo -n test -s {ANSWER}; then break; fi
     sleep 0.1
 done
-echo "FAIL: the disk use is not watched"
-exit 1
+sudo -n test -s {ANSWER} || {{ echo "FAIL: the disk use is not watched"; exit 1; }}
 """
+
+
+def start_script(product):
+    """Watch the product's directory and where dnf and Podman write beside it."""
+    places = map(shlex.quote, (f"/var/lib/{product}", *TEMPORARY))
+    return "set -euo pipefail\n" + watch_script(places)
 
 
 def stop_script(product, releases):

@@ -411,6 +411,33 @@ the run folder for the second transfer after the reset; `11-remove-copies`
 removes them when the scenario ends, also after a failure, and a failed
 removal makes the run NOT CLEAN. Local checks: `acceptance/test_install_probe.py`.
 
+Backlog 109.1: how an RPM should carry several images when a restricted container
+builds it (`acceptance/image_layout.py` and `image_layout_dev.py`). An experiment: it
+changes no product code, and `deploy.sh` and the manual are not involved:
+
+```sh
+python3 acceptance/acceptance.py --run "image-layout-$(git rev-parse --short HEAD)" --image-layout run
+```
+
+DEV needs the internet, its package repositories and about 10 GiB free; PROD about 6 GiB.
+
+| Step | What it does | Required |
+| --- | --- | --- |
+| `04-prepare` | Builds the builder (Oracle Linux 9, Skopeo, rpm-build) and a synthetic component of five .NET images on one base, one of them for an init container. Starts a registry with a login and a certificate from a lab CA on an internal network | |
+| `04-publish` | Pushes the demo's and the synthetic images to `registry.lab.test/docker-prod/team/` | The builder is not root, has no capabilities, engine or internet, and a read-only root |
+| `04-build` | Packs every component in each layout: `podman` (one archive, as today), `skopeo` (one archive per image) and `oci` (one OCI layout) | The same image IDs in all three; the registry's log shows manifests and blobs of every image |
+| `04-failures` | No login, wrong password, unknown CA, missing tag, wrong architecture, stopped registry; for both Skopeo layouts | The job stops for that reason, delivers nothing and shows no password |
+| `05-install` | Installs the synthetic component's three RPMs on offline PROD | SELinux enforcing, an empty image store |
+| `06-load-*` | Loads each layout as the lab user, with time and highest disk use | The image IDs from DEV |
+| `06-defects-*` | Another image already under a tag; a truncated file, then the good one | Both are noticed; the same command finishes |
+| `06-pod-*` | A Pod whose init container and application are two of the images | Starts without a pull |
+
+The report's metadata has the numbers under `image_layout`: `components` (images and shared
+layers), `growth` (each layout beside today's, per component and for the whole delivery),
+`jobs` (time and disk use of each build) and `loads`. The registry, its network, the login
+and the certificates are removed also after a failure. Local checks:
+`acceptance/test_image_layout.py`.
+
 Focused lab results, exact tested commits, the six conversion points and the
 public versus internal comparison are in [latest results](RESULTS.md).
 The [remaining fixed-matrix results](RESULTS.md) record five

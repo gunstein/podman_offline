@@ -1206,7 +1206,7 @@ without access to the builder, registry or application source.
   organisation's artifact service remain separate concerns.
 - **Try Skopeo first.** It may already be available internally. Confirm the
   actual package, version and permitted base image in the closed network.
-  Crane availability is unknown. Neither tool is a customer prerequisite.
+  Crane is not used (product owner, 2027-01-01). Skopeo is not a customer prerequisite.
   The choice of tool and the internal archive layout remain open until 109.1.
 
 ### 109.1. Prove the image transfer before changing the release format
@@ -1241,8 +1241,7 @@ all three parts of that contract.
    and repeated exports. Isolate changes to archive paths from changes to
    image content. Do not assume byte-identical tar files or RPMs.
 5. Record exact versions, commands, results and the recommended layout.
-   If Skopeo cannot meet the requirements, evaluate Crane if available or
-   report the specific blocker. Choose one production path. Avoid a custom
+   If Skopeo cannot meet the requirements, report the specific blocker. Choose one production path. Avoid a custom
    registry client, handwritten archive merger or automatic tool fallback.
 
 If multiple archives are chosen, specify their deterministic names and
@@ -1266,9 +1265,11 @@ layout. Keep customer images and credentials out of the home lab.
 
 #### Results of the experiment (2027-01-01)
 
-**Skopeo meets the requirements, with one Docker archive per distinct image.** No product
-code has changed. The choice of layout awaits the product owner, after two checks: the size
-of a representative customer component, and the load on a real OL9 server.
+**Skopeo meets the requirements. One OCI layout with all images is now the recommended
+layout**, since one Docker archive per image repeats the base too often. No product code has
+changed. The product owner decides after the [lab run](acceptance/README.md) `--image-layout`
+and an estimate for a representative customer component. Crane is not used (product owner,
+2027-01-01).
 
 The product owner's build environment (2027-01-01): the RPMs are built in a dedicated
 container, started by a Jenkins job and also on developer and test machines. All production
@@ -1314,28 +1315,51 @@ nginx. One run each, on a local registry, so the times are only indicative.
 | One Docker archive per image | 1144 MiB | 435 MiB (+23 %) | 9 s | 4.8 s |
 | One OCI layout for all | 418 MiB | 393 MiB (+11 %) | 1 s | 10.9 s |
 
-Recommendation: **one Docker archive per distinct image**, as the only layout.
+**Several .NET images on one base.** Five images on `aspnet:8.0`, each with 20 MB of its own
+that cannot be compressed; one is for an init container. 307 MiB of layers, 211 MiB of them
+shared. The Skopeo jobs fetched from the private registry, as the restricted builder:
 
-- The customer's command stays `podman load -i`, and the content record keeps its meaning.
-- The cost is a base layer stored once per image that uses it. In the demo catalog that is
-  at most three images in a component. Measure a real customer component before the decision
-  if it has many images on one large base.
-- The OCI layout stores shared layers once, but `podman load` refuses it with several images.
-  The customer would need `podman pull oci:<directory>:<name>`, and the content record
-  another way to identify images. Use it only if the size above is unacceptable.
-- Crane was not needed and not tried.
+| Layout | Files | RPM | Highest disk use of the job | Offline load |
+| --- | --- | --- | --- | --- |
+| One archive, `podman save -m` (today) | 307 MiB | 175 MiB | 789 MiB | 1.8 s |
+| One Docker archive per image | 1151 MiB | 494 MiB (**+182 %**) | 2798 MiB | 2.4 s |
+| One OCI layout | 186 MiB | 186 MiB (+6 %) | 558 MiB | 3.5 s |
 
-The review (2027-01-01) supports this layout, if the two remaining checks are satisfactory.
-Its proposed limits for the growth of the RPMs, a guide and not a standard:
+The growth of the second follows from the number of images on the base, so a customer
+component with several .NET services is far above the limits below. The OCI layout grows
+little whatever the number, since it has each layer once; the rest is the registry's gzip
+against the RPM's zstd.
+
+**The OCI layout needs `--preserve-digests`.** Without it Skopeo converts an image in
+Docker's format: the image ID is another, and a `HEALTHCHECK` is lost without a message. With
+it the layout holds the registry's own manifests, and Podman loads the same image IDs as from
+`podman save`.
+
+Recommendation: **one OCI layout in `images/`, as the only layout.**
+
+- The release loads each image with `podman pull oci:<directory>:<name>` instead of one
+  `podman load`. That is inside `deploy.sh`; the operator's commands stay.
+- The content record gets its image IDs and layers from the layout's manifests.
+- Podman must read Docker manifests in an OCI layout. Podman 5.8.2 does; the lab run
+  tests PROD's.
+- A direct build of the local demo needs no Skopeo: `podman push --format v2s2 <image>
+  oci:<directory>:<name>` gave the same image IDs for three images. `skopeo copy
+  --preserve-digests` refuses Podman's own storage as a source.
+- One Docker archive per image stays the alternative: simpler to load, far larger.
+
+The review (2027-01-01) was of one Docker archive per image, before the measurement with
+several .NET images. Its proposed limits for the growth of the RPMs, a guide and not a standard:
 
 | Growth | Action |
 | --- | --- |
 | Under 20 % | Accept |
 | 20-30 % | Accept if the absolute size of the whole delivery is reasonable |
-| 30-50 % | Try Crane before deciding |
+| 30-50 % | Look for another layout before deciding |
 | Over 50 % | Prefer a layout that shares layers |
 
-What the implementation must do:
+What the implementation must do. Points 1, 4 and 5 are written for one archive per image; for
+the OCI layout, `images.txt` stays the list of names, the layout's files are kept out of the
+ordinary checksums, and the disk estimate adds up the unpacked layers:
 
 1. Name the archives by the line of `images/images.txt`, already sorted and without
    repetitions: `images/1.tar`, `images/2.tar`. No new mapping file. An error names both the
@@ -1357,17 +1381,19 @@ What the implementation must do:
 One RPM per component and the operator's procedure stay as they are. No merging of archives,
 no automatic fallback between tools and no new settings.
 
-A Pod whose init container and application came from two such archives also started, with
-pulls disabled and Podman's cgroups turned off, which this host cannot give it.
+The scripts of `--image-layout` ran here against a real registry, builder and rootless
+Podman, all in an Oracle Linux 9.9 container: every layout, all failures, and a Pod whose init
+container and application came from the loaded images. Systemd, SELinux, `dnf` on a real
+server, the demo's own images and the harness around the scripts were stand-ins or absent.
 
 The cost in size can be estimated from the registry's manifests alone, without a download:
 `skopeo inspect` lists each layer's digest and compressed size. For the four images above that
 gives +22 %, against +23 % measured on the RPMs.
 
-Not verified: peak temporary space, a large customer component, the supplier's own Skopeo package, and
-anything on a real OL9 server. The load itself is today's command, so the lab runs of the
-implementation cover the server: the registry scenario, `normal`, and `--upgrade-from` with
-an RPM of the old layout.
+Not verified: a real customer component, the supplier's own Skopeo package, Artifactory, and
+anything on a real OL9 server. `--image-layout` covers the server for the load; `deploy.sh`
+with a new layout needs the lab runs of the implementation: the registry scenario, `normal`,
+and `--upgrade-from` with an RPM of the old layout.
 
 Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed),
 the Skopeo version and base image that the closed network permits, and where the publication

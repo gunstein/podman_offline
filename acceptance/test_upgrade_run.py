@@ -873,7 +873,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(run.return_value.upgrade_from, "")
         empty = mock.Mock(upgrade_from="", first_app="app1", earlier={})
         for flag in ("help_only", "identity_only", "platform_help_only", "renamed_product",
-                     "whoami", "rpm_manual", "install_probe"):  # fmt: skip
+                     "whoami", "rpm_manual", "install_probe", "image_layout"):  # fmt: skip
             setattr(empty, flag, False)
         with mock.patch.object(upgrade_run, "execute") as execute:
             runner.Run.execute(empty)

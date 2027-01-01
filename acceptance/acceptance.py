@@ -21,6 +21,7 @@ from pathlib import Path
 
 import catalog_run
 import fapolicyd_evidence
+import image_layout
 import install_probe
 import manual_run
 import recovery_run
@@ -159,6 +160,7 @@ class Run:
         self.whoami = False
         self.rpm_manual = False
         self.install_probe = False
+        self.image_layout = False
         self.upgrade_from = None
         self.walkthrough = False
         self.two_certificates = False
@@ -359,6 +361,7 @@ class Run:
             rpm_manual=self.rpm_manual,
             recovery=self.recovery,
             install_probe=self.install_probe,
+            image_layout=self.image_layout,
             strict_fapolicyd=self.strict_fapolicyd,
             dev=self.cfg["DEV_IP"],
             prod=self.cfg["PROD_IP"],
@@ -1051,6 +1054,9 @@ class Run:
         if self.install_probe:
             install_probe.execute(self, SCP, strict=self.strict_fapolicyd)
             return
+        if self.image_layout:
+            image_layout.execute(self, SCP)
+            return
         if self.upgrade_from is not None:
             upgrade_run.execute(self, self.earlier)
             return
@@ -1644,6 +1650,11 @@ def main():
         help="Probe the first administrator commands from a noexec ISO medium",
     )
     parser.add_argument(
+        "--image-layout",
+        action="store_true",
+        help="Compare ways to carry several images in an RPM built by a restricted container",
+    )
+    parser.add_argument(
         "--upgrade-from",
         metavar="COMMIT",
         help="Install the delivery of an earlier commit and upgrade it to this checkout's",
@@ -1680,6 +1691,8 @@ def main():
         parser.error("--rpm-manual is a separate focused scenario")
     if args.install_probe and args.status_retry:
         parser.error("--install-probe is a separate focused scenario")
+    if args.image_layout and (args.status_retry or args.first_app != "app1"):
+        parser.error("--image-layout is a separate focused scenario")
     if args.upgrade_from is not None and (
         args.status_retry or args.first_app != "app1"
     ):
@@ -1710,6 +1723,7 @@ def main():
                 args.whoami,
                 args.rpm_manual,
                 args.install_probe,
+                args.image_layout,
                 args.upgrade_from is not None,
                 args.recovery,
                 args.whole_catalog,
@@ -1730,6 +1744,7 @@ def main():
     run.whoami = args.whoami
     run.rpm_manual = args.rpm_manual
     run.install_probe = args.install_probe
+    run.image_layout = args.image_layout
     run.upgrade_from = args.upgrade_from
     run.walkthrough = args.walkthrough
     run.two_certificates = args.two_certificates
