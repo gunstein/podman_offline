@@ -1253,6 +1253,81 @@ target already has a matching tag. Stop before changing services and test
 a retry after only the first archive loaded. Keep existing RPMs intact and
 test an upgrade from one. No migration of an old release's private files.
 
+#### Results of the experiment (2027-01-01)
+
+**Skopeo meets the requirements, with one Docker archive per distinct image.** No product
+code has changed. The choice of layout awaits the product owner.
+
+Setup: a container of `docker.io/library/oraclelinux:9` (9.9) with Oracle's packages
+`skopeo-1.22.2-6.el9_9` and `podman-5.8.5-6.0.1.el9_9` (`podman --version` says 5.8.2), on an
+Ubuntu host. A private registry with a test CA and a password. The builder ran as UID 1000
+without capabilities, with `no-new-privileges` and a read-only root, and without an engine.
+The "customer" was rootless Podman with empty storage and no network, in a privileged
+container. This is not a lab run: no SELinux, fapolicyd, systemd, Quadlet or `deploy.sh`.
+
+```bash
+skopeo copy --src-authfile "$auth" --src-cert-dir "$certs" \
+  "docker://$image" "docker-archive:$archive:$image"
+podman load -i "$archive"
+```
+
+| Question | Result |
+| --- | --- |
+| Podman in the same builder | Fails: `podman pull` cannot map the image's owners without subordinate UIDs |
+| Several images in one archive | Skopeo refuses: `docker-archive doesn't support modifying existing images` |
+| `--additional-tag` | Puts a second name on the *same* image. Load and `podman image exists` both pass, and the init container gets the application's content |
+| Same content as Podman | `Config`, `RepoTags` and `Layers` equal those of `podman save -m`, for OCI and Docker images. `rpms.image_identity` is therefore the same if the entries are collected and sorted |
+| Repeated export | The one archive that was exported twice was byte-identical |
+| Offline load | Same image IDs, names and `linux/amd64` as the reference. Both images ran with `--pull=never` |
+| Repeat, and retry after a truncated second archive | Load again with the same command |
+| Changed or truncated archive | `podman load` fails, and the image is absent |
+| Archive without a name, with an older image under the tag | Load and `podman image exists` pass, and the old image stays |
+| Wrong password, no login, unknown CA, missing tag, registry down | Each stops with a distinct message and leaves no archive |
+| Multi-platform image | Takes the builder's architecture unless `--override-arch` is given. A missing variant is refused |
+| Single-platform image of another architecture | **Accepted without a message**, also with `--override-arch` |
+| Digest instead of a tag, or both | Refused. The demo catalog uses tags only |
+| `localhost/...` from Podman's storage | `skopeo copy containers-storage:...` and `podman save` of one image give the same manifest |
+
+Size and time for four images of 0.9 GB together: two on the same .NET base, PostgreSQL and
+nginx. One run each, on a local registry, so the times are only indicative.
+
+| Layout | Files | RPM | Build | Offline load |
+| --- | --- | --- | --- | --- |
+| One archive, `podman save -m` (today) | 927 MiB | 353 MiB | 12 s with pull | 4.2 s |
+| One Docker archive per image | 1144 MiB | 435 MiB (+23 %) | 9 s | 4.8 s |
+| One OCI layout for all | 418 MiB | 393 MiB (+11 %) | 1 s | 10.9 s |
+
+Recommendation: **one Docker archive per distinct image**, as the only layout.
+
+- The customer's command stays `podman load -i`, and the content record keeps its meaning.
+- The cost is a base layer stored once per image that uses it. In the demo catalog that is
+  at most three images in a component. Measure a real customer component before the decision
+  if it has many images on one large base.
+- The OCI layout stores shared layers once, but `podman load` refuses it with several images.
+  The customer would need `podman pull oci:<directory>:<name>`, and the content record
+  another way to identify images. Use it only if the size above is unacceptable.
+- Crane was not needed and not tried.
+
+What the implementation must do:
+
+1. Name the archives by the line of `images/images.txt`, already sorted and without
+   repetitions: `images/1.tar`, `images/2.tar`. No new mapping file.
+2. At build, check that each archive holds exactly one image with exactly the expected name,
+   and the customer's OS and architecture. Skopeo's exit status shows neither.
+3. In the release, refuse missing and unexpected archives before the first load. After the
+   load, compare each name's image ID with its archive. `podman image exists` is not enough.
+4. Update `rpms.bundle_content`, the disk estimate in `tools/runtime.py`, the registry
+   scenario and the other acceptance checks that read `images.tar`.
+
+Not verified: startup of a Pod with an init container (this host lacks the cgroups for it),
+peak temporary space, a large customer component, the supplier's own Skopeo package, and
+anything on a real OL9 server. The load itself is today's command, so the lab runs of the
+implementation cover the server: the registry scenario, `normal`, and `--upgrade-from` with
+an RPM of the old layout.
+
+Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed),
+and the Skopeo version and base image that the closed network permits.
+
 ### 109.2. Package the build tools and reuse the existing entry point
 
 - Supply a small Containerfile and instructions for building and identifying
