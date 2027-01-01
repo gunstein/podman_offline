@@ -9838,8 +9838,9 @@ D1 to D3 are implemented, in one commit each. The tables above describe the code
 them. They need no new file, setting, state or class, and change `deployment/` only, not
 the tools package. New tests cover an override without variables (an unknown container, a
 valid one with a name from a setting, and an unknown one that `install` refuses) and a
-generated Secret with the name of a `SECRET_FILES` ID. Existing tests covered
-`@@CLIENT_ID@@` without `client.yaml`. Nothing of this has run on real Podman or systemd.
+generated Secret with the name of a `SECRET_FILES` ID, and that `check-environment` knows
+the settings of a present `client.yaml`. An existing test covers a missing one. Nothing of
+this has run on real Podman or systemd.
 
 #### Next
 

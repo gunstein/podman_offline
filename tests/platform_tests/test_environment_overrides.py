@@ -574,6 +574,31 @@ class DeclarationTests(OverrideFixture):
             self.install_refuses(release, taken)
 
 
+class ClientSettingTests(OverrideFixture):
+    def test_check_environment_knows_the_settings_of_client_yaml(self):
+        # orders uses them in its own ENVIRONMENT, and the file in one more line.
+        self.write_product(RENAMED)
+        releases = self.build_and_unpack()
+        self.place_environment(
+            "prod1",
+            yaml.safe_dump(
+                {
+                    "components": list(RENAMED),
+                    "overrides": {
+                        "orders": {
+                            "ENVIRONMENT": {
+                                "main": {"Login__Path": "@@CLIENT_BASE_PATH@@"}
+                            }
+                        }
+                    },
+                }
+            ),
+        )
+        with self.environment():
+            self.use_root(releases["orders"])
+            deploy.check_environment("prod1")
+
+
 def api_product():
     """accounts (Identity) has ledger's resource name only; environments add its secret."""
     return {
