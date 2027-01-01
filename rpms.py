@@ -304,21 +304,37 @@ def image_identity(layout):
     An image ID is the digest of the image's configuration, which lists the digest of
     every unpacked layer. So other content has another ID, and the same content
     compressed in another way has the same. An image for another platform is refused:
-    Skopeo accepts one without a message when its registry has no other.
+    Skopeo accepts one without a message when its registry has no other. So is a layout
+    that does not hold exactly the images of images.txt: the build number would be used
+    for a release that cannot be installed.
     """
 
     def read(digest):
-        return json.loads((layout / "blobs" / digest.replace(":", "/")).read_text())
+        path = layout / "blobs" / digest.replace(":", "/")
+        return json.loads(path.read_text(encoding="utf-8"))
 
     found = []
-    for entry in json.loads((layout / "index.json").read_text())["manifests"]:
-        name = entry["annotations"]["org.opencontainers.image.ref.name"]
-        image_id = read(entry["digest"])["config"]["digest"]
-        config = read(image_id)
-        platform = f"{config['os']}/{config['architecture']}"
-        if platform != PLATFORM:
-            raise RpmError(f"Image {name} is for {platform}, not {PLATFORM}")
-        found.append([name, image_id])
+    try:
+        index = json.loads((layout / "index.json").read_text(encoding="utf-8"))
+        for entry in index["manifests"]:
+            name = entry["annotations"]["org.opencontainers.image.ref.name"]
+            image_id = read(entry["digest"])["config"]["digest"]
+            config = read(image_id)
+            platform = f"{config['os']}/{config['architecture']}"
+            if platform != PLATFORM:
+                raise RpmError(f"Image {name} is for {platform}, not {PLATFORM}")
+            found.append([name, image_id])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RpmError(
+            f"Cannot read the copied images: {type(error).__name__}: {error}"
+        ) from None
+    expected = sorted((layout / "images.txt").read_text(encoding="utf-8").splitlines())
+    names = sorted(name for name, _ in found)
+    if names != expected:
+        raise RpmError(
+            f"The copied images are {', '.join(names) or 'none'}, "
+            f"not {', '.join(expected)}"
+        )
     return sorted(found)
 
 

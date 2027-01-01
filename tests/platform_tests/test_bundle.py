@@ -4,8 +4,10 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -21,6 +23,9 @@ from helpers.bundle_fixture import BundleFixture
 from helpers.catalog_fixture import REPO
 from helpers.product_fixture import copied_image, write_image
 from helpers.version_fixture import write_version
+
+# The real function: BundleFixture replaces subprocess.run.
+subprocess_run = subprocess.run
 
 
 def member(tar, name):
@@ -685,10 +690,84 @@ data: {image: ignored}
             # The build number is not claimed.
             self.assertFalse((bundle.DIST / "rpm").exists())
 
+    def test_a_wrong_copy_is_refused_before_the_build_number_is_used(self):
+        """The copying command reports success, but the layout is not what was asked for."""
+
+        def skip_init(layout, image):
+            if image != "localhost/init:1":
+                write_image(layout, image, image)
+
+        def rename_init(layout, image):
+            write_image(layout, image.replace("init", "other"), image)
+
+        def twice(layout, image):
+            write_image(layout, image, image)
+            write_image(layout, image, image)
+
+        def nameless(layout, image):
+            write_image(layout, image, image)
+            index = json.loads((layout / "index.json").read_text())
+            index["manifests"][0].pop("annotations", None)
+            (layout / "index.json").write_text(json.dumps(index))
+
+        def not_json(layout, image):
+            (layout / "index.json").write_text("{")
+
+        both = "not localhost/app:1, localhost/init:1"
+        for copy, message in (
+            (skip_init, "The copied images are localhost/app:1, " + both),
+            (rename_init, "localhost/app:1, localhost/other:1, " + both),
+            (twice, "localhost/app:1, localhost/app:1, .*" + both),
+            (nameless, "Cannot read the copied images: KeyError: 'annotations'"),
+            (not_json, "Cannot read the copied images: JSONDecodeError"),
+            (lambda layout, image: None, "Cannot read .*: FileNotFoundError"),
+        ):
+
+            def command(args, copy=copy, **kwargs):
+                copy(Path(kwargs["cwd"], "images"), copied_image(args))
+
+            self.process.side_effect = command
+            with self.subTest(message), self.assertRaisesRegex(rpms.RpmError, message):
+                bundle.build(build=1, git_hash="abc1234")
+            self.assertFalse((bundle.DIST / "rpm").exists())
+        self.process.side_effect = self.command
+        bundle.build(build=1, git_hash="abc1234")
+
+    def test_an_image_with_text_outside_ascii_is_read_in_any_locale(self):
+        layout = self.root / "layout"
+        write_image(layout, "localhost/app:1", "content")
+        (layout / "images.txt").write_text("localhost/app:1\n")
+        index = json.loads((layout / "index.json").read_text())
+        manifest = layout / "blobs" / index["manifests"][0]["digest"].replace(":", "/")
+        config = {
+            "os": "linux",
+            "architecture": "amd64",
+            "config": {"Labels": "bl\xe5"},
+        }
+        (layout / "blobs/sha256/config").write_text(
+            json.dumps(config, ensure_ascii=False), encoding="utf-8"
+        )
+        manifest.write_text('{"config": {"digest": "sha256:config"}}')
+        result = subprocess_run(
+            [sys.executable, "-B", "-X", "utf8=0", "-c"]
+            + [
+                "import pathlib, rpms, sys; rpms.image_identity(pathlib.Path(sys.argv[1]))"
+            ]
+            + [str(layout)],
+            cwd=str(Path(rpms.__file__).resolve().parent),
+            env=dict(os.environ, LC_ALL="C", PYTHONCOERCECLOCALE="0"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+
     def test_an_image_is_identified_by_its_name_and_id(self):
         """Not by how its layers are compressed: that changes only the manifest."""
         layout = self.root / "layout"
         write_image(layout, "localhost/app:1", "content")
+        (layout / "images.txt").write_text("localhost/app:1\n")
         before = rpms.image_identity(layout)
         self.assertEqual([name for name, _ in before], ["localhost/app:1"])
         index = json.loads((layout / "index.json").read_text())
@@ -703,6 +782,7 @@ data: {image: ignored}
         self.assertEqual(rpms.image_identity(layout), before)
         shutil.rmtree(str(layout))
         write_image(layout, "localhost/app:1", "other content")
+        (layout / "images.txt").write_text("localhost/app:1\n")
         self.assertNotEqual(rpms.image_identity(layout), before)
 
     def test_failed_copy_reports_only_image_and_login_hint(self):
