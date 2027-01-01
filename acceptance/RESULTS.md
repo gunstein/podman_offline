@@ -33,8 +33,8 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-083cb1b` | 60 | CLEAN PASS |
-| `--whoami` | `whoami-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
-| normal | `normal-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
+| `--whoami` | `whoami-d794f6c-01010747` | 64 | CLEAN PASS |
+| normal | `normal-d794f6c-01010747` | 141 | CLEAN PASS |
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
@@ -53,8 +53,8 @@ recorded runs with the simplified removal ([backlog 75](../BACKLOG.md#75-make-py
 - `renamed` uninstalled inventory and manual with their data kept, and the other components
   stayed healthy. Oracle Linux 9.8, Podman 5.8.2, systemd 252, SELinux enforcing, fapolicyd
   `1.4.5-1.1.el9_8` (P1), no FANOTIFY or AVC event.
-- Collected: `EVIDENCE.md` of `renamed`; of the other five only the verdict, not the step
-  counts, versions or logs.
+- Collected: `EVIDENCE.md` of `renamed`; of the other five only the verdict and
+  step count, not the versions or logs.
 - Not covered: later code, which changes how `deploy.sh` validates an environment and a
   configuration.
 
@@ -165,7 +165,7 @@ Not covered by the lab (product and harness tests only):
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--upgrade-from 1393db2` (tools 0.3.25) | `upgrade-1393db2-31efa77` | 88 | CLEAN PASS |
-| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
+| `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-d794f6c-01010747` | 92 | CLEAN PASS |
 
 The first run (2026-12-27, backlog 108.2) upgraded to `31efa77`
 (`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), a second,
@@ -240,7 +240,7 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
+| `--recovery` | `recovery-d794f6c-01010747` | 252 | CLEAN PASS |
 
 The run before it, `recovery-36374ef-12301855` (252 steps, CLEAN PASS), is described here:
 2026-12-30, from a clean checkout of `36374ef6bd750711b8f2b6f2ca6645207283fe7d` (`main`,
@@ -499,7 +499,7 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-d794f6c-01010747` | see [the batch](#six-runs-on-d794f6c) | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-d794f6c-01010747` | 167 | CLEAN PASS |
 | `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f519bbf-12300649` | 169 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
