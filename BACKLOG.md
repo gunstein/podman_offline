@@ -11,7 +11,9 @@ and verification. Item numbers are stable references, not execution priority.
 
 1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    Start with 109.1. Try Skopeo against a private registry and verify the
-   images on an offline OL9 host before choosing the archive format.
+   images on an offline OL9 host before choosing the archive format. The tests
+   passed, and each release gets one OCI layout. Packing and loading come first;
+   the builder container (109.2) waits for their review and lab run.
 2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Start with a working Oracle Linux 9 server. Follow the printed manual
@@ -1207,7 +1209,7 @@ without access to the builder, registry or application source.
 - **Try Skopeo first.** It may already be available internally. Confirm the
   actual package, version and permitted base image in the closed network.
   Crane is not used (product owner, 2027-01-01). Skopeo is not a customer prerequisite.
-  The choice of tool and the internal archive layout remain open until 109.1.
+  The release's image format is an OCI layout (109.1).
 
 ### 109.1. Prove the image transfer before changing the release format
 
@@ -1245,13 +1247,8 @@ all three parts of that contract.
    Choose one production path. Avoid a custom registry client, handwritten
    archive merger or automatic tool fallback.
 
-If multiple archives are chosen, specify their deterministic names and
-mapping to the resolved image list. Update packaging, the content record,
-the release's loader and affected acceptance checks together. Detect
-missing, unexpected, corrupt or incorrectly tagged archives even if the
-target already has a matching tag. Stop before changing services and test
-a retry after only the first archive loaded. Keep existing RPMs intact and
-test an upgrade from one. No migration of an old release's private files.
+An upgrade from an existing RPM must work. Keep existing RPMs intact. No migration
+of an old release's private files.
 
 #### Size test in the home lab
 
@@ -1265,19 +1262,19 @@ against a representative customer component at work before production use. Keep 
 
 #### Results of the experiment (2027-01-01)
 
-**Skopeo meets the requirements. One OCI layout with all images is now the recommended
-layout**, since one Docker archive per image repeats the base too often. No product code has
-changed. The product owner decides after the [lab run](acceptance/README.md) `--image-layout`.
-Crane is not used (product owner, 2027-01-01).
+**Decided by the product owner (2027-01-01): one OCI layout per component release, as the only
+format.** Crane and separate Docker archives are out. The implementation starts now, with Podman
+5.8.2 as the reference. The Skopeo available at work and the customers' Podman are verified
+before production use. The builder container (109.2) waits until packing and loading are
+reviewed and verified in the lab. See the [implementation plan](#implementation-plan-2027-01-01).
 
 The review of this recommendation (2027-01-01) supports it, on these conditions:
 
 | Check | When |
 | --- | --- |
 | `--image-layout` on the real VMs | Done: [CLEAN PASS](acceptance/RESULTS.md#image-layouts-backlog-1091) on `743cded` |
-| The Skopeo version available at work | Before the format decision |
-| Which Podman is the oldest to support | Before the format decision |
-| That Podman, if older than the lab's, with images in both formats | Before product code changes |
+| The Skopeo version available at work | Before production use |
+| The customers' oldest Podman; if older than 5.8.2, with images in both formats | Before production use |
 | A representative customer component | Before production use |
 | The real Artifactory with login and CA | Before production use |
 | Actual disk use of build and installation | Before production use |
@@ -1287,9 +1284,8 @@ The review of this recommendation (2027-01-01) supports it, on these conditions:
 - Images in Docker's format are accepted; suppliers need not change theirs. The OCI
   specification does not promise that every tool reads Docker manifests in a layout, which is
   why the oldest Podman matters.
-- Proposed by the review, for the product owner to decide: a minimum Podman version as a
-  requirement on the customer's server. There is no customer installation yet, so this
-  avoids compatibility code for older versions.
+- Proposed by the review: a minimum Podman version as a requirement on the customer's server.
+  There is no customer installation yet, so this avoids compatibility code.
 - When 109.6 covers the finished solution, remove `--image-layout` and keep these checks in
   the permanent registry scenario: wrong login, unknown CA, wrong architecture, image ID and
   `HEALTHCHECK`, another image under the tag, damaged content with a retry, and an init
@@ -1359,52 +1355,6 @@ Docker's format: the image ID is another, and a `HEALTHCHECK` is lost without a 
 it the layout holds the registry's own manifests, and Podman loads the same image IDs as from
 `podman save`.
 
-Recommendation: **one OCI layout in `images/`, as the only layout.**
-
-- The release loads each image with `podman pull oci:<directory>:<name>` instead of one
-  `podman load`. That is inside `deploy.sh`; the operator's commands stay.
-- The content record gets its image IDs and layers from the layout's manifests.
-- Podman must read Docker manifests in an OCI layout. Podman 5.8.2 does, also on PROD
-  in the lab.
-- A direct build of the local demo needs no Skopeo: `podman push --format v2s2 <image>
-  oci:<directory>:<name>` gave the same image IDs for three images. `skopeo copy
-  --preserve-digests` refuses Podman's own storage as a source.
-- One Docker archive per image stays the alternative: simpler to load, far larger.
-
-The review (2027-01-01) was of one Docker archive per image, before the measurement with
-several .NET images. Its proposed limits for the growth of the RPMs, a guide and not a standard:
-
-| Growth | Action |
-| --- | --- |
-| Under 20 % | Accept |
-| 20-30 % | Accept if the absolute size of the whole delivery is reasonable |
-| 30-50 % | Look for another layout before deciding |
-| Over 50 % | Prefer a layout that shares layers |
-
-What the implementation must do. Points 1, 4 and 5 are written for one archive per image; for
-the OCI layout, `images.txt` stays the list of names, the layout's files are kept out of the
-ordinary checksums, and the disk estimate adds up the unpacked layers:
-
-1. Name the archives by the line of `images/images.txt`, already sorted and without
-   repetitions: `images/1.tar`, `images/2.tar`. No new mapping file. An error names both the
-   archive and the image.
-2. At build, check that each archive holds exactly one image with exactly the expected name,
-   and the customer's OS and architecture. Skopeo's exit status shows neither.
-3. In the release, refuse missing, unexpected and wrongly named archives before the first
-   load. After the load, compare each name's image ID with its archive's. This replaces
-   `podman image exists`, which accepts an old image. Test with another image already under
-   the same tag, and a retry after only the first archive loaded.
-4. In `rpms.bundle_content`, keep every archive out of the ordinary file checksums, as
-   `images.tar` is today, and identify them by `Config`, `RepoTags` and `Layers`. Test that
-   archives written differently with the same images are the same build, and that another
-   layer under the same tag is refused.
-5. In `tools/runtime.py`, estimate storage from all archives and temporary space from the
-   largest one, as images load one at a time. Measure the actual peak.
-6. Update the registry scenario and the other acceptance checks that read `images.tar`.
-
-One RPM per component and the operator's procedure stay as they are. No merging of archives,
-no automatic fallback between tools and no new settings.
-
 The scripts of `--image-layout` ran here against a real registry, builder and rootless
 Podman, all in an Oracle Linux 9.9 container: every layout, all failures, and a Pod whose init
 container and application came from the loaded images. With `--preserve-digests` taken out, the
@@ -1434,9 +1384,113 @@ Not verified: a real customer component, the supplier's own Skopeo package, Arti
 a Podman other than 5.8.2. `deploy.sh` with a new layout needs the lab runs of the implementation: the registry scenario, `normal`,
 and `--upgrade-from` with an RPM of the old layout.
 
-Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed),
-their oldest Podman, the Skopeo version and base image that the closed network permits, and where the publication
-history is shared between Jenkins and the other machines ([109.3](#1093-preserve-build-history-across-ephemeral-jobs)).
+#### Implementation plan (2027-01-01)
+
+Checked against the code and, where marked *tried*, with Skopeo 1.22.2 and Podman 5.8.2 on
+Oracle Linux 9.9 in containers.
+
+**The idea.** Skopeo writes the layout and Podman reads it. The product never writes, merges or
+unpacks images. The layout names each image, so Podman can be asked for one by name.
+
+| Place | Today | Planned |
+| --- | --- | --- |
+| `bundle.build_release` | `podman pull`, then one `podman save -m` to `images/images.tar`, and `images.txt` | One copy per image into the OCI layout `images/`; `images.txt` stays beside it |
+| `rpms.bundle_content` | Every file except `images.tar`; `RepoTags`, `Config` and `Layers` from the archive | Every file outside `images/`; each image's name and ID from the layout |
+| `deploy.load_and_verify_images` | `podman load`, then `podman image exists` per image | `podman pull --quiet oci:<release>/images:<image>`, then `podman image exists`, per image |
+| `deploy.image_archive` | `images/images.tar` exists | `images/index.json` exists |
+| `runtime.warn_space`, `admin.py`'s warning | The archive's size is the unpacked size | File sizes times three in storage, once in `/var/tmp` |
+
+**Packing.** The place an image comes from decides the command; there is no fallback:
+
+- A registry image: `skopeo copy --preserve-digests --override-os linux --override-arch amd64
+  docker://<image> oci:<directory>:<image>`. Login and CA come from the files that
+  `podman login` and Podman use already, so there is no new setting.
+- A `localhost/` image, for the local demo: `podman push --format v2s2 <image>
+  oci:<directory>:<image>`. *Tried:* the image IDs and a health check are kept for images in both
+  formats. `skopeo copy --preserve-digests` refuses Podman's storage as a source.
+- A missing Skopeo stops the build before any output, beside the check of `rpmbuild`, but not
+  `--tools`. Errors keep naming the image and the login or CA, never the registry's answer.
+- `dev/pull-images.sh` keeps `podman pull`: it fills the developer's storage, and is not a build.
+- Run both in the release directory with a relative path. A colon in the checkout's path is
+  otherwise read as the end of the path (*tried* with Podman).
+- The RPM stays as it is: an OCI layout is only directories and regular files.
+
+**Identity.** An image ID is the SHA-256 of the image's configuration, which lists the digest of
+every unpacked layer. Name and ID are therefore the whole identity, and `Layers` can go. The
+same image compressed otherwise is the same build; another layer under the same tag has another
+ID and is refused. Reading it is about ten lines of JSON in place of the search through the
+archive. The same function refuses an image that is not `linux/amd64`, since Skopeo accepts a
+single-platform image of another architecture without a message. Existing `.bundle.sha256`
+records stay: the release's code is part of the content, so a new build number is needed anyway.
+
+**Loading.** Podman itself closes the gap that needed an ID check for Docker archives. *Tried:*
+
+| Case | Podman |
+| --- | --- |
+| Name not in the layout, an older image under the tag | Fails: `no descriptor found for reference`; the old image is not accepted |
+| Name in the layout, another image under the tag | The tag moves to the release's image |
+| Missing, truncated or changed blob; no `index.json` | Fails in under a second, and the image is not loaded |
+| Retry after a partial load | The same command finishes |
+| Image loaded already from an old `images.tar` | Same ID, no extra storage and no dangling image |
+
+So exit status 0 means that the name is the release's image, and reading the layout's IDs in
+`deploy.py` would only repeat it. The load stays where it is: after generated secrets, before
+the pending record and any change of services.
+
+**Disk estimate.** The blobs are compressed, and no file says how large they become. Measured
+unpacked size: 2.3-2.7 times for the demo's components, 1.7 for the synthetic one. The estimate becomes three
+times the size in Podman's storage: one constant in `tools/host.py` for both commands. The warning never
+stops, so a guess that is a little high is enough; recording the exact size would need another
+file and a decompression in the build. In `/var/tmp` Podman holds the compressed layers of one
+image: 110 MiB of 186 measured, so the largest release's size is enough. `warn_space` adds up the files under `images/` and knows no format, so
+new tools also handle an old release on the same server.
+
+**Upgrade from existing RPMs.** No code is needed, because each release brings the `deploy.sh`
+that reads its own images:
+
+- Old and new releases stand side by side. An interrupted old installation is finished by the
+  old release's code.
+- New tools with an old release: only the disk estimate touches the images, and it is too high.
+- Old tools with a new release: the estimate says `could not be estimated` and the installation
+  continues. A delivery always brings its own tools, so this is rare.
+- `tools/VERSION` is raised, since `host.py`, `admin.py` and `runtime.py` change.
+
+**What becomes simpler, and what is added.** Gone: the search through the archive
+and `Layers`. Added: Skopeo as a requirement for building, a platform
+check, and the factor three. No new file, setting, state, mode or abstraction.
+
+**Work, in this order:**
+
+1. Product code, product tests and documentation in one change, since build, release and tools
+   must agree. The fixtures' stand-in for `podman save` writes a small layout instead; about 15
+   test files name the archive. Tests to add: another compression is the same build, another
+   layer or platform is refused, a missing Skopeo, both sources' commands, an image missing in the
+   layout, a retry after the first image, and the estimate.
+2. The acceptance harness: Skopeo on DEV; the registry scenario moves a layout; `--recovery`
+   expects `podman pull` on a full disk; the disk report uses the size of the directory.
+   `--upgrade-from` reads image IDs from both formats, in the harness only, because it must check
+   an old release.
+3. Lab: `normal`, `--rpm-manual`, `--recovery`, `--renamed-product`, and `--upgrade-from` the last
+   commit with `images.tar`.
+4. 109.2-109.6: the builder container. Then remove `--image-layout`.
+
+**Needed from the product owner:**
+
+- Before production use: the Skopeo version at work (nothing older than 1.22.2 has been tried)
+  and the customers' oldest Podman. State the minimum in the manual's requirements, as both the
+  RPM's version and the command's, which differ (5.8.5 and 5.8.2 in Oracle Linux 9.9). No check is
+  needed: a Podman that cannot read a layout stops before services change.
+- May `podman image exists` after the load go? It protects against nothing that the pull does
+  not already refuse. Recommended: yes. It stays until this is decided.
+- Does anything at work read `images.txt` from a release? Nothing in the product does, and
+  `index.json` has the names. Recommended: remove it if not. It stays until this is decided.
+- The customers' architecture (`linux/amd64` assumed), and where the publication history is
+  shared between Jenkins and the other machines ([109.3](#1093-preserve-build-history-across-ephemeral-jobs)).
+
+**A gap found on the way, outside this work.** A manifest with a literal digest (`name@sha256:...`)
+builds today but cannot be installed: `podman save -m` loses the name, and `podman image exists`
+then fails. With a layout the digest of one platform's image works, but that of a multi-platform
+list still fails at the customer. The image variables already refuse digests, and the demo has none.
 
 ### 109.2. Package the build tools and reuse the existing entry point
 
