@@ -7,7 +7,8 @@ layout with its own rootless Podman, as the lab user: image IDs, time, disk use,
 older image under the same tag, a damaged file, and a Pod with an init container.
 
 It changes no product code and verifies no product change: the release's own
-`deploy.sh` is not involved. The numbers go into the report's metadata (image_layout).
+`deploy.sh` is not involved. The numbers go into the report's metadata
+(image_layout_results).
 """
 
 import json
@@ -199,7 +200,7 @@ def execute(run, scp):
     rpms = {layout: f"image-layout-{layout}-{SYNTHETIC}.rpm" for layout in LAYOUTS}
     expected = {}  # {image: ID}, from DEV
     last_files = {}  # {layout: the file only the last image needs}, from DEV
-    found = run.meta.setdefault("image_layout", {})
+    found = run.meta.setdefault("image_layout_results", {})
 
     def dev(action):
         return run.ssh("DEV", f"cd {base}/src && python3 -B acceptance/image_layout_dev.py "

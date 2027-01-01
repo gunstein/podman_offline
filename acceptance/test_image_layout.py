@@ -302,38 +302,61 @@ class ProdTests(unittest.TestCase):
         )
 
 
-class FakeRun:
-    """A harness stand-in: steps run in order and stop at the first failure."""
+spec = importlib.util.spec_from_file_location(
+    "layout_runner", ROOT / "acceptance/acceptance.py"
+)
+assert spec is not None and spec.loader is not None
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
 
-    def __init__(self, folder, fail=None):
-        self.folder, self.fail = Path(folder), fail
-        self.id, self.meta, self.steps, self.finished = "layout-test", {}, [], False
+
+class LabRun(runner.Run):
+    """The harness's own run, with its metadata, logs and report; only the VMs answer here."""
+
+    def __init__(self, fail=None):
+        super().__init__("layout-test", "unused")
+        self.image_layout, self.fail, self.steps = True, fail, []
+        config = {
+            role + key: "lab"
+            for role in ("DEV", "PROD")
+            for key in ("_IP", "_SNAPSHOT")
+        }
+        # Readiness records the metadata and then refuses this dirty checkout.
+        with (
+            mock.patch.object(
+                runner, "env_file", return_value=dict(config, SSH_USER="lab")
+            ),
+            mock.patch.object(runner, "validate"),
+            mock.patch.object(runner.shutil, "which", return_value="/usr/bin/true"),
+        ):
+            try:
+                self.readiness()
+            except RuntimeError as error:
+                assert "dirty" in str(error), error
 
     def step(self, name, action):
         self.steps.append(name)
-        if name == self.fail:
+
+        def failing():
             raise RuntimeError(name)
-        action()
 
-    def host(self, role):
-        return "lab@" + role
+        super().step(name, failing if name == self.fail else action)
 
-    def guest(self, *_):
-        pass
+    def guest(self, *_args, **_options):
+        return ""
 
-    def command(self, arguments):
-        if "@DEV:" in str(arguments[-2]):
-            Path(arguments[-1]).write_text("rpm")
-
-    def ssh(self, role, script):
+    def command(self, args, script=None, timeout=3600, log_stdout=True):
+        script = script or ""
+        if str(args[-2]).startswith("lab@lab:"):
+            Path(args[-1]).write_text("rpm")
+        if "--porcelain" in args:
+            return " M changed"
         if "image_layout_dev.py build" in script:
             return 'LAYOUTS {"growth": {}}\n'
         if "expected.json" in script:
             files = dict.fromkeys(dev.LAYOUTS, "last")
             return json.dumps({"images": ID, "last_files": files})
-        if "LOADED" in script:
-            return "LOADED 1 []\n"
-        return ""
+        return "LOADED 1 []\n" if "LOADED" in script else ""
 
 
 class ScenarioTests(unittest.TestCase):
@@ -345,28 +368,30 @@ class ScenarioTests(unittest.TestCase):
             "06-load-oci",
             "11-remove-copies",
         ):
-            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as folder:
-                run = FakeRun(folder, fail)
+            with (
+                self.subTest(fail=fail),
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(runner, "RUNS", Path(folder)),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                run = LabRun(fail)
                 if fail is None:
                     image_layout.execute(run, ["scp"])
-                    self.assertEqual(
-                        set(run.meta["image_layout"]["loads"]), set(dev.LAYOUTS)
-                    )
                 else:
                     with self.assertRaisesRegex(RuntimeError, fail):
                         image_layout.execute(run, ["scp"])
-                self.assertEqual(run.finished, fail is None)
+                self.assertEqual(run.report(), fail is None)
                 self.assertEqual(run.steps[-2:], ["11-remove-copies", "11-dev-cleanup"])
                 if fail != "11-remove-copies":
-                    self.assertEqual(list(Path(folder).iterdir()), [])
+                    self.assertEqual(list(run.folder.glob("*.rpm")), [])
+                if fail is None:
+                    found = run.meta["image_layout_results"]
+                    self.assertEqual(set(found["loads"]), set(dev.LAYOUTS))
+                    self.assertIn(
+                        '"load_seconds"', (run.folder / "REPORT.md").read_text()
+                    )
 
     def test_the_flag_starts_this_scenario(self):
-        spec = importlib.util.spec_from_file_location(
-            "layout_runner", ROOT / "acceptance/acceptance.py"
-        )
-        assert spec is not None and spec.loader is not None
-        runner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runner)
         arguments = ["acceptance.py", "--run", "x", "--image-layout", "run"]
         with (
             mock.patch.object(sys, "argv", arguments),

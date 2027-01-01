@@ -432,7 +432,7 @@ DEV needs the internet, its package repositories and about 10 GiB free; PROD abo
 | `06-defects-*` | Another image already under a tag; a truncated file that only the last image needs, then the good one | Both are noticed. With several files the four other images load before the failure, with the right IDs; the same command finishes |
 | `06-pod-*` | A Pod whose init container and application are two of the images | Starts without a pull |
 
-The report's metadata has the numbers under `image_layout`: `components` (images and shared
+The report's metadata has the numbers under `image_layout_results`: `components` (images and shared
 layers), `growth` (each layout beside today's, per component and for the whole delivery),
 `jobs` (time and disk use of each build) and `loads`. The registry, its network, the login
 and the certificates are removed also after a failure. Local checks:
