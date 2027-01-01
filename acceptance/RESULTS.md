@@ -38,10 +38,16 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-48b6f51` | 57 | CLEAN PASS |
+| `--renamed-product` | `renamed-d794f6c-01010747` | 57 | CLEAN PASS |
 
-`renamed-48b6f51` is from the earlier [batch on `48b6f51`](#first-installation-from-one-exact-file-name),
-and `whoami-d0549f7` is described [below](#the-whole-catalog-in-one-delivery).
+`renamed-d794f6c-01010747` (2027-01-01) is from a clean checkout of
+`d794f6caf2e2ae6f5bc03fbd38f416f2f0a04ce3` (tools `0.3.56`): Oracle Linux 9.8, Podman
+5.8.2, systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1), no FANOTIFY or
+AVC event. It is the first run with the simplified removal: inventory and manual were
+uninstalled, their data was kept, and the other components stayed healthy. It deletes no
+data and interrupts no removal. Collected: `EVIDENCE.md`.
+
+`whoami-d0549f7` is described [below](#the-whole-catalog-in-one-delivery).
 The ten runs on `083cb1b` (`083cb1b1ebb9e51102d115380c6db08b57bbc207`, backlog
 110.7, tools `0.3.35`, 2026-12-27) came from clean detached checkouts, in two
 batches that each ran one scenario after the other: identity, whoami, normal and
@@ -495,7 +501,7 @@ The earlier `--rpm-manual` runs `rpm-manual-f1935dc` (160 steps) and
 of `f1935dc60aa09f28a43a0d8db68fbf64c9a4e603`, both install probes (2026-12-28, tools
 `0.3.39`) from one of `606e6b2e8a0e9e72c748f3ca64f75f20d06af1fb` (backlog 114 and 116.1),
 each batch one after the other. All four were CLEAN PASS and without FANOTIFY or AVC
-events. `renamed` last passed on `48b6f51` (tools `0.3.37`). Each step fails when what
+events. `renamed` has since passed on `d794f6c`. Each step fails when what
 it asserts is not so, so they show, on P1 and P2:
 
 - On a server without tools, `sudo dnf --disablerepo='*' install` of
