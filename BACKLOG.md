@@ -1256,7 +1256,13 @@ test an upgrade from one. No migration of an old release's private files.
 #### Results of the experiment (2027-01-01)
 
 **Skopeo meets the requirements, with one Docker archive per distinct image.** No product
-code has changed. The choice of layout awaits the product owner.
+code has changed. The choice of layout awaits the product owner, after two checks: the size
+of a representative customer component, and the load on a real OL9 server.
+
+The product owner's build environment (2027-01-01): the RPMs are built in a dedicated
+container, started by a Jenkins job and also on developer and test machines. All production
+images are in Artifactory. The same unprivileged container must therefore work in all three
+places. Local demo images still come from Podman's storage in a direct build.
 
 Setup: a container of `docker.io/library/oraclelinux:9` (9.9) with Oracle's packages
 `skopeo-1.22.2-6.el9_9` and `podman-5.8.5-6.0.1.el9_9` (`podman --version` says 5.8.2), on an
@@ -1319,14 +1325,21 @@ What the implementation must do:
 4. Update `rpms.bundle_content`, the disk estimate in `tools/runtime.py`, the registry
    scenario and the other acceptance checks that read `images.tar`.
 
-Not verified: startup of a Pod with an init container (this host lacks the cgroups for it),
-peak temporary space, a large customer component, the supplier's own Skopeo package, and
+A Pod whose init container and application came from two such archives also started, with
+pulls disabled and Podman's cgroups turned off, which this host cannot give it.
+
+The cost in size can be estimated from the registry's manifests alone, without a download:
+`skopeo inspect` lists each layer's digest and compressed size. For the four images above that
+gives +22 %, against +23 % measured on the RPMs.
+
+Not verified: peak temporary space, a large customer component, the supplier's own Skopeo package, and
 anything on a real OL9 server. The load itself is today's command, so the lab runs of the
 implementation cover the server: the registry scenario, `normal`, and `--upgrade-from` with
 an RPM of the old layout.
 
 Needed from the product owner: the layout, the customers' architecture (`x86_64` assumed),
-and the Skopeo version and base image that the closed network permits.
+the Skopeo version and base image that the closed network permits, and where the publication
+history is shared between Jenkins and the other machines ([109.3](#1093-preserve-build-history-across-ephemeral-jobs)).
 
 ### 109.2. Package the build tools and reuse the existing entry point
 
