@@ -429,7 +429,7 @@ DEV needs the internet, its package repositories and about 10 GiB free; PROD abo
 | `04-failures` | No login, wrong password, unknown CA, missing tag, wrong architecture, stopped registry; for both Skopeo layouts | The job stops for that reason, delivers nothing and shows no password |
 | `05-install` | Installs the synthetic component's three RPMs on offline PROD | SELinux enforcing, an empty image store |
 | `06-load-*` | Loads each layout as the lab user, with time and highest disk use | The image IDs from DEV, and the health check |
-| `06-defects-*` | Another image already under a tag; a truncated file that only the last image needs, then the good one | Both are noticed. With several files the four other images load before the failure; the same command finishes |
+| `06-defects-*` | Another image already under a tag; a truncated file that only the last image needs, then the good one | Both are noticed. With several files the four other images load before the failure, with the right IDs; the same command finishes |
 | `06-pod-*` | A Pod whose init container and application are two of the images | Starts without a pull |
 
 The report's metadata has the numbers under `image_layout`: `components` (images and shared

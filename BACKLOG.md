@@ -1233,16 +1233,17 @@ all three parts of that contract.
 3. Compare the current single archive with one Docker archive per distinct
    image. Prefer the existing layout if an approved tool can produce it
    directly. For separate archives measure duplicate layers, compressed RPM
-   size, peak working space, build time and offline load time. Include a
-   representative large customer component before deciding.
+   size, peak working space, build time and offline load time. Check a
+   representative large customer component before production use.
 4. Load into empty Podman storage on OL9. Verify all expected full references,
    their image identities, OS and architecture, and successful startup with
    pulls disabled. Compare the inputs to `rpms.image_identity` across tools
    and repeated exports. Isolate changes to archive paths from changes to
    image content. Do not assume byte-identical tar files or RPMs.
 5. Record exact versions, commands, results and the recommended layout.
-   If Skopeo cannot meet the requirements, report the specific blocker. Choose one production path. Avoid a custom
-   registry client, handwritten archive merger or automatic tool fallback.
+   If Skopeo cannot meet the requirements, report the specific blocker.
+   Choose one production path. Avoid a custom registry client, handwritten
+   archive merger or automatic tool fallback.
 
 If multiple archives are chosen, specify their deterministic names and
 mapping to the resolved image list. Update packaging, the content record,
@@ -1260,8 +1261,7 @@ an init container. Compare both layouts using the same images and record
 the measurements in step 3, including the increase in MiB and percent for
 the component and its effect on the whole delivery. Record the image count
 and shared layer sizes so the test can be repeated. Confirm the estimate
-against a representative customer component at work before choosing the
-layout. Keep customer images and credentials out of the home lab.
+against a representative customer component at work before production use. Keep customer images and credentials out of the home lab.
 
 #### Results of the experiment (2027-01-01)
 
@@ -1276,6 +1276,8 @@ The review of this recommendation (2027-01-01) supports it, on these conditions:
 | --- | --- |
 | `--image-layout` on the real VMs | Before the format decision |
 | The Skopeo version available at work | Before the format decision |
+| Which Podman is the oldest to support | Before the format decision |
+| That Podman, if older than the lab's, with images in both formats | Before product code changes |
 | A representative customer component | Before production use |
 | The real Artifactory with login and CA | Before production use |
 | Actual disk use of build and installation | Before production use |
@@ -1283,8 +1285,11 @@ The review of this recommendation (2027-01-01) supports it, on these conditions:
 - Always copy from the registry with `--preserve-digests`, and stop when it fails. No
   conversion, other layout or other tool takes over.
 - Images in Docker's format are accepted; suppliers need not change theirs. The OCI
-  specification does not promise that every tool reads Docker manifests in a layout, so the
-  oldest Podman supported at customers must be tested with both formats.
+  specification does not promise that every tool reads Docker manifests in a layout, which is
+  why the oldest Podman matters.
+- Proposed by the review, for the product owner to decide: a minimum Podman version as a
+  requirement on the customer's server. There is no customer installation yet, so this
+  avoids compatibility code for older versions.
 - When 109.6 covers the finished solution, remove `--image-layout` and keep these checks in
   the permanent registry scenario: wrong login, unknown CA, wrong architecture, image ID and
   `HEALTHCHECK`, another image under the tag, damaged content with a retry, and an init

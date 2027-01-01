@@ -60,6 +60,27 @@ def oci_layout(directory, images):
     (directory / "index.json").write_text(json.dumps({"manifests": entries}))
 
 
+# Keeps each image's ID in a file under $STORE. An archive is "name ID" and padding; a
+# shorter one is damaged. Beside a damaged archive, WRONG_ID replaces the first image's ID.
+PODMAN = r"""#!/bin/bash
+file() { echo "$STORE/${1//\//_}"; }
+case "$1 $2" in
+    "load -q") archive=$4
+        (( $(stat -c %s "$archive") >= 2097152 )) || { echo "unexpected EOF"; exit 125; }
+        read -r name identity <"$archive"
+        other=$(dirname "$archive")/2.tar
+        (( $(stat -c %s "$other") >= 2097152 )) || identity=${WRONG_ID:-$identity}
+        echo "$identity" >"$(file "$name")" ;;
+    "tag "*) cp "$(file "$2")" "$(file "$3")" ;;
+    "image exists") [[ -e $(file "$3") ]] ;;
+    "image inspect") cat "$(file "$5")" ;;
+    "images -q") cat "$STORE"/* 2>/dev/null | sort -u ;;
+    "rmi --all") rm -f "$STORE"/* ;;
+    *) echo "unexpected: $*"; exit 2 ;;
+esac
+"""
+
+
 class ContentTests(unittest.TestCase):
     """What a job accepts as the images of its RPM."""
 
@@ -238,6 +259,33 @@ class ProdTests(unittest.TestCase):
                 self.assertEqual(
                     result.returncode, status, result.stdout + result.stderr
                 )
+
+    def test_the_images_of_a_partial_load_are_checked_before_the_retry(self):
+        for wrong, status, reason in (("", 0, "stopped after 1 images"),
+                                      ("c" * 64, 1, f"{API} has ID {'c' * 64}")):  # fmt: skip
+            with self.subTest(wrong=wrong), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                for part in ("bin", "store", "images"):
+                    (directory / part).mkdir()
+                podman = directory / "bin/podman"
+                podman.write_text(PODMAN)
+                podman.chmod(0o755)
+                for number, (image, identity) in enumerate(ID.items(), 1):
+                    content = f"{image} {identity}\n".ljust(2 << 20)
+                    (directory / f"images/{number}.tar").write_text(content)
+                    (directory / "store" / image.replace("/", "_")).write_text(identity)
+                (directory / "images/images.txt").write_text("\n".join(ID) + "\n")
+                with mock.patch.object(
+                    image_layout, "installed", lambda _: f"{name}/images"
+                ):
+                    script = image_layout.defects_script("skopeo", ID, "2.tar")
+                environment = dict(os.environ, PATH=f"{name}/bin:{os.environ['PATH']}",
+                                   STORE=f"{name}/store", WRONG_ID=wrong)  # fmt: skip
+                result = subprocess.run(["bash", "-se"], input=script, text=True, env=environment,
+                                        capture_output=True, check=False)  # fmt: skip
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, status, output)
+                self.assertIn(reason, output)
 
     def test_the_measurement_is_read_from_its_line(self):
         disk = {

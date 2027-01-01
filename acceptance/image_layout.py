@@ -51,11 +51,15 @@ fail() {{ echo "FAIL: $*"; exit 1; }}
 load() {{
     {LOAD[layout]}
 }}
-loaded() {{
+check_ids() {{
     while read -r image identity; do
         found=$(podman image inspect -f '{{{{.Id}}}}' "$image" 2>/dev/null) || fail "$image is not loaded"
         [[ $found == "$identity" ]] || fail "$image has ID $found, not $identity"
-    done <<'EXPECTED'
+    done
+}}
+# The first N images by name have the right IDs; without N all of them.
+loaded() {{
+    head -n "${{1:-{len(expected)}}}" <<'EXPECTED' | check_ids
 {wanted}EXPECTED
 }}
 empty() {{
@@ -122,6 +126,7 @@ if load "$damaged" 2>&1 | sed 's/^/| /'; then fail "a truncated file was loaded"
 if podman image exists {shlex.quote(last)}; then fail "the damaged image is loaded"; fi
 count=$(podman images -q | wc -l)
 [[ $count == {partial} ]] || fail "$count images after the damaged file, not {partial}"
+loaded {partial}
 load "$directory" >/dev/null
 loaded
 echo "PASS: a damaged file stopped after $count images; the same command finished with the good one"
