@@ -9745,9 +9745,9 @@ A shared package file for the two environment record readers (113) is not
 recommended now. The tools and each release are installed separately, so it would
 still exist in two versions on a server.
 
-#### Slice 4: validating an environment and a configuration (analysis only)
+#### Slice 4: validating an environment and a configuration
 
-Analysed at `d794f6c`, 2027-01-01. Nothing is implemented. Each check suspected of being
+Analysed at `d794f6c` and reviewed, 2027-01-01. Each check suspected of being
 a duplicate was removed in a copy, one at a time, and the product test modules that
 concern it were run. Differences between the commands were tried with the test fixtures.
 
@@ -9780,7 +9780,7 @@ concern it were run. Differences between the commands were tried with the test f
 | Check | Finding |
 | --- | --- |
 | The loop in `check_environment` that resolves every `@@$NAME@@` | A pure duplicate. `with_recipes` has resolved the same lines, with the same messages, earlier in the same function. Every test run passed without it. |
-| `check_templates` in `validate_component_config` | Nothing to check. Recipes are added later (`effective_config`), and a file that holds them is refused. What it checks on the way, the shape of the file sources, the lines just before it have checked. Every test run passed without it. The same call in `effective_documents` is needed: two tests failed. |
+| `check_templates` in `validate_component_config` | No recipe to check. Recipes are added later (`effective_config`), and a file that holds them is refused. On the way it lists the credential directories, so one that cannot be read is refused before the user-manager query. Without it, `effective_documents` refuses it after that query and the temporary registration staging, still before anything is written. Every test run passed without it. The same call in `effective_documents` is needed: two tests failed. |
 | The list of container checks in `environment.apply` and `check_environment` | The rules are shared, but the list is written twice and can drift apart. |
 | "Only Identity may name another component's secret" | Two rules: `catalog.api_secret_mapping` and `environment.check_container`. With an environment both apply, and the operator gets one message from `check-environment` and another from `install`. Without one, `check_container` only repeats what the build refused. |
 | `SECRET_FILES has no <id>` in `with_recipes`, and `templates.validate` | Overlap with a purpose: the first names the operator's file and line, the second only the generated Secret. |
@@ -9811,22 +9811,34 @@ Found by running both on the same input:
    settings are known only from the operator's or the gateway's configuration.
 3. A secret that only the operator's `config.yaml` declares is refused by
    `check-environment`, but `install` accepts it. The refusal is early and changes nothing.
+4. An override without variables for a container whose name comes from a setting
+   (`worker: {}` for `@@SIDE_NAME@@`) is refused by `check-environment`, but is valid and
+   `install` accepts it. This is an error. D2 corrects it.
+5. An exported variable whose value is unsafe in its line, such as one with `;`, passes
+   `check-environment`. `install` refuses it.
+6. An unknown key of a declared secret passes `check-environment`. `install` refuses it.
+7. A variable also set in a manifest's `env` passes `check-environment` when any container
+   name of the component comes from a setting. `install` refuses it.
+
+The review found 4 to 7. Apart from 4 they are accepted: the early check
+knows less than the installation, which still refuses them before it changes its component.
 
 **Proposals**
 
 | Proposal | What gets simpler | Cost or risk | Recommendation |
 | --- | --- | --- | --- |
-| D1. Remove the repeated variable loop and the empty `check_templates` call. Correct the docstring of `environment.check_container`, which names a function that does not exist, `bundle.check_declarations`. | Two checks a developer must otherwise explain | None found | **Do** |
-| D2. Rules for a line alone go in `with_recipes`, `check_client_settings` included. Rules against containers go in one function that `apply` and `check_environment` both call. | A new rule has one place, also when it needs its own function. `check_environment` becomes a list of steps. | Which of two mistakes is named first can change. An override without variables, for an unknown container, is no longer refused early in a component whose container names come from settings; `install` still refuses it. No component here has such names. | **Do** |
-| D3. `validate_component` takes the configuration, its path, the descriptor and the environment, makes the effective configuration itself and returns both results. | Five callers make one call instead of two. The environment can no longer differ between the two calls, which a docstring now asks for. | Changes signatures that tests and two acceptance helpers use | **Do**, separately |
-| D4. Keep only `api_secret_mapping` as the rule for another component's secret | One rule, one message | `install` without an environment no longer checks the release's own lines again after the build | **Product owner decides**; small |
-| D5. Check variables in `MOUNTS` files early too | Not simpler: closes difference 1 | A few lines. Running all of `mounts.with_recipes` early would refuse valid releases, since settings such as `PUBLIC_ORIGIN` are not known there. | **Product owner decides** |
+| D1. Remove the repeated variable loop and the empty `check_templates` call. Correct the docstring of `environment.check_container`, which names a function that does not exist, `bundle.check_declarations`. | Two checks a developer must otherwise explain | An unreadable credential directory is refused slightly later, as described above | **Approved** |
+| D2. Rules for a line alone go in `with_recipes`, `check_client_settings` included. Rules against containers go in one function that `apply` and `check_environment` both call. | A new rule has one place, also when it needs its own function. `check_environment` becomes a list of steps. | Which of two mistakes is named first can change. In a component whose container names come from settings, an override without variables is left to `install`, which knows the names. That corrects difference 4 and refuses an unknown container later. No component here has such names. | **Approved** |
+| D3. `validate_component` takes the configuration, its path, the descriptor and the environment, makes the effective configuration itself and returns both results. | Five callers make one call instead of two. The environment can no longer differ between the two calls, which a docstring now asks for. | Changes signatures that tests and two acceptance helpers use | **Approved**, separately |
+| D4. Keep only `api_secret_mapping` as the rule for another component's secret | One rule, one message | `install` without an environment no longer checks the release's own lines again after the build. The two rules differ: one knows the components' roles, the other checks the form of the line. | **Keep both** |
+| D5. Check variables in `MOUNTS` files early too | Not simpler: closes difference 1 | A few lines. Running all of `mounts.with_recipes` early would refuse valid releases, since settings such as `PUBLIC_ORIGIN` are not known there. Every listed component is checked, also one that is installed and would be left alone. A variable missing only there would block an upgrade of another component. | **Postponed**; changes behavior and needs its own assessment |
 | D6. One validator for every step, with flags for what is known | Nothing | Hides which information is missing, and why a check waits | **Reject** |
 
-D1 to D3 need no new file, setting, state or class. They keep every early refusal but the
-one named in D2, and change `deployment/` only, not the tools package. Before D2, add tests
-for what no test run noticed: in `check-environment`, an override without variables for an
-unknown container, and a generated Secret with the name of a `SECRET_FILES` ID.
+D1 to D3 need no new file, setting, state or class, and change `deployment/` only, not the
+tools package. Before D2, tests are added for an override without variables (an unknown
+container, a valid one with a name from a setting, and an unknown one that `install`
+refuses), for a generated Secret with the name of a `SECRET_FILES` ID and for
+`@@CLIENT_ID@@` without `client.yaml`.
 
 #### Next
 
@@ -9834,8 +9846,8 @@ unknown container, and a generated Secret with the name of a `SECRET_FILES` ID.
    `normal`, `--whoami`, `--renamed-product`. The first three must pass before the
    removal is changed further, all six before a release.
 2. Change the removal again only for a concrete finding.
-3. Assess [slice 4](#slice-4-validating-an-environment-and-a-configuration-analysis-only)
-   and decide which of its proposals to implement, before closing this item.
+3. Have [slice 4](#slice-4-validating-an-environment-and-a-configuration) reviewed.
+   Then decide, with the lab results, whether this item can be closed.
 
 `removal_check.py` was reviewed after B1, and every check stays. Those for a left
 environment record, route, client or API cannot normally fail after a completed
