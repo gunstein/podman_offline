@@ -1492,13 +1492,33 @@ The task as planned:
 
 ### 109.3. Rebuild a component and confirm replacement on the server
 
-**Next. Product owner decision, 2027-01-02. Planned, not implemented.**
+**In progress. Product owner decisions, 2027-01-02.** 109.3a is done and reviewed.
+109.3b to 109.3d are implemented and reviewed one at a time on a branch. Nothing of
+this goes to `main` before the whole solution is reviewed and approved.
 This replaces the plan to restore every job's publication history.
 It revises the one-content rule for component RPMs in 88, 95 and 103.
 Keep the version ordering, explicit build number checks and default from item 103.
-The existing [delivery contract](docs/COMPONENTS.md#deliveries) and
-[build instructions](README.md#build-numbers) describe the code before
-this change. Update them with the implementation.
+Simplicity is an acceptance criterion: a moderately experienced Python developer must
+be able to maintain the result.
+
+#### Decided by the product owner
+
+- The component version is primary. `--build` stays optional with default 1. The same
+  version and build may be built again with other content. The last successful build is
+  the one to deliver, and no build needs the history of earlier ones.
+- The Git hash counts as content. The build time does not.
+- Single components can still be built, carried and installed alone. Those who install
+  are responsible for delivering what a component needs. The existing dependency checks
+  stay.
+- The administrator is asked only when **both** version and build are equal and the
+  content differs. The default answer is no.
+- No compatibility with releases from before this change: no migration code, no old
+  marker formats and no support for the old RPM names. Lab machines are installed again,
+  and `--upgrade-from` later starts from a commit with the new format. Ordinary later
+  upgrades and deliveries of single components must still work.
+- The tools may be updated before the question. After a no they may stay updated, but no
+  component and no credential is changed, and the administrator is told so clearly.
+- Existing protections are not removed before the new solution covers the same need.
 
 #### What the supplier and installer can rely on
 
@@ -1535,13 +1555,13 @@ reinstall paths. A no-op here means no work solely because the RPM was
 rebuilt. `--tools` and the tools RPM remain separately versioned.
 Changed tools require a higher `tools/VERSION`, never this exception.
 
-**Comparison policy for implementation.** Keep the existing builder's
-definition in `rpms.bundle_content` as the baseline, including the build
-field and the first line of `<component>_version.txt` (Git revision).
-A Git-only change therefore counts under today's contract. This is a
-recommendation to preserve item 95, not a new owner decision. Test and
-document the consequence for shared commits. The second line (time) alone
-must never trigger replacement. Neither Git nor the time orders releases.
+**Content identity, decided 2027-01-02.** Two releases are the same when these are equal:
+the path, content and executability of every file, the normalized descriptor with its
+dependency ranges, and the name and ID of every image (`rpms.image_identity`, so another
+compression alone never counts). The Git hash counts. The build time in exactly
+`<component>_version.txt` at the release root does not. Use the full SHA256 internally and
+a shorter form where people read it. Different contents have different RPMs and release
+directories. Neither the identity, the Git hash nor the time orders releases.
 
 #### Why the old plan fails
 
@@ -1579,58 +1599,26 @@ Keep the existing commands and the separation of administrator and runtime
 accounts. Use separate reviewable commits. Keep the old refusal in force
 until the entire replacement path can handle the new identity.
 
-**109.3a. Define equality and prove the RPM approach first.**
+**109.3a. Define equality and prove the RPM approach first.** Done.
 
-- Start with `rpms.bundle_content` and `image_identity`. Cover product,
-  component, version, effective dependency ranges, roles, manifests, defaults,
-  shipped files (including shared deployment code and executable modes),
-  image names and IDs including init containers. Changed bytes behind a
-  reused tag must count. Keep version and configuration resolution as today.
-  Exclude incidental data such as build time, RPM packaging timestamps,
-  builder ID and workspace paths. Keep Git revision and build time visible
-  for diagnostics. See the comparison policy above for build and Git fields.
-- Use one canonical calculation. Keep its result with the delivered RPM,
-  independently readable on the offline host without a loose supplier
-  sidecar. Avoid hashing the identifier into itself. Validate its format and
-  consistency at each trust boundary. Never let a copied ID hide a different
-  payload. Keep payload integrity checks independent of the comparison,
-  including detection by `rpm -V` and repair of a damaged installation. Retain phase 1's
-  trusted media, private copies and phase 2's signature boundary (69).
-- Start by giving different content distinct immutable RPM
-  names and release directories, for example by including the full content
-  ID in the name. Keep the version and numeric RPM Release meaningful.
-  Trace `bundle.build_release`, `catalog.release_name`, `rpms.rpm_file`,
-  `SPEC`, the erase guard and `tools/host.py:package` together. Test a
-  prerelease, hyphenated IDs, maximum supported paths and partial upgrades.
-  An RPM filename change alone does not distinguish installed packages.
-- Test A and B on real OL9 with the same version and build. Prove package
-  queries, co-installation, independent verification, activation, interruption
-  and guarded retirement of A without damaging B. Compare with in-place
-  replacement only if it can preserve the exact release required by a pending
-  install and avoid false completion. Record the simplest working choice and
-  its costs before extending it. No new dependencies on the customer host.
-
-**Result of 109.3a (2027-01-02, awaiting independent review).** A prototype outside the
+**Result of 109.3a (2027-01-02, independently reviewed).** A prototype outside the
 repository changed the builder, both commands and the release code. It was tried in Oracle
 Linux 9.9 containers with real RPM 4.16, dnf, systemd user services and rootless Podman 5.8,
-with two components. The product code is unchanged.
+with two components. Where the review changed a conclusion, the text below says so.
 
-- *Identity.* Twelve hex digits of a SHA256 over every file of the release: path, content and
-  whether it is executable. Only the build time is left out. The descriptor and the image files
-  are then included without rules of their own. The executable bit is new: today's
-  `bundle_content` misses a change of it. Repeated builds had one ID and different RPM bytes. A
-  changed file, mode, Git hash or image behind the same tag each gave another ID. The same image
-  compressed in another way would also give one. That costs a question, never a missed change.
+- *Identity.* Repeated builds had one ID and different RPM bytes. A changed file, mode, Git
+  hash or image behind the same tag each gave another ID. The executable bit is new: the
+  earlier `bundle_content` missed a change of it. The prototype hashed the image files, so the
+  review kept `image_identity`, which another compression does not change.
 - *Name.* `<product>-<component>-<version>-<build>-<id>` for the package and its directory. The
   package name tells RPM and the erase guard which content is meant. Two RPMs with one ID but
   different files are refused. Replacing in place was rejected: the running service uses its
   release directory (`CONTAINERS_CONF_OVERRIDE` in the Quadlet unit), so A must stay until B runs.
-- *The administrator's choice needs no record of its own.* RPM gives every installed package a
-  number (`DBINSTANCE`) that only increases, and a reinstallation gives a new one. The highest
-  number among equal pairs is the last accepted content. It survives the medium, a changed
-  clock and `rpm --rebuilddb`, which renumbers but keeps the order. The installation time does
-  not work: two installations had the same second. A file of ours would be a second source, with a
-  moment between dnf and the file where the two disagree.
+- *The administrator's choice needs a small record of its own.* The prototype used the number
+  RPM gives every installed package (`DBINSTANCE`). The review rejected that as the only
+  source: rebuilding the RPM database reads packages without a stated order, and a manual
+  reinstallation of an old RPM would change the choice without the administrator being asked.
+  The installation time does not work either: two installations had the same second.
 - *When the operator can still cancel.* The question comes before dnf. No, Enter, end of input,
   no terminal and Ctrl+C (130) left the packages unchanged. A dnf killed while it unpacked B
   never registered B, left A whole and could be repeated. New tools are installed before the
@@ -1644,35 +1632,48 @@ with two components. The product code is unchanged.
   there and the administrator chose A again, A counted as complete, but its tag named B's image,
   and the next restart ran it. Writing the pending record first closed the gap. A failed image
   load then blocks other components until it is repeated or given up, as other failures do.
-- *Existing installations.* A server from before this change needs about ten more lines to be
-  upgraded with a delivery of every component. A delivery of only some components stops: the
-  unchanged releases refuse the three-line marker. No customer has such a server, so the
-  recommendation is no compatibility code. Lab servers are installed again, and
-  `--upgrade-from` starts at a commit that has the new names.
-- *Cost.* About 180 lines added and 120 removed in product code. For components the
-  `.bundle.sha256` records, the claim and the reuse in `dist/rpm/` go away. The tools keep them.
+- *Cost.* For components the `.bundle.sha256` records, the claim and the mandatory reuse in
+  `dist/rpm/` go away. The tools keep them.
 - *Consequence of counting the Git hash.* After any commit, a rebuild of every component asks
   about every component, also unchanged ones. Build the changed component alone.
 - *Not tried.* SELinux, fapolicyd, the host checks and preparation, a reboot, `--environment`,
   owners of registrations, uninstall and `--remove` with two equal pairs, and large images.
 
+#### Findings of the review, and where they are fixed
+
+| Finding | Severity | Fixed in |
+| --- | --- | --- |
+| F1. `DBINSTANCE` cannot be the only source of the administrator's choice. Use a small, atomic, root-owned record of the accepted content. Keep apart: installed RPMs, accepted content, content the runtime user completed, and an installation in progress | High | 109.3c, 109.3d |
+| F2. `resumed_release()` in `tools/runtime.py` can take another content depending on RPM order when A and B share version and build. The pending record must hold the content identity, and every function that writes the record must preserve it. An accepted, compatible correction must still be able to take over a failed installation | High | 109.3d |
+| F3. `deploy.sh install` from a retained release can activate content the administrator has not accepted. Refuse it before images are loaded or services change, and support legitimate resumption | High | 109.3d |
+| F4. A delivery with two contents for one version and build, and a higher build, was accepted in four of six orders. Check every delivered identity before choosing the highest eligible build | Medium | 109.3b (the refusal), kept in 109.3c |
+| F5. The prototype's comparison of installed files also exempted other files that end with the same name. Exempt only the build time in the exact version file at the release root. The Git hash still counts, and mode, owner and every other file are still checked | Medium | 109.3b (the identity), 109.3c (the server) |
+| F6. Keep `begin_install()` before `load_images()`. Examine a restart after an image tag moved but before the installation finished, several components with the same tag, and what that does to a component that is not upgraded. Published image tags stay immutable. Extend only for a need that is shown | Medium | 109.3d |
+| F7. The question must tell completed, already accepted and newly delivered content apart when they differ. Show component, version, build, content ID, Git hash and the build time when known. One question for all, default no, no approval without a terminal. Journal the decision and the identities. Say that content accepted earlier may be replaced by older content | Medium | 109.3c |
+| F8. Read and check a marker's version, build and content ID together in one function, and read a marker once | Low | 109.3d |
+
 **109.3b. Build from either an empty or a reused workspace.**
 
-- In `bundle.build` and `rpms.release_rpm`, retain validation before
-  publication. Scope reuse and any `.bundle.sha256` claim to the exact
-  artifact. A previous different payload at the same number cannot block B.
-  Keep the separate tools version guard. No cache is required for correctness.
-  Preserve atomic publication and safe retry after partial writes.
-- `dist/delivery/` contains just this successful invocation's selected
-  component RPMs and tools. No mixture of A and B. Keep clearing stale output
-  on failed runs. Export only on success, even if container setup fails before
-  the CLI runs. Keep the last good published delivery outside this scratch
-  directory. Serialize shared workspaces through collection. Never choose by
-  glob, file mtime or directory order. A repeat of A from a clean job must
-  have the same effective content even if the RPM bytes differ.
+- The descriptor in `bundle.yaml` gets the key `content`, the full SHA256. The release
+  directory, the RPM package and the RPM file end with its first 12 digits:
+  `<product>-<component>-<version>-<build>-<12 digits>`. Names stay practical: with the
+  longest product name (32) and a version such as `10.20.30-alpha.10`, a component ID can
+  have about 150 characters before a file name is too long.
+- `rpms.bundle_content` calculates the identity once, as the last step of the release.
+- No record, claim or reuse of earlier component RPMs. The tools RPM keeps its control.
+- An RPM enters `dist/rpm/` complete or not at all. `dist/delivery/` holds just this
+  successful run's RPMs and is removed at the start of a run, so a failed run leaves none.
+  Deliver only after a successful command and never choose by pattern, time or order.
+- The server keeps refusing other content under an installed version and build until 109.3c
+  and 109.3d handle it. It also still refuses the same content built at another time.
 
 **109.3c. Plan the entire delivery before changing the server.**
 
+- Decided: one question for all replacements, default no, and the tools may be updated
+  first. Findings F1, F4, F5 and F7 apply.
+- The same content built at another time, or with images compressed in another way, has the
+  same package name but different files. Treat it as installed, without weakening
+  `rpm -V`, the check of mode and owner, or the detection of a copied content ID.
 - Trace `tools/admin.py:install_delivery` → `delivered` → `preflight` →
   `install_packages` / `select`. Decide on the root-only RPM copies and
   installed RPM metadata. Validate the entire candidate set first. Refuse
@@ -1711,6 +1712,7 @@ with two components. The product code is unchanged.
 
 **109.3d. Activate the exact approved content and recover after a stop.**
 
+- Findings F1, F2, F3, F6 and F8 apply.
 - With side-by-side RPMs, `host.newest_releases` cannot break ties.
   A higher version or build still wins. For equal pairs, use one explicit
   administrator choice that survives process exit, reboot and removal of the
@@ -1751,12 +1753,8 @@ with two components. The product code is unchanged.
   status, keep them. Retire A only after B is safely complete, using the
   existing erase authorization. Test subsequent removal and reinstall
   without a stale choice. Do not revive intentionally uninstalled components.
-- Prove an upgrade from the pre-change revision. An unchanged component's
-  bundled Python can reject a new descriptor key, pending key or third marker
-  line. Check both directions of mixed-release reads and the older tools'
-  package recognition. Prefer a compatible representation or a documented
-  supported upgrade sequence over a general migration layer. A partial
-  upgrade must not strand unrelated components.
+- No upgrade from releases before this change (decided above). Later upgrades between
+  releases with the new format must work, also when only some components are delivered.
 
 #### Acceptance and handoff
 
@@ -1787,9 +1785,9 @@ with two components. The product code is unchanged.
    for 41 → 42 → changed 42, refusal, confirmation, interruption and retry.
    Retain the lower-build refusal case even when its RPM is still present.
    Exercise the real administrator and runtime commands on offline OL9 with
-   SELinux enforcing and fapolicyd, including `--upgrade-from` earlier code
-   and the relevant `--rpm-manual` and recovery paths. Check RPM ownership,
-   erase protection, reboot and actual service health. This changes the
+   SELinux enforcing and fapolicyd, including the relevant `--rpm-manual` and recovery paths. Check RPM ownership,
+   erase protection, reboot and actual service health. Set a commit for `--upgrade-from`
+   when there is a later one than the first with the new format. This changes the
    installer and needs its own evidence. Repeat with the builder in 109.6.
 5. **Documentation.** Update CLI help, README, ARCHITECTURE.md,
    docs/COMPONENTS.md, docs/REVIEW_GUIDE.md and docs/PRODUCTION-INSTALL.md
@@ -1799,12 +1797,9 @@ with two components. The product code is unchanged.
    operator commands short. Record product, harness, lab, independent
    walkthrough and human verification separately, including work outstanding.
 
-**First assignment.** Implement 109.3a as a focused experiment and tests.
-Report the proposed identity, how old and new releases coexist, the point
-at which the operator can still cancel, failure/retry evidence and the
-smallest change that works. Keep this item open through 109.3b–d and
-acceptance. Do not ship a builder that produces replacements the installer
-cannot safely apply.
+**Order of work.** 109.3b, then an independent review. Then 109.3c and 109.3d. Real lab
+runs are needed before the final approval, and the whole journey with the builder container
+stays in 109.6. Until the installer can apply a replacement safely, it must refuse it.
 
 ### 109.4. Handle registry access and the target platform
 
@@ -12780,7 +12775,6 @@ back up their certificates from a documented per-environment CA with the same
 tool, external certificates still override it, and the lab verifies the flow on
 PROD.
 
-
 ## 47. Refuse unsafe permissions on retained generated secrets
 
 Review baseline: [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md). Apply credential
@@ -12820,7 +12814,6 @@ more accessible directories. Do not report 0644 alone as demonstrated disclosure
 4. Keep public certificates and ordinary non-generated VOLUME_FILES outside a
    blanket private-secret policy. This item adds no backup engine or encryption
    dependency. Run focused product tests and the relevant existing checks.
-
 
 ## 48. Validate public hosts and proxy-header trust
 
@@ -12975,7 +12968,6 @@ address and surrounding controls. The shipped default binds only 127.0.0.1.
    is required. Run relevant product/harness/static checks and report actual
    nginx/.NET verification separately from template assertions.
 
-
 ## 51. Add an optional Grafana and Loki logging demo
 
 Review baseline: [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md). Preserve declarative
@@ -13051,7 +13043,6 @@ Run relevant existing static checks and complete the understandability review.
 Document setup, logging modes, resource requirements, privacy limits and the
 optional nature of the demo. Do not introduce a general observability framework.
 
-
 ## 52. Add optional Prometheus metrics after the logging demo
 
 Review baseline: [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md). Preserve declarative
@@ -13126,7 +13117,6 @@ Podman/systemd/SELinux/fapolicyd behavior, not only dashboard JSON. Run relevant
 harness/static checks, complete the understandability review and report unit,
 harness and real-runtime evidence separately. Document integration steps,
 resource cost and the remaining external-app instrumentation requirements.
-
 
 ## 53. Upgrade app1 with an actually changed application image
 
@@ -13439,7 +13429,6 @@ normal install, retry, upgrade and uninstall preserve credentials, data and
 sibling isolation in the six-scenario matrix. Update the review guide and record
 current-change lab evidence before marking this item resolved.
 
-
 ## 55. Add an explicit component-scoped dev reset
 
 Review baseline: [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md). Preserve database
@@ -13576,7 +13565,6 @@ confirmation/cancellation, stale Secret copies, invalid startup state and partia
 cleanup retry. Provide a focused real Podman fresh-start scenario using synthetic
 resources and no private organisation image. No new general recovery framework
 is required.
-
 
 ## 57. Add portable references to bundled component files
 
@@ -13776,7 +13764,6 @@ fixture. Run relevant platform/isolation, harness and static checks; distinguish
 these from real lab results. Complete the understandability review of reference
 resolution, config persistence and release selection.
 
-
 ## 59. Standardise Quadlet placeholder syntax
 
 Status: implemented with local product/harness regression checks (2026-10-23).
@@ -13911,7 +13898,6 @@ have changed when an error occurs, and why retry still works. Delivery is comple
 when the templates, shared validation, fixtures and current documentation agree,
 the relevant checks pass, and any runtime verification gaps are recorded.
 
-
 ## 60. Rename the CLI wrapper to deploy.sh
 
 Status: implemented with local product and harness regression checks (2026-10-24).
@@ -13971,7 +13957,6 @@ verification gap separately. Complete the understandability check by tracing the
 public command through the wrapper to Python in both source and bundle, including
 an error exit. Done means the source, release contents, callers, help, tests and
 current documentation all agree on `./deploy.sh`.
-
 
 ## 62. Reject misplaced container fields in manifest validation
 
