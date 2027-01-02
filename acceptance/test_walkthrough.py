@@ -303,7 +303,9 @@ class WalkthroughTests(unittest.TestCase):
         # Until it sleeps in the read: Python acts on a signal that comes just before
         # only when the read returns.
         status = Path(f"/proc/{child}/stat")
+        deadline = time.monotonic() + 30
         while status.read_text().rsplit(")", 1)[1].split()[0] != "S":
+            self.assertLess(time.monotonic(), deadline, "the run never waits")
             time.sleep(0.01)
         key = root / "reviewers/walk-1/runtime-key"
         self.assertTrue(key.exists())
