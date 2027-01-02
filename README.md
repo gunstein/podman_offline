@@ -722,54 +722,71 @@ names its option (`--public-origin`, `--ip-address`). The
 
 `builder/Containerfile` has the tools `./build-bundle.sh` needs and no container engine. The
 checkout is mounted when the container runs, so the same builder serves every version of the
-product, and the commands and their options are the ones above. Make the builder once, where
-the OS packages can be fetched; give an approved Oracle Linux 9 image with `--from <image>`
-if the public one cannot be used:
+product, and the commands and their options are the ones above.
+
+Every image of the components you build must be in a registry. A `localhost/` image is
+refused, since only the machine that made it has it. The demo's components have such images,
+so build them directly with `./build-bundle.sh`.
+
+**1. Make the builder**, once, where the OS packages can be fetched. Give an approved Oracle
+Linux 9 image with `--from <image>` if the public one cannot be used:
 
 ```sh
-podman build -t rpm-builder builder
+podman build -t localhost/rpm-builder builder
 ```
 
-An image in a registry needs a login and, with an internal CA, its certificate. Put them in a
-directory outside the checkout:
+**2. Log in to the registry**, once, with an account that can only read. Those who run the
+registry give you `ca.crt`, the certificate of its internal CA; without one, leave out the
+`cp` line. The directory is outside the checkout and only you can open it:
 
 ```sh
-mkdir -p -m 700 ~/rpm-builder/certs.d/registry.example.test
-podman login --authfile ~/rpm-builder/auth.json registry.example.test
-cp ca.crt ~/rpm-builder/certs.d/registry.example.test/
+registry=registry.example.test
+access="$HOME/rpm-builder"
+install -d -m 700 "$access" "$access/certs.d" "$access/certs.d/$registry"
+cp ca.crt "$access/certs.d/$registry/"
+podman login --cert-dir "$access/certs.d/$registry" --authfile "$access/auth.json" "$registry"
 ```
 
-Then build, in the checkout, as the user who is to own the RPMs:
+**3. Note what builds the delivery**, and keep it with the delivery's record: the builder's ID
+and digest and the versions of its tools. Using the ID from here on keeps it the same builder:
 
 ```sh
-podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges \
+builder=$(podman image inspect --format '{{.Id}}' localhost/rpm-builder)
+podman image inspect --format '{{.Id}} {{.Digest}}' "$builder"
+podman run --rm --pull=never "$builder" \
+    sh -c 'rpm -q git-core python3 python3-pyyaml rpm-build skopeo; skopeo --version'
+```
+
+**4. Build**, in the checkout and the same terminal, as the user who is to own the RPMs. Here
+a component `reports`, whose images are in the registry:
+
+```sh
+access="$HOME/rpm-builder"
+podman run --rm --pull=never --userns=keep-id \
+    --cap-drop=all --security-opt=no-new-privileges \
     -v "$PWD:/work:z" \
-    -v ~/rpm-builder:/run/access:ro,z \
-    -v ~/rpm-builder/certs.d:/etc/containers/certs.d:ro,z \
-    -e REGISTRY_AUTH_FILE=/run/access/auth.json \
-    rpm-builder ./build-bundle.sh app1 --build 42
+    -v "$access/auth.json:/run/auth.json:ro,Z" \
+    -v "$access/certs.d:/etc/containers/certs.d:ro,Z" \
+    -e REGISTRY_AUTH_FILE=/run/auth.json \
+    "$builder" ./build-bundle.sh reports --build 42
 ```
 
-- `build/` and `dist/` are written in the checkout, and `dist/delivery/` is what to deliver.
-  The files belong to you. Keep `dist/` between runs, as for every build
-  ([build numbers](#build-numbers)).
-- `:z` lets containers read the mounted directories under SELinux by changing their labels.
-  Use it only on directories made for this.
-- A `localhost/` image is refused, since only the machine that built it has it: push it to a
-  registry and use that name. The demo has such images, so it is built directly with
-  `./build-bundle.sh`. `--tools` needs no image, login or network (`--network=none`).
+- `dist/delivery/` in the checkout is what to deliver. Keep `dist/` between runs, as for
+  every build ([build numbers](#build-numbers)).
+- **Disk space.** `build/` holds each release while it is put together, images included.
+  `dist/` holds another copy of it while its RPM is made, every RPM built and the delivery.
+  The container's own `/tmp` and `/var/tmp` must be writable, but hold only small files.
+  Measure with your own images.
+- `:z` and `:Z` change the SELinux labels of the mounted files so that the container can read
+  them; use them only on directories made for this. `:Z` is for one container at a time: jobs
+  that run at the same time each need their own login directory.
+- `--tools` needs no image, login or network: leave out the last two mounts and `-e`, and add
+  `--network=none`.
 - Podman passes the host's proxy variables on. If the registry is not reached through the
   proxy, name it in `NO_PROXY` or add `--http-proxy=false`. An exported variable that a
   version or an image name uses must be passed on too, with `-e <NAME>`.
 - Without the checkout's `.git`, give `--git-hash`. The build time in
   `<component>_version.txt` is in UTC.
-
-Keep what built a delivery with its record: the builder's ID and the versions of its tools.
-
-```sh
-podman image inspect --format '{{.Id}}' rpm-builder
-podman run --rm rpm-builder rpm -q git-core python3 python3-pyyaml rpm-build skopeo
-```
 
 ### Installation compatibility
 

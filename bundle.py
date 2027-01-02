@@ -391,8 +391,9 @@ def build(selected=(), build=None, versions=None, git_hash=None):
         for image in manifest_images(versions={name: descriptor["version"]}):
             if is_local(image) and shutil.which("podman") is None:
                 raise BundleError(
-                    f"{name}: image {image!r} is read from Podman's storage, and podman "
-                    "is missing here. Push the image to a registry and give its name there"
+                    f"{name}: image {image!r} is only in Podman's storage on the machine "
+                    "that made it, and podman is missing here. Push it to a registry and "
+                    "use its name there, or build directly on that machine"
                 )
     git_hash = git_hash or checkout_hash()
     if not re.fullmatch(r"[0-9a-f]{4,40}", git_hash):

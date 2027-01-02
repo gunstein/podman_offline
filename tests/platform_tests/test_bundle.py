@@ -681,7 +681,7 @@ data: {image: ignored}
             shutil, "which", lambda name: None if name == "podman" else which(name)
         )
         with without, self.assertRaisesRegex(
-            bundle.BundleError, "app: image 'localhost/app:1' is read from Podman's"
+            bundle.BundleError, "app: image 'localhost/app:1' is only in Podman's"
         ):
             bundle.build(git_hash="abc1234")
         self.process.assert_not_called()
