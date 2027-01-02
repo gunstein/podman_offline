@@ -1644,7 +1644,7 @@ with two components. The product code is unchanged.
   there and the administrator chose A again, A counted as complete, but its tag named B's image,
   and the next restart ran it. Writing the pending record first closed the gap. A failed image
   load then blocks other components until it is repeated or given up, as other failures do.
-- *Existing installations.* A server from before this change needs seven more lines to be
+- *Existing installations.* A server from before this change needs about ten more lines to be
   upgraded with a delivery of every component. A delivery of only some components stops: the
   unchanged releases refuse the three-line marker. No customer has such a server, so the
   recommendation is no compatibility code. Lab servers are installed again, and
