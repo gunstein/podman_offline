@@ -733,6 +733,23 @@ data: {image: ignored}
         self.process.side_effect = self.command
         bundle.build(build=1, git_hash="abc1234")
 
+    def test_a_value_of_another_type_is_an_ordinary_error(self):
+        name = "org.opencontainers.image.ref.name"
+        for case, change in {
+            "name": lambda entry: entry["annotations"].update({name: None}),
+            "digest": lambda entry: entry.update(digest=None),
+            "list": lambda entry: (self.layout / "images.txt").write_bytes(b"\xff"),
+        }.items():
+            with self.subTest(case):
+                self.layout = self.root / case
+                write_image(self.layout, "localhost/app:1", "content")
+                (self.layout / "images.txt").write_text("localhost/app:1\n")
+                index = json.loads((self.layout / "index.json").read_text())
+                change(index["manifests"][0])
+                (self.layout / "index.json").write_text(json.dumps(index))
+                with self.assertRaisesRegex(rpms.RpmError, "Cannot read the copied"):
+                    rpms.image_identity(self.layout)
+
     def test_an_image_with_text_outside_ascii_is_read_in_any_locale(self):
         layout = self.root / "layout"
         write_image(layout, "localhost/app:1", "content")

@@ -324,18 +324,21 @@ def image_identity(layout):
             if platform != PLATFORM:
                 raise RpmError(f"Image {name} is for {platform}, not {PLATFORM}")
             found.append([name, image_id])
-    except (OSError, ValueError, KeyError, TypeError) as error:
+        found.sort()
+        names = [name for name, _ in found]
+        text = (layout / "images.txt").read_text(encoding="utf-8")
+        expected = sorted(text.splitlines())
+        if names != expected:
+            raise RpmError(
+                f"The copied images are {', '.join(names) or 'none'}, "
+                f"not {', '.join(expected)}"
+            )
+    # Also a value of another type than the one expected.
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise RpmError(
             f"Cannot read the copied images: {type(error).__name__}: {error}"
         ) from None
-    expected = sorted((layout / "images.txt").read_text(encoding="utf-8").splitlines())
-    names = sorted(name for name, _ in found)
-    if names != expected:
-        raise RpmError(
-            f"The copied images are {', '.join(names) or 'none'}, "
-            f"not {', '.join(expected)}"
-        )
-    return sorted(found)
+    return found
 
 
 def tools_content(root):
