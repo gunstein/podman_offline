@@ -213,7 +213,7 @@ class WrapperTests(unittest.TestCase):
             commands = root / "commands.jsonl"
             # The build's check of its commands finds these last on PATH;
             # HOST_STUB stands in for the command itself.
-            for name in ("rpmbuild", "skopeo"):
+            for name in ("podman", "rpmbuild", "skopeo"):
                 (shim / name).write_text("#!/bin/sh\nexit 1\n")
                 (shim / name).chmod(0o755)
             env = dict(

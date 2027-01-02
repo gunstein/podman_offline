@@ -674,6 +674,27 @@ data: {image: ignored}
             images,
         )
 
+    def test_a_local_image_needs_podman_before_anything_is_built(self):
+        """A build container has none; a registry image needs only Skopeo."""
+        which = shutil.which
+        without = mock.patch.object(
+            shutil, "which", lambda name: None if name == "podman" else which(name)
+        )
+        with without, self.assertRaisesRegex(
+            bundle.BundleError, "app: image 'localhost/app:1' is read from Podman's"
+        ):
+            bundle.build(git_hash="abc1234")
+        self.process.assert_not_called()
+        self.assertFalse((bundle.DIST / "rpm").exists())
+        manifest = self.root / "components/app/manifests/app.yaml"
+        text = manifest.read_text().replace("localhost/", "localhost:5000/")
+        manifest.write_text(text)
+        with without:
+            bundle.build(git_hash="abc1234")
+        self.assertEqual(
+            self.copied(), ["localhost:5000/app:1", "localhost:5000/init:1"]
+        )
+
     def test_an_image_for_another_platform_is_refused(self):
         for platform in ("linux/arm64", "windows/amd64"):
 

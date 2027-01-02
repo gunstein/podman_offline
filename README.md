@@ -718,6 +718,59 @@ any other file there, a warning names the command that takes them. Without a ter
 names its option (`--public-origin`, `--ip-address`). The
 [production manual](docs/PRODUCTION-INSTALL.md) describes this flow (WP5).
 
+### Build in a container
+
+`builder/Containerfile` has the tools `./build-bundle.sh` needs and no container engine. The
+checkout is mounted when the container runs, so the same builder serves every version of the
+product, and the commands and their options are the ones above. Make the builder once, where
+the OS packages can be fetched; give an approved Oracle Linux 9 image with `--from <image>`
+if the public one cannot be used:
+
+```sh
+podman build -t rpm-builder builder
+```
+
+An image in a registry needs a login and, with an internal CA, its certificate. Put them in a
+directory outside the checkout:
+
+```sh
+mkdir -p -m 700 ~/rpm-builder/certs.d/registry.example.test
+podman login --authfile ~/rpm-builder/auth.json registry.example.test
+cp ca.crt ~/rpm-builder/certs.d/registry.example.test/
+```
+
+Then build, in the checkout, as the user who is to own the RPMs:
+
+```sh
+podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges \
+    -v "$PWD:/work:z" \
+    -v ~/rpm-builder:/run/access:ro,z \
+    -v ~/rpm-builder/certs.d:/etc/containers/certs.d:ro,z \
+    -e REGISTRY_AUTH_FILE=/run/access/auth.json \
+    rpm-builder ./build-bundle.sh app1 --build 42
+```
+
+- `build/` and `dist/` are written in the checkout, and `dist/delivery/` is what to deliver.
+  The files belong to you. Keep `dist/` between runs, as for every build
+  ([build numbers](#build-numbers)).
+- `:z` lets containers read the mounted directories under SELinux by changing their labels.
+  Use it only on directories made for this.
+- A `localhost/` image is refused, since only the machine that built it has it: push it to a
+  registry and use that name. The demo has such images, so it is built directly with
+  `./build-bundle.sh`. `--tools` needs no image, login or network (`--network=none`).
+- Podman passes the host's proxy variables on. If the registry is not reached through the
+  proxy, name it in `NO_PROXY` or add `--http-proxy=false`. An exported variable that a
+  version or an image name uses must be passed on too, with `-e <NAME>`.
+- Without the checkout's `.git`, give `--git-hash`. The build time in
+  `<component>_version.txt` is in UTC.
+
+Keep what built a delivery with its record: the builder's ID and the versions of its tools.
+
+```sh
+podman image inspect --format '{{.Id}}' rpm-builder
+podman run --rm rpm-builder rpm -q git-core python3 python3-pyyaml rpm-build skopeo
+```
+
 ### Installation compatibility
 
 Until the first real customer installation, existing development/lab installations

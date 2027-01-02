@@ -307,8 +307,9 @@ of the source files. Component names as arguments
 validation. Every release is delivered as an RPM (backlog 95.3):
 `dist/rpm/` keeps every RPM and its content record, `dist/delivery/` exactly
 this run's RPMs, removed at the start of a run. Without `bundles.yaml`,
-`bundle.build()` refuses to build; without `rpmbuild` or `skopeo` it stops before
-any pull. `./build-bundle.sh --tools` builds only the tools RPM.
+`bundle.build()` refuses to build; without `rpmbuild` or `skopeo`, or
+without `podman` for a `localhost/` image, it stops before any pull. `builder/Containerfile`
+has the tools for a [build in a container](README.md#build-in-a-container). `./build-bundle.sh --tools` builds only the tools RPM.
 
 ```mermaid
 sequenceDiagram

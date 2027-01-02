@@ -388,7 +388,12 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     # Each built component on its own: one without images, or with an
     # invalid one, stops the build before the first release is assembled.
     for name, descriptor in descriptors.items():
-        manifest_images(versions={name: descriptor["version"]})
+        for image in manifest_images(versions={name: descriptor["version"]}):
+            if is_local(image) and shutil.which("podman") is None:
+                raise BundleError(
+                    f"{name}: image {image!r} is read from Podman's storage, and podman "
+                    "is missing here. Push the image to a registry and give its name there"
+                )
     git_hash = git_hash or checkout_hash()
     if not re.fullmatch(r"[0-9a-f]{4,40}", git_hash):
         raise BundleError(f"Invalid Git hash {git_hash!r}: use lowercase hex digits")

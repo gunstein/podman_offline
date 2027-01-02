@@ -301,7 +301,7 @@ class ProductFixture(DeployFixture):
         # come first where they are installed (test_rpms.py runs rpmbuild).
         bin_directory = self.root / "stand-in-bin"
         bin_directory.mkdir()
-        for name in ("rpmbuild", "skopeo"):
+        for name in ("podman", "rpmbuild", "skopeo"):
             (bin_directory / name).write_text("#!/bin/sh\nexit 1\n")
             (bin_directory / name).chmod(0o755)
         path = os.environ.get("PATH", "") + os.pathsep + str(bin_directory)
