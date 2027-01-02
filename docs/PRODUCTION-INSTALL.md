@@ -94,11 +94,12 @@ requirements and tells you who can fix any problems.
   A delivery with RPM files holds:
   - exactly one `myproduct-tools.rpm` (the commands), the newest the supplier
     has,
-  - one `myproduct-<component>-<version>-<build>-<version>-<build>.noarch.rpm`
+  - one `myproduct-<component>-<version>-<build>-<content ID>-<version>-<build>.noarch.rpm`
     per component that this server needs (not necessarily every component of
-    the product); `<build>` is the supplier's build number of that version, and
-    in a prerelease version the second `-` is written `~`, for example
-    `myproduct-app1-1.3.0-rc.2-7-1.3.0~rc.2-7.noarch.rpm`,
+    the product); `<build>` is the supplier's build number of that version,
+    `<content ID>` is 12 letters and digits that tell deliveries with the same
+    numbers apart, and in a prerelease version the second `-` is written `~`, for
+    example `myproduct-app1-1.3.0-rc.2-7-3143903911dc-1.3.0~rc.2-7.noarch.rpm`,
   - if the supplier made one for this server, an **environment file**, for
     example `prod1.yaml`: which components this server runs and a few of
     their settings for this server (step 6),
@@ -827,7 +828,7 @@ The message starts with `ERROR:` and says what to do. The common ones:
 | `WARNING: the free disk space could not be estimated ...` (step 3) | system administrator | Step 3 continues. Check the free space with `df -h /var/lib/myproduct /var/tmp` before step 7. |
 | `... is older than the installed ...` | supplier | Deliver the installed version and build, or a newer one. |
 | `... are both ..., with different content ...` (step 3) | supplier, then administrator | Nothing was installed. The delivery itself holds two different packages under one version and build. The server is not the cause: do not remove anything from it. The supplier makes a corrected delivery; then repeat step 3 with it. |
-| `... is installed with other content ...` | supplier | Deliver a new build; one build always has one content. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
+| `... is installed with other content ...` | supplier | Deliver a higher build number of that version. Only if the supplier confirms that this server must take the new files: "Remove the packages as well" in step 9, then repeat step 3. |
 | `produser cannot run ...; fapolicyd must trust ...` | security administrator | Check that `rpm-plugin-fapolicyd` is installed and fapolicyd trusts the RPM database. |
 | `Host preparation stopped` | administrator | The lines above it say what failed. |
 | `... has settings this command does not write ...` (step 3) | administrator | The file was kept. Read it on the server, for example `sudo cat` with the path the message names. If nothing else needs it, move it to another directory, for example `/root`. Do not send its contents to anyone: they can be private. |

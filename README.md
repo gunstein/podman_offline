@@ -23,12 +23,12 @@ metadata and complete add/remove examples. The shipped demo product is:
 
 | Bundle (release) | Components | Dependencies | Public paths |
 | --- | --- | --- | --- |
-| `myproduct-platform-<v>-<build>` | platform | none | HTTPS proxy and routing |
-| `myproduct-identity-<v>-<build>` | identity | platform | `/identity/` |
-| `myproduct-app1-<v>-<build>` | app1 | platform + identity | `/app1/` |
-| `myproduct-app2-<v>-<build>` | app2 | platform + identity | `/app2/` |
-| `myproduct-app3-<v>-<build>` | app3 (.NET/TypeScript whoami, backlog 71; not in the fixed acceptance matrix) | platform + identity | `/app3/` |
-| `myproduct-help-<v>-<build>` | help | platform | `/help/` |
+| `myproduct-platform-<v>-<build>-<id>` | platform | none | HTTPS proxy and routing |
+| `myproduct-identity-<v>-<build>-<id>` | identity | platform | `/identity/` |
+| `myproduct-app1-<v>-<build>-<id>` | app1 | platform + identity | `/app1/` |
+| `myproduct-app2-<v>-<build>-<id>` | app2 | platform + identity | `/app2/` |
+| `myproduct-app3-<v>-<build>-<id>` | app3 (.NET/TypeScript whoami, backlog 71; not in the fixed acceptance matrix) | platform + identity | `/app3/` |
+| `myproduct-help-<v>-<build>-<id>` | help | platform | `/help/` |
 
 Each release is delivered as one RPM (see [Release RPMs](#release-rpms-backlog-69-phase-1)).
 
@@ -41,7 +41,7 @@ host then follows it:
 
 | What | Name |
 | --- | --- |
-| Releases, their RPMs and release folders | `hubbabubba-<component>-<version>-<build>` |
+| Releases, their RPMs and release folders | `hubbabubba-<component>-<version>-<build>-<content ID>` |
 | Installation root (state, Quadlets, storage, releases) | `/var/lib/hubbabubba` |
 | Bootstrap file in the runtime account's home | `~/.hubbabubba/hubbabubba.env` |
 | Component units and Quadlet files | `hubbabubba-<component>.service`, `.kube`, `.yaml` |
@@ -204,7 +204,7 @@ for container delivery is separate from packaging.
 account, with the installed release:
 
 ```sh
-bash /var/lib/myproduct/releases/myproduct-platform-<version>-<build>/deploy.sh init-config platform
+bash /var/lib/myproduct/releases/myproduct-platform-<version>-<build>-*/deploy.sh init-config platform
 ```
 
 Only components included in that bundle may be initialized. The command writes
@@ -478,10 +478,9 @@ ls dist/delivery/        # this run's release RPMs and the tools RPM
 
 A delivery is identified by component, version and build (backlog 88).
 Omit `--build` to use build 1 for every component in this run (backlog 103).
-To change the content of a published version, use a higher unused number
-for that version, for example `--build 2`. The number must be a positive
-integer without leading zeros. An empty value (`--build=`) is invalid.
-See [build numbers](#build-numbers) before rebuilding a release.
+The number must be a positive integer without leading zeros. An empty value
+(`--build=`) is invalid. The same version and build can be built again after a
+correction; see [build numbers](#build-numbers) for what a server then accepts.
 
 A component's version is the
 `version` in its `components/<id>/component.yaml` unless `--version
@@ -503,34 +502,25 @@ refused.
 `--git-hash <hash>` (default: `git rev-parse --short=8 HEAD`, at least 8
 characters) goes into the
 release's `<component>_version.txt`, two lines: `<version>.<git hash>` and
-the build time. A published image tag is immutable: the release RPM records
-the image content of its build.
+the build time. A published image tag is immutable.
 
 A hotfix of one component, here Identity, rebuilt under a version already
 delivered:
 
 ```sh
-ls dist/rpm/ | grep identity-1.2.1-rc.2-        # builds 41 and older exist
 ./build-bundle.sh identity --build 42 --version identity=1.2.1-rc.2
 ```
 
-`dist/delivery/` then holds that release's RPM and the tools RPM. A build
-has one content (backlog 95.3): `dist/rpm/` records the content of every
-build, a rerun of the same build with the same content reuses its RPM, and
-other content under a built build number is refused ("give it a new build
-number"), including changed dependency ranges. The build time is not part
-of that content, so a run interrupted after it claimed the build number
-(for example during `rpmbuild`) is completed by running the same command
-again. A build job that starts from a clean checkout restores `dist/rpm/`
-first. `dist/` must be on a file system with hard links (for example ext4
-or XFS, not exFAT): a build is published with a link that never replaces an
-existing file.
+`dist/delivery/` then holds that release's RPM and the tools RPM. No earlier
+RPM or record is needed, so a build job can start from a clean checkout. A run
+that failed or was interrupted is repeated with the same command. `dist/` must
+be on a file system with hard links (for example ext4 or XFS, not exFAT), which
+the tools RPM is published with.
 
 `./build-bundle.sh` builds the release RPM of every catalog
 component; `./build-bundle.sh app1 help` builds only the named
 components, after validating the whole catalog's structure. `dist/rpm/`
-keeps every RPM ever built, for example for uninstalling a removed
-component; `dist/delivery/` holds exactly the last successful run's RPMs and
+holds the RPMs this checkout has built; `dist/delivery/` holds exactly the last successful run's RPMs and
 is removed at the start of every run, also one refused for its command
 line (`--help` changes nothing), so a refused run leaves none; if it cannot
 be removed, the run stops before building anything. Runs
@@ -555,27 +545,32 @@ private files out of shipped directories and retain their declarations.
 
 ### Build numbers
 
-Omitting `--build` always means `--build 1`. The command never looks up
-the next number. If you have already delivered build 42 of a version,
-use `--build 43` for changed content if 43 is still unused. Keep giving
-an explicit number for that version. For a new component version you can
-start at 1 again.
+A server orders deliveries by component version first, then by build number.
+Omitting `--build` always means `--build 1`; the command never looks up the
+next number. For a new component version you can start at 1 again.
 
+- **Content ID.** The name of a release ends with 12 digits that follow from
+  its content: `myproduct-reports-1.2.3-1-3143903911dc`. Building the same
+  content again, on any machine and at any time, gives the same name. A changed
+  file, Git hash, image or dependency range gives another name. The 12 digits
+  are the first of a SHA256 in the release's `bundle.yaml`. They do not tell
+  which of two releases is newer.
+- **After a correction.** Run the same command again and deliver the new
+  `dist/delivery/`. The corrected release is another one beside the first in
+  `dist/rpm/`, and the last successful build is the one to deliver. Deliver the
+  complete directory of one run, never a selection from `dist/rpm/`, where
+  nothing tells which of them was last.
+- **Already installed.** A server that has this version and build with other
+  files refuses the delivery. That includes a rebuild of the same content,
+  whose build time differs. Give a server that has the release a higher build
+  number, for example `--build 2`, or the original RPM.
 - **Between tags.** With MinVer's `-i` (`--ignore-height`), two commits
   after the same stable tag `1.2.0` can both give `1.2.1-alpha.0`. Check
-  the version returned by your own script. A different recorded Git hash
-  alone changes the content, as can a change to a shipped file such as
-  `README.md`, an image or a dependency range.
-- **Across build machines.** Keep or restore `dist/rpm/` for each job.
-  The builder refuses changed content for a build it has on record.
-  Without that record, a second job can publish different content under
-  the same name. A fresh target receiving just one copy cannot detect
-  this. Agree on unused numbers across jobs or use a new version.
-- **Retry or redelivery.** Retry an interrupted build with the same
-  number and inputs. The build record ignores the build time. To deliver
-  a finished build again, send its original RPM. The target compares
-  installed and delivered files. Even a different time written into
-  `<component>_version.txt` can cause it to reject a rebuilt RPM.
+  the version returned by your own script. The Git hash is part of the content,
+  so a commit changes the content of every component built after it.
+- **One build at a time.** Runs that share a checkout run one after another,
+  and `dist/delivery/` is removed at the start of each. Copy it only after the
+  command succeeded, and before the next run starts.
 - **Older builds.** If build 42 is installed, delivering build 1 alone
   never downgrades the component. If the matching build 1 RPM is still
   installed, the administrator command recognises it as installed.
@@ -597,10 +592,10 @@ fi
 
 `./build-bundle.sh` assembles each release in a private directory and wraps
 it in an unsigned RPM,
-`dist/rpm/<product>-<component>-<version>-<build>-<rpm version>-<build>.noarch.rpm`
+`dist/rpm/<product>-<component>-<version>-<build>-<content ID>-<rpm version>-<build>.noarch.rpm`
 (RPM Version is the version with a prerelease `-` written `~`, so `1.3.0-rc.2`
-sorts before `1.3.0`; RPM Release is the build), or reuses one that already wraps
-the same content, and writes `dist/delivery/`
+sorts before `1.3.0`; RPM Release is the build; the content ID is explained under
+[build numbers](#build-numbers)), and writes `dist/delivery/`
 with exactly this run's RPMs and the tools RPM: deliver that directory, with all
 components or only those a customer needs ([deliveries](docs/COMPONENTS.md#deliveries)).
 It needs `rpmbuild` (package `rpm-build`) and `skopeo` on the build machine; without
@@ -610,8 +605,8 @@ same login (`podman login <registry>`) and CA files as Podman. `localhost/` imag
 copied from the Podman storage of the user who builds. RPM is the only delivery format
 (backlog 95.3): there is no separate archive. The RPM
 installs the release unchanged under
-`/var/lib/<product>/releases/<product>-<component>-<version>-<build>/`; version
-and build are part of the package name, so builds install side by side, and a
+`/var/lib/<product>/releases/<product>-<component>-<version>-<build>-<content ID>/`;
+all of it is the package name, so builds install side by side, and a
 newer build of the same version is an upgrade (version first, then build). fapolicyd
 trusts the files through the RPM database. The payload is compressed with
 zstd level 3 (OL9's default level 19 takes minutes per release with images).
@@ -619,11 +614,7 @@ The RPM has no generated
 dependencies and no scriptlet except the erase guard: a plain `dnf remove` or
 `rpm -e` is refused unless `/run/<product>/erase-authorization` names exactly
 that package (written by the administrator command for one removal, backlog
-69 WP4). A build
-has one content; an existing RPM of the same name is never replaced (it is
-reused while it wraps the same content), so a changed release needs a new
-build number. `dist/rpm/` is that record (product owner, 2026-12-10): a build
-job that starts from a clean checkout keeps or restores it first.
+69 WP4).
 
 Every run also builds (or reuses) the tools RPM
 `dist/rpm/<product>-tools-<version>-1.noarch.rpm` (`--tools` alone builds only
@@ -632,8 +623,10 @@ it; version in `tools/VERSION`). `dist/delivery/` gets a copy named
 installation can be printed once and names one file, also beside a component
 called `tools-api`. Deliver that directory as it is, never merged with an earlier
 one. Raise the version whenever a file it carries changes (`TOOLS_FILES` in
-`rpms.py`), or the run is refused. The RPM installs the administrator command; the
-operator's commands and their warnings are in `docs/PRODUCTION-INSTALL.md`:
+`rpms.py`): one version of the tools has one content, recorded beside its RPM as
+`<rpm>.bundle.sha256`, and a run with that record refuses other content. The RPM
+installs the administrator command; the operator's commands and their warnings are
+in `docs/PRODUCTION-INSTALL.md`:
 
 ```sh
 # In the directory of the copied delivery; for a medium, /mnt/myproduct-tools.rpm and /mnt.
@@ -654,8 +647,8 @@ HTTPS port) and
 says who must act. It copies this product's RPMs into a private directory,
 installs newer tools first and restarts, then installs the newest release of
 each component with one offline `dnf` transaction. It refuses an RPM older than
-the installed version of its component, or one installed under the same name
-and version with other content, and reinstalls an identical one that fails
+the installed version of its component, one whose version and build are installed
+with other content, or a delivery with two contents for one version and build, and reinstalls an identical one that fails
 `rpm -V`. It prepares the host (`scripts/prepare-host.sh`, a persistent
 journal, `/etc/<product>/host.conf` with the port) and runs each newest
 release once as the runtime account, so a release fapolicyd does not trust
@@ -771,8 +764,8 @@ podman run --rm --pull=never --userns=keep-id \
     "$builder" ./build-bundle.sh reports --build 42
 ```
 
-- `dist/delivery/` in the checkout is what to deliver. Keep `dist/` between runs, as for
-  every build ([build numbers](#build-numbers)).
+- `dist/delivery/` in the checkout is what to deliver, once the command has succeeded. A
+  clean checkout needs nothing from earlier runs ([build numbers](#build-numbers)).
 - **Disk space.** `build/` holds each release while it is put together, images included.
   `dist/` holds another copy of it while its RPM is made, every RPM built and the delivery.
   The container's own `/tmp` and `/var/tmp` must be writable, but hold only small files.
@@ -947,7 +940,7 @@ There is no migration, fallback or automatic rewrite of persistent config.
 ~/.myproduct/myproduct.env                  login home: bootstrap file only (0700/0600)
 
 /var/lib/myproduct/                         installation root, root-owned 0755
-├── releases/myproduct-<bundle>-<version>-<build>/  root-owned, one RPM-installed tree per release
+├── releases/myproduct-<bundle>-<version>-<build>-<content ID>/  root-owned, one RPM-installed tree per release
 ├── incoming/                               service user, 0700; delivered credentials
 ├── config/                                 service user, 0700; XDG_CONFIG_HOME
 │   └── containers/systemd/                 scoped .kube/.yaml + shared .network
@@ -1049,12 +1042,12 @@ With the releases installed from their RPMs, run as the service user (the
 release directories may be anywhere accessible):
 
 ```sh
-/var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh init-config sts
-/var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh validate
-/var/lib/myproduct/releases/myproduct-sts-1.0.0-1/deploy.sh install
+/var/lib/myproduct/releases/myproduct-sts-1.0.0-1-*/deploy.sh init-config sts
+/var/lib/myproduct/releases/myproduct-sts-1.0.0-1-*/deploy.sh validate
+/var/lib/myproduct/releases/myproduct-sts-1.0.0-1-*/deploy.sh install
 # A later installed release, with the same persistent config:
-/var/lib/myproduct/releases/myproduct-sts-1.0.1-1/deploy.sh validate
-/var/lib/myproduct/releases/myproduct-sts-1.0.1-1/deploy.sh install
+/var/lib/myproduct/releases/myproduct-sts-1.0.1-1-*/deploy.sh validate
+/var/lib/myproduct/releases/myproduct-sts-1.0.1-1-*/deploy.sh install
 ```
 
 The app1 demo runs a read-only seed PVC in `seed-database` after

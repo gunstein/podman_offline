@@ -23,7 +23,7 @@ build entrypoint and also uses `-B`.
 | `deployment/health.py` | Waits after each restart until the unit's app containers run and are healthy (podman inspect state only) |
 | `deployment/registrations.py` | Public route and client registrations (staging, comparison, writing) and the pending-operation record (retry state); used by install and uninstall, imports neither |
 | `deployment/deploy.py` | Initialization, DB/host checks, dependency/version checks, Quadlet/systemd and component lifecycle |
-| `tools/admin.py`, `tools/runtime.py`, `rpms.py` | Backlog 69 RPM delivery: `rpms.py` wraps each release `./build-bundle.sh` assembled as an unsigned release RPM (one build, one content: `dist/rpm/` records it), builds the tools RPM and writes `dist/delivery/` (backlog 95.3); `<product>-admin` (root) preflights the host, installs the delivered RPMs with dnf, prepares the host with `prepare-host.sh` removes releases the runtime account no longer needs and, with `--remove`, all releases of an uninstalled component (`tools/removal_check.py` checks that as the account); `<product>` (runtime account) installs the newest release of each component through its own `deploy.sh`, and removes one with `--uninstall`. |
+| `tools/admin.py`, `tools/runtime.py`, `rpms.py` | Backlog 69 RPM delivery: `rpms.py` wraps each release `./build-bundle.sh` assembled as an unsigned release RPM named with its content ID, builds the tools RPM and writes `dist/delivery/` (backlog 95.3); `<product>-admin` (root) preflights the host, installs the delivered RPMs with dnf, prepares the host with `prepare-host.sh` removes releases the runtime account no longer needs and, with `--remove`, all releases of an uninstalled component (`tools/removal_check.py` checks that as the account); `<product>` (runtime account) installs the newest release of each component through its own `deploy.sh`, and removes one with `--uninstall`. |
 | `scripts/prepare-host.sh` | Explicit root host setup for an existing login account (`--user`): root-owned `/var/lib/<product>`, the account's `state/`/`config/`/`storage/`, subordinate IDs, SELinux equivalence, linger, port and the `user@<uid>` drop-in with `XDG_CONFIG_HOME`/`XDG_DATA_HOME`; drops to the account's UID/GID without groups/capabilities before descendant directory/lock preparation and relabeling. Its embedded Python helper (a here-document, because fapolicyd denies reading untrusted Python files before trust) uses directory descriptors and exclusive lock creation; it does not inspect application data. |
 
 `common.ROOT` is the directory above the package, both in source and unpacked
@@ -301,12 +301,14 @@ backlog 99), validates it (`X.Y.Z` or `X.Y.Z-<label>.<n>`) and compiles dependen
 ranges into bundle metadata. `bundle.build()` adds the build number
 (`--build`, 1 when omitted) to every descriptor and writes `<component>_version.txt` with
 `<version>.<git hash>` and the build time; the delivery identity is component,
-version and build (backlog 88). Installed metadata keeps this version independently
+version and build (backlog 88). `build_release()` adds the content ID
+(`rpms.bundle_content`) last: version and build order releases, and the content
+ID tells two of the same version and build apart. Installed metadata keeps this version independently
 of the source files. Component names as arguments
 (`./build-bundle.sh app1`) build only those releases after the same catalog
 validation. Every release is delivered as an RPM (backlog 95.3):
-`dist/rpm/` keeps every RPM and its content record, `dist/delivery/` exactly
-this run's RPMs, removed at the start of a run. Without `bundles.yaml`,
+`dist/rpm/` holds the RPMs this checkout has built, and no build needs an earlier
+one; `dist/delivery/` holds exactly this run's RPMs, removed at the start of a run. Without `bundles.yaml`,
 `bundle.build()` refuses to build; without `rpmbuild` or `skopeo`, or
 without `podman` for a `localhost/` image, it stops before any pull. `builder/Containerfile`
 has the tools for a [build in a container](README.md#build-in-a-container). `./build-bundle.sh --tools` builds only the tools RPM.
@@ -335,14 +337,18 @@ sequenceDiagram
     loop each descriptor
         B->>BR: build_release(descriptor, git hash, build time)
         BR->>FS: copy deploy.sh, deployment/, own component, scripts, quadlet
-        BR->>FS: write bundle.yaml (compiled descriptor), VERSION and <component>_version.txt
+        BR->>FS: write VERSION and <component>_version.txt
         BR->>FS: skopeo copy (each registry image) into images/
         BR->>H: podman push (each localhost/ image) into images/
+        BR->>P: bundle_content: the content ID of all files (without the build time),<br/>the descriptor with its ranges and the image IDs
+        BR->>FS: write bundle.yaml (compiled descriptor with the content ID), name the release
+        BR-->>B: release, its descriptor
         B->>P: release_rpm(release, descriptor)
-        P->>P: check bundle.yaml and file types; content identity<br/>(files without the build time, descriptor with ranges, image IDs)
-        P->>FS: reuse dist/rpm/<rpm> of the same content, else claim the build<br/>(<rpm>.bundle.sha256), rpmbuild, hard-link the RPM (never replacing one)
+        P->>P: check bundle.yaml and file types
+        P->>FS: rpmbuild in a private directory, move the finished RPM into dist/rpm/
     end
     B->>P: tools_rpm, then write_delivery
+    P->>FS: reuse the tools RPM with the same files; refuse other files under its version
     P->>FS: dist/delivery/ with exactly this run's RPMs
 ```
 
@@ -361,8 +367,8 @@ declared secrets/credential files, stay out of releases.
 
 Each release reaches the target as an RPM (backlog 69, phase 1 unsigned) that
 installs the bundle unchanged at
-`/var/lib/<product>/releases/<product>-<component>-<version>-<build>`; version
-and build are part of the package name, so builds install side by side, and
+`/var/lib/<product>/releases/<product>-<component>-<version>-<build>-<content ID>`;
+all of it is the package name, so builds install side by side, and
 they are ordered by version, then build (RPM Version with `~` for a
 prerelease, RPM Release the build). The RPM database
 owns the tree: fapolicyd trusts its files through `rpmdb`, `rpm -V` detects a

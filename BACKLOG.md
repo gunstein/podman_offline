@@ -1667,6 +1667,16 @@ with two components. Where the review changed a conclusion, the text below says 
 - The server keeps refusing other content under an installed version and build until 109.3c
   and 109.3d handle it. It also still refuses the same content built at another time.
 
+**Result of 109.3b (2027-01-02, awaiting independent review).** Implemented as above, in
+tools 0.3.58. Product and harness tests cover repeated builds, a clean and a reused
+workspace, every kind of changed content, an interrupted build and all six orders of F4.
+Six deliveries with real RPMs were tried in an Oracle Linux 9.9 container with the two
+commands: first installation, a repeat, a higher build and a prerelease were installed, and
+the earlier releases removed. Refused, with nothing changed, were other content, the same
+content built at another time, two contents in one delivery (also beside a higher build) and a
+plain `rpm -e`. The host checks were bypassed there. The acceptance harness is adapted to the
+new names, but has not been run in the lab.
+
 **109.3c. Plan the entire delivery before changing the server.**
 
 - Decided: one question for all replacements, default no, and the tools may be updated

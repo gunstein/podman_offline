@@ -64,7 +64,7 @@ before, so targets never derive anything themselves.
 ### Product name
 
 `product:` names everything the installation creates: the releases
-`<product>-<id>-<version>-<build>` and their RPMs, the installation root
+`<product>-<id>-<version>-<build>-<content ID>` and their RPMs, the installation root
 `/var/lib/<product>` with the bootstrap file `~/.<product>/<product>.env` of the
 explicitly chosen runtime account (backlog 64), the units `<product>-<id>.service` with their Quadlet
 files, and the shared network `<product>`. It is compiled into every
@@ -601,31 +601,34 @@ same command again.
 
 #### Deliveries
 
-`./build-bundle.sh` wraps each release it builds as a release RPM (or
-reuses one that already wraps the same content) and writes `dist/delivery/`
+`./build-bundle.sh` wraps each release it builds as a release RPM and writes `dist/delivery/`
 with exactly that run's RPMs and the tools RPM: the directory the supplier
 delivers as it is, with the tools as `<product>-tools.rpm`, with all components (`./build-bundle.sh`) or only those
 a customer needs (`./build-bundle.sh platform help`). A delivery
 that mixes builds of different runs is assembled from `dist/rpm/` by the
 build system that delivers it (backlog 95 decision 8).
-`dist/rpm/` keeps every RPM ever built, is the record of what each build
-contains (product owner, 2026-12-10; a build job that starts from a clean
-checkout keeps or restores it first) and is never delivered. One build
-has one content: an existing RPM is reused only while it wraps the
-component's current content, recorded beside it as `<rpm>.bundle.sha256`
-(every file of the release, including its own `deploy.sh`, `deployment/`,
-`scripts/` and `quadlet/`, with only the first line of
-`<component>_version.txt`, so not the build time; its descriptor with the
-dependency version ranges; and its images' names and IDs, which cover
-their layers; for the tools RPM, its files). A change to the shared code, or
-a dependency's new version that changes a range, therefore needs a new build
-of every component delivered with it. Other content under the same build is
-refused with "give ... a new build number" (a build without `--build` is
-build 1; see the README's
-[build numbers](../README.md#build-numbers) for builds in separate jobs and
-mixed numbers); the tools RPM needs a new
-`tools/VERSION`. A run interrupted after it claimed a build is completed by
-running it again. A refused or failed run leaves no delivery directory.
+`dist/rpm/` holds the RPMs this checkout has built and is never delivered. No
+build needs the RPMs of an earlier one.
+
+The same version and build can be built again with other content, for example
+after a correction. Each content then has its own RPM and release directory,
+since their name ends with the first 12 digits of the release's **content ID**.
+It is a SHA256 that covers:
+
+- every file of the release and whether it is executable, including its own
+  `deploy.sh`, `deployment/`, `scripts/` and `quadlet/`, and the Git hash in
+  `<component>_version.txt`, but not the build time there;
+- its descriptor with the dependency version ranges;
+- its images' names and IDs, which cover their layers. The same image
+  compressed in another way has the same ID.
+
+The content ID says only whether two releases are the same, never which is newer.
+A server that has the same version and build with other content refuses the
+delivery; see the README's [build numbers](../README.md#build-numbers).
+
+The tools RPM has one content per `tools/VERSION`. Its content is recorded beside
+it as `<rpm>.bundle.sha256`, and a changed tools file needs a new version. A
+refused or failed run leaves no delivery directory.
 
 ### Files with secrets: `MOUNTS`
 
@@ -1486,7 +1489,7 @@ components: [platform, identity, app1, app2, app3, help, reports]
 
 No Python or shell file changes. `./deploy.sh prepare` and `dev/dev.sh up` start
 it; `./build-bundle.sh` pulls the image, saves it in the release
-`<product>-reports-<version>-<build>` and delivers its RPM in
+`<product>-reports-<version>-<build>-<content ID>` and delivers its RPM in
 `dist/delivery/` with the others; `./build-bundle.sh reports` builds
 only that release. On the target: `./deploy.sh init-config reports`,
 prepare any credentials, then `./deploy.sh install` from that release. Installing
@@ -1502,7 +1505,7 @@ A worker without a gateway needs only the manifest and its ID in the list.
    `ApiResources__<n>__ApiSecrets__0__Value` line if it was an API). A remaining reference fails before any write and names the declaration.
 3. `./deploy.sh validate`, `dev/dev.sh up` and `./build-bundle.sh`. The service is gone from
    `build/install.yaml`, the dev route/client imports and
-   `dist/delivery/`. Its earlier RPMs stay in `dist/rpm/` for hosts that
+   `dist/delivery/`. Keep the delivery it was last part of for hosts that
    still run the service.
 4. On a target, run `<product> --uninstall <id>`; its installed release does the
    work (`--delete-data` also deletes its volumes and private state). Other
