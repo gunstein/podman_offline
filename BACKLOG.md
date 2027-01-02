@@ -1610,6 +1610,52 @@ until the entire replacement path can handle the new identity.
   install and avoid false completion. Record the simplest working choice and
   its costs before extending it. No new dependencies on the customer host.
 
+**Result of 109.3a (2027-01-02, awaiting independent review).** A prototype outside the
+repository changed the builder, both commands and the release code. It was tried in Oracle
+Linux 9.9 containers with real RPM 4.16, dnf, systemd user services and rootless Podman 5.8,
+with two components. The product code is unchanged.
+
+- *Identity.* Twelve hex digits of a SHA256 over every file of the release: path, content and
+  whether it is executable. Only the build time is left out. The descriptor and the image files
+  are then included without rules of their own. The executable bit is new: today's
+  `bundle_content` misses a change of it. Repeated builds had one ID and different RPM bytes. A
+  changed file, mode, Git hash or image behind the same tag each gave another ID. The same image
+  compressed in another way would also give one. That costs a question, never a missed change.
+- *Name.* `<product>-<component>-<version>-<build>-<id>` for the package and its directory. The
+  package name tells RPM and the erase guard which content is meant. Two RPMs with one ID but
+  different files are refused. Replacing in place was rejected: the running service uses its
+  release directory (`CONTAINERS_CONF_OVERRIDE` in the Quadlet unit), so A must stay until B runs.
+- *The administrator's choice needs no record of its own.* RPM gives every installed package a
+  number (`DBINSTANCE`) that only increases, and a reinstallation gives a new one. The highest
+  number among equal pairs is the last accepted content. It survives the medium, a changed
+  clock and `rpm --rebuilddb`, which renumbers but keeps the order. The installation time does
+  not work: two installations had the same second. A file of ours would be a second source, with a
+  moment between dnf and the file where the two disagree.
+- *When the operator can still cancel.* The question comes before dnf. No, Enter, end of input,
+  no terminal and Ctrl+C (130) left the packages unchanged. A dnf killed while it unpacked B
+  never registered B, left A whole and could be repeated. New tools are installed before the
+  question, since the earlier tools do not know the new names. A no then leaves the tools updated.
+- *What the runtime account completed.* The ID is a third line in `state/installed/<id>`. Pending
+  work already covers the time in between, so the descriptor and the pending record keep their
+  fields. An install killed half-way was completed by the next command, and only the replaced
+  component restarted. A was then removed by the next administrator command. A direct
+  `deploy.sh install` of a retained A is seen as another content, and the next command returns to B.
+- *A gap found.* Images are loaded before the pending record is written. When B was stopped
+  there and the administrator chose A again, A counted as complete, but its tag named B's image,
+  and the next restart ran it. Writing the pending record first closed the gap. A failed image
+  load then blocks other components until it is repeated or given up, as other failures do.
+- *Existing installations.* A server from before this change needs seven more lines to be
+  upgraded with a delivery of every component. A delivery of only some components stops: the
+  unchanged releases refuse the three-line marker. No customer has such a server, so the
+  recommendation is no compatibility code. Lab servers are installed again, and
+  `--upgrade-from` starts at a commit that has the new names.
+- *Cost.* About 180 lines added and 120 removed in product code. For components the
+  `.bundle.sha256` records, the claim and the reuse in `dist/rpm/` go away. The tools keep them.
+- *Consequence of counting the Git hash.* After any commit, a rebuild of every component asks
+  about every component, also unchanged ones. Build the changed component alone.
+- *Not tried.* SELinux, fapolicyd, the host checks and preparation, a reboot, `--environment`,
+  owners of registrations, uninstall and `--remove` with two equal pairs, and large images.
+
 **109.3b. Build from either an empty or a reused workspace.**
 
 - In `bundle.build` and `rpms.release_rpm`, retain validation before
