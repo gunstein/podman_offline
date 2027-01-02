@@ -6,6 +6,7 @@ rpm run for real, and the erase guard is executed from the built package.
 
 import copy
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -19,6 +20,7 @@ import rpms
 from deployment import catalog, common
 
 from helpers.product_fixture import WORKER, ProductFixture
+from helpers.release_names import CONTENT, package_name, without_content
 from helpers.version_fixture import write_version
 
 # The real function: ProductFixture replaces subprocess.run with a recorder.
@@ -63,12 +65,14 @@ class ReleaseRpmTests(ProductFixture):
 
     def test_one_side_by_side_package_with_the_unchanged_release(self):
         (rpm,) = bundle.build(git_hash="abc1234")
-        self.assertEqual(rpm.name, "cedar-worker-1.2.3-1-1.2.3-1.noarch.rpm")
+        name = package_name(rpm)
+        self.assertRegex(name, "^cedar-worker-1.2.3-1-[0-9a-f]{12}$")
+        self.assertEqual(rpm.name, name + "-1.2.3-1.noarch.rpm")
         self.assertEqual(rpm.parent, self.source / "dist/rpm")
         self.assertEqual(self.delivered(), sorted([rpm.name, "cedar-tools.rpm"]))
         self.assertEqual(
             rpm_query(rpm, "--queryformat", "%{NAME} %{VERSION} %{RELEASE} %{ARCH}"),
-            "cedar-worker-1.2.3-1 1.2.3 1 noarch",
+            name + " 1.2.3 1 noarch",
         )
         # zstd level 3, whatever the build machine's default is.
         self.assertEqual(
@@ -77,7 +81,7 @@ class ReleaseRpmTests(ProductFixture):
         )
         # No generated dependencies; nothing owned outside the release tree.
         self.assertNotIn("python", rpm_query(rpm, "--requires"))
-        root = "/var/lib/cedar/releases/cedar-worker-1.2.3-1"
+        root = "/var/lib/cedar/releases/" + name
         listing = rpm_query(
             rpm, "--queryformat", "[%{FILEMODES:perms} %{FILEUSERNAME} %{FILENAMES}\n]"
         )
@@ -110,8 +114,11 @@ class ReleaseRpmTests(ProductFixture):
             common, "ENVIRON", {"CEDAR_WORKER_VERSION": "2.0.0-rc.1"}
         ):
             (rpm,) = self.build()
-        self.assertEqual(rpm.name, "cedar-worker-2.0.0-rc.1-1-2.0.0~rc.1-1.noarch.rpm")
-        root = "/var/lib/cedar/releases/cedar-worker-2.0.0-rc.1-1"
+        self.assertEqual(
+            without_content(rpm.name),
+            "cedar-worker-2.0.0-rc.1-1-2.0.0~rc.1-1.noarch.rpm",
+        )
+        root = "/var/lib/cedar/releases/" + package_name(rpm)
         paths = rpm_query(rpm, "--queryformat", "[%{FILENAMES}\n]").split()
         self.assertIn(root + "/components/worker/manifests/10-resources.yaml", paths)
         self.assertFalse([path for path in paths if path.endswith("component.yaml")])
@@ -124,17 +131,18 @@ class ReleaseRpmTests(ProductFixture):
         (rpm_41,) = self.build(41, versions)
         (rpm_42,) = self.build(42, versions)
         self.assertEqual(
-            rpm_42.name, "cedar-worker-1.2.1-rc.2-42-1.2.1~rc.2-42.noarch.rpm"
+            without_content(rpm_42.name),
+            "cedar-worker-1.2.1-rc.2-42-1.2.1~rc.2-42.noarch.rpm",
         )
         query = "%{NAME} %{VERSION} %{RELEASE} %{FILENAMES}"
         self.assertEqual(
             rpm_query(rpm_42, "--queryformat", query),
-            "cedar-worker-1.2.1-rc.2-42 1.2.1~rc.2 42 "
-            "/var/lib/cedar/releases/cedar-worker-1.2.1-rc.2-42",
+            f"{package_name(rpm_42)} 1.2.1~rc.2 42 "
+            f"/var/lib/cedar/releases/{package_name(rpm_42)}",
         )
         self.assertEqual(
             rpm_query(rpm_41, "--queryformat", "%{NAME} %{RELEASE}"),
-            "cedar-worker-1.2.1-rc.2-41 41",
+            package_name(rpm_41) + " 41",
         )
         # dist/rpm/ keeps both; the delivery holds only this run's RPMs.
         self.assertTrue(rpm_41.is_file())
@@ -170,7 +178,7 @@ class ReleaseRpmTests(ProductFixture):
 
     def test_erase_needs_a_live_authorization_for_exactly_this_package(self):
         (rpm,) = self.build()
-        name = "cedar-worker-1.2.3-1-1.2.3-1"
+        name = package_name(rpm) + "-1.2.3-1"
         started = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
         live = f"{name} {os.getpid()} {started}\n"
         refused = self.guard(rpm, 0)
@@ -180,7 +188,7 @@ class ReleaseRpmTests(ProductFixture):
         dead = subprocess.Popen(["true"])
         dead.wait()
         for authorization in (
-            live.replace(name, "cedar-worker-1.2.3-2-1.2.3-2"),
+            live.replace(name, package_name(rpm)[:-1] + "x-1.2.3-1"),
             f"{name}\n",
             f"{name} {dead.pid} {started}\n",
             f"{name} {os.getpid()} {int(started) + 1}\n",
@@ -194,30 +202,28 @@ class ReleaseRpmTests(ProductFixture):
         # An upgrade or reinstall leaves an instance: no authorization needed.
         self.assertEqual(self.guard(rpm, 1).returncode, 0)
 
-    def test_a_build_is_built_once(self):
-        """The same content is reused; other content under one build is refused."""
+    def test_a_version_and_build_can_be_built_again(self):
+        """Same content: the same package. Other content: another beside it."""
         (rpm,) = self.build(built_at="2026-12-14T10:00:00")
-        before = rpm.read_bytes()
-        # A retry after an interruption: another build time, the same build.
+        # Another build time alone: the RPM is built again under its name.
         self.assertEqual(self.build(built_at="2026-12-14T11:30:00"), [rpm])
-        self.assertEqual(rpm.read_bytes(), before)
-        self.assertEqual(self.delivered(), sorted([rpm.name, "cedar-tools.rpm"]))
         (self.source / "components/worker/files/notes.txt").write_text("changed\n")
-        with self.assertRaisesRegex(rpms.RpmError, "already exists.*new build number"):
-            self.build(built_at="2026-12-14T10:00:00")
-        self.assertEqual(rpm.read_bytes(), before)
-        # A refused run leaves no delivery that looks current.
-        self.assertFalse((self.source / "dist/delivery").exists())
-        (rpm_2,) = self.build(2)
-        self.assertEqual(rpm_2.name, "cedar-worker-1.2.3-2-1.2.3-2.noarch.rpm")
+        (other,) = self.build()
+        self.assertNotEqual(package_name(other), package_name(rpm))
+        query = ("--queryformat", "%{VERSION} %{RELEASE}")
+        self.assertEqual(rpm_query(other, *query), rpm_query(rpm, *query))
+        self.assertEqual(
+            sorted(p.name for p in (self.source / "dist/delivery").iterdir()),
+            sorted([other.name, "cedar-tools.rpm"]),
+        )
+        # No file in the directory is shared with the other package.
+        files = [set(rpm_query(path, "-l").split()) for path in (rpm, other)]
+        self.assertEqual(files[0] & files[1], set())
 
     def staged_release(self, stage):
         """The worker release as ./build-bundle.sh assembles it, and its descriptor."""
         descriptor = dict(catalog.source_descriptors(self.source)["worker"], build=1)
-        release = bundle.build_release(
-            descriptor, "abc1234", "2026-12-14T10:00:00", stage
-        )
-        return release, descriptor
+        return bundle.build_release(descriptor, "abc1234", "2026-12-14T10:00:00", stage)
 
     def test_the_release_rpm_wraps_only_the_checked_release(self):
         """bundle.yaml must be the descriptor checked; only files and directories."""
@@ -227,6 +233,15 @@ class ReleaseRpmTests(ProductFixture):
                 release / "bundle.yaml"
             ).write_text(
                 (release / "bundle.yaml").read_text().replace("build: 1", "build: 2")
+            ),
+            "another content ID in bundle.yaml": lambda release: (
+                release / "bundle.yaml"
+            ).write_text(
+                re.sub(
+                    "content: .*",
+                    "content: " + CONTENT,
+                    (release / "bundle.yaml").read_text(),
+                )
             ),
             "an invalid bundle.yaml": lambda release: (
                 release / "bundle.yaml"
@@ -294,13 +309,13 @@ class ReleaseRpmTests(ProductFixture):
 
 
 class PublicationTests(unittest.TestCase):
-    """dist/rpm/ publication: the record claims a build; nothing is replaced."""
+    """The tools RPM: its record claims a version; nothing is replaced."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.rpm = self.root / "dist/rpm/cedar-worker-1.2.3-1-1.2.3-1.noarch.rpm"
+        self.rpm = self.root / "dist/rpm/cedar-tools-1.0.0-1.noarch.rpm"
         self.record = Path(str(self.rpm) + rpms.BUNDLE_SUFFIX)
         self.builds = []
 
@@ -309,7 +324,7 @@ class PublicationTests(unittest.TestCase):
 
         def prepare(work):
             if invalid:
-                raise rpms.RpmError("bundle.yaml names another release")
+                raise rpms.RpmError("a tools file is missing")
 
             def finish():
                 self.builds.append(work)
@@ -324,11 +339,9 @@ class PublicationTests(unittest.TestCase):
         return prepare
 
     def publish(self, content, **options):
-        return rpms.built_or_reused(
-            self.rpm, content, "worker a new build number", self.prepare(**options)
-        )
+        return rpms.built_or_reused(self.rpm, content, self.prepare(**options))
 
-    def test_a_new_build_publishes_its_record_and_rpm(self):
+    def test_a_new_version_publishes_its_record_and_rpm(self):
         self.assertEqual(self.publish("a"), self.rpm)
         self.assertEqual(self.record.read_text(), "a\n")
         self.assertEqual(self.rpm.read_text(), "rpm")
@@ -340,7 +353,7 @@ class PublicationTests(unittest.TestCase):
             sorted([self.rpm.name, self.record.name]),
         )
 
-    def test_a_published_build_is_reused_reading_only(self):
+    def test_a_published_version_is_reused_reading_only(self):
         self.publish("a")
         self.rpm.parent.chmod(0o555)
         self.addCleanup(self.rpm.parent.chmod, 0o755)
@@ -349,18 +362,18 @@ class PublicationTests(unittest.TestCase):
             self.publish("b")
 
     def test_an_invalid_input_claims_nothing(self):
-        with self.assertRaisesRegex(rpms.RpmError, "another release"):
+        with self.assertRaisesRegex(rpms.RpmError, "is missing"):
             self.publish("a", invalid=True)
         self.assertFalse(self.record.exists())
-        # The valid input then builds under the same build number.
+        # The valid input then builds under the same version.
         self.publish("b")
         self.assertEqual(self.record.read_text(), "b\n")
 
-    def test_a_build_claimed_for_other_content_is_refused_before_building(self):
+    def test_a_version_claimed_for_other_content_is_refused_before_building(self):
         """Another run (concurrent or interrupted) published its record first."""
         self.rpm.parent.mkdir(parents=True)
         self.record.write_text("other\n")
-        with self.assertRaisesRegex(rpms.RpmError, "other content.*new build number"):
+        with self.assertRaisesRegex(rpms.RpmError, "other content.*new tools/VERSION"):
             self.publish("a")
         self.assertEqual(self.builds, [])
         self.assertFalse(self.rpm.exists())

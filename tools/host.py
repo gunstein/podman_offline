@@ -43,12 +43,16 @@ NUMBER = "(0|[1-9][0-9]*)"
 VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-([a-z]+)\.{NUMBER})?")
 # A build number, as deployment.catalog.BUILD: the release RPM's Release.
 BUILD = re.compile(r"[1-9][0-9]*")
+# The end of a release's name: the first digits of its content ID
+# (deployment.catalog.release_name).
+CONTENT = re.compile(r"[0-9a-f]{12}")
 # An environment file's name, state/<name>.yaml: deployment.common.PRODUCT's rule.
 ENVIRONMENT = re.compile(r"[a-z]([a-z0-9-]{0,30}[a-z0-9])?")
 
 # One RPM file or installed package of this product. component is "" for the
 # tools package; version is the component version (1.2.1-rc.2, written
-# 1.2.1~rc.2 in the RPM's Version) and build the RPM's Release as a number;
+# 1.2.1~rc.2 in the RPM's Version) and build the RPM's Release as a number.
+# Releases with one version and build but other content have different names.
 # file is a private copy of a delivered RPM, or None.
 Package = namedtuple("Package", "name version build component file")
 QUERY = "%{NAME} %{VERSION} %{RELEASE} %{FILENAMES}\n"
@@ -256,7 +260,7 @@ def package(product, line, file=None):
     """A Package from one QUERY line, or None when it is not this product's.
 
     The tools package is <product>-tools. A release is
-    <product>-<component>-<version>-<build> (rpms.py) with Version the
+    <product>-<component>-<version>-<build>-<content> (rpms.py) with Version the
     component version ("~" for its prerelease "-"), Release the build and
     its tree at RELEASE_PATH; anything else is not this product's release.
     """
@@ -267,9 +271,14 @@ def package(product, line, file=None):
     if name == product + "-tools":
         return Package(name, version, int(release), "", file)
     prefix, suffix = product + "-", f"-{version}-{release}"
-    if not (name.startswith(prefix) and name.endswith(suffix)):
+    release_name, _, content = name.rpartition("-")
+    if not (
+        CONTENT.fullmatch(content)
+        and release_name.startswith(prefix)
+        and release_name.endswith(suffix)
+    ):
         return None
-    component = name[len(prefix) : -len(suffix)]
+    component = release_name[len(prefix) : -len(suffix)]
     if ID.fullmatch(component) and first_file == RELEASE_PATH.format(
         product=product, name=name
     ):

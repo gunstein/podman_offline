@@ -292,10 +292,8 @@ class ServiceChangeTests(ProductFixture):
             "myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm", self.delivered()
         )
         # The earlier RPM is retained for a target that still runs reports.
-        self.assertTrue(
-            (
-                self.source / "dist/rpm/myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm"
-            ).is_file()
+        self.assertEqual(
+            len(list((self.source / "dist/rpm").glob("myproduct-reports-1.0.0-1-*"))), 1
         )
         # Every build's stage is private and removed.
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
@@ -346,14 +344,9 @@ class ServiceChangeTests(ProductFixture):
             "routes/reports.conf",
         ):
             self.assertTrue((common.STATE / path).is_file(), path)
-        orders = [
-            name for name in self.delivered() if name.startswith("myproduct-orders-")
-        ]
-        self.assertEqual(len(orders), 1)
+        (orders,) = (self.source / "dist/delivery").glob("myproduct-orders-*")
         # Reinstalling a sibling from the new build keeps the reports registration.
-        release = self.unpack_rpms([self.source / "dist/delivery" / orders[0]])[
-            "orders"
-        ]
+        release = self.unpack_rpms([orders])["orders"]
         self.use_root(release)
         self.process.reset_mock()
         deploy.install()

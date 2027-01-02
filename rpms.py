@@ -7,8 +7,8 @@ RPM (release_rpm), the tools RPM (tools_rpm) and dist/delivery/
 The RPMs are unsigned.
 Each RPM installs one release unchanged under
 /var/lib/<product>/releases/<name>/, where the target expects its releases;
-<name> is the release's <product>-<component>-<version>-<build>.
-Version and build are part of the package name, so builds install side by
+<name> is the release's <product>-<component>-<version>-<build>-<content>.
+They are part of the package name, so builds install side by
 side and the running one keeps its release tree. The RPM's Version is the
 component version with a prerelease's "-" written "~" (1.2.1~rc.2, which RPM
 sorts before 1.2.1, as catalog.version_number does) and its Release the build
@@ -27,13 +27,14 @@ preparation script and the two deployment modules they import, under
 /usr/libexec/<product>-tools/. Its version is tools/VERSION: raise it whenever
 one of TOOLS_FILES changes. It has the same erase guard; an upgrade replaces it.
 
-One build has exactly one content: an existing RPM of the same name is
-never replaced; it is reused when it wraps the same content (bundle_content,
-tools_content) and refused otherwise. dist/rpm/ is that record: a build job
-that starts from a clean checkout keeps or restores it first. Every run writes
-dist/delivery/ with exactly its RPMs, the directory to deliver; releases and
-RPMs are environment-neutral, and the target applies its environment file at
-deployment.
+A component's version and build can be built again with other content: the
+release's name ends with the first digits of its content ID (bundle_content), so
+each content has its own RPM and directory, and no earlier RPM is needed to
+build. The tools RPM has one content per tools/VERSION: an existing one is
+reused when it holds the same files and refused otherwise (built_or_reused).
+Every run writes dist/delivery/ with exactly its RPMs, the directory to deliver;
+releases and RPMs are environment-neutral, and the target applies its environment
+file at deployment.
 """
 
 import hashlib
@@ -259,25 +260,20 @@ def prepare_tools(product, root, work, out):
     return lambda: rpmbuild(work, product + "-tools.spec", text, target)
 
 
-# Beside each component RPM: bundle_content() of the release it wraps.
-BUNDLE_SUFFIX = ".bundle.sha256"
-
-
 def bundle_content(release, descriptor):
-    """SHA256 of what the release does, from the tree this run assembled.
+    """The content ID: SHA256 of what the release does, from the assembled tree.
 
     Three parts:
 
-    - every file of the release with its SHA256: the component's manifests and
-      declarations, and the release's own deploy.sh, deployment/, scripts/,
-      quadlet/ and documents, which the release runs or ships; except
-      bundle.yaml and images/, which follow, and the build time, the second
-      line of <component>_version.txt: a retry of an interrupted build has
-      another time and is the same build;
-    - its descriptor, with its dependency version ranges: changed ranges are
-      other content and need a new build number;
+    - every file of the release with its SHA256 and whether it is executable: the
+      component's manifests and declarations, and the release's own deploy.sh,
+      deployment/, scripts/, quadlet/ and documents, which the release runs or
+      ships; except bundle.yaml and images/, which follow, and the build time, the
+      second line of <component>_version.txt: the same content built again has
+      another time. Its first line, with the Git hash, counts;
+    - its descriptor, with its dependency version ranges, without the content ID;
     - its images: their names and image IDs (image_identity), so the same tag
-      with other content is a change.
+      with other content is a change, and another compression is not.
     """
     stamp = release / (descriptor["name"] + "_version.txt")
     files = []
@@ -292,9 +288,12 @@ def bundle_content(release, descriptor):
             digest = hashlib.sha256("".join(first).encode()).hexdigest()
         else:
             digest = sha256(path)
-        files.append(f"{digest}  {relative}")
-    images = image_identity(release / "images")
-    content = {"files": files, "descriptor": descriptor, "images": images}
+        files.append([relative, digest, bool(path.stat().st_mode & 0o111)])
+    content = {
+        "files": files,
+        "descriptor": {k: v for k, v in descriptor.items() if k != "content"},
+        "images": image_identity(release / "images"),
+    }
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
@@ -349,22 +348,26 @@ def tools_content(root):
     return digest.hexdigest()
 
 
-def built_or_reused(rpm, content, what, prepare):
-    """Build rpm, or reuse it when it wraps the same content; one build, one content.
+# Beside the tools RPM: tools_content() of the files it holds.
+BUNDLE_SUFFIX = ".bundle.sha256"
+
+
+def built_or_reused(rpm, content, prepare):
+    """Build the tools RPM, or reuse it when it holds the same content.
 
     content is recorded beside the RPM (BUNDLE_SUFFIX). An existing RPM with
     its record of the same content is reused, reading only. Otherwise
     prepare(work) checks the input in the private directory work and returns
     the function that builds the RPM into it; only then is the record
     published, and the RPM after it, each complete and with a hard link that
-    never replaces a file. The record claims the build for one content, also
+    never replaces a file. The record claims the version for one content, also
     against a concurrent run, and an interrupted run leaves a claim the same
     content completes. Other or unknown content is refused: it would give one
-    build two contents. what says what to give instead.
+    version of the tools two contents.
     """
     record = Path(str(rpm) + BUNDLE_SUFFIX)
     if rpm.exists():
-        same_content(rpm, record, content, what)
+        same_content(rpm, record, content)
         log.info(f"[OK] {shown(rpm)} (built before, same content)")
         return rpm
     rpm.parent.mkdir(parents=True, exist_ok=True)
@@ -374,7 +377,7 @@ def built_or_reused(rpm, content, what, prepare):
         claim = work / record.name
         claim.write_text(content + "\n", encoding="utf-8")
         publish(claim, record)
-        same_content(rpm, record, content, what)
+        same_content(rpm, record, content)
         publish(finish(), rpm)
     log.info(f"[OK] {shown(rpm)}")
     return rpm
@@ -385,12 +388,12 @@ def shown(rpm):
     return rpm.relative_to(rpm.parents[2])
 
 
-def same_content(rpm, record, content, what):
+def same_content(rpm, record, content):
     """Refuse rpm unless its published record names content."""
     if not record.is_file() or record.read_text(encoding="utf-8") != content + "\n":
         raise RpmError(
-            f"{rpm.name} already exists with other content; one build has "
-            f"one content, so give {what} instead of rebuilding it"
+            f"{rpm.name} already exists with other content; one version of the tools "
+            "has one content, so give tools a new tools/VERSION instead of rebuilding it"
         )
 
 
@@ -441,12 +444,13 @@ def check_release_tree(release):
 
 
 def release_rpm(release, descriptor, dist):
-    """Build or reuse the RPM of one assembled release; return its path.
+    """Build the RPM of one assembled release into dist/rpm/; return its path.
 
     release is the directory ./build-bundle.sh assembled in its private
     stage, named catalog.release_name(descriptor). Its bundle.yaml, the
-    finished descriptor and its file types are checked before the build
-    number is claimed (built_or_reused).
+    finished descriptor and its file types are checked before the build. The RPM
+    appears under its name only when complete. It may replace one with the same
+    content, which differs only in the build time.
     """
     name = catalog.release_name(descriptor)
     where = f"{name}: bundle.yaml"
@@ -455,28 +459,24 @@ def release_rpm(release, descriptor, dist):
     if release.name != name or written != descriptor:
         raise RpmError(f"{where} names another release")
     check_release_tree(release)
-    content = bundle_content(release, descriptor)
-
-    def prepare(work):
-        normalize_modes(release)
-        text = SPEC.format(
-            name=name,
-            version=descriptor["version"],
-            rpm_version=rpm_version(descriptor["version"]),
-            build=descriptor["build"],
-            product=descriptor["product"],
-            component=descriptor["name"],
-            tree=release,
-            guard=GUARD.format(product=descriptor["product"]),
-        )
-        return lambda: rpmbuild(work, name + ".spec", text, work / rpm_file(descriptor))
-
-    return built_or_reused(
-        dist / "rpm" / rpm_file(descriptor),
-        content,
-        f"{descriptor['name']} a new build number",
-        prepare,
+    normalize_modes(release)
+    text = SPEC.format(
+        name=name,
+        version=descriptor["version"],
+        rpm_version=rpm_version(descriptor["version"]),
+        build=descriptor["build"],
+        product=descriptor["product"],
+        component=descriptor["name"],
+        tree=release,
+        guard=GUARD.format(product=descriptor["product"]),
     )
+    rpm = dist / "rpm" / rpm_file(descriptor)
+    rpm.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=str(rpm.parent)) as work:
+        built = rpmbuild(Path(work), name + ".spec", text, Path(work) / rpm.name)
+        os.replace(str(built), str(rpm))
+    log.info(f"[OK] {shown(rpm)}")
+    return rpm
 
 
 def tools_rpm(product, root, dist):
@@ -484,7 +484,6 @@ def tools_rpm(product, root, dist):
     return built_or_reused(
         dist / "rpm" / tools_rpm_file(product, root),
         tools_content(root),
-        "tools a new tools/VERSION",
         lambda work: prepare_tools(product, root, work, work),
     )
 
@@ -497,8 +496,8 @@ def write_delivery(files, dist):
     one file; a component can be called tools-api, which a pattern would match too.
 
     The administrator command installs every product RPM of the directory it
-    is given, so the supplier delivers this one, never dist/rpm/, which keeps
-    every RPM ever built. It is filled beside it and renamed when complete,
+    is given, so the supplier delivers this one, never dist/rpm/, which also
+    holds the RPMs of earlier runs. It is filled beside it and renamed when complete,
     so a failed copy never leaves a smaller delivery that looks intended.
     """
     delivery = dist / "delivery"  # Removed at the start of the run (clear_delivery).

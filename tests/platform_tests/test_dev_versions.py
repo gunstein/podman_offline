@@ -19,6 +19,7 @@ import yaml
 from deployment import catalog, common, deploy, validation
 
 from helpers.product_fixture import RENAMED, ProductFixture, pod
+from helpers.release_names import package_name
 from helpers.version_fixture import drop_version, write_version
 
 REAL_RUN = subprocess.run  # The fixture records subprocess.run.
@@ -641,7 +642,7 @@ class DevVersionTests(ProductFixture):
             self.assertIn(image, self.bundled_text(archive, "/images.txt").splitlines())
             self.assertIn("image: " + image, self.bundled_manifests(archive))
         self.assertEqual(self.bundled_descriptor(login)["version"], "2.1.0-rc.3")
-        root = f"{self.product_name}-login-service-2.1.0-rc.3-2/"
+        root = package_name(login) + "/"
         self.assertEqual(self.bundled_text(login, root + "VERSION"), "2.1.0-rc.3\n")
         self.assertTrue(
             self.bundled_text(login, root + "login-service_version.txt").startswith(

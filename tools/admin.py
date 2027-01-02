@@ -662,8 +662,8 @@ def content(query, target):
 def select(product, delivered_packages, packages):
     """Return (install, reinstall): newest delivered build per component, checked.
 
-    One build has one content: two delivered files of one
-    package, or a delivered package installed under the same name, must have
+    One build has one content: two delivered files of one component's version
+    and build, or one delivered and one installed, must be the same package with
     the same files. A delivery older than the newest installed build of its
     component is refused, so a downgrade never reaches the runtime command;
     one that is itself still installed is reported as installed, and the runtime
@@ -671,32 +671,34 @@ def select(product, delivered_packages, packages):
     """
 
     def identity(package):
-        # A release's name holds its version and build; the tools' does not.
-        return package.name, package.version, package.build
+        return package.component, package.version, package.build
+
+    def same(package, other, query, target):
+        return package.name == other.name and content(
+            "-qp", str(package.file)
+        ) == content(query, target)
 
     by_identity = {}
     for package in delivered_packages:
         first = by_identity.setdefault(identity(package), package)
-        if first is not package and content("-qp", str(first.file)) != content(
-            "-qp", str(package.file)
-        ):
+        if first is not package and not same(first, package, "-qp", str(package.file)):
             raise ToolError(
-                f"{first.file.name} and {package.file.name} are both {package.name} "
-                f"{delivery(package)}, with different content; the delivery itself is "
-                "wrong, so ask the supplier for a corrected one"
+                f"{first.file.name} and {package.file.name} are both "
+                f"{package.component or 'tools'} {delivery(package)}, with different "
+                "content; the delivery itself is wrong, so ask the supplier for a "
+                "corrected one"
             )
     # Every delivered build that is installed, not only the newest one chosen
     # below: a changed copy of an installed build is refused even beside a
     # newer build.
-    installed = {identity(p) for p in packages}
+    installed = {identity(p): p for p in packages}
     for package in by_identity.values():
-        if identity(package) in installed and content(
-            "-qp", str(package.file)
-        ) != content("-q", package.name):
+        there = installed.get(identity(package))
+        if there and not same(package, there, "-q", there.name):
             raise ToolError(
-                f"{package.file.name}: {package.name} {delivery(package)} is "
-                "installed with other content; one build has one content, so "
-                "ask the supplier for a new build"
+                f"{package.file.name}: {package.component or 'tools'} "
+                f"{delivery(package)} is installed with other content; one build "
+                "has one content, so ask the supplier for a new build"
             )
     newest = {}
     for package in by_identity.values():

@@ -905,16 +905,8 @@ class DeliveryTests(ProductFixture):
         product["ledger"]["files"] = {"checksums.sha256": "first\n"}
         self.write_product(product)
 
-    def wrapped(self):
-        """The packages the stand-in rpmbuild built since the last reset."""
-        return [
-            Path(command[-1]).stem
-            for command in self.commands()
-            if command[0] == "rpmbuild"
-        ]
-
     def test_a_delivery_holds_exactly_its_components(self):
-        bundle.build(build=1, git_hash="abc1234")
+        complete = bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(
             self.delivered(),
             [
@@ -924,10 +916,9 @@ class DeliveryTests(ProductFixture):
                 "myproduct-tools.rpm",
             ],
         )
-        # A customer without ledger: the same RPMs, reused, without ledger.
-        self.process.reset_mock()
-        bundle.build(["accounts", "reports"], build=1, git_hash="abc1234")
-        self.assertEqual(self.wrapped(), [])
+        # A customer without ledger: the same releases, without ledger.
+        built = bundle.build(["accounts", "reports"], build=1, git_hash="abc1234")
+        self.assertEqual([p for p in complete if "-ledger-" not in p.name], built)
         self.assertEqual(
             self.delivered(),
             [
@@ -936,11 +927,7 @@ class DeliveryTests(ProductFixture):
                 "myproduct-tools.rpm",
             ],
         )
-        self.assertTrue(
-            (bundle.DIST / "rpm/myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm").is_file()
-        )
-        # A dependency's new version: dist/rpm/ keeps the earlier dependent
-        # RPM for an external build system to deliver.
+        # A dependency's new version: one component can still be built alone.
         write_version(self.source / "components/accounts", "1.1.0")
         bundle.build(["accounts"], build=1, git_hash="abc1234")
         self.assertEqual(
@@ -950,44 +937,19 @@ class DeliveryTests(ProductFixture):
                 "myproduct-tools.rpm",
             ],
         )
-        self.assertTrue(
-            (bundle.DIST / "rpm/myproduct-reports-1.0.0-1-1.0.0-1.noarch.rpm").is_file()
-        )
 
-    def test_other_content_under_one_build_is_refused(self):
-        bundle.build(build=1, git_hash="abc1234")
-        for label, change, refused in (
-            (
-                "declarations",
-                lambda: (
-                    self.source / "components/reports/config.defaults.yaml"
-                ).write_text(
-                    (self.source / "components/reports/config.defaults.yaml")
-                    .read_text()
-                    .replace("Authentication__ApiSecret", "Auth__Secret")
-                ),
-                "reports",
-            ),
-            (
-                "same tag, other image",
-                lambda: self.image_ids.update({"localhost/ledger:1": "rebuilt"}),
-                "ledger",
-            ),
-        ):
-            with self.subTest(label):
-                change()
-                with self.assertRaisesRegex(
-                    rpms.RpmError,
-                    f"myproduct-{refused}-1.0.0-1-1.0.0-1.noarch.rpm already exists "
-                    f"with other content; one build has one content, so give "
-                    f"{refused} a new build number",
-                ):
-                    bundle.build([refused], build=1, git_hash="abc1234")
-                self.assertFalse((bundle.DIST / "delivery").exists())
+    def test_another_image_under_the_same_tag_is_another_release(self):
+        (first,) = bundle.build(["ledger"], build=1, git_hash="abc1234")
+        self.image_ids.update({"localhost/ledger:1": "rebuilt"})
+        (other,) = bundle.build(["ledger"], build=1, git_hash="abc1234")
+        self.assertNotEqual(other.name, first.name)
 
     def test_the_releases_own_runtime_files_are_its_content(self):
         """deploy.sh's code, scripts and Quadlet policy ship in every release."""
-        bundle.build(build=1, git_hash="abc1234")
+        # Two changed files are also tools files, whose version must then change.
+        self.stack.enter_context(mock.patch.object(rpms, "tools_rpm"))
+        self.stack.enter_context(mock.patch.object(rpms, "write_delivery"))
+        (first,) = bundle.build(["ledger"], build=1, git_hash="abc1234")
         for relative, old, new in (
             ("components/ledger/files/checksums.sha256", "first", "second"),
             ("quadlet/template.kube", "Restart=on-failure", "Restart=no"),
@@ -997,17 +959,12 @@ class DeliveryTests(ProductFixture):
             with self.subTest(relative):
                 original = (self.source / relative).read_text()
                 self.replace_text(relative, old, new, count=1)
-                with self.assertRaisesRegex(
-                    rpms.RpmError,
-                    "myproduct-ledger-1.0.0-1-1.0.0-1.noarch.rpm already exists "
-                    "with other content",
-                ):
-                    bundle.build(["ledger"], build=1, git_hash="abc1234")
+                (other,) = bundle.build(["ledger"], build=1, git_hash="abc1234")
+                self.assertNotEqual(other.name, first.name)
                 (self.source / relative).write_text(original)
-                # The same content again: reused.
-                self.process.reset_mock()
-                bundle.build(["ledger"], build=1, git_hash="abc1234")
-                self.assertEqual(self.wrapped(), [])
+                self.assertEqual(
+                    bundle.build(["ledger"], build=1, git_hash="abc1234"), [first]
+                )
 
     def replace_text(self, relative, old, new, count=-1):
         path = self.source / relative

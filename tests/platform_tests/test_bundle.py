@@ -19,9 +19,10 @@ import rpms
 import yaml
 from deployment import common
 
-from helpers.bundle_fixture import BundleFixture
+from helpers.bundle_fixture import BundleFixture, tree
 from helpers.catalog_fixture import REPO
 from helpers.product_fixture import copied_image, write_image
+from helpers.release_names import package_name, without_content
 from helpers.version_fixture import write_version
 
 # The real function: BundleFixture replaces subprocess.run.
@@ -49,7 +50,9 @@ class BundleTests(BundleFixture):
     def test_build_contents_and_modes(self):
         built = bundle.build(build=1, git_hash="abc1234")
         path = self.release_rpm("myproduct-app-1.2.3-1")
-        self.assertEqual(path.name, "myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm")
+        self.assertRegex(
+            path.name, r"^myproduct-app-1\.2\.3-1-[0-9a-f]{12}-1\.2\.3-1\.noarch\.rpm$"
+        )
         self.assertEqual(built, [path])
         # The delivery: exactly this run's release RPM and the tools RPM.
         self.assertEqual(
@@ -69,10 +72,10 @@ class BundleTests(BundleFixture):
         # This invocation's private stage, removed when the build is done.
         release = Path(podman[0][1]["cwd"])
         self.assertEqual(release.parent.parent, bundle.STAGE)
-        self.assertEqual(release.name, "myproduct-app-1.2.3-1")
+        self.assertEqual(release.name, "app")
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
         with tarfile.open(str(path)) as archive:
-            prefix = "myproduct-app-1.2.3-1/"
+            prefix = tree(archive)
             regular = {
                 m.name[len(prefix) :] for m in archive.getmembers() if m.isfile()
             }
@@ -130,8 +133,8 @@ class BundleTests(BundleFixture):
         with tarfile.open(str(self.release_rpm("myproduct-app-1.2.3-1"))) as archive:
             names = {member.name for member in archive.getmembers()}
             for path in source.glob("*.py"):
-                self.assertIn("myproduct-app-1.2.3-1/deployment/" + path.name, names)
-            self.assertNotIn("myproduct-app-1.2.3-1/deploy.py", names)
+                self.assertIn(tree(archive) + "deployment/" + path.name, names)
+            self.assertNotIn(tree(archive) + "deploy.py", names)
             self.assertFalse(
                 any(
                     "__pycache__" in name or name.endswith((".pyc", ".pyo"))
@@ -389,119 +392,117 @@ data: {image: ignored}
         self.assertIn("ERROR:", self.errors.getvalue())
         self.assertFalse(bundle.DIST.exists())
 
-    def test_an_interrupted_rpm_build_is_completed_by_the_retry(self):
-        """The retry has another build time; it is the same build."""
+    def test_an_interrupted_rpm_build_leaves_nothing_to_deliver(self):
+        """The RPM appears only when complete; a retry builds it."""
 
-        def at(built_at):
-            clock = mock.Mock(strftime=mock.Mock(return_value=built_at))
-            return mock.patch.object(bundle, "time", clock)
+        def interrupted(work, spec_name, text, target):
+            target.write_text("half an RPM")
+            raise KeyboardInterrupt
 
-        with at("2026-12-14T10:00:00"), mock.patch.object(
-            rpms, "rpmbuild", side_effect=KeyboardInterrupt
-        ):
+        with mock.patch.object(rpms, "rpmbuild", side_effect=interrupted):
             with self.assertRaises(KeyboardInterrupt):
                 bundle.build(build=1, git_hash="abc1234")
-        # The build is claimed for this content; no RPM and no delivery yet.
-        self.assertEqual(
-            [p.name for p in (bundle.DIST / "rpm").iterdir()],
-            ["myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm" + rpms.BUNDLE_SUFFIX],
-        )
+        self.assertEqual(list((bundle.DIST / "rpm").iterdir()), [])
         self.assertFalse((bundle.DIST / "delivery").exists())
-        with at("2026-12-14T11:30:00"):
-            (rpm,) = bundle.build(build=1, git_hash="abc1234")
+        (rpm,) = bundle.build(build=1, git_hash="abc1234")
         self.assertEqual(rpm, self.release_rpm("myproduct-app-1.2.3-1"))
         self.assertEqual(list(bundle.STAGE.iterdir()), [])
 
-    def test_other_content_needs_a_new_build_number(self):
-        """Other files, images or dependency ranges are other content."""
+    def test_other_content_under_one_build_is_another_release(self):
+        """Other files, images or dependency ranges give another content ID."""
         self.write_component_catalog()
         versions = {"app1": "1.2.3", "platform": "1.0.0"}
-        (rpm,) = bundle.build(["app1"], build=1, versions=versions, git_hash="abc1234")
-        before = rpm.read_bytes()
-        delivery = bundle.DIST / "delivery"
-        # The same content again: reused.
-        self.assertEqual(
-            bundle.build(["app1"], build=1, versions=versions, git_hash="abc1234"),
-            [rpm],
-        )
+
+        def build():
+            (rpm,) = bundle.build(
+                ["app1"], build=1, versions=versions, git_hash="abc1234"
+            )
+            # The latest successful build is what is delivered.
+            self.assertCountEqual(
+                [p.name for p in (bundle.DIST / "delivery").iterdir()],
+                [rpm.name, "myproduct-tools.rpm"],
+            )
+            return rpm
+
+        first = build()
+        pod = "components/app1/manifests/pod.yaml"
+        defaults = "components/app1/config.defaults.yaml"
+        saved = {name: (self.root / name).read_text() for name in (pod, defaults)}
         changes = {
             "a dependency range": lambda: versions.update(platform="1.1.0"),
             "an image": lambda: self.write(
-                "components/app1/manifests/pod.yaml",
-                "kind: Pod\nspec: {containers: [{image: 'localhost/app1:2'}]}\n",
+                pod, "kind: Pod\nspec: {containers: [{image: 'localhost/app1:2'}]}\n"
             ),
-            "a file": lambda: self.write(
-                "components/app1/config.defaults.yaml", "HTTPS_PORT: 9443\n"
-            ),
+            "a file": lambda: self.write(defaults, "HTTPS_PORT: 9443\n"),
+            "an executable file": lambda: (self.root / defaults).chmod(0o755),
         }
+        names = {first.name}
         for change, apply in changes.items():
             with self.subTest(change=change):
-                saved = dict(versions)
-                pod = (self.root / "components/app1/manifests/pod.yaml").read_text()
-                defaults = (
-                    self.root / "components/app1/config.defaults.yaml"
-                ).read_text()
                 apply()
-                with self.assertRaisesRegex(
-                    rpms.RpmError,
-                    "already exists with other content.*app1 a new build number",
-                ):
-                    bundle.build(
-                        ["app1"], build=1, versions=versions, git_hash="abc1234"
-                    )
-                self.assertEqual(rpm.read_bytes(), before)
-                self.assertFalse(delivery.exists())
-                versions.clear()
-                versions.update(saved)
-                self.write("components/app1/manifests/pod.yaml", pod)
-                self.write("components/app1/config.defaults.yaml", defaults)
-        (rpm_2,) = bundle.build(
-            ["app1"], build=2, versions=dict(versions, platform="1.1.0"),
-            git_hash="abc1234",
-        )  # fmt: skip
-        self.assertEqual(rpm_2.name, "myproduct-app1-1.2.3-2-1.2.3-2.noarch.rpm")
+                other = build()
+                self.assertNotIn(other.name, names)
+                names.add(other.name)
+                self.assertEqual(
+                    without_content(other.name), without_content(first.name)
+                )
+                versions.update(platform="1.0.0")
+                for name, text in saved.items():
+                    self.write(name, text).chmod(0o644)
+                # The first content again is the first release again.
+                self.assertEqual(build(), first)
+
+    def test_the_content_id_needs_no_earlier_build(self):
+        first = bundle.build(build=1, git_hash="abc1234")
+        shutil.rmtree(str(bundle.DIST))
+        self.assertEqual(bundle.build(build=1, git_hash="abc1234"), first)
+
+    def test_only_the_releases_own_build_time_is_left_out_of_the_content(self):
+        """Not the Git hash beside it, nor a component file of the same name."""
+        name = "components/app/files/app_version.txt"
+
+        def built(text="first\nsecond\n", git_hash="abc1234", at="2026-12-21T10:00:00"):
+            self.write(name, text)
+            with mock.patch.object(bundle, "time") as clock:
+                clock.strftime.return_value = at
+                (rpm,) = bundle.build(build=1, git_hash=git_hash)
+            with tarfile.open(str(rpm)) as archive:
+                stamp = self.archive_bytes(archive, "app_version.txt").decode()
+                descriptor = yaml.safe_load(self.archive_bytes(archive, "bundle.yaml"))
+            self.assertEqual(stamp, f"1.2.3.{git_hash}\n{at}\n")
+            self.assertRegex(descriptor["content"], r"^[0-9a-f]{64}$")
+            self.assertTrue(
+                package_name(rpm).endswith("-" + descriptor["content"][:12])
+            )
+            return rpm
+
+        first = built()
+        self.assertEqual(built(at="2026-12-21T11:00:00"), first)
+        self.assertNotEqual(built(git_hash="fedcba98"), first)
+        self.assertNotEqual(built(text="first\nchanged\n"), first)
 
     def test_an_omitted_build_number_is_build_1(self):
         """Omitting --build, --build 1 and --build=1 make the same release."""
-        name = "myproduct-app-1.2.3-1-1.2.3-1.noarch.rpm"
-        record = bundle.DIST / "rpm" / (name + rpms.BUNDLE_SUFFIX)
-        delivery = bundle.DIST / "delivery"
-        with mock.patch.object(bundle, "time") as clock:
-            clock.strftime.return_value = "2026-12-21T10:00:00"
-            self.assertEqual(bundle.main(["app", "--git-hash", "abc1234"]), 0)
-        rpm = bundle.DIST / "rpm" / name
-        content, recorded = rpm.read_bytes(), record.read_bytes()
+        (rpm,) = bundle.build(git_hash="abc1234")
         with tarfile.open(str(rpm)) as archive:
             descriptor = yaml.safe_load(self.archive_bytes(archive, "bundle.yaml"))
-            stamp = self.archive_bytes(archive, "app_version.txt").decode()
         self.assertEqual(descriptor["build"], 1)
-        self.assertEqual(stamp.splitlines(), ["1.2.3.abc1234", "2026-12-21T10:00:00"])
-        with mock.patch.object(bundle, "time") as clock, mock.patch.object(
-            rpms, "rpmbuild"
-        ) as build_rpm:
-            clock.strftime.return_value = "2026-12-21T11:00:00"
-            for given in (["--build", "1"], ["--build=1"], []):
-                with self.subTest(given=given):
-                    (delivery / name).unlink()
-                    self.assertEqual(bundle.main(given + ["--git-hash", "abc1234"]), 0)
-                    self.assertEqual((delivery / name).read_bytes(), content)
-                    self.assertEqual(record.read_bytes(), recorded)
-            build_rpm.assert_not_called()
-        # The Python entry point has the same default.
-        self.assertEqual(bundle.build(git_hash="abc1234"), [rpm])
+        delivery = bundle.DIST / "delivery"
+        for given in ([], ["--build", "1"], ["--build=1"]):
+            with self.subTest(given=given):
+                self.assertEqual(bundle.main(given + ["--git-hash", "abc1234"]), 0)
+                self.assertCountEqual(
+                    [p.name for p in delivery.iterdir()],
+                    [rpm.name, "myproduct-tools.rpm"],
+                )
         # An explicit number never changes what a later omission means.
         (rpm_42,) = bundle.build(build=42, git_hash="abc1234")
-        self.assertEqual(rpm_42.name, "myproduct-app-1.2.3-42-1.2.3-42.noarch.rpm")
+        self.assertEqual(
+            without_content(rpm_42.name), "myproduct-app-1.2.3-42-1.2.3-42.noarch.rpm"
+        )
         self.assertEqual(bundle.build(git_hash="abc1234"), [rpm])
-        # Other content under the default is refused like under --build 1.
-        self.assertEqual(bundle.main(["--git-hash", "fedcba98"]), 1)
-        self.assertIn("already exists with other content", self.errors.getvalue())
-        self.assertEqual(rpm.read_bytes(), content)
-        self.assertEqual(record.read_bytes(), recorded)
-        self.assertFalse(delivery.exists())
 
-    def test_independent_builds_have_the_same_name_and_content_record(self):
-        # Copy the inputs before either job has a stage or a publication record.
+    def test_independent_builds_of_the_same_sources_are_the_same_release(self):
         with tempfile.TemporaryDirectory() as directory:
             other = Path(directory) / "source"
             shutil.copytree(str(self.root), str(other))
@@ -512,11 +513,6 @@ data: {image: ignored}
                 (second,) = bundle.build(["app"], git_hash="abc1234")
             self.assertEqual(second, other / "dist/rpm" / first.name)
             self.assertTrue(second.is_file())
-            record = first.name + rpms.BUNDLE_SUFFIX
-            self.assertEqual(
-                (first.parent / record).read_bytes(),
-                (second.parent / record).read_bytes(),
-            )
 
     def test_every_component_of_a_build_gets_the_default_build_number(self):
         self.write_component_catalog()
@@ -529,7 +525,7 @@ data: {image: ignored}
                 "myproduct-tools.rpm",
             ]
             self.assertCountEqual(
-                [p.name for p in delivery.iterdir()],
+                [without_content(p.name) for p in delivery.iterdir()],
                 selected
                 + [
                     "myproduct-app2-1.2.3-1-1.2.3-1.noarch.rpm",
@@ -538,12 +534,14 @@ data: {image: ignored}
                 ],
             )
             self.assertEqual(bundle.main(["app1", "help"]), 0)
-            self.assertCountEqual([p.name for p in delivery.iterdir()], selected)
+            self.assertCountEqual(
+                [without_content(p.name) for p in delivery.iterdir()], selected
+            )
             args = ["app1", "--version", "app1=2.0.0", "--version", "platform=1.4.0"]
             self.assertEqual(bundle.main(args), 0)
-        release = "myproduct-app1-2.0.0-1"
-        with tarfile.open(str(delivery / (release + "-2.0.0-1.noarch.rpm"))) as archive:
-            descriptor = yaml.safe_load(member(archive, release + "/bundle.yaml"))
+        (rpm,) = delivery.glob("myproduct-app1-2.0.0-1-*")
+        with tarfile.open(str(rpm)) as archive:
+            descriptor = yaml.safe_load(member(archive, tree(archive) + "bundle.yaml"))
         self.assertEqual(
             descriptor["requires"], {"platform": {"min": "1.4.0", "before": "2.0.0"}}
         )
@@ -902,7 +900,7 @@ data: {image: ignored}
                 + "-1"
             )
             with tarfile.open(str(self.release_rpm(release))) as archive:
-                prefix = release + "/"
+                prefix = tree(archive)
                 members = {
                     member.name[len(prefix) :] for member in archive.getmembers()
                 }
@@ -960,7 +958,7 @@ data: {image: ignored}
 
         # In dependency order, and delivered with the tools RPM.
         self.assertEqual(
-            [rpm.name for rpm in built],
+            [without_content(rpm.name) for rpm in built],
             [
                 "myproduct-platform-1.0.0-1-1.0.0-1.noarch.rpm",
                 "myproduct-identity-1.1.0-1-1.1.0-1.noarch.rpm",
@@ -984,7 +982,9 @@ data: {image: ignored}
         self.assertEqual(self.copied(), ["localhost/app1:1"])
         # The delivery: only this run's RPMs; dist/rpm/ keeps the full build's.
         self.assertEqual(
-            sorted(p.name for p in (bundle.DIST / "delivery").iterdir()),
+            sorted(
+                without_content(p.name) for p in (bundle.DIST / "delivery").iterdir()
+            ),
             [
                 "myproduct-app1-1.2.4-1-1.2.4-1.noarch.rpm",
                 "myproduct-tools.rpm",
@@ -1023,11 +1023,12 @@ data: {image: ignored}
             git_hash="a1b2c3d",
         )
         self.assertEqual(
-            archive.name, "myproduct-app1-1.3.0-rc.2-7-1.3.0~rc.2-7.noarch.rpm"
+            without_content(archive.name),
+            "myproduct-app1-1.3.0-rc.2-7-1.3.0~rc.2-7.noarch.rpm",
         )
         self.assertEqual(self.copied(), ["localhost/app1:1.3.0-rc.2"])
-        root = "myproduct-app1-1.3.0-rc.2-7/"
         with tarfile.open(str(archive)) as tar:
+            root = tree(tar)
             descriptor = yaml.safe_load(member(tar, root + "bundle.yaml"))
             manifest = member(tar, root + "components/app1/manifests/pod.yaml").decode()
             stamp = member(tar, root + "app1_version.txt").decode()
@@ -1071,9 +1072,9 @@ data: {image: ignored}
             asked, [["git", "-C", str(bundle.ROOT), "rev-parse", "--short=8", "HEAD"]]
         )
         with tarfile.open(str(archive)) as tar:
-            stamp = member(tar, "myproduct-help-1.2.3-1/help_version.txt")
+            stamp = member(tar, package_name(archive) + "/help_version.txt")
         self.assertTrue(stamp.startswith(b"1.2.3.f00dcafe\n"))
-        # The same content under the same build number is reused.
+        # The same content under the same build number has the same name.
         self.assertEqual(bundle.build(["help"], build=1), [archive])
         for bad in ("0", "01", "1.0", "x"):
             with self.subTest(build=bad):

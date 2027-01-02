@@ -23,6 +23,7 @@ import yaml
 from deployment import common, deploy
 
 from helpers.deploy_fixture import REAL_RUN, DeployFixture
+from helpers.release_names import without_content
 from helpers.version_fixture import write_version
 
 REPO = Path(__file__).resolve().parents[2]
@@ -437,8 +438,13 @@ class ProductFixture(DeployFixture):
         return self.unpack_rpms(built)
 
     def delivered(self):
-        """The file names in dist/delivery/: exactly the last build's RPMs."""
-        return sorted(path.name for path in (bundle.DIST / "delivery").iterdir())
+        """The file names in dist/delivery/: exactly the last build's RPMs.
+
+        Without their content IDs.
+        """
+        return sorted(
+            without_content(path.name) for path in (bundle.DIST / "delivery").iterdir()
+        )
 
     def tools_version(self):
         return (self.source / "tools/VERSION").read_text().strip()

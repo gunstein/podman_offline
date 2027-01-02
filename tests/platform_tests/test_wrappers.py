@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from helpers.deploy_fixture import POD_LISTING
+from helpers.release_names import package_name
 from helpers.version_fixture import read_version, write_version
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -285,11 +286,8 @@ class WrapperTests(unittest.TestCase):
                 ("platform", platform_version),
                 ("identity", identity_version),
             ):
-                release_name = f"myproduct-{name}-{release_version}-1"
-                rpm = (
-                    source
-                    / "dist/delivery"
-                    / (f"{release_name}-{release_version}-1.noarch.rpm")
+                (rpm,) = (source / "dist/delivery").glob(
+                    f"myproduct-{name}-{release_version}-1-*.noarch.rpm"
                 )
                 # The stand-in RPM is a tar of the release tree, generated
                 # here from our fixture. Keep the Python 3.6 extract API.
@@ -297,7 +295,7 @@ class WrapperTests(unittest.TestCase):
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore", DeprecationWarning)
                         archive.extractall(str(extracted))
-                releases[name] = extracted / release_name
+                releases[name] = extracted / package_name(rpm)
             release = releases["app1"]
             platform_release = releases["platform"]
             identity_release = releases["identity"]

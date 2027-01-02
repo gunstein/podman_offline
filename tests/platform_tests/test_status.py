@@ -13,6 +13,7 @@ import yaml
 from deployment import catalog, cli, common, layout, registrations, status
 
 from helpers.product_fixture import ProductFixture, pod
+from helpers.release_names import CONTENT
 from helpers.retry_fixture import DRIVER, REAL_RUN, SOURCE
 from helpers.version_fixture import write_version
 
@@ -67,7 +68,7 @@ class StatusTests(ProductFixture):
 
     def installed(self, name, version, marker=True, build=1):
         descriptor = copy.deepcopy(self.descriptors[name])
-        descriptor.update(version=version, build=build)
+        descriptor.update(version=version, build=build, content=CONTENT)
         path = catalog.metadata_path(common.STATE, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(descriptor))

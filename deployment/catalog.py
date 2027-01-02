@@ -49,12 +49,15 @@ PUBLIC_KEYS = ("PUBLIC_ORIGIN", "HTTPS_PORT")
 # api_secrets is Identity's {API component: {"index": <n> in
 # ApiResources__<n>__ApiSecrets__0__Value, "secret": "<SECRET_FILES ID>/<key>"}}.
 # build is the delivery's build number: None in a source
-# descriptor, a positive integer in a bundle and in installed metadata.
+# descriptor, a positive integer in a bundle and in installed metadata. content is
+# the SHA256 that tells two releases of one version and build apart
+# (rpms.bundle_content); None in a source descriptor too.
 DESCRIPTOR_KEYS = (
     "name",
     "product",
     "version",
     "build",
+    "content",
     "identity",
     "requires",
     "public_from",
@@ -95,6 +98,8 @@ def check_product(value, where):
 
 # A build number: a positive decimal integer without leading zeros.
 BUILD = re.compile(r"[1-9][0-9]*")
+# A content ID: a SHA256 in hex.
+CONTENT = re.compile(r"[0-9a-f]{64}")
 
 
 def version_number(value):
@@ -133,13 +138,18 @@ def delivery_text(version, build):
 
 
 def release_name(descriptor):
-    """<product>-<component>-<version>-<build>: a delivery's archive, tree and RPM name."""
+    """The release's directory and RPM name: <product>-<component>-<version>-<build>-<id>.
+
+    <id> is the first 12 digits of its content ID, so that releases with other
+    content never share a name.
+    """
     return "-".join(
         [
             descriptor["product"],
             descriptor["name"],
             descriptor["version"],
             str(descriptor["build"]),
+            descriptor["content"][:12],
         ]
     )
 
@@ -854,6 +864,7 @@ def source_descriptors(root, versions=None, selected=()):
             "product": product,
             "version": versions[name],
             "build": None,
+            "content": None,
             # The catalog's Identity: a target environment derives the API
             # roles from it (environment_descriptor).
             "identity": catalog_document(root)[1].get("identity"),
@@ -887,6 +898,8 @@ def check_descriptor(data, where):
     if isinstance(data["build"], str):
         raise common.DeployError(f"{where}: build must be a number")
     build_number(data["build"], f"{where}: build")
+    if not isinstance(data["content"], str) or not CONTENT.fullmatch(data["content"]):
+        raise common.DeployError(f"{where}: content must be a SHA256")
     requires = data["requires"]
     if not isinstance(requires, dict):
         raise common.DeployError(f"{where}: requires must be a map")

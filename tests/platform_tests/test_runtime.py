@@ -27,6 +27,8 @@ from unittest import mock
 import yaml
 from deployment import catalog, common, environment, output
 
+from helpers.release_names import CONTENT
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import host  # pyright: ignore[reportMissingImports] - tools/ is added above
 import runtime  # pyright: ignore[reportMissingImports] - tools/ is added above
@@ -47,6 +49,11 @@ DESCRIPTORS = {
     "worker": {"requires": {}, "accepts": {}},
 }
 IMAGES = {"web": 100, "api": 30, "worker": 20}  # bytes of images
+
+
+def tree(component, version, build=1):
+    """A release's package and directory name."""
+    return f"cedar-{component}-{version}-{build}-{CONTENT[:12]}"
 
 
 class FakeReleases:
@@ -112,7 +119,7 @@ class FakeReleases:
         return True
 
     def add(self, component, version, descriptor=None, build=1):
-        name = f"cedar-{component}-{version}-{build}"
+        name = tree(component, version, build)
         release = self.lib / "cedar/releases" / name
         release.mkdir(parents=True)
         (release / "bundle.yaml").write_text(
@@ -383,7 +390,7 @@ class RuntimeTests(unittest.TestCase):
                 os.environ, TMPDIR=value
             ), mock.patch.object(host, "small_disks", return_value=[]) as disks:
                 runtime.warn_space(
-                    "cedar", [self.lib / "cedar/releases/cedar-web-1.0.0-1"]
+                    "cedar", [self.lib / "cedar/releases" / tree("web", "1.0.0")]
                 )
                 self.assertEqual(
                     disks.call_args[0][0],
@@ -673,7 +680,7 @@ class RuntimeTests(unittest.TestCase):
             self.releases.calls,
             [("worker", ["status", "--json"]), ("worker", ["uninstall"])],
         )
-        self.assertEqual(set(self.releases.used[-2:]), {"cedar-worker-1.1.0-1"})
+        self.assertEqual(set(self.releases.used[-2:]), {tree("worker", "1.1.0")})
         # Data is kept, also a volume the installed release does not declare.
         self.assertEqual(self.releases.host_calls, [])
         self.assertTrue((self.lib / "cedar/state/worker/config.yaml").is_file())
@@ -967,9 +974,11 @@ class RuntimeTests(unittest.TestCase):
                 self.assertFalse(record.exists())
                 self.releases.rpm_lines = kept
                 shutil.rmtree(
-                    str(self.lib / f"cedar/releases/cedar-worker-{version}-{build}")
+                    str(self.lib / "cedar/releases" / tree("worker", version, build))
                 )
-                shutil.rmtree(str(self.lib / "cedar/releases/cedar-worker-2.0.0-3"))
+                shutil.rmtree(
+                    str(self.lib / "cedar/releases" / tree("worker", "2.0.0", 3))
+                )
                 self.releases.installed.pop("worker")
 
     def test_any_data_or_doubt_keeps_an_older_delivery_out(self):
@@ -1040,11 +1049,19 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(self.run_command("--uninstall", "worker"), 0)
                 self.releases.rpm_lines = list(kept)
                 for name in ("1.4.0-1", "1.5.0-1", "2.0.0-3"):
-                    shutil.rmtree(str(self.lib / f"cedar/releases/cedar-worker-{name}"))
+                    shutil.rmtree(
+                        str(
+                            self.lib
+                            / "cedar/releases"
+                            / tree("worker", *name.split("-"))
+                        )
+                    )
                 self.releases.add("worker", "1.4.0")
                 self.assertEqual(self.run_command("worker"), 1)
                 self.assertIn("is older than 1.5.0 build 1", self.stderr.getvalue())
-                shutil.rmtree(str(self.lib / "cedar/releases/cedar-worker-1.4.0-1"))
+                shutil.rmtree(
+                    str(self.lib / "cedar/releases" / tree("worker", "1.4.0"))
+                )
                 shutil.rmtree(str(self.lib / "cedar/state/worker"))
                 self.releases.volumes = []
                 self.releases.rpm_lines = kept

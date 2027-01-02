@@ -18,6 +18,11 @@ from helpers.product_fixture import copied_image, stand_in_rpmbuild, write_image
 from helpers.version_fixture import write_version
 
 
+def tree(archive):
+    """The release directory in an RPM's tar, with its slash."""
+    return archive.getnames()[0].split("/")[0] + "/"
+
+
 class BundleFixture(unittest.TestCase):
     def setUp(self):
         self.stack = contextlib.ExitStack()
@@ -95,12 +100,12 @@ class BundleFixture(unittest.TestCase):
         return [image for image in map(copied_image, commands) if image]
 
     def release_rpm(self, release):
-        """dist/rpm/<release>-<version>-<build>.noarch.rpm: a tar (stand_in_rpmbuild)."""
+        """The one RPM of <product>-<component>-<version>-<build>: a tar (stand_in_rpmbuild)."""
         (rpm,) = (bundle.DIST / "rpm").glob(release + "-*.noarch.rpm")
         return rpm
 
     def archive_bytes(self, archive, name):
-        stream = archive.extractfile("myproduct-app-1.2.3-1/" + name)
+        stream = archive.extractfile(tree(archive) + name)
         self.assertIsNotNone(stream)
         assert stream is not None
         with stream:

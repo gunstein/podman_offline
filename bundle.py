@@ -1,6 +1,6 @@
 """Build the components' releases as RPMs and write dist/delivery/ (./build-bundle.sh).
 
-Each release <product>-<component>-<version>-<build> is assembled in a
+Each release <product>-<component>-<version>-<build>-<content> is assembled in a
 private stage and wrapped as dist/rpm/<release>-<rpm version>-<build>.noarch.rpm
 (rpms.py); there is no archive. <product> is bundles.yaml's
 product name, <version> the component version (--version, else the
@@ -236,13 +236,13 @@ def guarded_directories():
 def build_release(descriptor, git_hash, built_at, stage):
     """Assemble one release from its compiled descriptor (build number set).
 
-    stage is this invocation's private directory under STAGE; returns the
-    release directory, stage/<product>-<component>-<version>-<build>.
+    stage is this invocation's private directory under STAGE. Returns the
+    release directory, stage/<product>-<component>-<version>-<build>-<content>, and
+    the descriptor with its content ID.
     """
     component = str(descriptor["name"])
     version = descriptor["version"]
-    name = catalog.release_name(descriptor)
-    target = stage / name
+    target = stage / component
 
     directory = ROOT / "components" / component
     # One resolution for the image list and the shipped manifests.
@@ -314,10 +314,6 @@ def build_release(descriptor, git_hash, built_at, stage):
         if (ROOT / document).is_file():
             (target / "docs").mkdir(exist_ok=True)
             shutil.copy2(ROOT / document, target / document)
-    # The compiled descriptor lets the target work without bundles.yaml.
-    (target / "bundle.yaml").write_text(
-        yaml.safe_dump(descriptor, sort_keys=False), encoding="utf-8"
-    )
     for dirname in ("scripts", "quadlet"):
         shutil.copytree(ROOT / dirname, target / dirname, ignore=guard)
 
@@ -330,7 +326,15 @@ def build_release(descriptor, git_hash, built_at, stage):
     copy_images(images, target)
     (image_dir / "images.txt").write_text("\n".join(images) + "\n", encoding="utf-8")
 
-    return target
+    # Last: the content ID covers every other file.
+    descriptor = dict(descriptor, content=rpms.bundle_content(target, descriptor))
+    # The compiled descriptor lets the target work without bundles.yaml.
+    (target / "bundle.yaml").write_text(
+        yaml.safe_dump(descriptor, sort_keys=False), encoding="utf-8"
+    )
+    release = stage / catalog.release_name(descriptor)
+    target.rename(release)
+    return release, descriptor
 
 
 def checkout_hash():
@@ -408,8 +412,10 @@ def build(selected=(), build=None, versions=None, git_hash=None):
     # Private to this invocation, so concurrent builds never share a tree.
     with tempfile.TemporaryDirectory(prefix="run-", dir=str(STAGE)) as stage:
         for descriptor in chosen:
-            release = build_release(descriptor, git_hash, built_at, Path(stage))
-            built.append(rpms.release_rpm(release, descriptor, DIST))
+            release, finished = build_release(
+                descriptor, git_hash, built_at, Path(stage)
+            )
+            built.append(rpms.release_rpm(release, finished, DIST))
     product = catalog.product_name(ROOT)
     tools = rpms.tools_rpm(product, ROOT, DIST)
     rpms.write_delivery(
@@ -460,9 +466,8 @@ def parser():
     result.add_argument(
         "--build",
         metavar="<number>",
-        help="the build number of these bundles (default 1); give a higher "
-        "unused number for changed content of a version already delivered, "
-        "and keep giving one for that version",
+        help="the build number of these bundles (default 1); within one version, "
+        "a server upgrades to a higher number and refuses a lower one",
     )
     result.add_argument(
         "--version",

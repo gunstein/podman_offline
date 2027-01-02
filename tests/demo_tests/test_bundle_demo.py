@@ -13,7 +13,7 @@ import yaml
 from deployment import catalog, common
 
 from demo_tests.demo_fixture import copy_image_variables
-from helpers.bundle_fixture import BundleFixture
+from helpers.bundle_fixture import BundleFixture, tree
 from helpers.version_fixture import write_version
 
 
@@ -35,7 +35,7 @@ class DemoBundleTests(BundleFixture):
         self.assertEqual(self.copied(), [image])
         path = self.release_rpm("myproduct-platform-1.2.4-1")
         with tarfile.open(str(path)) as archive:
-            prefix = "myproduct-platform-1.2.4-1/"
+            prefix = tree(archive)
             images = archive.extractfile(prefix + "images/images.txt")
             assert images is not None
             with images:
@@ -68,7 +68,7 @@ class DemoBundleTests(BundleFixture):
         bundle.build(build=1, git_hash="abc1234")
         image = "localhost/demo-todo-backend:0.2.2"
         with tarfile.open(str(self.release_rpm("myproduct-app1-1.2.3-1"))) as archive:
-            prefix = "myproduct-app1-1.2.3-1/"
+            prefix = tree(archive)
             image_list = archive.extractfile(prefix + "images/images.txt")
             assert image_list is not None
             with image_list:

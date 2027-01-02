@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 from deployment import catalog
 
+from helpers.release_names import CONTENT
 from helpers.version_fixture import read_version
 
 REPO = Path(__file__).resolve().parents[1] / "fixtures/catalog"
@@ -35,6 +36,7 @@ def demo_descriptor(root, name, requirement=None, version=None, build=1):
         "product": "myproduct",
         "version": version or read_version(directory),
         "build": build,
+        "content": CONTENT,
         "identity": IDENTITY,
         "requires": {
             dependency: dict(requirement or COMPATIBLE)

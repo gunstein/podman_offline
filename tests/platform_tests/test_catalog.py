@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 from deployment import catalog, common
 
+from helpers.release_names import CONTENT
 from helpers.version_fixture import write_version
 
 MANIFEST = "kind: Pod\nmetadata: {name: NAME-pod}\n"
@@ -370,6 +371,7 @@ class CatalogTests(unittest.TestCase):
                 "product": "myproduct",
                 "version": "1.0.0",
                 "build": None,  # ./build-bundle.sh --build gives it
+                "content": None,  # known when the release is assembled
                 # The catalog names no Identity here (every descriptor
                 # names the catalog's, for target environments).
                 "identity": None,
@@ -382,8 +384,10 @@ class CatalogTests(unittest.TestCase):
                 "api_secrets": {},
             },
         )
-        # A bundle's descriptor carries its build.
-        descriptors = {n: dict(d, build=1) for n, d in descriptors.items()}
+        # A bundle's descriptor carries its build and content ID.
+        descriptors = {
+            n: dict(d, build=1, content=CONTENT) for n, d in descriptors.items()
+        }
         for descriptor in descriptors.values():
             self.assertEqual(
                 catalog.check_descriptor(descriptor, "fixture"), descriptor
@@ -397,6 +401,9 @@ class CatalogTests(unittest.TestCase):
             ({"version": "1.0"}, "use major.minor.patch"),
             ({"build": "1"}, "build must be a number"),
             ({"build": 0}, "invalid build number"),
+            ({"content": None}, "content must be a SHA256"),
+            ({"content": CONTENT[:12]}, "content must be a SHA256"),
+            ({"content": CONTENT.upper()}, "content must be a SHA256"),
             ({"requires": {"base": {"min": "1.0.0", "before": "1.0.0"}}}, "Empty"),
             ({"name": "my_app"}, "invalid component ID"),
             ({"product": "My App"}, "invalid product name"),
@@ -422,6 +429,7 @@ class CatalogTests(unittest.TestCase):
             "product": "myproduct",
             "version": "1.0.0",
             "build": 1,
+            "content": CONTENT,
             "identity": None,
             "requires": {"base": {"min": "1.0.0", "before": "2.0.0"}},
             "public_from": None,
