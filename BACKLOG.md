@@ -1429,10 +1429,10 @@ whose messages `--recovery` now expects.
 
 **Remaining, in this order:**
 
-1. Independent review: approved for the lab (2027-01-01), with five findings to fix before the
-   merge. They are fixed; the fixes await review.
-2. Lab: `normal`, `--rpm-manual`, `--recovery`, `--renamed-product`, and `--upgrade-from` the last
-   commit with `images.tar` (`c3038712`).
+1. Independent review: done (2027-01-02). Ready for the merge when the lab is green.
+2. Lab: `normal`, `--rpm-manual`, `--recovery` and `--renamed-product`. `--upgrade-from` the last
+   commit with `images.tar` (`c3038712`) has passed (`upgrade-9018699`). Record all of them in
+   `acceptance/RESULTS.md`, then merge and close 109.1.
 3. 109.2-109.6: the builder container. Then remove `--image-layout`.
 
 **Needed from the product owner:**
