@@ -11,7 +11,7 @@ and verification. Item numbers are stable references, not execution priority.
 
 1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    109.1 is done: each release holds its images as one OCI layout. The builder
-   container (109.2) is next.
+   container (109.2) is implemented and awaits review.
 2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Start with a working Oracle Linux 9 server. Follow the printed manual
@@ -1446,6 +1446,21 @@ then fails. With a layout the digest of one platform's image works, but that of 
 list still fails at the customer. The image variables already refuse digests, and the demo has none.
 
 ### 109.2. Package the build tools and reuse the existing entry point
+
+**Implemented (2027-01-02), not yet reviewed or run in the lab.** `builder/Containerfile` and
+[its instructions](README.md#build-in-a-container). `./build-bundle.sh` runs in it unchanged. One
+product change: without Podman, a `localhost/` image is refused by name before anything is built.
+
+- No wrapper script, setting or state: the `podman run` line is the interface, and CI gives the
+  same mounts in its own way (109.5).
+- *Tried* in Oracle Linux 9.9 containers, with small stand-ins for the demo's images in a
+  registry with a login and an internal CA, on a network without internet: the whole catalog, one
+  component, a repeat, another version, `--tools` without a network, a read-only root and a missing
+  login. Rootless Podman 5.8.2 ran the documented command as it stands. The caller owned and could
+  remove every file.
+- Not tried: SELinux labels (`:z`), a real server, and the base image and packages at work.
+
+The task as planned:
 
 - Supply a small Containerfile and instructions for building and identifying
   the builder from approved sources. Start with an OL9-compatible base,
