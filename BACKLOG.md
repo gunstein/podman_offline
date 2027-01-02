@@ -10,8 +10,8 @@ and verification. Item numbers are stable references, not execution priority.
 ## Next priorities (2027-01-01)
 
 1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
-   109.1 is implemented: each release holds its images as one OCI layout. The
-   builder container (109.2) waits for its review and lab runs.
+   109.1 is done: each release holds its images as one OCI layout. The builder
+   container (109.2) is next.
 2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Start with a working Oracle Linux 9 server. Follow the printed manual
@@ -1211,11 +1211,12 @@ without access to the builder, registry or application source.
 
 ### 109.1. Ship each release's images as one OCI layout
 
-**Implemented, not yet reviewed or run in the lab.** Skopeo fetches registry images without a
+**Done (2027-01-02):** reviewed, and [five lab runs](acceptance/RESULTS.md#five-runs-on-9018699)
+passed, an upgrade from the last releases with a Docker archive among them. Skopeo fetches registry images without a
 container engine, which the restricted builder needs, and one OCI layout stores a layer that
 several images use once. Each component keeps its own RPM, and no operator command changes.
-The item is open until the review and the lab runs of the
-[implementation](#implementation-2027-01-01) pass; the checks before production use are below.
+The checks that remain before production use are at the end of the
+[implementation](#implementation-2027-01-01).
 
 An upgrade from an existing RPM must work. Keep existing RPMs intact. No migration
 of an old release's private files. Keep customer images and credentials out of the home lab.
@@ -1417,7 +1418,8 @@ that reads its own images:
   continues. A delivery always brings its own tools, so this is rare.
 - *Tried* with RPMs of the demo's platform, Identity and app1, built before and after the
   change, both installed: the new releases' images got the same IDs, without extra storage or
-  dangling images. Systemd, SELinux and the commands around the load remain for the lab.
+  dangling images. The lab run of `--upgrade-from c3038712` added
+  systemd, SELinux and the commands around the load.
 
 **What becomes simpler, and what is added.** Gone: the search through the archive
 and `Layers`. Added: Skopeo as a requirement for building, a platform
@@ -1427,13 +1429,7 @@ check, and the factor three. No new file, setting, state, mode or abstraction.
 both sources, the load above, the whole registry scenario, and loading on a full file system,
 whose messages `--recovery` now expects.
 
-**Remaining, in this order:**
-
-1. Independent review: done (2027-01-02). Ready for the merge when the lab is green.
-2. Lab: `normal`, `--rpm-manual`, `--recovery` and `--renamed-product`. `--upgrade-from` the last
-   commit with `images.tar` (`c3038712`) has passed (`upgrade-9018699`). Record all of them in
-   `acceptance/RESULTS.md`, then merge and close 109.1.
-3. 109.2-109.6: the builder container. Then remove `--image-layout`.
+**Remaining:** 109.2-109.6, the builder container. Then remove `--image-layout`.
 
 **Needed from the product owner:**
 
@@ -9799,7 +9795,7 @@ with the convention and README where it shows output.
 
 **Done 2027-01-01 (tools `0.3.56`); closed by the product owner.** Lab-verified: six runs on
 `d794f6c`, and three on `1923fb8` with slice 4
-([results](acceptance/RESULTS.md#three-runs-on-1923fb8)). The goal was to reduce the work
+([results](acceptance/RESULTS.md#one-run-on-1923fb8)). The goal was to reduce the work
 needed to understand and change the existing product before adding features. Two small
 proposals that were not carried out moved to
 [113](#113-optional-simplifications-from-the-quality-review).
@@ -10071,7 +10067,7 @@ The review of the implementation found that a release with its own `CLIENT_ID` o
 `CLIENT_BASE_PATH` setting and no `client.yaml` passed `check-environment`, which it did not
 before D2. `render.check_no_client_settings` now refuses such a setting there as well, as it
 does for the configuration. `check_containers` returns the lines it checked, so `apply` uses
-exactly those. This slice [passed three lab runs](acceptance/RESULTS.md#three-runs-on-1923fb8).
+exactly those. This slice [passed three lab runs](acceptance/RESULTS.md#one-run-on-1923fb8).
 
 #### After this item
 

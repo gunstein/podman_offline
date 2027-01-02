@@ -34,44 +34,40 @@ python3 acceptance/acceptance.py --run "rpm-manual-p2-$rev" --rpm-manual --stric
 | --- | --- | --- | --- |
 | `--identity-only` | `identity-083cb1b` | 60 | CLEAN PASS |
 | `--whoami` | `whoami-1923fb8-01011045` | 64 | CLEAN PASS |
-| normal | `normal-1923fb8-01011045` | 141 | CLEAN PASS |
+| normal | `normal-9018699` | 141 | CLEAN PASS |
 | `--first-app app2` | `app2-083cb1b` | 123 | CLEAN PASS |
 | `--help-only` | `help-083cb1b` | 47 | CLEAN PASS |
 | `--platform-help-only` | `platform-help-083cb1b` | 25 | CLEAN PASS |
-| `--renamed-product` | `renamed-d794f6c-01010747` | 57 | CLEAN PASS |
+| `--renamed-product` | `renamed-9018699` | 57 | CLEAN PASS |
 
-### Three runs on `1923fb8`
+### Five runs on `9018699`
 
-2027-01-01, from `1923fb8e1595b68988acbf8a896396e9871d8288` (`main`, tools `0.3.56`), after
-[the six runs below](#six-runs-on-d794f6c): `--whoami` (64 steps), `normal` (141) and
-`--rpm-manual` (167), all CLEAN PASS. They are the first runs with the simplified validation
-of environments and configuration. `--whoami` covers an environment file with overrides,
-exported variables, `MOUNTS` and Identity's API lines.
+2027-01-02, from `9018699a263e583a103e32724ed6db54dd3e5d3a` (tools `0.3.57`): `normal` (141
+steps), `--recovery` (252), `--rpm-manual` (167), `--renamed-product` (57) and
+`--upgrade-from c3038712` (92), all CLEAN PASS. They are the first runs of the product with
+each release's images in an OCI layout, packed by Skopeo or `podman push` and loaded with
+`podman pull`.
 
-- Collected: the verdicts and step counts, not the reports, versions or logs.
-- Not covered on this commit: `--recovery`, `--upgrade-from`, `--renamed-product` and the
-  other scenarios. Since `d794f6c`, product code has changed only in `deployment/`, not in
-  the tools package or the removal.
+- `--upgrade-from` starts at the last commit with one Docker archive per release. Data,
+  sign-in and configuration were kept through the tools alone, app1 alone, the whole
+  product and a reboot, and the containers ran the images of the new packages.
+- `--recovery` stopped the loading of images on a full disk and finished after the remedy.
+- `normal` compares the image ID of the registry scenario on PROD with the source's.
+- Collected: the verdicts and step counts, and the disk use of `--upgrade-from`
+  ([below](#disk-use-beside-the-estimate-backlog-1162)); not the other reports, versions or logs.
+- Changed since, and not run on the lab hosts: how the build reports an unreadable layout,
+  one row in the manual's table of messages, and that the registry scenario accepts an image
+  ID with `sha256:` before it. The registry scenario, with that code, passed in an Oracle
+  Linux 9 container.
+- Not run with an OCI layout: the rows of the other commits in this file, `--whoami` and
+  `--whole-catalog` among them. So no run has measured the disk use of a first installation
+  from one.
 
-### Six runs on `d794f6c`
+### One run on `1923fb8`
 
-2027-01-01, from a clean checkout of `d794f6caf2e2ae6f5bc03fbd38f416f2f0a04ce3` (`main`,
-tools `0.3.56`), in one batch: `--rpm-manual`, `--recovery`, `--upgrade-from 7609ec8`,
-`normal`, `--whoami` and `--renamed-product`. All six were CLEAN PASS. They are the first
-recorded runs with the simplified removal ([backlog 75](../BACKLOG.md#75-make-python-lifecycle-code-easier-to-follow-diagnose-and-change)).
-
-- `--rpm-manual` deletes data, and finishes a deletion that a volume in use had stopped.
-  `--recovery` deletes app1's data and gives up unfinished installations.
-- `--upgrade-from` upgrades an installation from before the simplified removal.
-- `renamed` uninstalled inventory and manual with their data kept, and the other components
-  stayed healthy. Oracle Linux 9.8, Podman 5.8.2, systemd 252, SELinux enforcing, fapolicyd
-  `1.4.5-1.1.el9_8` (P1), no FANOTIFY or AVC event.
-- Collected: `EVIDENCE.md` of `renamed`; of the other five only the verdict and
-  step count, not the versions or logs.
-- Not covered: later code. See [the three runs above](#three-runs-on-1923fb8).
-
-What the sections below say about earlier runs of these scenarios is not evidence for
-`d794f6c`.
+`--whoami`, 2027-01-01, from `1923fb8e1595b68988acbf8a896396e9871d8288` (tools `0.3.56`). It
+covers an environment file with overrides, exported variables, `MOUNTS` and Identity's API
+lines. Collected: the verdict and step count.
 
 ### Earlier runs
 
@@ -176,10 +172,12 @@ Not covered by the lab (product and harness tests only):
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
+| `--upgrade-from c3038712` (tools 0.3.56) | `upgrade-9018699` | 92 | CLEAN PASS |
 | `--upgrade-from 1393db2` (tools 0.3.25) | `upgrade-1393db2-31efa77` | 88 | CLEAN PASS |
 | `--upgrade-from 7609ec8` (tools 0.3.32) | `upgrade-7609ec8-d794f6c-01010747` | 92 | CLEAN PASS |
 
-The first run (2026-12-27, backlog 108.2) upgraded to `31efa77`
+The first row is described in [the five runs](#five-runs-on-9018699). The run from
+`1393db2` (2026-12-27, backlog 108.2) upgraded to `31efa77`
 (`31efa772dca1a93925ddd64ffdd7300793f67da0`, tools `0.3.35`), a second,
 from `7609ec8` (`upgrade-7609ec8-33847b3-12291602`, 92 steps), to `33847b3`,
 in [the batch described below](#five-runs-on-33847b3). What each step proves, and what
@@ -252,9 +250,9 @@ From [the batch on `33847b3`](#five-runs-on-33847b3); no FANOTIFY or AVC event.
 
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
-| `--recovery` | `recovery-d794f6c-01010747` | 252 | CLEAN PASS |
+| `--recovery` | `recovery-9018699` | 252 | CLEAN PASS |
 
-The run before it, `recovery-36374ef-12301855` (252 steps, CLEAN PASS), is described here:
+An earlier run, `recovery-36374ef-12301855` (252 steps, CLEAN PASS), is described here:
 2026-12-30, from a clean checkout of `36374ef6bd750711b8f2b6f2ca6645207283fe7d` (`main`,
 tools `0.3.52`). Oracle Linux 9.8, Podman 5.8.2,
 systemd 252, SELinux enforcing, fapolicyd `1.4.5-1.1.el9_8` (P1); no FANOTIFY or AVC
@@ -346,7 +344,7 @@ environment file and P2.
 
 `image-layout-743cded`, 2027-01-01, from `743cded35d577c0e3044f1c566c64fc9b9f1fd4c`:
 [`--image-layout`](README.md), 26 steps, CLEAN PASS. An experiment: it builds its own RPMs, so it
-says nothing about `deploy.sh` or the product's.
+says nothing about `deploy.sh` or the product's, which [the five runs](#five-runs-on-9018699) cover.
 
 - DEV: a restricted builder packed the demo's components and five synthetic .NET images from a
   private registry, in three layouts with the same image IDs. All six failures stopped for
@@ -391,13 +389,19 @@ row, where the product had its own.
 | --- | ---: | ---: | ---: |
 | Step 3, six new components (2390 of packages) | 3547 | 2417 | 2390 |
 | Step 7, the same | 1713 | 1080 | 3055 |
-| Step 3, build 2 of platform, identity and help (778) | 1570 | 111 | 778 |
-| Step 7, the same | 854 | 0 | 1431 |
+| Step 3, build 2 of platform, identity and help (304) | 861 | -363 | 304 |
+| Step 7, the same | 112 | -3 | 1160 |
 | Step 7, platform again, the same build (61) | 0 on the product's disk, 45 on the other | 0 | 0 |
 
+- **Only the two rows of build 2 are from releases with an OCI layout** (`upgrade-9018699`).
+  The same releases took 778 MiB before. The other rows are from releases with one Docker
+  archive, under the earlier estimate.
 - **The warnings were large enough.** Step 3 warns for both commands together: about
-  5450 for the new server and 2210 for the upgrade. The highest use from the start of
-  step 3 to the end of step 7 was 4130 (2417 + 1713) and 1570.
+  5450 for the new server and 1460 for the upgrade. The highest use from the start of
+  step 3 to the end of step 7 was 4130 (2417 + 1713) and 861.
+- Build 2 had the same images as build 1, so step 7 stored no new layers. The estimate of
+  three times the packages' size is therefore not tested by it.
+- Step 3 kept less than nothing since it also removed app1's earlier, larger release.
 - Step 3's own highest use is above the size of the packages. It includes the command's
   private copy of the delivery in `/tmp`, which is made before the warning reads the free
   space, so the warning does not have to count it. The copy's size was not measured.
@@ -530,7 +534,7 @@ the repository removed that option.
 | Scenario | Latest run | Steps | Result |
 | --- | --- | --- | --- |
 | `--status-retry` | `status-retry-083cb1b` | 124 | CLEAN PASS |
-| `--rpm-manual` (fapolicyd P1) | `rpm-manual-1923fb8-01011045` | 167 | CLEAN PASS |
+| `--rpm-manual` (fapolicyd P1) | `rpm-manual-9018699` | 167 | CLEAN PASS |
 | `--rpm-manual --strict-fapolicyd` (P2) | `rpm-manual-p2-f519bbf-12300649` | 169 | CLEAN PASS |
 | `--install-probe` (fapolicyd P1) | `install-probe-606e6b2` | 41 | CLEAN PASS |
 | `--install-probe --strict-fapolicyd` (P2) | `install-probe-p2-606e6b2` | 43 | CLEAN PASS |
