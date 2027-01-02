@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -299,6 +300,11 @@ class WalkthroughTests(unittest.TestCase):
         shown = b""
         while b"has finished: " not in shown:
             shown += os.read(terminal, 4096)
+        # Until it sleeps in the read: Python acts on a signal that comes just before
+        # only when the read returns.
+        status = Path(f"/proc/{child}/stat")
+        while status.read_text().rsplit(")", 1)[1].split()[0] != "S":
+            time.sleep(0.01)
         key = root / "reviewers/walk-1/runtime-key"
         self.assertTrue(key.exists())
         end(child, terminal)
