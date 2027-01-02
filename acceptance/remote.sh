@@ -2970,7 +2970,7 @@ registry-offline)
     as_product rm -rf "$layout"
     # The ID DEV read from the source image: another image can also answer the command below.
     loaded=$(as_product podman image inspect --format '{{.Id}}' "$image")
-    [[ $loaded == "$(cat image-id)" ]] || { echo "FAIL: $image is loaded with the ID $loaded"; exit 1; }
+    [[ ${loaded#sha256:} == "$(cat image-id)" ]] || { echo "FAIL: $image is loaded with the ID $loaded"; exit 1; }
     as_product podman images --format '{{.Repository}}:{{.Tag}}'
     result=$(as_product podman run --rm --pull=never --network=none "$image" sh -c 'printf registry-offline-ok')
     test "$result" = registry-offline-ok

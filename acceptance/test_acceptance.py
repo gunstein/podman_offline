@@ -1167,7 +1167,7 @@ done
     def test_registry_images_are_loaded_after_their_checksums_and_have_the_sources_id(self):
         remote = Path(__file__).with_name("remote.sh").read_text()
         block = shell_code(remote, action="registry-offline")
-        for failure in (None, "modified-image", "extra-file", "another-image"):
+        for failure in (None, "id-with-algorithm", "modified-image", "extra-file", "another-image"):
             with (
                 self.subTest(failure=failure),
                 tempfile.TemporaryDirectory() as directory,
@@ -1211,7 +1211,10 @@ as_product() {
 """
                 result = subprocess.run(
                     ["bash", "-s", "--", str(base)]
-                    + [("b" if failure == "another-image" else "a") * 64],
+                    + [
+                        ("sha256:" if failure == "id-with-algorithm" else "")
+                        + ("b" if failure == "another-image" else "a") * 64
+                    ],
                     input=prefix + block,
                     capture_output=True,
                     text=True,
@@ -1221,7 +1224,7 @@ as_product() {
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("is loaded with the ID bbb", result.stdout)
                     self.assertNotIn("PASS:", result.stdout)
-                elif failure:
+                elif failure in ("modified-image", "extra-file"):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse((base / "podman-calls").exists())
                 else:
