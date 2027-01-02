@@ -256,7 +256,7 @@ def check_unchanged(before, now, allowed=()):
 
 def check_same_packages(before, now):
     """No package of the host was installed or removed."""
-    rows, earlier = (Counter(manual_run.lines(output)) for output in (now, before))
+    rows, earlier = (Counter(output.splitlines()) for output in (now, before))
     changed = (rows - earlier) + (earlier - rows)
     require(not changed, "packages changed: " + ", ".join(sorted(changed)))
 
@@ -660,7 +660,10 @@ def execute(run):
         sources, folders below base, must hold; known once DEV has made them.
         """
         rpms = [("src", "tools"), *rpms] if rpms else []
-        paths = [f"{folder}/dist/delivery/{rpm(*item)}" for folder, *item in rpms]
+        paths = [
+            manual_run.rpm_source(f"{folder}/dist/delivery/{rpm(*item)}")
+            for folder, *item in rpms
+        ]
 
         def action():
             made = manual_run.image_content(run.ssh(
@@ -899,7 +902,7 @@ def execute(run):
     # takes every component that needs it with it, in the order the refusals give.
     with medium("13", "other-platform"):
         refused("13-manual-admin-other-content", "other content",
-                re.escape(f"{release(values, 'platform', versions['platform'])} "
+                re.escape("platform "
                           f"{versions['platform']} build {BUILD} is installed with other content"),
                 ("admin", {}))  # fmt: skip
     works("13")

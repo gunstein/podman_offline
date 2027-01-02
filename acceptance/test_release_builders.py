@@ -50,10 +50,9 @@ class ReleaseBuilderTests(unittest.TestCase):
     def build(self, kind, version="9.9.9", build="1", heads=("c0ffee12", "c0ffee12")):
         """Run HELP_BUILD for one kind; return (release tree, podman builds)."""
         _, builds = self.run_help_build(kind, version, build, heads)
-        product = catalog.product_name(self.source)
-        name = f"{product}-{kind}-{version}-{build}"
         # Built into the source's dist/rpm/, beside its other builds.
-        rpm = self.source / "dist/rpm" / f"{name}-{version}-{build}.noarch.rpm"
+        (rpm,) = self.built(kind, version, build)
+        name = rpm.name.rsplit("-", 2)[0]
         with tarfile.open(str(rpm)) as tar:
             tar.extractall(str(self.directory / "release"), filter="data")
         release = self.directory / "release" / name
@@ -62,6 +61,11 @@ class ReleaseBuilderTests(unittest.TestCase):
             f"{version}.c0ffee12",
         )
         return release, builds
+
+    def built(self, kind, version, build):
+        """The RPMs of one version and build in the source's dist/rpm/."""
+        name = f"{catalog.product_name(self.source)}-{kind}-{version}-{build}-*"
+        return list((self.source / "dist/rpm").glob(name))
 
     def run_help_build(self, kind, version, build, heads, action=None):
         """Run HELP_BUILD; return (its output, podman builds).
@@ -210,20 +214,21 @@ class ReleaseBuilderTests(unittest.TestCase):
                     sorted(p.name for p in (release / "components").iterdir()), [kind]
                 )
 
-    def test_other_content_under_a_built_build_number_is_refused(self):
+    def test_other_content_under_a_built_build_number_is_another_release(self):
         """identity-other-content: another payload under Identity build 42."""
         self.build("identity", build="42")
         output, _ = self.run_help_build(
             "identity", "9.9.9", "42", ("c0ffee12",), "identity-other-content"
         )
         self.assertIn(
-            "PASS: other content under identity 9.9.9 build 42 refused: "
-            "myproduct-identity-9.9.9-42-9.9.9-42.noarch.rpm already exists with "
-            "other content; one build has one content",
+            "PASS: other content under identity 9.9.9 build 42 is another release: "
+            "myproduct-identity-9.9.9-42-",
             output,
         )
-        # Not refused: the same action is a lab failure.
-        with self.assertRaisesRegex(SystemExit, "FAIL: other content .* was built"):
+        # Only the delivered one is left for the steps that follow.
+        self.assertEqual(len(self.built("identity", "9.9.9", "42")), 1)
+        # Without an earlier build 43 the action has shown nothing.
+        with self.assertRaisesRegex(SystemExit, "FAIL: other content .* of its own"):
             self.run_help_build(
                 "identity", "9.9.9", "43", ("c0ffee12",), "identity-other-content"
             )
@@ -286,7 +291,7 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
     """release-rpm: an upgrade's own delivery directory, not dist/rpm.
 
     The build put the release RPM and the tree's tools RPM into dist/rpm/,
-    beside earlier RPMs and their records; the step copies
+    beside the RPMs of other builds; the step copies
     exactly those two.
     """
 
@@ -298,14 +303,15 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
         (tree / "tools/VERSION").write_text("0.3.6\n")
         rpm_version = version.replace("-", "~")
         for name in (
-            f"myproduct-help-{version}-{build}-{rpm_version}-{build}.noarch.rpm",
+            f"myproduct-help-{version}-{build}-c0c0c0c0c0c0-{rpm_version}-{build}.noarch.rpm",
             "myproduct-tools-0.3.6-1.noarch.rpm",
         ):
             if missing is None or missing not in name:
                 (built / name).write_text("rpm")
-                (built / (name + ".bundle.sha256")).write_text("record\n")
         # Another build of help and older tools: never part of this delivery.
-        (built / "myproduct-help-0.3.1-1-0.3.1-1.noarch.rpm").write_text("rpm")
+        (built / "myproduct-help-0.3.1-1-c0c0c0c0c0c0-0.3.1-1.noarch.rpm").write_text(
+            "rpm"
+        )
         (built / "myproduct-tools-0.3.5-1.noarch.rpm").write_text("rpm")
         delivery = tree / f"dist/release-help-{version}-{build}"
         if earlier:  # A delivery an earlier run of this step left.
@@ -313,9 +319,8 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
             (delivery / "old.noarch.rpm").write_text("old")
         script = (
             "set -euo pipefail\n"
-            + base.shell_code(
-                Path(__file__).with_name("remote.sh").read_text(), action="release-rpm"
-            )
+            + base.shell_code(REMOTE, function="release_rpm_file")
+            + base.shell_code(REMOTE, action="release-rpm")
             + "\n"
         )
         result = subprocess.run(
@@ -337,12 +342,12 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
 
     def test_the_delivery_holds_only_the_release_and_the_trees_tools(self):
         for version, build, rpm in (
-            ("0.3.2", "1", "myproduct-help-0.3.2-1-0.3.2-1.noarch.rpm"),
+            ("0.3.2", "1", "myproduct-help-0.3.2-1-c0c0c0c0c0c0-0.3.2-1.noarch.rpm"),
             # A prerelease: RPM Version spells it with ~, Release is the build.
             (
                 "0.3.3-rc.2",
                 "42",
-                "myproduct-help-0.3.3-rc.2-42-0.3.3~rc.2-42.noarch.rpm",
+                "myproduct-help-0.3.3-rc.2-42-c0c0c0c0c0c0-0.3.3~rc.2-42.noarch.rpm",
             ),
         ):
             with self.subTest(version=version, build=build):
@@ -354,14 +359,17 @@ class ReleaseRpmDeliveryTests(unittest.TestCase):
                 )
 
     def test_a_missing_rpm_stops_the_step(self):
-        for missing in ("help", "tools"):
+        for missing, cause in (
+            ("help", "no single RPM of myproduct-help-0.3.2-1"),
+            ("tools", "no tools RPM"),
+        ):
             for earlier in (False, True):
                 with self.subTest(missing=missing, earlier=earlier):
                     result, delivery = self.run_release_rpm(
                         missing=missing, earlier=earlier
                     )
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("FAIL: no RPM of help 0.3.2 build 1", result.stderr)
+                    self.assertIn("FAIL: " + cause, result.stderr)
                     self.assertFalse(delivery.exists())
 
 

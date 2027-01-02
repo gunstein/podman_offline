@@ -489,7 +489,7 @@ class RemoteStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             units = root / "config/containers/systemd"
-            release = root / "releases/oak-platform-1.0.0-2"
+            release = root / "releases/oak-platform-1.0.0-2-c0c0c0c0c0c0"
             for folder in (units, release / "images", root / "bin",
                            root / "state/installed", root / "state/platform"):  # fmt: skip
                 folder.mkdir(parents=True)
@@ -566,7 +566,7 @@ class RemoteStateTests(unittest.TestCase):
 
     def test_a_first_delivery_with_a_docker_archive_is_read_too(self):
         def older(root):
-            images = root / "releases/oak-platform-1.0.0-2/images"
+            images = root / "releases/oak-platform-1.0.0-2-c0c0c0c0c0c0/images"
             shutil.rmtree(images)
             images.mkdir()
             manifest = json.dumps(
@@ -600,11 +600,11 @@ class RemoteStateTests(unittest.TestCase):
 
     def test_a_state_that_cannot_be_read_is_a_failure_without_content(self):
         for change, cause in (
-            (lambda root: (root / "releases/oak-platform-1.0.0-2/images/index.json").unlink(),
+            (lambda root: (root / "releases/oak-platform-1.0.0-2-c0c0c0c0c0c0/images/index.json").unlink(),
              "FileNotFoundError"),
-            (lambda root: (root / "releases/oak-platform-1.0.0-2/images/index.json").write_text('{"manifests": []}'),
+            (lambda root: (root / "releases/oak-platform-1.0.0-2-c0c0c0c0c0c0/images/index.json").write_text('{"manifests": []}'),
              "platform's release lacks the image of web"),
-            (lambda root: (root / "releases/oak-platform-1.0.0-2/components/platform"
+            (lambda root: (root / "releases/oak-platform-1.0.0-2-c0c0c0c0c0c0/components/platform"
                            "/manifests/80-proxy.yaml").write_text("a: [private\nb: }"),
              "ParserError"),
             (lambda root: (root / "bin/podman").write_text("#!/bin/sh\necho private; exit 5\n"),

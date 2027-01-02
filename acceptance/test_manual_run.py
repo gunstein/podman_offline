@@ -27,6 +27,7 @@ import removal_probe
 import yaml
 from test_acceptance import runner
 
+CONTENT = "c0c0c0c0c0c0"  # the content ID in a release's name
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
 ROOT = Path(__file__).resolve().parents[1]
 VALUES = {
@@ -1041,7 +1042,7 @@ class ScenarioTests(unittest.TestCase):
         old = manual_run.demo_version("help").split(".")
         new = ".".join(old[:2] + [str(int(old[2]) + 1)])
         self.assertEqual(self.image_sources(actions, run, "08-image-help-upgrade"),
-                         [f"src/dist/release-help-{new}-1/myproduct-help-{new}-1-{new}-1.noarch.rpm",
+                         [f"src/dist/release-help-{new}-1/myproduct-help-{new}-1-*-{new}-1.noarch.rpm",
                           (f"src/dist/rpm/myproduct-tools-{tools}-1.noarch.rpm", tools_rpm)])  # fmt: skip
         actions["08-transfer-upgrade"]()
         run.transfer_image.assert_called_with("help-upgrade")
@@ -1053,8 +1054,8 @@ class ScenarioTests(unittest.TestCase):
 
         platform = manual_run.demo_version("platform")
         declared = [
-            (f"myproduct-platform-{platform}-1-{platform}-1.noarch.rpm", "f"),
-            (f"myproduct-help-{'.'.join(old)}-1-{'.'.join(old)}-1.noarch.rpm", "f"),
+            (f"myproduct-platform-{platform}-1-{CONTENT}-{platform}-1.noarch.rpm", "f"),
+            (f"myproduct-help-{'.'.join(old)}-1-{CONTENT}-{'.'.join(old)}-1.noarch.rpm", "f"),
             (tools_rpm, "f"),
             ("platform", "d"), ("platform/credentials", "d"),
             ("platform/credentials/web", "d"),
@@ -1331,6 +1332,29 @@ class RemovalProbeTests(unittest.TestCase):
         self.assertEqual(result.stdout, "/var/lib/myproduct/storage a-pod b-pod\n", result.stderr)
 
 
+class ContentIdTests(unittest.TestCase):
+    """The controller names releases without the content ID their build gave them."""
+
+    def test_only_a_releases_name_loses_its_content_id(self):
+        for printed, read in (
+            (f"[OK] installed cedar-help-1.3.0-rc.2-42-{CONTENT}",
+             "[OK] installed cedar-help-1.3.0-rc.2-42"),
+            (f"RPM d cedar-help-0.4.1-1-{CONTENT}-0.4.1-1.noarch.rpm",
+             "RPM d cedar-help-0.4.1-1-0.4.1-1.noarch.rpm"),
+            # A boot ID also ends with 12 such digits.
+            (f"123e4567-e89b-42d3-9000-{CONTENT}", f"123e4567-e89b-42d3-9000-{CONTENT}"),
+        ):  # fmt: skip
+            self.assertEqual(manual_run.lines(printed + "\n"), [read])
+
+    def test_the_rpm_on_dev_is_found_by_a_pattern(self):
+        for path, pattern in (
+            ("a-1/cedar-help-0.4.1-rc.2-1-0.4.1~rc.2-1.noarch.rpm",
+             "a-1/cedar-help-0.4.1-rc.2-1-*-0.4.1~rc.2-1.noarch.rpm"),
+            ("dist/delivery/cedar-tools.rpm", "dist/delivery/cedar-tools.rpm"),
+        ):  # fmt: skip
+            self.assertEqual(manual_run.rpm_source(path), pattern)
+
+
 class ReleasePackageTests(unittest.TestCase):
     """rpm-host-check's release_package: Name, Version and Release agree."""
 
@@ -1347,19 +1371,20 @@ class ReleasePackageTests(unittest.TestCase):
 
     def test_the_package_of_the_expected_build(self):
         self.assertEqual(
-            self.name("myproduct-platform-0.4.14-1 0.4.14 1 "),
-            "myproduct-platform-0.4.14-1",
+            self.name("myproduct-platform-0.4.14-1-c0c0c0c0c0c0 0.4.14 1 "),
+            "myproduct-platform-0.4.14-1-c0c0c0c0c0c0",
         )
         self.assertEqual(
-            self.name("myproduct-platform-1.3.0-rc.2-42 1.3.0~rc.2 42 ", build="42"),
-            "myproduct-platform-1.3.0-rc.2-42",
+            self.name("myproduct-platform-1.3.0-rc.2-42-c0c0c0c0c0c0 1.3.0~rc.2 42 ", build="42"),
+            "myproduct-platform-1.3.0-rc.2-42-c0c0c0c0c0c0",
         )
         for packages in (
             "",
-            "myproduct-platform-0.4.14-2 0.4.14 2 ",  # another build
+            "myproduct-platform-0.4.14-2-c0c0c0c0c0c0 0.4.14 2 ",  # another build
             "myproduct-platform-0.4.14 0.4.14 1 ",  # the name without the build
-            "myproduct-platform-0.4.13-1 0.4.14 1 ",  # Name and Version disagree
-            "myproduct-platform-0.4.14-1 0.4.14 1 myproduct-platform-0.4.13-1 0.4.13 1 ",
+            "myproduct-platform-0.4.14-1 0.4.14 1 ",  # without its content ID
+            "myproduct-platform-0.4.13-1-c0c0c0c0c0c0 0.4.14 1 ",  # Name and Version disagree
+            "myproduct-platform-0.4.14-1-c0c0c0c0c0c0 0.4.14 1 myproduct-platform-0.4.13-1-c0c0c0c0c0c0 0.4.13 1 ",
         ):
             with self.subTest(packages=packages):
                 self.assertIsNone(self.name(packages))
@@ -1387,6 +1412,7 @@ class HostCheckTests(unittest.TestCase):
             )
             (root / "other-db").write_text("bash\nother-help-1.0.0-1\n")
             (root / "help-page").write_text("<p>help-release-0.4.14</p>\n")
+            (root / "releases").mkdir()
             (root / "lib/incoming").mkdir(parents=True)
             stubs = refusal + (
                 # One line at a time with a pause, as on the VM.
@@ -1455,23 +1481,23 @@ class HostCheckTests(unittest.TestCase):
 
     def test_retire_check(self):
         after = [
-            "myproduct-help-0.4.14-1",
-            "myproduct-platform-0.4.14-1",
+            "myproduct-help-0.4.14-1-c0c0c0c0c0c0",
+            "myproduct-platform-0.4.14-1-c0c0c0c0c0c0",
             "myproduct-tools",
         ]
         result = self.run_action("rpm-retire-check", after)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.expect("rpm-retire-check", [
-            ('echo myproduct-help-0.4.13-1 >> "$root/db"', "myproduct-help-0.4.13-1 is still installed"),
-            ('mkdir -p "$release_root/myproduct-help-0.4.13-1"', "is left"),
+            ('echo myproduct-help-0.4.13-1-c0c0c0c0c0c0 >> "$root/db"', "myproduct-help-0.4.13-1-c0c0c0c0c0c0 is still installed"),
+            ('mkdir -p "$release_root/myproduct-help-0.4.13-1-c0c0c0c0c0c0"', "is left"),
             ('touch "$erase_authorization"', "the erase authorization is left"),
-            ('touch "$root/guard-open"', "sudo -n rpm -e myproduct-help-0.4.14-1 succeeded"),
-            ('echo myproduct-platform-0.4.14-1 > "$root/damaged"', "a remaining package is damaged"),
+            ('touch "$root/guard-open"', "sudo -n rpm -e myproduct-help-0.4.14-1-c0c0c0c0c0c0 succeeded"),
+            ('echo myproduct-platform-0.4.14-1-c0c0c0c0c0c0 > "$root/damaged"', "a remaining package is damaged"),
         ], after)  # fmt: skip
 
     def test_remove_check(self):
-        gone = "myproduct-help-0.4.14-1"
-        before = [gone, "myproduct-platform-0.4.14-1", "myproduct-tools"]
+        gone = "myproduct-help-0.4.14-1-c0c0c0c0c0c0"
+        before = [gone, "myproduct-platform-0.4.14-1-c0c0c0c0c0c0", "myproduct-tools"]
 
         def block(action):
             text = REMOTE[REMOTE.index("\n" + action + ")\n") + len(action) + 3 :]
@@ -1497,14 +1523,14 @@ class HostCheckTests(unittest.TestCase):
             (data + fault, cause) for fault, cause in (
                 (f'echo "KEPT: 2" > {config}', "the uninstall changed help's data"),
                 (f'grep -Fxv {gone} "$root/db" > "$root/l"; mv "$root/l" "$root/db"', "expected only"),
-                ('echo myproduct-help-0.4.13-1 >> "$root/db"', "expected only"),
+                ('echo myproduct-help-0.4.13-1-c0c0c0c0c0c0 >> "$root/db"', "expected only"),
                 ('echo "myproduct-platform.service " > "$root/invocations-now"', "no invocation ID"),
             )
         ], before)  # fmt: skip
         self.expect("rpm-remove-check", [
             (setup + fault, cause) for fault, cause in (
                 (f'echo {gone} >> "$root/db"', "other packages than expected"),
-                ('echo myproduct-help-0.4.13-1 >> "$root/db"', "other packages than expected"),
+                ('echo myproduct-help-0.4.13-1-c0c0c0c0c0c0 >> "$root/db"', "other packages than expected"),
                 ('echo myproduct-tools > "$root/db"', "other packages than expected"),
                 ('echo bash > "$root/other-db"', "other packages than expected"),
                 ('find() { command find "$@"; [[ $* != *printf* ]]; }', "help's data could not be read"),

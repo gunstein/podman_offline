@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def rpm_name(product, component, version, build=1):
     """A release RPM file name as dist/delivery/ lists it."""
     rpm_version = version.replace("-", "~")
-    return f"{product}-{component}-{version}-{build}-{rpm_version}-{build}.noarch.rpm"
+    return f"{product}-{component}-{version}-{build}-c0c0c0c0c0c0-{rpm_version}-{build}.noarch.rpm"
 
 
 REMOTE = Path(__file__).with_name("remote.sh").read_text()
@@ -313,7 +313,7 @@ class GeneratorTests(unittest.TestCase):
             "mkdir -p dist/delivery && cd dist/delivery\n"
             "version=$(sed -n \"s/^version: '\\\\(.*\\\\)'$/\\\\1/p\" "
             "../../components/$1/component.yaml)\n"
-            'touch "shop-$1-$version-1-$version-1.noarch.rpm"\n'
+            'touch "shop-$1-$version-1-c0c0c0c0c0c0-$version-1.noarch.rpm"\n'
             'touch shop-tools.rpm\n'
         )
         stubs = self.target.parent / "stubs"
@@ -350,7 +350,7 @@ class GeneratorTests(unittest.TestCase):
         version = ".".join((major, minor, str(int(patch) + 1)))
         self.assertEqual(
             result.stdout,
-            "shop-inventory-" + version + "-1-" + version + "-1.noarch.rpm\n",
+            rpm_name("shop", "inventory", version) + "\n",
         )
         self.assertEqual(after["inventory"]["version"], version)
         self.assertEqual(
@@ -431,7 +431,7 @@ class GeneratorTests(unittest.TestCase):
         smoke.chmod(0o755)
         # The earlier manual RPM, which the action keeps.
         (self.target / "dist/rpm").mkdir(parents=True)
-        (self.target / "dist/rpm/shop-manual-1.0.0-1-1.0.0-1.noarch.rpm").touch()
+        (self.target / "dist/rpm/shop-manual-1.0.0-1-c0c0c0c0c0c0-1.0.0-1.noarch.rpm").touch()
         result = subprocess.run(
             [
                 "bash",
@@ -761,9 +761,9 @@ class ScenarioTests(unittest.TestCase):
 
     def test_bundle_versions_come_from_the_build_listing_in_order(self):
         listing = (
-            "myproduct-gateway-0.4.9-1-0.4.9-1.noarch.rpm\n"
-            "myproduct-login-service-0.4.8-1-0.4.8-1.noarch.rpm\n"
-            "myproduct-orders-1.2.3-rc.2-1-1.2.3~rc.2-1.noarch.rpm\n"
+            "myproduct-gateway-0.4.9-1-c0c0c0c0c0c0-0.4.9-1.noarch.rpm\n"
+            "myproduct-login-service-0.4.8-1-c0c0c0c0c0c0-0.4.8-1.noarch.rpm\n"
+            "myproduct-orders-1.2.3-rc.2-1-c0c0c0c0c0c0-1.2.3~rc.2-1.noarch.rpm\n"
         )
         self.assertEqual(
             list(runner.bundle_versions(listing).items()),
@@ -786,8 +786,9 @@ class ScenarioTests(unittest.TestCase):
             "shop-orders-1.2.3-1.2.3.noarch.rpm",  # no build
             rpm_name("shop", "orders", "1.2.3", build=2),  # another build
             rpm_name("shop", "orders", "1.2"),  # no supported version
-            "shop-orders-1.2.3-1-1.2.4-1.noarch.rpm",  # another RPM version
-            "shop-orders-1.2.3-rc.2-1-1.2.3-rc.2-1.noarch.rpm",  # no ~
+            "shop-orders-1.2.3-1-1.2.3-1.noarch.rpm",  # no content ID
+            "shop-orders-1.2.3-1-c0c0c0c0c0c0-1.2.4-1.noarch.rpm",  # another RPM version
+            "shop-orders-1.2.3-rc.2-1-c0c0c0c0c0c0-1.2.3-rc.2-1.noarch.rpm",  # no ~
             "shop-tools.rpm",  # delivered_releases omits it
             "truncated-entry",  # not an RPM name
             "build failed",
@@ -847,7 +848,7 @@ class ScenarioTests(unittest.TestCase):
         harness.ssh = mock.Mock()
         harness.host = lambda role: role.lower()
         harness.guest = mock.Mock()
-        rpm = "shop-gateway-0.4.7-1-0.4.7-1.noarch.rpm"
+        rpm = rpm_name("shop", "gateway", "0.4.7")
         # release-rpm's directory: this RPM and the tree's tools RPM.
         harness.ssh = mock.Mock(return_value=rpm + "\nshop-tools-0.3.2-1.noarch.rpm\n")
         (harness.folder / rpm).write_bytes(b"rpm")

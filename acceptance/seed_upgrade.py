@@ -1,9 +1,7 @@
 """Build app1's changed public SQL in an isolated checkout, retaining source state.
 
 The isolated checkout supplies only the sources; the source checkout's own
-bundle.build publishes into its dist/, so dist/rpm/'s rules apply: a build
-is built once and the same content reuses its RPM (as HELP_BUILD in
-remote.sh).
+bundle.build writes the RPM into its dist/ (as HELP_BUILD in remote.sh).
 """
 
 import re
@@ -59,7 +57,7 @@ def build_upgrade(source, version, revision):
             )
         bundle.ROOT = release
         bundle.STAGE = Path(directory) / "stage"
-        # The source's dist/: one build machine's dist/rpm/ with every build's record.
+        # The source's dist/, where release-rpm finds the RPM.
         bundle.DIST = source / "dist"
         # The ordinary component-only build: ./build-bundle.sh app1 --build 1
         # (build 1 of the new version).

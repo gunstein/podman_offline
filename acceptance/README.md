@@ -224,9 +224,8 @@ controller as the runtime user's laptop (`scp`), or as a declared substitute
 (the lab loop-mounts an ISO image itself instead of the manual's device
 and mount lines). A block runs literally; only the manual's example
 values are replaced, and a changed step ID or example table stops the run.
-The RPMs come from `./build-bundle.sh platform help --build 1` (built once
-before, so both are reused with the same content): its `dist/delivery/` must
-hold exactly those two release RPMs and the tools RPM, which the media below
+The RPMs come from `./build-bundle.sh platform help --build 1`: its
+`dist/delivery/` must hold exactly those two release RPMs and the tools RPM, which the media below
 carry (backlog 85). After the upgrade and retirement, the
 `09-manual-environment-*` and `09-manual-uninstall` steps run steps 6, 7 and 9
 of the manual: the environment file sent with `scp`, `myproduct --environment
@@ -523,7 +522,7 @@ its consumer is still rejected by the item 56 checks.
 `upgrade-bundle` now uses `seed_upgrade.py`: an isolated checkout changes exactly
 app1's version line in its `component.yaml` plus reference SQL and supplies the sources; the source
 checkout's own `bundle.build` builds only app1's release RPM into its
-`dist/rpm/` (built once; the same content is reused, never replaced). It is
+`dist/rpm/`. It is
 transferred as a release RPM, and the operator's checkout stays unchanged. On PROD the
 `upgrade` step places the target environment file `state/lab.yaml` (all five
 components, an override of app1's `DEMO_CONFIG_LAYER`, backlog 85) and
@@ -587,8 +586,8 @@ an Identity install pending, and the administrator command run then must
 print `kept: an installation of identity is unfinished` for build 41 and
 keep both releases; a fresh `<product>` run finishes 42, which must
 report `<version> build 42` in status and marker. Another content under
-build 42 is refused by `./build-bundle.sh` before any RPM is written; the
-build 41 delivery is then reported as installed while its release is
+build 42 becomes a release of its own, with another content ID, and is not
+delivered; the build 41 delivery is then reported as installed while its release is
 present, that run retires 41 and only 41, and delivered again it is refused
 as older than build 42 (decision 6). Credential bytes,
 config, database volumes, users, health, login and sibling checks remain
@@ -940,12 +939,14 @@ the right profile before readiness.
 ## Upgrade from a real earlier delivery
 
 ```bash
-python3 acceptance/acceptance.py --run upgrade-1 --upgrade-from 1393db2 run
+python3 acceptance/acceptance.py --run upgrade-1 --upgrade-from <commit> run
 ```
 
 `--upgrade-from <commit>` (`acceptance/upgrade_run.py`) builds two deliveries of
 platform, identity, app1 and help on DEV: one from the earlier commit with that
 commit's own build command and demo credentials, and this checkout's as build 2.
+The commit's releases must have a content ID in their names, as this checkout's;
+the scenario does not check that before it starts.
 PROD is reset first, stays offline and has umask 077 as in `--rpm-manual`. Before
 any VM changes, the commit must be an ancestor of HEAD with older tools, no newer
 component and the same platform and identity versions.
@@ -970,16 +971,10 @@ installed YAML gives it its name. The digests of files in `state/` and the units
 in the controller's memory, and a failure names files only. Files whose names start
 with a dot are left out.
 
-Commits to start from:
-
-| Commit | Tools | State |
-| --- | --- | --- |
-| `1393db2` | 0.3.25 | The oldest tools version that can be used. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
-| `7609ec8` | 0.3.32 | Three tools versions back. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
-| `c3038712` | 0.3.56 | The last with one Docker archive per release, and the tools as `myproduct-tools.rpm`. [CLEAN PASS](RESULTS.md#upgrade-from-real-earlier-deliveries) |
-| `346aae0`, `58bc443` | 0.3.26, 0.3.34 | Accepted by the scenario; not planned, as they lie close to the two above and the checkout |
-| `fadec15`, `a60ff3e`, `1bfb02d` | 0.3.24, 0.3.15, 0.3.11 | Refused by the scenario: Identity 0.4.15. Identity 0.4.16 needs another signing credential and a hand-edited `config.yaml` (backlog 45b), so this is not an ordinary upgrade |
-| The delivery on a real server | unknown | Gap: its commit is not recorded |
+There is no commit to start from yet: releases have a content ID in their names since
+tools 0.3.58, and a server with releases from before that is installed again instead of
+upgraded (product owner, 2027-01-02, backlog 109.3). Start from the first commit with
+the finished rebuild handling, once there is a later one.
 
 Not covered: an environment file made with the earlier delivery, app2 and app3,
 fapolicyd P2, an interruption during the upgrade, and the earlier RPM files
@@ -989,7 +984,7 @@ Local checks: `acceptance/test_upgrade_run.py`.
 ### A reviewer does the upgrade
 
 ```bash
-python3 acceptance/acceptance.py --run walkthrough-1 --upgrade-from 1393db2 --walkthrough run
+python3 acceptance/acceptance.py --run walkthrough-1 --upgrade-from <commit> --walkthrough run
 ```
 
 With `--walkthrough` the run prepares the server for the

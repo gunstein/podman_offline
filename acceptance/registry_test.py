@@ -21,15 +21,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "docker.io/library/busybox:1.37.0"
 SERVER = "docker.io/library/registry:3.0.0"
 # The fixture is a one-component catalog product; its release and RPM names
-# follow <product>-<component>-<version>-<build> (bundle.py).
+# follow <product>-<component>-<version>-<build>-<content ID> (bundle.py).
 COMPONENT = "registry"
 RELEASE = "myproduct-" + COMPONENT + "-0.0.0-1"
-RPM = "dist/rpm/" + RELEASE + "-0.0.0-1.noarch.rpm"
 # PROD receives only the release's images and their checksums (registry-offline).
 IMAGES = "registry-images"
 # The fixture is not a Git checkout, so the build is given a hash. Build 1 is
 # the build whose images PROD loads; the expected pull failures use build 2,
-# so they never touch build 1's record and they build nothing.
+# and they build nothing.
 BUNDLE = ["python3", "bundle.py", "--build", "1", "--git-hash", "0000000"]
 FAILING_BUNDLE = ["python3", "bundle.py", "--build", "2", "--git-hash", "0000000"]
 MANIFEST = Path("components", COMPONENT, "manifests", "app.yaml")
@@ -187,10 +186,11 @@ def release_images(fixture, image_id):
     """Pack the images/ directory of the built RPM for PROD, with the ID to expect there."""
     images = fixture / IMAGES
     images.mkdir()
-    release = "./var/lib/myproduct/releases/" + RELEASE
+    (rpm,) = (fixture / "dist/rpm").glob(RELEASE + "-*-0.0.0-1.noarch.rpm")
+    release = "./var/lib/myproduct/releases/" + rpm.name.rsplit("-", 2)[0]
     command(
         ["sh", "-c", 'rpm2cpio "$1" | cpio --quiet -idm "$2/images/*"', "sh"]
-        + [fixture / RPM, release],
+        + [rpm, release],
         cwd=images,
     )
     command(["tar", "-cf", "images.tar", "-C", release, "images"], cwd=images)

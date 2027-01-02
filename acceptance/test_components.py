@@ -118,8 +118,7 @@ class ComponentHarnessTests(unittest.TestCase):
             # A comment and the version line, as the demo's.
             app1 = source / "components/app1/component.yaml"
             app1.write_text("# app1\nversion: '0.2.0'\n")
-            # bundle.build stands in: app1's RPM (a tar of its tree) and its
-            # record from the isolated checkout (ROOT) into the source's dist/.
+            # bundle.build stands in: app1's RPM (a tar of its tree) from the isolated checkout (ROOT) into the source's dist/.
             (source / "bundle.py").write_text(
                 "import tarfile\n"
                 "from pathlib import Path\n"
@@ -133,7 +132,7 @@ class ComponentHarnessTests(unittest.TestCase):
                 "    text = (ROOT / 'components/app1/component.yaml').read_text()\n"
                 "    assert text.startswith('# app1\\nversion: '), text\n"
                 '    version = text.split("\'")[1]\n'
-                "    release = 'myproduct-app1-' + version + '-1'\n"
+                "    release = 'myproduct-app1-' + version + '-1-c0c0c0c0c0c0'\n"
                 "    (STAGE / release / 'images').mkdir(parents=True)\n"
                 "    (STAGE / release / 'images/images.txt').write_text(\n"
                 "        'localhost/upgrade-fixture:1\\n')\n"
@@ -144,7 +143,6 @@ class ComponentHarnessTests(unittest.TestCase):
                     if missing
                     else "    with tarfile.open(str(rpm), 'w') as tar:\n"
                     "        tar.add(str(STAGE / release), release)\n"
-                    "    rpm.with_name(rpm.name + '.bundle.sha256').write_text('record')\n"
                     "    return [rpm]\n"
                 )
             )
@@ -214,14 +212,11 @@ class ComponentHarnessTests(unittest.TestCase):
                 ),
                 b"",
             )
-            # bundle.build published the RPM and its record into the source's dist/rpm/.
+            # bundle.build wrote the RPM into the source's dist/rpm/.
             if not missing:
                 self.assertEqual(
                     sorted(p.name for p in (source / "dist/rpm").iterdir()),
-                    [
-                        "myproduct-app1-0.2.1-1-0.2.1-1.noarch.rpm",
-                        "myproduct-app1-0.2.1-1-0.2.1-1.noarch.rpm.bundle.sha256",
-                    ],
+                    ["myproduct-app1-0.2.1-1-c0c0c0c0c0c0-0.2.1-1.noarch.rpm"],
                 )
             return result
 
@@ -633,7 +628,9 @@ class ComponentObservationTests(unittest.TestCase):
                 path = home / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(value)
-            package = home / "releases/myproduct-platform-0.4.3-1/deployment"
+            package = (
+                home / "releases/myproduct-platform-0.4.3-1-c0c0c0c0c0c0/deployment"
+            )
             files = [
                 package / "__main__.py",
                 package / "common.py",
@@ -647,7 +644,7 @@ class ComponentObservationTests(unittest.TestCase):
             deliveries = home / "deliveries"
             rpm = (
                 deliveries
-                / "rpm-platform-0.4.3-1/myproduct-platform-0.4.3-1-0.4.3-1.noarch.rpm"
+                / "rpm-platform-0.4.3-1/myproduct-platform-0.4.3-1-c0c0c0c0c0c0-0.4.3-1.noarch.rpm"
             )
             rpm.parent.mkdir(parents=True)
             rpm.write_bytes(b"rpm")

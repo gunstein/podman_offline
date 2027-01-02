@@ -55,7 +55,7 @@ def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
     """Map each component to its built version, in the order listed.
 
     Each line is a release RPM of dist/delivery/ (remote.sh
-    delivered_releases): <product>-<id>-<version>-<build>-<rpm version>-<build>.noarch.rpm,
+    delivered_releases): <product>-<id>-<version>-<build>-<content ID>-<rpm version>-<build>.noarch.rpm,
     with build the one this harness gave and the RPM version the
     version with "~" for "-". The step prints that listing alone: every
     other nonempty line, and a component listed twice, is an error, never
@@ -64,7 +64,7 @@ def bundle_versions(listing, product=DEMO_PRODUCT, build=HARNESS_BUILD):
     rpm = re.compile(
         re.escape(product)
         + "-(" + COMPONENT_ID + ")-(" + COMPONENT_VERSION + ")-"
-        + str(build) + r"-(\S+)-" + str(build)
+        + str(build) + r"-[0-9a-f]{12}-(\S+)-" + str(build)
         + r"\.noarch\.rpm"
     )  # fmt: skip
     versions = {}
@@ -494,19 +494,19 @@ class Run:
         # The release RPM of this bundle, built on DEV, in its own
         # delivery directory, and the tools RPM of the same tree.
         self.guest("DEV", "release-rpm", version, bundle=bundle, build=build)
-        # RPM Version spells a prerelease with ~; Release is the build.
-        rpm = f"{release}-{version.replace('-', '~')}-{build}.noarch.rpm"
         # release-rpm's directory holds this RPM and the tree's own tools RPM.
         source = f"{base}/{tree}/dist/release-{bundle}-{version}-{build}"
-        tools = [
-            name
-            for name in self.ssh("DEV", "cd " + shlex.quote(source) + " && ls").split()
-            if name != rpm
-        ]
-        if len(tools) != 1 or not re.fullmatch(
-            re.escape(self.product) + r"-tools-[0-9.]+-1\.noarch\.rpm", tools[0]
-        ):
-            raise RuntimeError("Unexpected tools RPM on DEV: " + repr(tools))
+        # RPM Version spells a prerelease with ~; Release is the build.
+        rpm_version = re.escape(version.replace("-", "~"))
+        patterns = (
+            re.escape(release) + rf"-[0-9a-f]{{12}}-{rpm_version}-{build}\.noarch\.rpm",
+            re.escape(self.product) + r"-tools-[0-9.]+-1\.noarch\.rpm",
+        )
+        found = self.ssh("DEV", "cd " + shlex.quote(source) + " && ls").split()
+        matches = [[n for n in found if re.fullmatch(p, n)] for p in patterns]
+        if len(found) != 2 or [len(names) for names in matches] != [1, 1]:
+            raise RuntimeError("Unexpected RPMs on DEV: " + repr(found))
+        (rpm,), tools = matches
         delivery = f"{base}/rpm-{bundle}-{version}-{build}"
         self.ssh(
             "PROD",
@@ -760,7 +760,7 @@ class Run:
         42 through the ordinary flow (<product>-admin, then <product>).
         Identity's data, credentials and siblings (app1's delivery and
         containers among them) stay unchanged; other content under build 42
-        is refused; build 41 delivered again is "already installed" until it
+        is another release, which is not delivered; build 41 delivered again is "already installed" until it
         is retired, then refused.
         """
         version = self.meta["bundles_built"]["identity"]

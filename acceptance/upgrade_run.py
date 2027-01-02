@@ -142,6 +142,8 @@ done
 def rpm_names(product, tools, versions, build):
     """The file names a delivery of versions ({component: version}) must hold.
 
+    Without the releases' content IDs, as manual_run.lines gives them.
+
     tools: the tools RPM's name there, or "" without one.
     """
     names = {
@@ -495,7 +497,11 @@ def execute(run, earlier):
     else:
         image("tools", ["src/dist/delivery/" + tools_rpm], {tools_rpm})
         app1_rpms = rpm_names(product, "", {"app1": new["app1"]}, CANDIDATE_BUILD)
-        image("app1", ["src/dist/delivery/" + name for name in app1_rpms], app1_rpms)
+        image(
+            "app1",
+            [manual_run.rpm_source("src/dist/delivery/" + name) for name in app1_rpms],
+            app1_rpms,
+        )
         image("product", ["src/dist/delivery/*.rpm"], new_rpms)
     run.step("05-transfer-medium", run.transfer_medium)
     guest("05-strict-umask", "rpm-strict-umask")

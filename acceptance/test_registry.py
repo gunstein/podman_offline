@@ -350,7 +350,7 @@ class RegistryTests(unittest.TestCase):
                 ][0]["image"]
                 log = Path(env["REGISTRY_COMMAND_LOG"])
                 build = args[args.index("--build") + 1]
-                release = registry.RELEASE[: -len("-1")] + "-" + build
+                release = registry.RELEASE[: -len("-1")] + f"-{build}-c0c0c0c0c0c0"
                 # The stand-in RPM is a tar of its release tree.
                 rpm = cwd / "dist/rpm" / (release + "-0.0.0-" + build + ".noarch.rpm")
                 self.assertFalse(rpm.exists())  # Each build number once.
@@ -368,7 +368,7 @@ class RegistryTests(unittest.TestCase):
             elif args[:2] == ["sh", "-c"] and "rpm2cpio" in args[2]:
                 # rpm2cpio | cpio of the stand-in RPM, into the current directory.
                 assert cwd is not None
-                self.assertTrue(args[4].endswith("/registry-fixture/" + registry.RPM))
+                self.assertIn("/registry-fixture/dist/rpm/" + registry.RELEASE, args[4])
                 with tarfile.open(args[4]) as tar:
                     tar.extractall((cwd / args[5]).parent, filter="data")
             elif args[:1] == ["tar"]:
@@ -448,7 +448,7 @@ class RegistryTests(unittest.TestCase):
                     "import bundle, json, rpms; from deployment import catalog; "
                     "descriptor = catalog.source_descriptors(bundle.ROOT)['registry']; "
                     "print(json.dumps([bundle.manifest_images(), "
-                    "rpms.rpm_file(dict(descriptor, build=1))]))"
+                    "rpms.rpm_file(dict(descriptor, build=1, content='c0' * 32))]))"
                 ),
             ],
             cwd=str(fixture),
@@ -459,7 +459,8 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # The copied bundle.py and rpms.py name the RPM registry_test.py reads.
         self.assertEqual(
-            json.loads(result.stdout), [[image], registry.RPM[len("dist/rpm/") :]]
+            json.loads(result.stdout),
+            [[image], registry.RELEASE + "-c0c0c0c0c0c0-0.0.0-1.noarch.rpm"],
         )
         # The controller copies the images directory registry_test.py writes.
         root = Path(registry.__file__).parent

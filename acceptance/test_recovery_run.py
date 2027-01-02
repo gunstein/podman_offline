@@ -46,7 +46,10 @@ def host_state():
 # What the commands print on a full disk: Podman's lines as Podman 5.8.2 gave them, first
 # for an image that is there already, then while a layer is unpacked.
 def podman_full(place="/var/lib/myproduct/storage/overlay-images/4b44/.tmp-1", line=""):
-    line = line or f"committing the finished image: saving big data: write {place}: no space left on device"
+    line = (
+        line
+        or f"committing the finished image: saving big data: write {place}: no space left on device"
+    )
     source = "/var/lib/myproduct/releases/myproduct-app1-1.2.3-1/images:docker.io/library/postgres:17"
     return (
         "[OK] Generated secret file /var/lib/myproduct/state/app1/credentials/a\n"

@@ -53,9 +53,17 @@ build=${requested_build:-1}
 if [[ -z $version && -f $base/version-$bundle ]]; then read -r version build < "$base/version-$bundle"; fi
 release_root="$install_root/releases"
 erase_authorization="/run/$product_name/erase-authorization"
-product="$release_root/$product_name-$bundle-${version:-RELEASE}-$build"
+# The directory of an installed release: <component> <version> <build>. Its name ends
+# with digits of its content, which only the build knows; without that release it is
+# the pattern itself, which no file has as its name.
+release_tree() {
+    local trees=("$release_root/$product_name-$1-$2-$3-"*)
+    [[ ${#trees[@]} == 1 ]] || { echo "FAIL: more than one release of $1 $2 build $3" >&2; return 1; }
+    printf '%s\n' "${trees[0]}"
+}
+product=$(release_tree "$bundle" "${version:-RELEASE}" "$build")
 # The release delivered with old_version (app-retire, platform-downgrade).
-old_release="$release_root/$product_name-$bundle-$old_version-$old_build"
+old_release=$(release_tree "$bundle" "$old_version" "$old_build")
 # This release's two-line installed marker, as $(cat) reads it.
 installed_marker="$version"$'\n'"$build"
 private="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman-offline-$run"
@@ -225,6 +233,7 @@ prepare_release() {
     tools_installed
     sudo -n "$product_name-admin" "$base/rpm-$bundle-$version-$build" \
         --user "$service_user" --port "$port" </dev/null
+    product=$(release_tree "$bundle" "$version" "$build")
     test -d "$product"
 }
 # The administrator command removes a release once a newer one is completed.
@@ -1267,7 +1276,8 @@ runtime_completed() {
     printf '%s\n' "$output"
     [[ $status == 0 ]] || { echo "FAIL: $product_name $* exited $status"; exit 1; }
 }
-# The one RPM of a built release in <dist>/rpm/: <dist> <release>.
+# The one RPM of a built release in <dist>/rpm/: <dist> <release>, which is
+# <product>-<component>-<version>-<build>, with or without its content ID.
 release_rpm_file() {
     local files=("$1/rpm/$2-"*.noarch.rpm)
     [[ ${#files[@]} == 1 && -f ${files[0]} ]] || { echo "FAIL: no single RPM of $2 in $1/rpm" >&2; return 1; }
@@ -1277,9 +1287,10 @@ release_rpm_file() {
 # The build's staging directory is private to it and removed; DEV has
 # rpm2cpio and cpio with rpm-build (the clone action).
 release_file() {
-    local rpm content
+    local rpm name content
     rpm=$(release_rpm_file "$1" "$2") || return 1
-    content=$(rpm2cpio "$rpm" | cpio --quiet -i --to-stdout "./var/lib/$product_name/releases/$2/$3") || return 1
+    name=${rpm##*/} name=${name%-*-*}  # without -<rpm version>-<build>.noarch.rpm
+    content=$(rpm2cpio "$rpm" | cpio --quiet -i --to-stdout "./var/lib/$product_name/releases/$name/$3") || return 1
     [[ -n $content ]] || { echo "FAIL: $3 is missing from $rpm" >&2; return 1; }
     printf '%s\n' "$content"
 }
@@ -1322,14 +1333,14 @@ DEPENDENCY_ORDER
     [[ $listed == "$releases" ]] || { echo "FAIL: an RPM in $1 is not a component of bundles.yaml" >&2; return 1; }
 }
 # The Name of the one installed release package of a component: it must be
-# <product>-<component>-<version>-<build>, with its Version the version (~ for
-# a prerelease) and its Release the expected build $build; fails otherwise.
+# <product>-<component>-<version>-<build>-<content ID>, with its Version the version
+# (~ for a prerelease) and its Release the expected build $build; fails otherwise.
 release_package() {
     local name package_version package_release extra
     read -r name package_version package_release extra < <(rpm -qa "$product_name-$1-*" \
         --queryformat '%{NAME} %{VERSION} %{RELEASE} ') || true
     [[ -n $name && -z $extra && $package_release == "$build" \
-        && $name == "$product_name-$1-${package_version//\~/-}-$package_release" ]] || return 1
+        && $name =~ ^"$product_name-$1-${package_version//\~/-}-$package_release"-[0-9a-f]{12}$ ]] || return 1
     echo "$name"
 }
 
@@ -2239,7 +2250,7 @@ renamed-bundle)
     ./build-bundle.sh --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)"
     releases=$(delivered_releases dist/delivery)
     while IFS= read -r name; do
-        [[ $name =~ ^"$product_name"-(gateway|login-service|orders|inventory|manual)-([0-9]+\.[0-9]+\.[0-9]+)-1-([0-9]+\.[0-9]+\.[0-9]+)-1\.noarch\.rpm$ ]]
+        [[ $name =~ ^"$product_name"-(gateway|login-service|orders|inventory|manual)-([0-9]+\.[0-9]+\.[0-9]+)-1-[0-9a-f]{12}-([0-9]+\.[0-9]+\.[0-9]+)-1\.noarch\.rpm$ ]]
         [[ ${BASH_REMATCH[2]} == "${BASH_REMATCH[3]}" ]]
         rpm -qp --queryformat '%{NAME} %{VERSION} %{RELEASE}\n' "dist/delivery/$name"
     done <<< "$releases"
@@ -2268,7 +2279,7 @@ REMOVE_MANUAL
     SMOKE_HELP=0 SMOKE_PASSWORD_DIR="$renamed/build/dev/login-service/credentials/users" APP_BASE_PATH=/orders \
         "$src/.venv-smoke/bin/python" dev/smoke-test.py
     ./dev/dev.sh down
-    # Build 1 of each version is already built: the next product build is 2.
+    # Another product: another build number, which the delivery then shows.
     ./build-bundle.sh --build 2 --git-hash "$(git -C "$src" rev-parse --short HEAD)"
     releases=$(delivered_releases dist/delivery)
     test "$(wc -l <<< "$releases")" = 4
@@ -2312,8 +2323,8 @@ DROP_REGISTRATIONS
     rm components/inventory/route.conf components/inventory/client.yaml
     ./build-bundle.sh inventory --build 1 --git-hash "$(git -C "$src" rev-parse --short HEAD)" >&2
     version=$(component_version components/inventory)
-    name="$product_name-inventory-$version-1-$version-1.noarch.rpm"
-    test "$(delivered_releases dist/delivery)" = "$name"
+    name=$(delivered_releases dist/delivery)
+    [[ $name =~ ^"$product_name-inventory-$version-1"-[0-9a-f]{12}-"$version-1.noarch.rpm"$ ]]
     echo "$name"
     ;;
 renamed-registrations-removed)
@@ -2438,8 +2449,7 @@ help-upgrade-bundle|platform-upgrade-bundle|identity-upgrade-bundle|app3-upgrade
     cd "$src"
     [[ $requested_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
     # identity-other-content: Identity with another payload under a build
-    # number already built: the build refuses it (dist/rpm/ records each
-    # build's content).
+    # number already built: another release beside the earlier one.
     kind=$bundle
     if [[ $action == identity-other-content ]]; then kind=identity; fi
     export HELP_RELEASE_VERSION="$requested_version" RELEASE_BUILD="$build" RELEASE_KIND="$kind" \
@@ -2450,7 +2460,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 import bundle
-import rpms
 import yaml
 
 version = os.environ["HELP_RELEASE_VERSION"]
@@ -2504,24 +2513,24 @@ with tempfile.TemporaryDirectory(prefix="demo-help-release-") as directory:
                     "commit", "-q", "--allow-empty", "-am", "acceptance " + kind + " " + version + " build " + build], check=True)
     bundle.ROOT = release
     bundle.STAGE = source / "build/help-upgrade"
-    # The source's dist/: one build machine's dist/rpm/ with every build's record.
+    # The source's dist/, where release-rpm finds the RPM.
     bundle.DIST = source / "dist"
     other_content = os.environ["RELEASE_ACTION"] == "identity-other-content"
+    earlier = set((bundle.DIST / "rpm").glob("*-" + kind + "-" + version + "-" + build + "-*"))
     # The ordinary component-only build: ./build-bundle.sh <kind> --build <n> --version <kind>=<version>.
-    try:
-        (rpm,) = bundle.build([kind], build=build, versions={kind: version})
-    except rpms.RpmError as error:
-        if not other_content or "already exists with other content; one build has one content" not in str(error):
-            raise
-        print("PASS: other content under " + kind + " " + version + " build " + build + " refused: " + str(error))
+    (rpm,) = bundle.build([kind], build=build, versions={kind: version})
+    if other_content:
+        if len(earlier) != 1 or rpm in earlier or not all(path.is_file() for path in earlier):
+            raise SystemExit("FAIL: other content under " + kind + " " + version + " build " + build + " is not a release of its own")
+        # The later steps read the one delivered release of this version and build.
+        rpm.unlink()
+        print("PASS: other content under " + kind + " " + version + " build " + build + " is another release: " + rpm.name)
     else:
-        if other_content:
-            raise SystemExit("FAIL: other content under " + kind + " " + version + " build " + build + " was built")
         # The stamp names this build's own commit (the build read it from the checkout).
         head = subprocess.run(["git", "-C", str(release), "rev-parse", "--short=8", "HEAD"],
                               stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.strip()
         product = yaml.safe_load((release / "bundles.yaml").read_text())["product"]
-        name = product + "-" + kind + "-" + version + "-" + build
+        name = rpm.name.rsplit("-", 2)[0]
         member = "./var/lib/" + product + "/releases/" + name + "/" + kind + "_version.txt"
         stamp = subprocess.run(["sh", "-c", 'rpm2cpio "$1" | cpio --quiet -i --to-stdout "$2"', "sh", str(rpm), member],
                                stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split("\n")[0]
@@ -2652,7 +2661,7 @@ identity-old-build)
     old_rpms="$base/rpm-$bundle-$old_version-$old_build"
     output=$(sudo -n "$product_name-admin" "$old_rpms" </dev/null 2>&1)
     printf '%s\n' "$output"
-    grep -Fq "$product_name-$bundle-$old_version-$old_build $old_version build $old_build is installed" <<< "$output" \
+    grep -Fq "${old_release##*/} $old_version build $old_build is installed" <<< "$output" \
         || { echo "FAIL: build $old_build was not reported as installed"; exit 1; }
     sudo -n test ! -e "$old_release" || { echo "FAIL: $old_release was not retired"; exit 1; }
     ! rpm -q "${old_release##*/}" > /dev/null || { echo "FAIL: ${old_release##*/} is still installed"; exit 1; }
@@ -3841,6 +3850,7 @@ def observe():
         rpms = sorted(pathlib.Path(os.environ["DELIVERIES"], "rpm-" + component + "-" + version + "-" + build).glob(name + "-*.noarch.rpm"))
         if len(rpms) != 1:
             raise SystemExit("FAIL: no delivered RPM for sibling " + name)
+        name = rpms[0].name.rsplit("-", 2)[0]  # with its content ID
         package = str(pathlib.Path(os.environ["PRODUCT_ROOT"]) / "releases" / name / "deployment") + "/"
         for line in command(["rpm", "-qp", "--dump", str(rpms[0])]).splitlines():
             # 11 fields; only the path (the first) may contain spaces.
@@ -3983,17 +3993,17 @@ audit|audit-check|launch-audit-check)
 rpms)
     # A delivery of two components and the tools RPM. The
     # bundle step built build 1 of both from this checkout: the same content
-    # again, so ./build-bundle.sh reuses their RPMs.
+    # again, so ./build-bundle.sh gives their RPMs the same names.
     cd "$src"
     help=$(component_version components/help) platform=$(component_version components/platform)
-    output=$(./build-bundle.sh platform help --build 1 2>&1)
-    printf '%s\n' "$output"
-    for release in "$product_name-platform-$platform-1-$platform-1" "$product_name-help-$help-1-$help-1"; do
-        grep -Fqx "[OK] dist/rpm/$release.noarch.rpm (built before, same content)" <<< "$output" \
-            || { echo "FAIL: $release was not reused" >&2; exit 1; }
-    done
+    platform_rpm=$(release_rpm_file dist "$product_name-platform-$platform-1")
+    help_rpm=$(release_rpm_file dist "$product_name-help-$help-1")
+    before=$(ls dist/rpm)
+    ./build-bundle.sh platform help --build 1
+    [[ $(ls dist/rpm) == "$before" ]] \
+        || { echo "FAIL: the same content got another name" >&2; exit 1; }
     # The delivery: exactly these two release RPMs and the tools.
-    test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "$product_name-help-$help-1-$help-1.noarch.rpm $product_name-platform-$platform-1-$platform-1.noarch.rpm $product_name-tools.rpm "
+    test "$(cd dist/delivery && ls | sort | tr '\n' ' ')" = "${help_rpm##*/} ${platform_rpm##*/} $product_name-tools.rpm "
     ls -l dist/delivery
     ;;
 admin-baseline) lab_host_baseline;;
@@ -4021,22 +4031,20 @@ release-rpm)
     # The RPM of one built release from dist/rpm/, where its
     # build put it, and the tools RPM of the same tree, as a supplier would
     # deliver them: dist/release-<bundle>-<version>-<build>/ holds exactly
-    # those two (dist/rpm also keeps earlier RPMs and their
-    # .bundle.sha256 records). Deliveries that mix builds are assembled from
-    # dist/rpm/.
-    rpm_version=${requested_version//-/\~}
-    rpm_name="$product_name-$bundle-$requested_version-$build-$rpm_version-$build.noarch.rpm"
+    # those two (dist/rpm also holds the RPMs of other builds). Deliveries that
+    # mix builds are assembled from dist/rpm/.
+    release="$product_name-$bundle-$requested_version-$build"
     tree=$src
-    if [[ -f $renamed/dist/rpm/$rpm_name ]]; then tree=$renamed; fi
+    if compgen -G "$renamed/dist/rpm/$release-*.noarch.rpm" > /dev/null; then tree=$renamed; fi
     cd "$tree"
     # No earlier delivery of this release survives a failed step.
     delivery="dist/release-$bundle-$requested_version-$build"
     rm -rf "$delivery"
     tools="dist/rpm/$product_name-tools-$(cat tools/VERSION)-1.noarch.rpm"
-    [[ -f dist/rpm/$rpm_name && -f $tools ]] \
-        || { echo "FAIL: no RPM of $bundle $requested_version build $build or no tools RPM in $tree/dist/rpm" >&2; exit 1; }
+    rpm=$(release_rpm_file dist "$release")
+    [[ -f $tools ]] || { echo "FAIL: no tools RPM in $tree/dist/rpm" >&2; exit 1; }
     mkdir -p "$delivery"
-    cp "dist/rpm/$rpm_name" "$tools" "$delivery/"
+    cp "$rpm" "$tools" "$delivery/"
     ls "$delivery"
     ;;
 upgrade-lab-ca)
@@ -4091,10 +4099,17 @@ def image_ids(images):
     return found
 
 
+def release_tree(component, version, build):
+    """The directory of an installed release; its name ends with its content ID."""
+    name = "-".join((PRODUCT, component, version, str(build)))
+    (tree,) = pathlib.Path(sys.argv[1]).glob(name + "-*")
+    return tree
+
+
 def delivered(component, version, build):
     """What the component's installed release says must exist: its pods, and
     {container name: image ID}, read from its own manifests and images."""
-    release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, component, version, str(build))))
+    release = release_tree(component, version, build)
     ids = image_ids(release / "images")
     pods, containers = [], {}
     for path in sorted((release / "components" / component / "manifests").glob("*.yaml")):
@@ -4124,7 +4139,7 @@ def main():
     # The installed platform's own release answers; status exits 1 when something
     # is incomplete, and then its answer says what.
     version, build = (STATE / "installed/platform").read_text().split()
-    release = pathlib.Path(sys.argv[1], "-".join((PRODUCT, "platform", version, build)))
+    release = release_tree("platform", version, build)
     status = json.loads(command(["bash", str(release / "deploy.sh"), "status", "--json"], (0, 1)))
     pods = dict(line.split() for line in command(
         ["podman", "pod", "ps", "--no-trunc", "--format", "{{.Id}} {{.Name}}"]).splitlines())
@@ -4653,9 +4668,14 @@ rpm-upgrade-check)
     ;;
 rpm-retire-check)
     # The older release is gone with its tree; the guard stays closed.
-    old="$product_name-help-$old_version-$old_build" new="$product_name-help-$requested_version-$build"
-    if rpm -q "$old" >/dev/null 2>&1; then echo "FAIL: $old is still installed"; exit 1; fi
-    sudo -n test ! -e "$release_root/$old" || { echo "FAIL: $release_root/$old is left"; exit 1; }
+    old="$product_name-help-$old_version-$old_build"
+    left=$(rpm -qa "$old-*")
+    [[ -z $left ]] || { echo "FAIL: $left is still installed"; exit 1; }
+    left=$(sudo -n find "$release_root/" -mindepth 1 -maxdepth 1 -name "$old-*") \
+        || { echo "FAIL: $release_root could not be read"; exit 1; }
+    [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
+    new=$(rpm -qa "$product_name-help-$requested_version-$build-*" --queryformat '%{NAME}\n')
+    [[ -n $new ]] || { echo "FAIL: help $requested_version build $build is not installed"; exit 1; }
     sudo -n test ! -e "$erase_authorization" || { echo "FAIL: the erase authorization is left"; exit 1; }
     platform=$(rpm -qa "$product_name-platform-*" --queryformat '%{NAME}\n')
     rpm -V "$new" "$platform" "$product_name-tools" \
@@ -4678,7 +4698,7 @@ rpm-remove-before)
     now=$(help_data) || { echo "FAIL: help's data could not be read"; exit 1; }
     diff "$base/help-data" - <<< "$now" || { echo "FAIL: the uninstall changed help's data"; exit 1; }
     now=$(rpm -qa "$product_name-help-*" --queryformat '%{NAME}\n')
-    [[ $now == "$gone" ]] || { echo "FAIL: expected only $gone, found: $now"; exit 1; }
+    [[ $now =~ ^"$gone"-[0-9a-f]{12}$ ]] || { echo "FAIL: expected only $gone, found: $now"; exit 1; }
     # Every package on the host: dnf must take nothing else, whoever owns it.
     rpm -qa --queryformat '%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > "$base/remove-packages"
     invocations > "$base/remove-invocations"
@@ -4690,13 +4710,13 @@ rpm-remove-check)
     # --remove took help's package and tree, and nothing else.
     gone="$product_name-help-$requested_version-$build"
     # find fails when it cannot look, so a failed look is not taken as absence.
-    left=$(sudo -n find "$release_root/" -mindepth 1 -maxdepth 1 -name "$gone") \
+    left=$(sudo -n find "$release_root/" -mindepth 1 -maxdepth 1 -name "$gone-*") \
         || { echo "FAIL: $release_root could not be read"; exit 1; }
     [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
     left=$(sudo -n find "$(dirname "$erase_authorization")" -maxdepth 1 -name "$(basename "$erase_authorization")") \
         || { echo "FAIL: the erase authorization could not be checked"; exit 1; }
     [[ -z $left ]] || { echo "FAIL: $left is left"; exit 1; }
-    expected=$(grep -v "^$gone " "$base/remove-packages")
+    expected=$(grep -v "^$gone-" "$base/remove-packages")
     now=$(rpm -qa --queryformat '%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort)
     diff - <(echo "$now") <<< "$expected" \
         || { echo "FAIL: other packages than expected are installed"; exit 1; }
@@ -4713,8 +4733,8 @@ rpm-remove-check)
     ;;
 rpm-other-platform)
     # The released platform version and build with other content: a supplier's
-    # mistake that a server with the first one refuses. Built where dist/rpm/
-    # does not have the first one, which the build itself would refuse.
+    # mistake that a server with the first one refuses. Built in a checkout of its
+    # own, so that src/dist/ still holds one release of that version and build.
     tree="$base/other-platform"
     rm -rf "$tree"
     git clone -q "$src" "$tree"

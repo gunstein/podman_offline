@@ -80,11 +80,13 @@ sudo -n systemctl is-active --quiet {UNIT} || {{ echo "FAIL: the disk use was no
 sudo -n systemctl stop {UNIT}
 disks=$(sudo -n cat {ANSWER})
 echo "DISKS $disks"
-for name in {names}; do
+for release in {names}; do
+    # The package's whole name, with its content ID.
+    name=$(rpm -qa "$release-*" --queryformat '%{{NAME}}\n')
     package=$(rpm -q --queryformat '%{{LONGSIZE}}' "$name")
     images=$(sudo -n find "/var/lib/{product}/releases/$name/images" -type f -printf '%s\\n' | awk '{{n += $1}} END {{print n}}')
     [[ $images ]] || {{ echo "FAIL: $name has no images"; exit 1; }}
-    echo "RELEASE $name $package $images"
+    echo "RELEASE $release $package $images"
 done
 """
 

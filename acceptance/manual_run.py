@@ -405,8 +405,18 @@ done
 """
 
 
+# A release's package name ends with digits of its content, which only its build knows.
+CONTENT_ID = re.compile(r"(-\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?-[1-9]\d*)-[0-9a-f]{12}\b")
+
+
 def lines(output):
-    return [line.rstrip() for line in output.splitlines()]
+    """The printed lines; a release's name in them without its content ID (release)."""
+    return [CONTENT_ID.sub(r"\1", line.rstrip()) for line in output.splitlines()]
+
+
+def rpm_source(path):
+    """The shell pattern of a release RPM on DEV, named here without its content ID."""
+    return re.sub(r"-([^-/]+-\d+\.noarch\.rpm)$", r"-*-\1", path)
 
 
 def require(condition, message):
@@ -455,7 +465,7 @@ def check_port_warning(output, values):
 
 
 # Every release of this scenario is build 1: its package and
-# release directory are <product>-<component>-<version>-1, and the commands
+# release directory are <product>-<component>-<version>-1-<content ID>, and the commands
 # print "<version> build 1". The upgrade from an earlier delivery passes the
 # checks {component: build} for the components at another build.
 BUILD = "1"
@@ -1062,13 +1072,13 @@ def execute(run, strict=False):
     tools_rpm = product + "-tools.rpm"
     strict_policy = (ROOT / "acceptance/fapolicyd-strict.sh").read_text()
     media = {
-        "first": [f"src/dist/delivery/{rpm_file(c, v)}" for c, v in first.items()]
+        "first": [rpm_source(f"src/dist/delivery/{rpm_file(c, v)}") for c, v in first.items()]
         + [(f"tools-fixtures/{product}-tools-{older_tools}-1.noarch.rpm", tools_rpm)]
         + ([] if apart else ["medium/platform"]),
         "credentials": ["medium/platform"],
-        "help-upgrade": [f"src/dist/release-help-{new}-{BUILD}/{rpm_file('help', new)}",
+        "help-upgrade": [rpm_source(f"src/dist/release-help-{new}-{BUILD}/{rpm_file('help', new)}"),
                          (f"src/dist/rpm/{product}-tools-{tools}-1.noarch.rpm", tools_rpm)],
-        "platform-other": [f"other-platform/dist/rpm/{rpm_file('platform', platform)}"],
+        "platform-other": [rpm_source(f"other-platform/dist/rpm/{rpm_file('platform', platform)}")],
     }  # fmt: skip
     # Everything a new server needs in one delivery, on both profiles.
     media["complete"] = [*media["first"], *(["medium/platform"] if apart else [])]
@@ -1400,7 +1410,7 @@ def execute(run, strict=False):
     image("11-image-platform-other", "platform-other")
     run.step("11-transfer-platform-other", lambda: run.transfer_image("platform-other"))
     insert("11-insert-platform-other", "platform-other")
-    other_content = f"{release(values, 'platform', platform)} {platform} build {BUILD} is installed with other content"
+    other_content = f"platform {platform} build {BUILD} is installed with other content"
     admin("11-manual-admin-other-content",
           lambda out: require(other_content in out, "the other content was not refused"),
           expect=1)  # fmt: skip

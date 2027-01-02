@@ -237,8 +237,8 @@ class OldBuildTests(unittest.TestCase):
             root = Path(directory)
             (root / "state/installed").mkdir(parents=True)
             (root / "state/installed/identity").write_text(marker)
-            old = root / "releases/myproduct-identity-0.4.1-rc.2-41"
-            new = root / "releases/myproduct-identity-0.4.1-rc.2-42"
+            old = root / "releases/myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0"
+            new = root / "releases/myproduct-identity-0.4.1-rc.2-42-c0c0c0c0c0c0"
             new.mkdir(parents=True)
             if not retired:
                 old.mkdir(parents=True)
@@ -282,11 +282,11 @@ class OldBuildTests(unittest.TestCase):
 
     def test_installed_then_refused_and_never_activated(self):
         installed = (
-            "echo '[OK] myproduct-identity-0.4.1-rc.2-41 0.4.1-rc.2 build 41 "
+            "echo '[OK] myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0 0.4.1-rc.2 build 41 "
             "is installed'"
         )
         refused = (
-            "echo 'ERROR: myproduct-identity-0.4.1-rc.2-41-0.4.1~rc.2-41.noarch.rpm "
+            "echo 'ERROR: myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0-0.4.1~rc.2-41.noarch.rpm "
             "is older than the installed identity 0.4.1-rc.2 build 42; deliver "
             "0.4.1-rc.2 build 42 or newer' >&2; return 1"
         )
@@ -306,8 +306,8 @@ class OldBuildTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(failure, result.stdout + result.stderr)
         for packages, failure in (
-            (["myproduct-identity-0.4.1-rc.2-42", "myproduct-identity-0.4.1-rc.2-41"],
-             "0.4.1-rc.2-41 is still installed"),
+            (["myproduct-identity-0.4.1-rc.2-42-c0c0c0c0c0c0", "myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0"],
+             "0.4.1-rc.2-41-c0c0c0c0c0c0 is still installed"),
             ([], "build 42's release was removed"),
         ):  # fmt: skip
             with self.subTest(failure=failure):
@@ -330,7 +330,7 @@ while :; do sleep 0.05; done
 FAKE_DEPLOY = r"""#!/bin/bash
 [[ $1 == status ]] && { cat "$STATUS_FILE"; exit 1; }
 """
-KEPT = "[OK] myproduct-identity-0.4.1-rc.2-41 kept: an installation of identity is unfinished"
+KEPT = "[OK] myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0 kept: an installation of identity is unfinished"
 
 
 class InterruptedBuildTests(unittest.TestCase):
@@ -343,8 +343,8 @@ class InterruptedBuildTests(unittest.TestCase):
             (root / "state/metadata").mkdir(parents=True)
             (root / "state/identity/credentials/db").mkdir(parents=True)
             (root / "state/identity/credentials/db/password").write_text("Secret-db-1\n")
-            old = root / "releases/myproduct-identity-0.4.1-rc.2-41"
-            new = root / "releases/myproduct-identity-0.4.1-rc.2-42"
+            old = root / "releases/myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0"
+            new = root / "releases/myproduct-identity-0.4.1-rc.2-42-c0c0c0c0c0c0"
             for release in (old, new):
                 release.mkdir(parents=True)
             (new / "deploy.sh").write_text(FAKE_DEPLOY)
@@ -444,8 +444,8 @@ class InterruptedBuildTests(unittest.TestCase):
              "no pending Identity install"),
             ({"admin": "WARNING: older releases kept (...): status failed"},
              "build 41 was not kept for the unfinished install"),
-            ({"packages": ["myproduct-identity-0.4.1-rc.2-42"]},
-             "myproduct-identity-0.4.1-rc.2-41 was removed"),
+            ({"packages": ["myproduct-identity-0.4.1-rc.2-42-c0c0c0c0c0c0"]},
+             "myproduct-identity-0.4.1-rc.2-41-c0c0c0c0c0c0 was removed"),
         ]  # fmt: skip
         for options, failure in cases:
             with self.subTest(failure=failure):

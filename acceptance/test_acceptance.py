@@ -680,12 +680,13 @@ loginctl() { echo "$*" >> "$calls"; [[ $1 != show-user ]] || echo "$linger"; }
     def admin_calls(self, function, admin_status=0, tools_installed=False):
         """Run a remote.sh release function with rpm, dnf and the admin command stubbed."""
         remote = Path(__file__).with_name("remote.sh").read_text()
-        code = shell_code(remote, function="tools_installed") + shell_code(
-            remote, function=function
+        code = "".join(
+            shell_code(remote, function=name)
+            for name in ("release_tree", "tools_installed", function)
         )
         (self.root / "tools").mkdir(exist_ok=True)
         (self.root / "tools/shop-tools-0.3.2-1.noarch.rpm").touch()
-        (self.root / "releases/shop-worker-1.2.3-1").mkdir(parents=True, exist_ok=True)
+        (self.root / "releases/shop-worker-1.2.3-1-c0c0c0c0c0c0").mkdir(parents=True, exist_ok=True)
         stubs = (
             "rpm() { [[ $1 == -q ]] && return "
             + ("0" if tools_installed else "1")
@@ -696,7 +697,7 @@ loginctl() { echo "$*" >> "$calls"; [[ $1 != show-user ]] || echo "$linger"; }
         prefix = (
             "set -eu\nproduct_name=shop\nbundle=worker\nversion=1.2.3\nbuild=1\n"
             "service_user=shop-ops\nport=9443\nbase=" + shlex.quote(str(self.root))
-            + "\nproduct=" + shlex.quote(str(self.root / "releases/shop-worker-1.2.3-1"))
+            + "\nrelease_root=" + shlex.quote(str(self.root / "releases"))
             + "\ncalls=" + shlex.quote(str(self.root / "calls"))
             + "\nadmin_status=" + str(admin_status) + "\n"
         )  # fmt: skip
@@ -709,6 +710,30 @@ loginctl() { echo "$*" >> "$calls"; [[ $1 != show-user ]] || echo "$linger"; }
             check=False,
         )
         return result, (self.root / "calls").read_text().splitlines()
+
+    def test_a_release_directory_is_found_without_its_content_id(self):
+        remote = Path(__file__).with_name("remote.sh").read_text()
+        releases = self.root / "releases"
+
+        def tree(*release):
+            result = subprocess.run(
+                ["bash", "-c", "set -euo pipefail\n"
+                 + shell_code(remote, function="release_tree")
+                 + 'release_tree "$@"', "-", *release],
+                env=dict(os.environ, release_root=str(releases), product_name="shop"),
+                capture_output=True, text=True, check=False,
+            )  # fmt: skip
+            return result.stdout.strip() if result.returncode == 0 else None
+
+        found = releases / "shop-worker-1.2.3-1-c0c0c0c0c0c0"
+        found.mkdir(parents=True)
+        (releases / "shop-worker-1.2.3-12-c0c0c0c0c0c0").mkdir()
+        self.assertEqual(tree("worker", "1.2.3", "1"), str(found))
+        # Nothing has the name of a release that is not there.
+        missing = tree("worker", "1.2.4", "1")
+        self.assertEqual(missing, str(releases / "shop-worker-1.2.4-1-*"))
+        (releases / "shop-worker-1.2.3-1-0123456789ab").mkdir()
+        self.assertIsNone(tree("worker", "1.2.3", "1"))
 
     def test_releases_are_installed_and_retired_by_the_admin_command(self):
         """The matrix installs each release RPM as the manual does."""
