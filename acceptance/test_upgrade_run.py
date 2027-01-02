@@ -569,7 +569,9 @@ class RemoteStateTests(unittest.TestCase):
             images = root / "releases/oak-platform-1.0.0-2/images"
             shutil.rmtree(images)
             images.mkdir()
-            manifest = json.dumps([{"RepoTags": ["localhost/web:1"], "Config": "d" * 64 + ".json"}])
+            manifest = json.dumps(
+                [{"RepoTags": ["localhost/web:1"], "Config": "d" * 64 + ".json"}]
+            )
             with tarfile.open(images / "images.tar", "w") as archive:
                 member = tarfile.TarInfo("manifest.json")
                 member.size = len(manifest)
@@ -785,6 +787,62 @@ class ScenarioTests(unittest.TestCase):
             with self.subTest(file):
                 actions["04-earlier-delivery"]()
                 self.assertEqual(set(run.meta["rpms_sha256"]["earlier"]), rpms)
+
+    def test_each_medium_is_compared_with_the_delivery_it_was_made_from(self):
+        """The tools have the same file name in both deliveries, with other content."""
+        names, actions, run = self.scenario(
+            tools="dnf install /mnt/myproduct-tools.rpm"
+        )
+        built, media, mounted = {}, {}, []
+
+        def rpm_lines(files):
+            return "".join(f"RPM {digest}  {name}\n" for name, digest in files.items())
+
+        def ssh(role, script, **options):
+            if "./build-bundle.sh" in script:
+                tree = "earlier" if "/earlier\n" in script else "src"
+                version, build, digest = ("0.0.1", "1", "a" * 64) if tree == "earlier" else (None, "2", "b" * 64)  # fmt: skip
+                versions = {
+                    name: version or manual_run.demo_version(name)
+                    for name in COMPONENTS
+                }
+                rpms = upgrade_run.rpm_names(
+                    "myproduct", "myproduct-tools.rpm", versions, build
+                )
+                built[tree] = dict.fromkeys(rpms, digest)
+                return rpm_lines(built[tree])
+            if script == upgrade_run.digest_script(manual_run.MOUNT):
+                return rpm_lines(media[mounted[-1]])
+            return ""
+
+        def written(content, expected):
+            content.update(dict.fromkeys(expected, "f"))
+            tree = "src" if media else "earlier"
+            name = ("earlier", "tools", "app1", "product")[len(media)]
+            media[name] = {rpm: built[tree][rpm] for rpm in expected}
+
+        run.ssh.side_effect = ssh
+        with (
+            mock.patch.object(upgrade_run, "credential_files", return_value=set()),
+            mock.patch.object(manual_run, "image_content", lambda output: {}),
+            mock.patch.object(upgrade_run, "check_image", written),
+            mock.patch.object(manual_run, "check_medium"),
+        ):
+            for name in names:
+                if name.startswith("04-") and name != "04-venv":
+                    actions[name]()
+            for name in names:
+                if "-insert-" in name:
+                    mounted.append(name.split("-")[2])
+                    actions[name]()
+            self.assertEqual(
+                mounted, ["earlier", "tools", "app1", "product", "product"]
+            )
+            # The other delivery's tools under the same name are not accepted.
+            media["tools"] = {"myproduct-tools.rpm": "a" * 64}
+            mounted.append("tools")
+            with self.assertRaisesRegex(RuntimeError, "not the file DEV built"):
+                actions["08-insert-tools"]()
 
     def test_the_disk_use_of_the_whole_upgrade_is_measured(self):
         names, calls, _ = self.run_all()

@@ -376,12 +376,13 @@ def execute(run, earlier):
         def action():
             output = run.ssh("DEV", delivery_script(base, tree, build_number))
             found = digests(output, expected)
-            delivered.update(found)
+            delivered[tree] = found
             run.meta.setdefault("rpms_sha256", {})[tree] = found
 
         run.step(name, action)
 
-    content, delivered = {}, {}
+    content = {}
+    delivered = {}  # by source tree: the tools can have one file name in both
     reviewed = {}  # what the checks after a walkthrough compare
 
     def credentials():
@@ -409,10 +410,11 @@ def execute(run, earlier):
                 run.ssh("PROD", manual_run.insert_script(base, name)), content[name]
             )
             # The RPM files PROD reads are the ones DEV built.
+            built = delivered["earlier" if name == "earlier" else "src"]
             rpms = {path for path in content[name] if path.endswith(".rpm")}
             check_delivered(
                 run.ssh("PROD", digest_script(MOUNT)),
-                {path: delivered[path] for path in rpms},
+                {path: built[path] for path in rpms},
             )
 
         run.step(step, action)
