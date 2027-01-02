@@ -7,11 +7,12 @@ review, evidence levels and the required understandability check. Follow
 Planned work, not implemented behavior. Each item requires separate implementation
 and verification. Item numbers are stable references, not execution priority.
 
-## Next priorities (2027-01-01)
+## Next priorities (2027-01-02)
 
 1. [109. Build production RPMs in an unprivileged container](#109-build-production-rpms-in-an-unprivileged-container).
    109.1 is done: each release holds its images as one OCI layout. The builder
-   container (109.2) is done. Build history across jobs (109.3) is next.
+   container (109.2) is done. Next is [109.3](#1093-rebuild-a-component-and-confirm-replacement-on-the-server),
+   rebuilding without shared history and confirming replacements on the server.
 2. [116. Prepare a physical server](#116-prepare-a-physical-server-for-offline-installation)
    and [68. Run the human operator trial](#68-human-operator-trial-on-a-fresh-vm).
    Start with a working Oracle Linux 9 server. Follow the printed manual
@@ -1191,7 +1192,8 @@ such as the image registry. The customer server stays offline.
 ### Outcome and scope
 
 A clean job gets a versioned builder image, a checkout, the requested
-components and build inputs, registry access and the publication history.
+components and build inputs, and registry access. Under 109.3 it needs no
+earlier publication history.
 It runs `./build-bundle.sh` and exports `dist/delivery/`. A second job can
 start in a fresh container and repeat the build safely. An operator installs
 the resulting RPMs using the [production manual](docs/PRODUCTION-INSTALL.md),
@@ -1437,8 +1439,8 @@ whose messages `--recovery` now expects.
   and the customers' oldest Podman. State the minimum in the manual's requirements, as both the
   RPM's version and the command's, which differ (5.8.5 and 5.8.2 in Oracle Linux 9.9). No check is
   needed: a Podman that cannot read a layout stops before services change.
-- The customers' architecture (`linux/amd64` assumed), and where the publication history is
-  shared between Jenkins and the other machines ([109.3](#1093-preserve-build-history-across-ephemeral-jobs)).
+- The customers' architecture (`linux/amd64` assumed). The question of sharing publication
+  history was resolved by [109.3](#1093-rebuild-a-component-and-confirm-replacement-on-the-server).
 
 **A gap found on the way, outside this work.** A manifest with a literal digest (`name@sha256:...`)
 builds today but cannot be installed: `podman save -m` loses the name, and `podman image exists`
@@ -1488,29 +1490,275 @@ The task as planned:
   If a registry-only job encounters a local image, report the offending
   reference and remedy before publication. Never silently substitute a tag.
 
-### 109.3. Preserve build history across ephemeral jobs
+### 109.3. Rebuild a component and confirm replacement on the server
 
-Follow the existing [delivery contract](docs/COMPONENTS.md#deliveries) and
-[build numbering rules](README.md#build-numbers). A new container with an
-empty workspace must not accidentally publish another content for a build
-that already exists.
+**Next. Product owner decision, 2027-01-02. Planned, not implemented.**
+This replaces the plan to restore every job's publication history.
+It revises the one-content rule for component RPMs in 88, 95 and 103.
+Keep the version ordering, explicit build number checks and default from item 103.
+The existing [delivery contract](docs/COMPONENTS.md#deliveries) and
+[build instructions](README.md#build-numbers) describe the code before
+this change. Update them with the implementation.
 
-- Use a persistent `dist/rpm/` or restore the authoritative RPMs and their
-  `.bundle.sha256` records, including claims left by interrupted builds.
-  Distinguish an initial empty history from a failed restore. Keep partial
-  work and final publication on a filesystem supporting the required hard
-  links and atomic renames. Mount `dist/` rather than pinning the replaceable
-  `dist/delivery/` directory as a mount point.
-- Serialize jobs sharing `dist/` through collection of their delivery.
-  For isolated jobs sharing an artifact store, document who serializes
-  restore, publication and persistence to prevent two conflicting writers.
-  Retain the existing publish-once checks. Test competing jobs.
-- Job A publishes a component. Fresh job B repeats the same inputs and
-  reuses the original RPM. Change a layer under a test tag, a shipped file
-  or a dependency range under the same identity. Each change must be
-  refused. Retry an interrupted publication with unchanged inputs. Verify
-  the previous record remains valid. Never export a stale or partial
-  delivery from a failed job, including when setup fails before the CLI runs.
+#### What the supplier and installer can rely on
+
+The supplier can run `./build-bundle.sh reports`, correct a manifest or
+an image, and run the same command again. The latest successful output
+is the one to deliver. No earlier RPMs, claims, shared history or manual
+number change are needed. This applies to direct and container builds.
+An earlier delivery already at a customer remains usable. The offline
+server cannot tell which of two media was produced last.
+
+Compare **component version first**, then **numeric build** only within
+that version. Omitted `--build` still means 1, exactly like `--build 1`.
+Ask for replacement only when **both** fields match and content differs.
+Compare against the newest accepted release, including an upgrade already
+staged by the administrator. Do not fall back to an
+older completed version to make a downgrade appear eligible.
+
+| Existing component | Delivery | Required action |
+| --- | --- | --- |
+| Absent | 1.2.3 build 1 | Normal installation, subject to retained-data and uninstall rules |
+| 1.2.3 build 42 | 1.2.4 build 1 | Normal upgrade |
+| 1.2.4 build 1 | 1.2.3 build 99 | Refuse downgrade |
+| 1.2.3 build 41 | 1.2.3 build 42 | Normal upgrade without a replacement question |
+| 1.2.3 build 42 | 1.2.3 build 41 or omitted (1) | Refuse downgrade, no override |
+| 1.2.3 build 1, A | 1.2.3 build 1, A | Ordinary repeat, no replacement question or unnecessary restart |
+| 1.2.3 build 1, A | 1.2.3 build 1, B | Warn and ask before replacing. Default no. Yes authorizes only A → B |
+| B accepted, runtime unfinished | B again | Continue the approved work, no second question for the same target |
+| B accepted | Earlier medium A with the same version and build | Warn again. Never silently reactivate A, even if A's RPM is still present |
+
+A and B mean different effective content. The same rules apply at an
+explicit equal build such as 42. Preserve the existing first-install,
+repair, pending work, environment, credential and explicitly requested
+reinstall paths. A no-op here means no work solely because the RPM was
+rebuilt. `--tools` and the tools RPM remain separately versioned.
+Changed tools require a higher `tools/VERSION`, never this exception.
+
+**Comparison policy for implementation.** Keep the existing builder's
+definition in `rpms.bundle_content` as the baseline, including the build
+field and the first line of `<component>_version.txt` (Git revision).
+A Git-only change therefore counts under today's contract. This is a
+recommendation to preserve item 95, not a new owner decision. Test and
+document the consequence for shared commits. The second line (time) alone
+must never trigger replacement. Neither Git nor the time orders releases.
+
+#### Why the old plan fails
+
+On `186636de`, take a test component `reports` at `1.2.3`. Build twice without
+`--build`, changing one shipped file in B. With the same workspace
+`rpms.built_or_reused` refuses B. In a clean workspace B builds, but
+`tools/admin.py:select` rejects it as "installed with other content".
+If that check alone is removed, the same RPM name and path still collide.
+Even forcing a reinstall can leave the old service running while
+`tools/runtime.py:complete` reports success from A's version and build.
+Conversely, a clean rebuild of A at a different time can look different to
+`admin.content` because it ignores RPM file mtimes but compares the
+digest of the whole two-line version file. The builder ignores line two.
+
+#### How to decide which release to use
+
+1. **Which output does the supplier deliver?** The complete output of
+   the last successful job selected for delivery. A failed job never
+   supersedes it. For concurrent jobs the publisher must serialize promotion
+   per component and version and identify the winning job. An isolated build
+   cannot discover which other jobs succeeded. No shared counter, history
+   restore, clock ordering, Jenkins or Artifactory dependency in the product.
+2. **Is this the same content?** Compare the effective component payload.
+   A content identifier proves neither age nor authenticity. Two different
+   payloads can have the same Git hash, build number and timestamp.
+3. **Which release did this server accept, and which one actually finished?**
+   Admin chooses the target. The runtime account records completion only
+   after the required work succeeds. Installing an RPM alone does not change
+   the running component. Until completion these answers can differ.
+
+#### Implementation plan and review points
+
+The outcomes above govern the work. The design below is a recommendation.
+Keep the existing commands and the separation of administrator and runtime
+accounts. Use separate reviewable commits. Keep the old refusal in force
+until the entire replacement path can handle the new identity.
+
+**109.3a. Define equality and prove the RPM approach first.**
+
+- Start with `rpms.bundle_content` and `image_identity`. Cover product,
+  component, version, effective dependency ranges, roles, manifests, defaults,
+  shipped files (including shared deployment code and executable modes),
+  image names and IDs including init containers. Changed bytes behind a
+  reused tag must count. Keep version and configuration resolution as today.
+  Exclude incidental data such as build time, RPM packaging timestamps,
+  builder ID and workspace paths. Keep Git revision and build time visible
+  for diagnostics. See the comparison policy above for build and Git fields.
+- Use one canonical calculation. Keep its result with the delivered RPM,
+  independently readable on the offline host without a loose supplier
+  sidecar. Avoid hashing the identifier into itself. Validate its format and
+  consistency at each trust boundary. Never let a copied ID hide a different
+  payload. Keep payload integrity checks independent of the comparison,
+  including detection by `rpm -V` and repair of a damaged installation. Retain phase 1's
+  trusted media, private copies and phase 2's signature boundary (69).
+- Start by giving different content distinct immutable RPM
+  names and release directories, for example by including the full content
+  ID in the name. Keep the version and numeric RPM Release meaningful.
+  Trace `bundle.build_release`, `catalog.release_name`, `rpms.rpm_file`,
+  `SPEC`, the erase guard and `tools/host.py:package` together. Test a
+  prerelease, hyphenated IDs, maximum supported paths and partial upgrades.
+  An RPM filename change alone does not distinguish installed packages.
+- Test A and B on real OL9 with the same version and build. Prove package
+  queries, co-installation, independent verification, activation, interruption
+  and guarded retirement of A without damaging B. Compare with in-place
+  replacement only if it can preserve the exact release required by a pending
+  install and avoid false completion. Record the simplest working choice and
+  its costs before extending it. No new dependencies on the customer host.
+
+**109.3b. Build from either an empty or a reused workspace.**
+
+- In `bundle.build` and `rpms.release_rpm`, retain validation before
+  publication. Scope reuse and any `.bundle.sha256` claim to the exact
+  artifact. A previous different payload at the same number cannot block B.
+  Keep the separate tools version guard. No cache is required for correctness.
+  Preserve atomic publication and safe retry after partial writes.
+- `dist/delivery/` contains just this successful invocation's selected
+  component RPMs and tools. No mixture of A and B. Keep clearing stale output
+  on failed runs. Export only on success, even if container setup fails before
+  the CLI runs. Keep the last good published delivery outside this scratch
+  directory. Serialize shared workspaces through collection. Never choose by
+  glob, file mtime or directory order. A repeat of A from a clean job must
+  have the same effective content even if the RPM bytes differ.
+
+**109.3c. Plan the entire delivery before changing the server.**
+
+- Trace `tools/admin.py:install_delivery` → `delivered` → `preflight` →
+  `install_packages` / `select`. Decide on the root-only RPM copies and
+  installed RPM metadata. Validate the entire candidate set first. Refuse
+  conflicting candidates for the same component, version and build.
+  An identical duplicate may collapse. A conflict within a delivery is
+  different from replacing an installed component. Keep selection of
+  the highest eligible pair for multi-build media. Today `select` (lines
+  713–722) can report success for an older build delivered alone if it is
+  still installed beside a newer one. Refuse that request without
+  disturbing the package retained for recovery.
+- Give one grouped warning in `<product>-admin` for all replacements,
+  before changing any component, preparing the host, copying credentials
+  into `incoming/` or retiring anything. Show each component, version,
+  installed and proposed build, abbreviated distinct content IDs, Git and
+  build time when known. Distinguish a previously accepted but unfinished
+  release from a completed one. Explain that the next runtime command can
+  restart services and affect data. Explicitly flag possible reversion if
+  the incoming build appears older. Dates can be missing, in different time
+  zones or wrong. Give no assurance of freshness.
+  Use a direct question such as "Replace these components? [y/N]".
+- Require an explicit yes. No, Enter, invalid input, EOF, Ctrl+C and no
+  terminal must leave the installation unchanged and return a non-success
+  result (preserve exit 130 for Ctrl+C). No ordinary unattended command,
+  piped input or DNF auto-answer may consent. If automation needs an option,
+  scope it to the exact reviewed plan. Do not add a blanket force switch.
+  Audit the decision and identities through the existing journal without
+  sensitive values. A rejection must also leave unrelated upgrades untouched.
+- Handle the tools upgrade explicitly. Today's `install_packages` calls
+  `select` before upgrading tools, then `restart` reopens the delivery.
+  Verify how the previous tools parse new packages. Never carry a bare yes
+  across a re-read or permit changed media to use an old approval.
+  With current tools, plan before the first mutation. If old tools must be
+  updated first, separate and document that prerequisite and test it.
+  Avoid silently ignoring a component or claiming cancellation undid an
+  already completed tools upgrade.
+
+**109.3d. Activate the exact approved content and recover after a stop.**
+
+- With side-by-side RPMs, `host.newest_releases` cannot break ties.
+  A higher version or build still wins. For equal pairs, use one explicit
+  administrator choice that survives process exit, reboot and removal of the
+  medium. Prefer a small atomic, root-owned record readable by the runtime
+  account, bound to product, component, pair and exact RPM content. Reuse
+  existing authoritative state if it can express this safely. An RPM list
+  alone cannot say which of two equal builds was accepted. Never order by
+  digest, timestamp, RPM query order or file name.
+- Define the commit point. For example, keep A selected while staging B,
+  verify the target and trust, then publish the choice atomically. A crash
+  after DNF but before the choice must not select B by accident. Missing,
+  stale or ambiguous evidence must stop with a safe next command. A repeat
+  of the administrator command with B must recover. A third payload C
+  requires fresh consent. Keep choice and package removal consistent.
+  Runtime-owned files must never authorize a root action. Keep root out of
+  the runtime user's state tree and validate bounded status as today.
+  A repeated admin run with the same selected B must finish interrupted
+  work without making the operator approve B again.
+- Follow the exact identity through `tools/host.py`, `admin.check_trust`,
+  `tools/runtime.py:releases`, `complete`, `selected`, `resumed_release`,
+  `--environment`, disk warnings and actual image loading. Verify that
+  `deploy.sh install` from a retained tree cannot silently undo the choice.
+  Preserve `deployment/deploy.py:check_not_downgrade`. Handle partial
+  deliveries where the first component supplying status is unchanged.
+- Trace `deployment/catalog.py` (strict descriptor and marker readers),
+  `registrations.begin_install`, owner updates and strict pending keys,
+  `deploy.apply_component_install`, `write_installed_marker` and
+  `status.collect`. Distinguish completed A, recorded B and pending work
+  even when both numbers match. Never label A as completed B. Preserve
+  unfinished owners and dependency recovery (118), including a corrective
+  delivery when an install cannot start. Only mark B complete after all
+  required restarts and durable writes. Keep the existing recovery limits
+  in 119 explicit. A safe refusal before consent is different from rollback
+  after a service has changed data.
+- Update `admin.runtime_report`, `keep_reason`, `retire`, `--remove` and
+  uninstall/reinstall with retained data together. Keep the selected,
+  completed, recorded and pending releases while needed. On uncertain
+  status, keep them. Retire A only after B is safely complete, using the
+  existing erase authorization. Test subsequent removal and reinstall
+  without a stale choice. Do not revive intentionally uninstalled components.
+- Prove an upgrade from the pre-change revision. An unchanged component's
+  bundled Python can reject a new descriptor key, pending key or third marker
+  line. Check both directions of mixed-release reads and the older tools'
+  package recognition. Prefer a compatible representation or a documented
+  supported upgrade sequence over a general migration layer. A partial
+  upgrade must not strand unrelated components.
+
+#### Acceptance and handoff
+
+1. **Builder.** Run jobs A, A again at another time, B and a failed C in
+   both clean and reused workspaces. Test omitted and explicit 1, explicit
+   42, Git-only, file, executable mode, dependency range, same-tag image
+   change and failed image transfer. Confirm no historical input, no stale
+   export, unchanged tools rules, correct retries and serialized publication.
+2. **Administrator.** Exercise every row above plus two replacements with
+   a normal upgrade and credentials in one delivery. One question, no
+   partial changes on refusal. Test terminal and unattended operation,
+   swapped media on tools restart, damaged installed files, equal duplicates,
+   conflicting RPMs, an ambiguous choice and changed content claiming A's ID.
+   Capture safe output, journal and exit status.
+3. **Runtime.** In fresh processes interrupt after RPM staging, choice,
+   image load, pending write, descriptor, service restart and marker write.
+   Re-run admin then runtime and also retry runtime alone where supported.
+   Check the actual running image ID and changed file, active service,
+   status and journal, preserved data, credentials and config, unchanged
+   siblings and the exact releases retained or retired. Repeat B with no
+   extra restart. Include pending correction, uninstall and environment cases.
+4. **Regression and lab.** Extend `tests/platform_tests/test_bundle.py`,
+   `test_rpms.py`, `test_admin.py`, `test_runtime.py`, `test_status.py`
+   and `test_sequences.py` where the behavior lives. Update the old refusal
+   assertions in the Identity scenario and the manual command mapping.
+   Bump `tools/VERSION` when changing files in `rpms.TOOLS_FILES`.
+   Run platform in isolation, demo and harness tests. Reuse `--identity-only`
+   for 41 → 42 → changed 42, refusal, confirmation, interruption and retry.
+   Retain the lower-build refusal case even when its RPM is still present.
+   Exercise the real administrator and runtime commands on offline OL9 with
+   SELinux enforcing and fapolicyd, including `--upgrade-from` earlier code
+   and the relevant `--rpm-manual` and recovery paths. Check RPM ownership,
+   erase protection, reboot and actual service health. This changes the
+   installer and needs its own evidence. Repeat with the builder in 109.6.
+5. **Documentation.** Update CLI help, README, ARCHITECTURE.md,
+   docs/COMPONENTS.md, docs/REVIEW_GUIDE.md and docs/PRODUCTION-INSTALL.md
+   (steps 3, 7, 9 and troubleshooting). Replace the current advice to remove
+   an installed component to resolve this conflict. Explain how to decline,
+   retry, check which content is active and handle older media. Keep the
+   operator commands short. Record product, harness, lab, independent
+   walkthrough and human verification separately, including work outstanding.
+
+**First assignment.** Implement 109.3a as a focused experiment and tests.
+Report the proposed identity, how old and new releases coexist, the point
+at which the operator can still cancel, failure/retry evidence and the
+smallest change that works. Keep this item open through 109.3b–d and
+acceptance. Do not ship a builder that produces replacements the installer
+cannot safely apply.
 
 ### 109.4. Handle registry access and the target platform
 
@@ -1534,7 +1782,9 @@ that already exists.
 
 Provide a copyable local container invocation and an equivalent example for
 a restricted CI job. Describe the inputs, mount points, permissions, network
-access, builder version, publication history, retry and artifact collection.
+access, builder version, publication of the successful job, retry and artifact
+collection without restoring history. Show how the publisher handles competing
+jobs and keeps the last good output when a new job fails.
 Demonstrate a full build, one component with a dependency, and tools alone.
 Only the RPMs from this successful job's `dist/delivery/` go to the customer.
 
@@ -1572,16 +1822,16 @@ Artifactory installation or Jenkins server is needed.
    automatically on success and failure.
 
 At work, verify the actual Artifactory paths, authentication and CA, permitted
-builder image and Skopeo package, Jenkins restrictions and shared build
-history. Record those results separately from the home lab runs.
+builder image and Skopeo package, Jenkins restrictions and publication
+from clean jobs. Record those results separately from the home lab runs.
 
 | Test | Evidence required |
 | --- | --- |
 | Product tests | Exact inputs, selected and repeated image names, failures, content checks, retries and tools-only isolation |
-| Harness tests | Negative cases catch an omitted init image, stale target tag, wrong architecture, lost build history and stale delivery |
+| Harness tests | Negative cases catch an omitted init image, stale target tag, wrong architecture, skipped replacement and stale delivery |
 | Restricted build job | Real non-root run with no engine access, approved packages and only internal network access. Record any unverified differences from the organisation's runner |
 | Clean offline OL9 host | Install the container-built RPMs through the manual with SELinux enforcing and fapolicyd active. Prove image identity, service health and restart after reboot |
-| Existing OL9 installation | Use a real earlier Podman-built release as in [108](#108-test-upgrades-and-recovery-on-existing-installations). Upgrade one component, verify data and credentials, repeat and confirm unaffected services stay up |
+| Existing OL9 installation | Use a real earlier Podman-built release as in [108](#108-test-upgrades-and-recovery-on-existing-installations). Upgrade one component, verify data and credentials, repeat and confirm unaffected services stay up. Exercise refusal and acceptance of changed content at the same version and build (109.3) |
 
 Run [108.7](#1087-deliver-and-run-the-whole-catalog-together) with the
 container-built delivery. Reuse the same transfer and offline checks, without
